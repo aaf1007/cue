@@ -1,9 +1,8 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {PlayerRef} from '@remotion/player';
 import type {EditDoc, MediaInfo, VersionList} from '../../shared/types.ts';
 import {api} from '../api.ts';
-import {reviewMoments} from '../../shared/comparison.ts';
 import {CutPlayer} from './CutPlayer.tsx';
 
 type Props = {
@@ -16,6 +15,8 @@ type Props = {
 };
 
 const when = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'});
+const precise = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3});
+const sameSecond = (stamp: number, other?: number): boolean => other !== undefined && Math.floor(stamp / 1000) === Math.floor(other / 1000);
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 export function VersionHistory({project, current, media, stale, onClose, onRestore}: Props): React.ReactPortal {
@@ -50,8 +51,8 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
     return () => {active = false;};
   }, [project, stamp]);
 
-  const moments = useMemo(() => candidate ? reviewMoments(current, candidate) : [], [current, candidate]);
-  const start = frame.current ?? moments[0]?.frame ?? 0;
+  const selected = list?.versions.find(item => item.stamp === stamp);
+  const start = frame.current ?? selected?.frame ?? 0;
   const empty = list?.versions.length === 0;
   const preview = showCurrent || empty ? current : candidate;
   const restore = async () => {
@@ -91,7 +92,7 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
               ))}
             </div>
             <div className="version-list" aria-label="Earlier cuts" role="group">
-              {list?.versions.map(item => (
+              {list?.versions.map((item, i, entries) => (
                 <button key={item.stamp} disabled={restoring} aria-pressed={stamp === item.stamp}
                   onClick={() => {
                     if (stamp !== item.stamp) {
@@ -102,13 +103,15 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
                     }
                     setShowCurrent(false);
                   }}>
-                  <time dateTime={new Date(item.stamp).toISOString()}>{when.format(item.stamp)}</time>
+                  <time dateTime={new Date(item.stamp).toISOString()}>
+                    {(sameSecond(item.stamp, entries[i-1]?.stamp) || sameSecond(item.stamp, entries[i+1]?.stamp) ? precise : when).format(item.stamp)}
+                  </time>
                   <small>{item.seconds.toFixed(1)} s · {item.clips} {item.clips === 1 ? 'clip' : 'clips'} · {item.texts} {item.texts === 1 ? 'text' : 'texts'}</small>
                   <span title={item.summary}>{item.summary}</span>
                 </button>
               ))}
             </div>
-            {moments.length > 0 && <p className="version-change">First change at {(moments[0].frame / current.fps).toFixed(2)} s · {moments[0].label}</p>}
+            {selected && <p className="version-change">{(selected.frame / current.fps).toFixed(2)} s · {selected.summary}</p>}
             <p>Restoring replaces the current edit. You can undo it in one step.</p>
           </>}
           {!!list?.skipped && <p>Some versions could not be read.</p>}

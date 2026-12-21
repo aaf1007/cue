@@ -37,3 +37,24 @@ test('an archive lookup cannot select another project, an arbitrary path or a sy
     await assert.rejects(getVersion(project, id));
   }
 });
+
+test('a later reorder keeps each rapid caption revision distinct and previews the caption', async () => {
+  const history = path.join(root, 'videos', 'variants', '.studio', 'history');
+  await mkdir(history, {recursive: true});
+  const clips = [
+    {id: 'a', src: 'raw/one.mp4', in: 0, out: 3},
+    {id: 'b', src: 'raw/two.mp4', in: 0, out: 3},
+  ];
+  const cut = (text: string) => ({
+    ...current, clips, texts: [{id: 'line', kind: 'caption' as const, clip: 'a', text}],
+  });
+  const first = cut('Morning routine');
+  const next = cut('Morning routine v2');
+  await writeFile(path.join(history, path.basename(file(start))), JSON.stringify(first));
+  await writeFile(path.join(history, path.basename(file(start + 140))), JSON.stringify(next));
+  const {versions} = await listVersions('variants', {...next, clips: [...clips].reverse()});
+  assert.deepEqual(versions.map(item => item.stamp), [start + 140, start]);
+  assert.deepEqual(versions.map(item => item.summary), ['caption · Morning routine v2', 'caption · Morning routine']);
+  assert.equal(versions[0].frame, versions[1].frame);
+  assert.ok(versions[0].frame > 0 && versions[0].frame < 3 * current.fps);
+});

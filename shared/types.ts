@@ -126,7 +126,7 @@ export type Idea = {
 
 export type IdeasDoc = {version: 1; ideas: Idea[]};
 
-export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string};
+export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
 // One folder under videos/, as the project picker shows it.

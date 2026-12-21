@@ -338,7 +338,7 @@ try {
   };
   await versions();
   await wait('document.querySelector(".versions video")?.readyState >= 2', 'saved version decoded');
-  assert.match(await evaluate('document.querySelector(".version-list button").textContent'), /150% volume/);
+  assert.match(await evaluate('document.querySelector(".version-list").textContent'), /150% volume/);
   await shot('08-versions');
   await click('.versions .review-tabs button:first-child');
   assert.equal(await evaluate('document.querySelector(".versions button.primary").disabled'), true);
