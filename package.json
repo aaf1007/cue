@@ -6,7 +6,7 @@
   "scripts": {
     "studio": "node server/index.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts",
+    "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts scripts/check-versions.ts",
     "check:texts": "node scripts/check-texts.ts",
     "check:source-tree": "node scripts/check-source-tree.mjs",
     "check:history": "node scripts/check-source-tree.mjs --history",

@@ -1,0 +1,58 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {normalizeEdit, orderEdit} from '../shared/texts.ts';
+import {totalFrames, type EditDoc, type VersionList, type VersionSummary} from '../shared/types.ts';
+import {projectPath} from './paths.ts';
+import {validate} from './validate.ts';
+
+export const VERSION_LIMIT = 60;
+
+export async function versionNames(project: string): Promise<string[]> {
+  const directory = projectPath(project, '.studio/history');
+  try {
+    const entries = await fs.readdir(directory, {withFileTypes: true});
+    return entries.filter(entry => entry.isFile() && /^edit-\d{13}\.json$/.test(entry.name))
+      .map(entry => entry.name).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+async function readVersion(project: string, filename: string): Promise<EditDoc> {
+  const file = path.join(projectPath(project, '.studio/history'), filename);
+  const {edit} = normalizeEdit(JSON.parse(await fs.readFile(file, 'utf8')));
+  validate(edit);
+  return edit;
+}
+
+// A version is a timestamp from this project's own list. No caller supplies a file path.
+export async function getVersion(project: string, stamp: string): Promise<EditDoc> {
+  const filename = (await versionNames(project)).find(name => name === 'edit-' + stamp + '.json');
+  if (!filename) throw new Error('This version is no longer available. Reopen saved versions.');
+  return readVersion(project, filename);
+}
+
+export async function listVersions(project: string, current: EditDoc): Promise<VersionList> {
+  const names = (await versionNames(project)).slice(-VERSION_LIMIT).reverse();
+  const currentText = JSON.stringify(orderEdit(current));
+  const versions: VersionSummary[] = [];
+  let skipped = 0;
+  for (const name of names) {
+    try {
+      const edit = await readVersion(project, name);
+      if (JSON.stringify(orderEdit(edit)) === currentText) continue;
+      versions.push({
+        stamp: Number(name.slice(5, -5)),
+        clips: edit.clips.length,
+        texts: edit.texts.length,
+        seconds: edit.clips.length ? totalFrames(edit) / edit.fps : 0,
+        title: edit.texts.find(t => !t.hidden && t.kind === 'title')?.text.slice(0, 120),
+      });
+    } catch {
+      // A damaged or concurrently pruned file must not hide older, valid cuts.
+      skipped++;
+    }
+  }
+  return {versions, skipped};
+}

@@ -14,6 +14,7 @@ import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths
 import {renderProject} from './render.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {validate} from './validate.ts';
+import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
 checkPort();
 await fs.mkdir(VIDEOS, {recursive: true});
@@ -64,12 +65,12 @@ const snapshot = (project: string, text: string) =>
   queued(`history:${project}`, async () => {
     const dir = projectPath(project, '.studio/history');
     await fs.mkdir(dir, {recursive: true});
-    const versions = async () => (await fs.readdir(dir)).filter((f) => /^edit-\d+\.json$/.test(f)).sort();
-    const last = (await versions()).at(-1);
+    const files = await versionNames(project);
+    const last = files.at(-1);
     if (last && (await fs.readFile(path.join(dir, last), 'utf8').catch(() => null)) === text) return;
-    await fs.writeFile(path.join(dir, `edit-${Date.now()}.json`), text);
-    const files = await versions();
-    for (const f of files.slice(0, Math.max(0, files.length - 60))) await fs.rm(path.join(dir, f), {force: true});
+    const stamp = Math.max(Date.now(), last ? Number(last.slice(5, -5)) + 1 : 0);
+    await writeAtomic(path.join(dir, `edit-${stamp}.json`), text);
+    for (const f of files.slice(0, Math.max(0, files.length + 1 - VERSION_LIMIT))) await fs.rm(path.join(dir, f), {force: true});
   });
 
 // A whole file or nothing: readers (the watcher, Claude, a render) never see half of it.
@@ -94,13 +95,18 @@ async function readDocument(file: string): Promise<string | null> {
 
 // Check the base and publish under one per-file lock. A closing tab may
 // send the very same edit twice, which is safe even on a stale base.
-function writeOnBase(file: string, text: string, base?: string): Promise<string | null> {
+function writeOnBase(file: string, text: string, base?: string, archiveProject?: string): Promise<string | null> {
   return queued(file, async () => {
     const current = await readDocument(file);
     if (current === text) return null;
     const now = current === null ? '' : hash(current);
     if (base != null && now !== base) return now;
     await writeAtomic(file, text);
+    // The watcher only sees the new file. Also keep the cut from before the first edit
+    // and intermediate saves made faster than the watcher's debounce.
+    if (archiveProject && current !== null) {
+      await snapshot(archiveProject, current).catch(e => console.error('Could not save the previous version:', e.message));
+    }
     return null;
   });
 }
@@ -217,6 +223,17 @@ app.get('/api/project/:name/hash', wrap(async (req, res) => {
   res.json({hash: text == null ? '' : hash(text)});
 }));
 
+app.get('/api/project/:name/versions', wrap(async (req, res) => {
+  const project = String(req.params.name);
+  const raw = await readDocument(projectPath(project, 'edit.json'));
+  const current = raw == null ? emptyEdit() : normalizeEdit(JSON.parse(raw)).edit;
+  res.json(await listVersions(project, current));
+}));
+
+app.get('/api/project/:name/versions/:stamp', wrap(async (req, res) => {
+  res.json(await getVersion(String(req.params.name), String(req.params.stamp)));
+}));
+
 app.put('/api/project/:name/edit', wrap(async (req, res) => {
   const name = String(req.params.name);
   validate(req.body);
@@ -225,7 +242,7 @@ app.put('/api/project/:name/edit', wrap(async (req, res) => {
   // save is refused, so the editor asks instead of overwriting. No header: overwrite ("Keep mine").
   const base = req.get('X-Base-Hash');
   const text = JSON.stringify(orderEdit(req.body), null, 2) + '\n';
-  const now = await writeOnBase(file, text, base);
+  const now = await writeOnBase(file, text, base, name);
   if (now != null) return res.status(409).json({error: 'edit.json changed on disk since this edit started', hash: now});
   res.json({hash: hash(text)});
 }));

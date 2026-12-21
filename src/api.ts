@@ -1,5 +1,5 @@
 import type {ChatOptions} from '../shared/assistant.ts';
-import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary} from '../shared/types.ts';
+import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, VersionList} from '../shared/types.ts';
 
 export class HttpError extends Error {
   constructor(message: string, readonly status: number) {
@@ -26,6 +26,8 @@ export const api = {
   projects: () => req<ProjectSummary[]>('GET', '/api/projects'),
   createProject: (name: string) => req<{name: string}>('POST', '/api/projects', {name}),
   project: (name: string) => req<ProjectData>('GET', `/api/project/${encodeURIComponent(name)}`),
+  versions: (name: string) => req<VersionList>('GET', `/api/project/${encodeURIComponent(name)}/versions`),
+  version: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/versions/${stamp}`),
   // Only the hash of edit.json on disk.
   projectHash: (name: string) => req<{hash: string}>('GET', `/api/project/${encodeURIComponent(name)}/hash`),
   // `base`: the hash of the edit.json this edit started from. The server refuses the save (409) when the

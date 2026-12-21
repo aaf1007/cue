@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, rm, symlink, writeFile} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {after, test} from 'node:test';
+import {emptyEdit} from '../shared/types.ts';
+
+const root = await mkdtemp(path.join(os.tmpdir(), 'cue-versions-'));
+after(() => rm(root, {recursive: true, force: true}));
+process.env.STUDIO_REPO = root;
+const {getVersion, listVersions, versionNames} = await import('../server/versions.ts');
+const dir = path.join(root, 'videos', 'cut', '.studio', 'history');
+await mkdir(dir, {recursive: true});
+const start = 1700000000000;
+const file = (stamp: number): string => path.join(dir, 'edit-' + stamp + '.json');
+const current = emptyEdit();
+const original = {...current, clips: [{id: 'a', src: 'raw/example.mp4', in: 0, out: 2, speed: 2}]};
+await writeFile(file(start), JSON.stringify(original));
+await writeFile(file(start + 1), 'incomplete');
+await writeFile(file(start + 2), JSON.stringify(current));
+await symlink(file(start), file(start + 3));
+await writeFile(path.join(dir, 'notes.json'), JSON.stringify(current));
+
+test('show prior versions in the active project, skip unreadable entries and hide the current cut', async () => {
+  assert.deepEqual(await versionNames('cut'), [0, 1, 2].map(i => path.basename(file(start + i))));
+  const result = await listVersions('cut', current);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.versions.length, 1);
+  assert.equal(result.versions[0].stamp, start);
+  assert.equal(result.versions[0].seconds, 1);
+  assert.deepEqual(await getVersion('cut', String(start)), original);
+  assert.deepEqual(await listVersions('new', current), {versions: [], skipped: 0});
+});
+
+test('an archive lookup cannot select another project, an arbitrary path or a symlink', async () => {
+  for (const [project, id] of [['new', String(start)], ['cut', String(start + 3)], ['cut', '../notes'], ['../cut', String(start)]]) {
+    await assert.rejects(getVersion(project, id));
+  }
+});
