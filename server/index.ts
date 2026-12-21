@@ -1,0 +1,333 @@
+import {watch} from 'node:fs';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import express from 'express';
+import type {Request, Response} from 'express';
+import {createServer as createVite} from 'vite';
+import {normalizeEdit, orderEdit} from '../shared/texts.ts';
+import {emptyEdit, totalFrames} from '../shared/types.ts';
+import type {EditDoc, Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
+import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
+import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
+import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
+import {renderProject} from './render.ts';
+import {registerTimelineMedia} from './timelineMedia.ts';
+import {validate} from './validate.ts';
+
+checkPort();
+
+const app = express();
+app.use(express.json({limit: '5mb'}));
+const server = http.createServer(app);
+
+// Local only: /api/chat runs the selected CLI, so refuse other hosts (DNS rebinding)
+// and cross-site pages (CSRF).
+const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (!HOSTS.has(req.headers.host ?? '') || (origin && !HOSTS.has(origin.replace(/^https?:\/\//, '')))) {
+    res.status(403).end('forbidden');
+    return;
+  }
+  next();
+});
+
+// ---------- live events (SSE) ----------
+const clients = new Set<Response>();
+const broadcast = (event: object) => {
+  const data = `data: ${JSON.stringify(event)}\n\n`;
+  for (const c of clients) c.write(data);
+};
+app.get('/api/events', (req, res) => {
+  res.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive'});
+  res.write('retry: 1000\n\n');
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+});
+setInterval(() => broadcast({type: 'ping'}), 25000).unref();
+
+
+// One task at a time per key (a file, a project's history): the next starts when the last settles.
+const queues = new Map<string, Promise<unknown>>();
+function queued<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const next = (queues.get(key) ?? Promise.resolve()).then(fn, fn);
+  queues.set(key, next.catch(() => {}));
+  return next;
+}
+
+// History keeps the last 60 versions. One snapshot at a time per project, so two never prune the same
+// oldest file. A file event with nothing new (the file written again as it is, or an APFS clone of the
+// folder, which signals the original) adds no version.
+const snapshot = (project: string, text: string) =>
+  queued(`history:${project}`, async () => {
+    const dir = projectPath(project, '.studio/history');
+    await fs.mkdir(dir, {recursive: true});
+    const versions = async () => (await fs.readdir(dir)).filter((f) => /^edit-\d+\.json$/.test(f)).sort();
+    const last = (await versions()).at(-1);
+    if (last && (await fs.readFile(path.join(dir, last), 'utf8').catch(() => null)) === text) return;
+    await fs.writeFile(path.join(dir, `edit-${Date.now()}.json`), text);
+    const files = await versions();
+    for (const f of files.slice(0, Math.max(0, files.length - 60))) await fs.rm(path.join(dir, f), {force: true});
+  });
+
+// A whole file or nothing: readers (the watcher, Claude, a render) never see half of it.
+async function writeAtomic(file: string, text: string) {
+  const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
+  try {
+    await fs.writeFile(tmp, text);
+    await fs.rename(tmp, file);
+  } finally {
+    await fs.rm(tmp, {force: true});
+  }
+}
+
+async function readDocument(file: string): Promise<string | null> {
+  try {
+    return await fs.readFile(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+// Check the base and publish under one per-file lock. A closing tab may
+// send the very same edit twice, which is safe even on a stale base.
+function writeOnBase(file: string, text: string, base?: string): Promise<string | null> {
+  return queued(file, async () => {
+    const current = await readDocument(file);
+    if (current === text) return null;
+    const now = current === null ? '' : hash(current);
+    if (base != null && now !== base) return now;
+    await writeAtomic(file, text);
+    return null;
+  });
+}
+
+// Watch edit.json files and ideas.json so changes made by Claude (or anyone) show up live.
+const pending = new Map<string, NodeJS.Timeout>();
+watch(VIDEOS, {recursive: true}, (_ev, filename) => {
+  if (!filename) return;
+  const rel = filename.toString();
+  const isEdit = /^[^/]+\/edit\.json$/.test(rel);
+  if (!isEdit && rel !== 'ideas.json') return;
+  clearTimeout(pending.get(rel));
+  pending.set(rel, setTimeout(async () => {
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(VIDEOS, rel), 'utf8');
+      JSON.parse(text);
+    } catch {
+      return; // gone, half-written or invalid JSON: wait for the next change
+    }
+    // The editors hear first: a snapshot that fails (a full disk) must not hide the change.
+    broadcast({type: 'file', path: rel, hash: hash(text)});
+    if (isEdit) snapshot(rel.split('/')[0], text).catch((e) => console.error(`history snapshot of ${rel} failed: ${e.message}`));
+  }, 150));
+});
+
+const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
+  fn(req, res).catch((e) => res.status(400).json({error: String(e?.message || e)}));
+
+// ---------- projects ----------
+const ls = (abs: string) => fs.readdir(abs).catch(() => [] as string[]);
+const mtime = (abs: string) => fs.stat(abs).then((s) => s.mtimeMs, () => 0);
+
+async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | null> {
+  const dir = path.join(VIDEOS, name);
+  const raw = (await ls(path.join(dir, 'raw'))).filter((f) => VIDEO_EXT.test(f)).length;
+  let edit: EditDoc | null = null;
+  try {
+    edit = normalizeEdit(JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8'))).edit;
+  } catch {}
+  if (!edit && !(await mtime(path.join(dir, 'raw')))) return null; // not a video folder
+  const thumbs = (await ls(path.join(dir, 'thumbs'))).filter((f) => f.endsWith('.jpg')).sort();
+  // (A src that isn't a string, written by hand, gets no cover rather than failing the whole list.)
+  const src: unknown = edit?.clips[0]?.src;
+  const first = typeof src === 'string' ? `${path.basename(src).replace(/\.[^.]+$/, '')}.jpg` : null;
+  const cover = first && thumbs.includes(first) ? first : (thumbs[0] ?? null);
+  const renders = await Promise.all(
+    (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
+  );
+  const render = renders.sort((a, b) => b.at - a.at)[0] ?? null;
+  const idea = ideas.find((i) => i.project?.replace(/\/+$/, '') === `videos/${name}`);
+  const clips = edit?.clips.length ?? 0;
+  return {
+    name,
+    hasEdit: !!edit,
+    title: idea?.title ?? null,
+    status: idea?.status ?? null,
+    style: edit?.style ?? null,
+    // The opening title (not a clip's own one further in), else the first title shown.
+    coverTitle: edit?.texts.find((t) => t.kind === 'title' && !t.hidden && !t.clip) ?? edit?.texts.find((t) => t.kind === 'title' && !t.hidden) ?? null,
+    clips,
+    seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
+    raw,
+    cover: cover ? `thumbs/${cover}` : null,
+    render,
+    updated: Math.max(await mtime(path.join(dir, 'edit.json')), render?.at ?? 0),
+  };
+}
+
+app.get('/api/projects', wrap(async (_req, res) => {
+  const dirs = (await fs.readdir(VIDEOS, {withFileTypes: true})).filter((d) => d.isDirectory() && !d.name.startsWith('.'));
+  let ideas: Idea[] = [];
+  try {
+    ideas = (JSON.parse(await fs.readFile(IDEAS, 'utf8')) as IdeasDoc).ideas ?? [];
+  } catch {}
+  const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas)));
+  res.json(out.filter(Boolean));
+}));
+
+app.post('/api/projects', wrap(async (req, res) => {
+  const name = String(req.body?.name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  const edit = projectPath(name, 'edit.json');
+  await fs.mkdir(projectPath(name, 'raw'), {recursive: true});
+  if (!(await fs.stat(edit).then(() => true, () => false))) {
+    await fs.writeFile(edit, JSON.stringify(orderEdit(emptyEdit()), null, 2) + '\n');
+  }
+  res.json({name});
+}));
+
+app.get('/api/project/:name', wrap(async (req, res) => {
+  const name = String(req.params.name);
+  let text: string;
+  let h = ''; // no edit.json yet: the hash a save must be based on is '' (see the PUT)
+  try {
+    text = await fs.readFile(projectPath(name, 'edit.json'), 'utf8');
+    h = hash(text);
+  } catch {
+    text = JSON.stringify(emptyEdit());
+  }
+  // Any version reads as version 2; warnings say what an old-style field turned into.
+  const {edit, warnings} = normalizeEdit(JSON.parse(text));
+  const unreadable: string[] = [];
+  const media = await listMedia(name, src => unreadable.push(src));
+  res.json({edit, warnings, hash: h, media, unreadable});
+}));
+
+// Only the hash of edit.json as it is on disk ('' when there is none): what the editor checks after a
+// file event, without reading the whole project (and its media) again.
+app.get('/api/project/:name/hash', wrap(async (req, res) => {
+  const text = await fs.readFile(projectPath(String(req.params.name), 'edit.json'), 'utf8').catch(() => null);
+  res.json({hash: text == null ? '' : hash(text)});
+}));
+
+app.put('/api/project/:name/edit', wrap(async (req, res) => {
+  const name = String(req.params.name);
+  validate(req.body);
+  const file = projectPath(name, 'edit.json');
+  // X-Base-Hash: the version the editor started from. If edit.json changed since (Claude wrote it), the
+  // save is refused, so the editor asks instead of overwriting. No header: overwrite ("Keep mine").
+  const base = req.get('X-Base-Hash');
+  const text = JSON.stringify(orderEdit(req.body), null, 2) + '\n';
+  const now = await writeOnBase(file, text, base);
+  if (now != null) return res.status(409).json({error: 'edit.json changed on disk since this edit started', hash: now});
+  res.json({hash: hash(text)});
+}));
+
+app.post('/api/project/:name/import', wrap(async (req, res) => {
+  const project = String(req.params.name);
+  if (!req.is('application/octet-stream')) throw new Error('Upload a video file.');
+  const filename = String(req.query.name ?? '');
+  const src = await queued('import:' + project, () => importMedia(project, filename, req));
+  void makeProxies(project, (msg, done, total) => broadcast({type: 'proxy', project, msg, done, total}), src)
+    .catch(error => broadcast({type: 'proxy', project, msg: 'error: ' + error.message, done: 0, total: 0}));
+  res.json({src});
+}));
+
+app.post('/api/project/:name/proxies', wrap(async (req, res) => {
+  const name = String(req.params.name);
+  makeProxies(name, (msg, done, total) => broadcast({type: 'proxy', project: name, msg, done, total}))
+    .catch((e) => broadcast({type: 'proxy', project: name, msg: `error: ${e.message}`, done: 0, total: 0}));
+  res.json({started: true});
+}));
+
+app.post('/api/project/:name/render', wrap(async (req, res) => {
+  const name = String(req.params.name);
+  renderProject(name, (p, stage) => broadcast({type: 'render', project: name, progress: p, stage}))
+    .then((out) => broadcast({type: 'render', project: name, progress: 1, stage: 'done', out}))
+    .catch((e) => {
+      console.error(`[render ${name}]`, e);
+      broadcast({type: 'render', project: name, progress: 0, stage: 'error', error: String(e.message || e)});
+    });
+  res.json({started: true});
+}));
+
+// ---------- ideas ----------
+app.get('/api/ideas', wrap(async (_req, res) => {
+  const text = await readDocument(IDEAS);
+  res.json(text == null ? {doc: {version: 1, ideas: []}, hash: ''} : {doc: JSON.parse(text), hash: hash(text)});
+}));
+
+app.put('/api/ideas', wrap(async (req, res) => {
+  const doc = req.body as IdeasDoc;
+  if (doc?.version !== 1 || !Array.isArray(doc.ideas)) throw new Error('not an ideas doc');
+  const text = JSON.stringify(doc, null, 2) + '\n';
+  const current = await writeOnBase(IDEAS, text, req.get('X-Base-Hash'));
+  if (current != null) return res.status(409).json({error: 'The Ideas board changed on disk.', hash: current});
+  res.json({hash: hash(text)});
+}));
+
+// ---------- project conversations ----------
+app.post('/api/chat', (req, res) => {
+  const b = req.body ?? {};
+  const project = typeof b.project === 'string' && b.project ? b.project : undefined;
+  const turn = typeof b.turn === 'string' && b.turn ? b.turn : undefined;
+  void runChat({
+    message: String(b.message || ''), context: String(b.context || ''), project, turn, selection: b.selection,
+    base: b.base, frames: b.frames === true, role: b.role, model: b.model, policy: b.policy,
+    history: Array.isArray(b.history) ? b.history.slice(-14) : [],
+  }, res);
+});
+// Whether chat is the test stub (scripts/ui-check.mjs refuses to send a message otherwise).
+app.get('/api/chat/stub', (_req, res) => {
+  res.json({stub: CHAT_STUB});
+});
+// The project as it was just before and just after a chat turn, for "Undo this turn".
+app.get('/api/project/:name/turn/:turn', wrap(async (req, res) => {
+  const name = String(req.params.name);
+  const turn = String(req.params.turn);
+  const read = async (after: boolean) => {
+    try {
+      return normalizeEdit(JSON.parse(await fs.readFile(turnFile(name, turn, after), 'utf8'))).edit;
+    } catch {
+      return null;
+    }
+  };
+  const before = await read(false);
+  if (!before) throw new Error(`no copy of ${name} from before that turn`);
+  res.json({before, after: await read(true)});
+}));
+registerTimelineMedia(app);
+
+// ---------- media (range requests via sendFile) ----------
+app.get('/media/:project/*path', (req, res) => {
+  try {
+    const rel = ([] as string[]).concat(req.params.path as unknown as string[]).join('/');
+    res.sendFile(projectPath(String(req.params.project), rel), {dotfiles: 'deny'}, (err) => {
+      if (err && !res.headersSent) res.status(404).end();
+    });
+  } catch {
+    res.status(400).end();
+  }
+});
+
+// An /api path with no route here is a 404, not Vite's index page: that would be a 200 that the
+// editor reads as an empty answer (a disk check would take it as "edit.json changed").
+app.use('/api', (req, res) => {
+  res.status(404).json({error: `no such route: ${req.method} ${req.originalUrl}`});
+});
+
+// ---------- UI (Vite in middleware mode) ----------
+const vite = await createVite({
+  root: STUDIO,
+  configFile: path.join(STUDIO, 'vite.config.ts'),
+  server: {middlewareMode: true, hmr: {server}},
+  appType: 'spa',
+});
+app.use(vite.middlewares);
+
+server.listen(PORT, HOST, () => {
+  console.log(`Studio running at http://${HOST}:${PORT}`);
+});

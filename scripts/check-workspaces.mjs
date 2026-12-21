@@ -1,0 +1,280 @@
+// End-to-end checks with generated video and the local chat fixture.
+// Run against a sandbox Studio with STUDIO_CHAT_STUB=1 and STUDIO_REPO set.
+// STUDIO_REPO=<sandbox> node scripts/check-workspaces.mjs --port 4318
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {checkStub, VIDEOS} from '../server/paths.ts';
+import {emptyEdit} from '../shared/types.ts';
+import {launch, sleep} from './cdp.mjs';
+
+checkStub();
+const portArg = process.argv.indexOf('--port');
+const port = Number(portArg < 0 ? process.env.STUDIO_PORT ?? 4318 : process.argv[portArg + 1]);
+assert.notEqual(port, 4317, 'Never target the live Studio.');
+const url = 'http://127.0.0.1:' + port;
+const stub = await fetch(url + '/api/chat/stub').then(r => r.json());
+assert.equal(stub.stub, true, 'Refusing to run against a live provider');
+const project = 'zz-workspaces-' + randomUUID().slice(0, 8);
+const output = path.join(VIDEOS, '..', 'checks', project);
+const dir = path.join(VIDEOS, project);
+const file = path.join(dir, 'edit.json');
+const doc = {
+  ...emptyEdit(), notes: project,
+  clips: [
+    {id: 'coffee', src: 'raw/coffee.mp4', in: 0.5, out: 2.5, speed: 1.25},
+    {id: 'rain', src: 'raw/rain.mp4', in: 0, out: 2},
+  ],
+  texts: [{id: 'caption', kind: 'caption', text: 'coffee first', clip: 'coffee'}],
+};
+const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+const copy = shot => fs.readFileSync(path.join(dir, 'raw', shot));
+const report = text => console.log('ok    ' + text);
+fs.mkdirSync(output, {recursive: true});
+fs.mkdirSync(dir);
+const page = await launch();
+const evaluate = page.evaluate;
+const json = JSON.stringify;
+const query = selector => 'document.querySelector(' + json(selector) + ')';
+const wait = (expression, what = expression) => page.waitFor(expression, {what, timeout: 14000});
+const seen = selector => wait(query(selector) + '?.getBoundingClientRect().width > 0', selector + ' visible');
+const shot = async name => fs.writeFileSync(path.join(output, name + '.png'), await page.screenshot());
+const click = async selector => {
+  await seen(selector);
+  const point = await evaluate('(() => {const el=' + query(selector) + '; el.scrollIntoView({block:"nearest",inline:"nearest"});' +
+    'const b=el.getBoundingClientRect(); const x=b.x+b.width/2, y=b.y+b.height/2, hit=document.elementFromPoint(x,y); return {x,y,covered:el.contains(hit)?null:hit?.outerHTML.slice(0,150)}})()');
+  assert.equal(point.covered, null, selector + ' is covered by ' + point.covered);
+  await page.click(point.x, point.y);
+  await sleep(60);
+};
+const select = async (label, value) => {
+  const selector = 'select[aria-label="' + label + '"]';
+  await seen(selector);
+  const changed = await evaluate('(() => {const el=' + query(selector) + ';if(el.disabled)return false;el.value=' + json(value) +
+    ';el.dispatchEvent(new Event("change", {bubbles:true}));return el.value;})()');
+  assert.equal(changed, value);
+  await sleep(20);
+};
+const input = '.chat-input textarea';
+const saved = async () => {
+  await wait('!__studio.dirty && !__studio.saving && !__studio.holding', 'autosave');
+  const current = await evaluate('window.__studio.edit');
+  assert.deepEqual(current, read(), 'The file must match the visible edit');
+  return current;
+};
+const open = async () => {
+  await page.goto(url);
+  await wait('!!window.__studio?.player && !!window.__studio?.edit', 'project and player');
+  await evaluate('document.fonts.ready.then(() => true)');
+  await sleep(250);
+};
+const send = async msg => {
+  await click(input);
+  await page.type(msg);
+  await page.key('Enter');
+  await wait('!!document.querySelector(".agent-working")', 'turn started');
+};
+const finish = () => wait('!document.querySelector(".agent-working")', 'turn ended');
+const focus = async id => {
+  await click('[data-lane-id="' + id + '"]');
+  await wait('__studio.selection?.id===' + json(id));
+};
+const undo = async () => {
+  const depth = await evaluate('__studio.undoDepth');
+  await evaluate('document.activeElement?.blur();true');
+  await page.key('z', 4);
+  await wait('__studio.undoDepth===' + (depth - 1), 'one undo');
+  return await saved();
+};
+const upload = async () => {
+  await seen('.bin');
+  const blob = copy('rain.mp4').toString('base64');
+  await evaluate('(() => {const data = new DataTransfer(); const bytes=Uint8Array.from(atob(' + json(blob) + '),c=>c.charCodeAt(0));' +
+    'data.items.add(new File([bytes],"coffee.MOV",{type:"video/quicktime"}));' +
+    'document.querySelector(".bin").dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:data})); return true;})()');
+};
+const slider = async value => {
+  await evaluate('(() => {const el=document.querySelector(".source-monitor input[type=range]");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,' + value +
+    ');el.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
+  await wait('Math.abs(document.querySelector(".source-monitor video").currentTime-' + value + ')<0.025');
+};
+try {
+  fs.mkdirSync(path.join(dir, 'raw'));
+  for (const name of ['coffee', 'rain']) {
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+      name === 'coffee' ? 'testsrc2=size=270x480:rate=30' : 'color=c=0x446db3:size=270x480:rate=30',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '4', '-preset', 'ultrafast',
+      '-c:v', 'libx264', '-c:a', 'aac', '-movflags', '+faststart', path.join(dir, 'raw', name + '.mp4')]);
+  }
+  fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
+  const got = await fetch(url + '/api/project/' + project).then(r => r.json());
+  assert.equal(got.edit?.notes, project, 'The server and the check must use the same sandbox');
+  await page.goto(url + '/api/projects');
+  await evaluate('localStorage.clear(); localStorage.setItem("studio.tab","edit"); localStorage.setItem("studio.project",' + json(project) + ');true');
+  await open();
+  await seen(input);
+  await shot('01-conversation');
+  await seen('.app.ws-a .ws-switch');
+  await click('.ws-switch button:last-child');
+  await seen('.app.ws-c .tl-scroll');
+  await shot('01-timeline');
+  await select('Model', 'claude-haiku-5-5');
+  await focus('caption');
+  await seen('.chat-target');
+  await send('Make this caption bigger');
+  await finish();
+  await seen('.msg.turn');
+  assert.equal((await saved()).texts[0].scale, 1.25);
+  assert.equal(await evaluate('__studio.undoDepth'), 1);
+  await click('.msg.turn button');
+  await wait('document.querySelector(".msg.turn").textContent.includes("undone")');
+  assert.deepEqual(await saved(), doc);
+  report('Hybrid applies one selected edit, Undo this turn restores the file');
+
+  await select('Model', 'gpt-6-luna');
+  await send('Put rain first');
+  await finish();
+  await seen('[data-proposal]');
+  assert.deepEqual(await saved(), doc);
+  await click('[data-proposal] button:not([aria-label]):not(.primary)');
+  await seen('dialog[open] .review-tabs');
+  await wait('Array.from(document.querySelectorAll("dialog video")).some(v=>v.readyState>=2)', 'proposed video decoded');
+  await wait('document.querySelector(".review-moments button")?.textContent.includes("0.00s")', 'comparison starts at the first change');
+  await wait('Array.from(document.querySelectorAll("dialog video")).some(v=>v.src.includes("rain.mp4")&&v.readyState>=2&&v.currentTime<0.25)', 'rain at the proposed opening');
+  await shot('02-comparison');
+  await click('dialog .review-tabs button:first-child');
+  assert.equal(await evaluate('document.querySelector(".review-tabs button:first-child").ariaPressed'), 'true');
+  await wait('Array.from(document.querySelectorAll("dialog video")).some(v=>v.src.includes("coffee.mp4")&&v.readyState>=2&&v.currentTime<0.8)', 'coffee at the original opening');
+  assert.deepEqual(read(), doc);
+  await click('dialog .review-tabs button:last-child');
+  await click('dialog button.primary');
+  await wait('!document.querySelector("dialog[open]")', 'proposal applied');
+  const reordered = await saved();
+  assert.deepEqual(reordered.clips.map(c => c.id), ['rain', 'coffee']);
+  assert.equal(reordered.texts[0].clip, 'coffee');
+  assert.deepEqual(await undo(), doc);
+  report('Order preview is non-destructive, Apply commits one undoable change');
+
+  await select('Edit approval', 'Review');
+  await focus('caption');
+  await send('Make this caption bigger');
+  await finish();
+  await seen('[data-proposal]');
+  assert.deepEqual(read(), doc);
+  await click('[aria-label="Dismiss suggestion"]');
+  assert.equal(await evaluate('document.querySelectorAll("[data-proposal]").length'), 0);
+  assert.deepEqual(read(), doc);
+  await select('Edit approval', 'Ask');
+  await send('Change my opening');
+  await finish();
+  assert.equal(await evaluate('document.querySelectorAll("[data-proposal]").length'), 0);
+  await select('Agent role', 'Team review');
+  const responses = await evaluate('document.querySelectorAll(".msg.assistant").length');
+  await send('Check the captions and pacing');
+  await finish();
+  assert.equal(await evaluate('document.querySelectorAll(".msg.assistant").length'), responses + 2);
+  assert.equal(await evaluate('document.querySelectorAll(".agent-pointer").length'), 2);
+  await click('.pointer-toggle');
+  assert.equal(await evaluate('document.querySelectorAll(".agent-pointer").length'), 0);
+  await click('.pointer-toggle');
+  await click('.agent-pointer[data-role="Type"]');
+  assert.equal(await evaluate('__studio.selection.id'), 'caption');
+  await shot('03-team');
+  assert.deepEqual(await saved(), doc);
+  report('Review and Ask stay non-destructive, two agent replies produce navigable, hideable pins');
+
+  await select('Agent role', 'Director');
+  await select('Edit approval', 'Hybrid');
+  await send('Stop this request (slow)');
+  await click('.chat-head button:not(.chat-new)');
+  await finish();
+  assert.deepEqual(await saved(), doc);
+  await send('Make this caption bigger');
+  await click('[data-clip-id="rain"]');
+  await finish();
+  await seen('[data-proposal]');
+  assert.deepEqual(await saved(), doc);
+  await click('[aria-label="Dismiss suggestion"]');
+  report('Stop and a selection change both prevent an incoming automatic edit');
+
+  await focus('caption');
+  await send('Make this caption bigger');
+  await evaluate('document.activeElement.blur();true');
+  await page.key('ArrowRight', 1);
+  await finish();
+  await seen('[data-proposal]');
+  const mine = await saved();
+  assert.notDeepEqual(mine, doc);
+  assert.equal(mine.texts[0].scale, undefined);
+  await click('[data-proposal] .primary');
+  await wait('Array.from(document.querySelectorAll(".msg.error")).some(x=>x.textContent.includes("changed"))', 'stale proposal error');
+  assert.deepEqual(await saved(), mine);
+  await click('[aria-label="Dismiss suggestion"]');
+  assert.deepEqual(await undo(), doc);
+  report('A late result cannot overwrite a manual change, even with Apply');
+
+  await click('[data-clip-id="coffee"]');
+  fs.writeFileSync(path.join(dir,'raw','unreadable.mov'), 'invalid');
+  await click('.bin-head button');
+  await wait('document.querySelector(".bin-unreadable")?.textContent.includes("unreadable.mov")');
+  const originalBytes = copy('coffee.mp4');
+  await upload();
+  await wait('document.querySelectorAll(".source-tile").length===3', 'drop finished');
+  assert.deepEqual(copy('coffee.mp4'), originalBytes);
+  assert.deepEqual(copy('coffee-2.MOV'), copy('rain.mp4'));
+  await click('.source-tile .bin-item[title^="raw/rain.mp4"]');
+  await wait('document.querySelector("dialog video")?.readyState>=2', 'source decoded');
+  await slider(0.5);
+  await page.key('i');
+  await slider(2);
+  await page.key('o');
+  await shot('04-source');
+  await click('dialog.source-monitor button.primary');
+  await wait('__studio.edit.clips.length===3');
+  const inserted = (await saved()).clips[1];
+  assert.equal(inserted.src, 'raw/rain.mp4');
+  assert.equal(inserted.in, 0.5);
+  assert.equal(inserted.out, 2);
+  assert.deepEqual(await undo(), doc);
+  await click('[data-clip-id="coffee"]');
+  await click('.source-tile .bin-item[title^="raw/rain.mp4"]');
+  await wait('document.querySelector("dialog video")?.readyState>=2');
+  await slider(0.75);
+  await click('.source-points button:first-child');
+  await click('.source-monitor .primary + button');
+  const replaced = await saved();
+  assert.deepEqual(replaced.clips[0], {...doc.clips[0], src:'raw/rain.mp4', in:0.75, out:2.75});
+  assert.deepEqual(replaced.texts, doc.texts);
+  assert.deepEqual(await undo(), doc);
+  report('Drop import, collision handling, I/O marks, insert, replacement and undo');
+
+  await click(input);
+  await page.type('Remember this draft');
+  const messages = await evaluate('document.querySelectorAll(".msg").length');
+  await open();
+  assert.equal(await evaluate('document.querySelector(".chat-input textarea").value'), 'Remember this draft');
+  assert.equal(await evaluate('document.querySelectorAll(".msg").length'), messages);
+  assert.equal(await evaluate('document.querySelector("[aria-label=Model]").value'), 'gpt-6-luna');
+  assert.deepEqual(await saved(), doc);
+  report('Project draft, chosen model, conversation and cut survive a reload');
+  await click('.chat-new');
+  assert.equal(await evaluate('document.querySelector(".chat-input textarea").value'), '');
+  assert.equal(await evaluate('document.querySelectorAll(".msg").length'), 0);
+  await click('.chat-recent');
+  await click('.chat-history-list button');
+  assert.equal(await evaluate('document.querySelector(".chat-input textarea").value'), 'Remember this draft');
+  assert.equal(await evaluate('document.querySelectorAll(".msg").length'), messages);
+  report('New saves the current conversation, History brings back its messages and draft');
+  assert.deepEqual(page.errors, []);
+  console.log('Workspace checks passed. Screenshots in ' + output);
+} catch (err) {
+  await shot('failed').catch(() => {});
+  console.error('Last messages', await evaluate('Array.from(document.querySelectorAll(".chat-list > *")).slice(-4).map(e=>e.textContent.slice(0,160))').catch(() => []));
+  console.error('Browser errors', page.errors.slice(-3), 'Screenshots in', output);
+  throw err;
+} finally {
+  await page.close();
+  if (!process.argv.includes('--keep')) fs.rmSync(dir, {recursive: true, force: true});
+}

@@ -1,0 +1,94 @@
+// Pieces of the properties panel: sections that fold (each remembered per browser, per panel) and the
+// "Add text" menu.
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import type {TextKind} from '../../shared/types.ts';
+import {IconChevron, IconPlus} from './icons.tsx';
+
+export const Section: React.FC<{panel: string; title: string; children: React.ReactNode}> = ({panel, title, children}) => {
+  const key = `studio.section.${panel}.${title}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(key) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(key, open ? '0' : '1');
+    } catch {}
+  };
+  return (
+    <section className={`insp-sec ${open ? 'open' : ''}`}>
+      <button type="button" className="insp-sec-head" aria-expanded={open} onClick={toggle}>
+        <IconChevron size={12} />
+        {title}
+      </button>
+      {open ? <div className="insp-sec-body">{children}</div> : null}
+    </section>
+  );
+};
+
+export type AddItem = {kind: TextKind; label: string; title?: string; add: () => void};
+
+// One button that opens the list of text kinds. The items stay in the page while it's closed (hidden). The
+// list opens downward, or upward when the panel has no room for it below.
+export const AddTextMenu: React.FC<{items: AddItem[]}> = ({items}) => {
+  const [open, setOpen] = useState(false);
+  const [up, setUp] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return setUp(false);
+    const panel = box.current?.closest('.inspector');
+    if (!panel || !list.current || !box.current) return;
+    const p = panel.getBoundingClientRect();
+    const b = box.current.getBoundingClientRect();
+    if (list.current.getBoundingClientRect().bottom > p.bottom && b.top - p.top > p.bottom - b.bottom) setUp(true);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    // Escape closes the menu only: caught before the editor's own Escape (which drops the selection).
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setOpen(false);
+    };
+    window.addEventListener('pointerdown', away);
+    window.addEventListener('keydown', esc, true);
+    return () => {
+      window.removeEventListener('pointerdown', away);
+      window.removeEventListener('keydown', esc, true);
+    };
+  }, [open]);
+  return (
+    <div className="add-menu" ref={box}>
+      <button type="button" className="add-menu-btn" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen(!open)}>
+        <IconPlus size={13} />
+        Add text
+        <IconChevron size={12} />
+      </button>
+      <div ref={list} className={`add-menu-list ${open ? 'open' : ''} ${up ? 'up' : ''}`} role="menu">
+        {items.map((x) => (
+          <button
+            key={x.label}
+            type="button"
+            role="menuitem"
+            className={`add-chip k-${x.kind}`}
+            title={x.title}
+            onClick={() => {
+              setOpen(false);
+              x.add();
+            }}
+          >
+            {x.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};

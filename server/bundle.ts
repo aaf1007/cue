@@ -1,0 +1,88 @@
+// The Remotion bundle of a Studio folder's composition, kept in the temp folder and reused while the
+// code it's built from (the top level of remotion/ and shared/, and the installed Remotion and React)
+// is unchanged. Remotion's bundle() otherwise makes a new ~45 MB folder on every call and never
+// removes it. Used by renders, still.ts and the check scripts.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {bundle} from '@remotion/bundler';
+
+const sha1 = (s: string) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
+const IDLE = 60 * 60 * 1000; // an older bundle not used for this long is removed
+
+// What the bundle is built from: each file's name and change time, and the version of each package
+// that draws the frames. After an npm update of Remotion or React the bundle is built again; otherwise
+// renders would keep the old code while the editor's Player (through Vite) runs the new.
+function codeKey(studioDir: string): string {
+  const parts: string[] = [];
+  for (const dir of ['remotion', 'shared']) {
+    for (const f of fs.readdirSync(path.join(studioDir, dir)).sort()) {
+      parts.push(`${dir}/${f}:${fs.statSync(path.join(studioDir, dir, f)).mtimeMs}`);
+    }
+  }
+  const modules = path.join(studioDir, 'node_modules');
+  let scoped: string[] = [];
+  try {
+    scoped = fs.readdirSync(path.join(modules, '@remotion')).sort().map((n) => `@remotion/${n}`);
+  } catch {}
+  for (const name of ['remotion', 'react', 'react-dom', ...scoped]) {
+    let version = '-';
+    try {
+      version = JSON.parse(fs.readFileSync(path.join(modules, name, 'package.json'), 'utf8')).version;
+    } catch {}
+    parts.push(`${name}@${version}`);
+  }
+  return parts.join('|');
+}
+
+// The folder of the bundle of a Studio folder's code as it is now.
+export function bundleDir(studioDir: string): string {
+  const real = fs.realpathSync(studioDir);
+  return path.join(os.tmpdir(), `studio-bundle-${sha1(real)}-${sha1(codeKey(real))}`);
+}
+
+const building = new Map<string, Promise<string>>();
+
+export function cachedBundle(studioDir: string): Promise<string> {
+  const real = fs.realpathSync(studioDir);
+  const tmpdir = os.tmpdir();
+  const tag = `studio-bundle-${sha1(real)}-`;
+  const dir = bundleDir(real);
+  if (fs.existsSync(path.join(dir, 'index.html'))) {
+    const now = new Date();
+    fs.utimesSync(dir, now, now); // in use: kept by the clean-up below for another hour
+    return Promise.resolve(dir);
+  }
+  let p = building.get(dir);
+  if (p) return p;
+  p = (async () => {
+    // Built beside it and moved in when done, so no one reads a half-built bundle.
+    const tmp = `${dir}.tmp-${process.pid}`;
+    fs.rmSync(tmp, {recursive: true, force: true});
+    try {
+      // We reuse the finished bundle. A second webpack cache costs hundreds
+      // of MB even when the user renders only one short video.
+      await bundle({entryPoint: path.join(real, 'remotion/index.ts'), outDir: tmp, enableCaching: false});
+      try {
+        fs.renameSync(tmp, dir);
+      } catch (e) {
+        if (!fs.existsSync(path.join(dir, 'index.html'))) throw e; // else another process moved its own in first
+      }
+    } finally {
+      fs.rmSync(tmp, {recursive: true, force: true});
+    }
+    // This folder's older bundles (and leftovers of a build that died), once unused for an hour: a
+    // render still reading one started less than an hour ago.
+    for (const f of fs.readdirSync(tmpdir)) {
+      const old = path.join(tmpdir, f);
+      if (!f.startsWith(tag) || old === dir) continue;
+      try {
+        if (Date.now() - fs.statSync(old).mtimeMs > IDLE) fs.rmSync(old, {recursive: true, force: true});
+      } catch {}
+    }
+    return dir;
+  })().finally(() => building.delete(dir));
+  building.set(dir, p);
+  return p;
+}

@@ -1,0 +1,63 @@
+import type {EditDoc, Idea} from './types.ts';
+import {clipSpans, textSpan} from './texts.ts';
+
+export const MODELS = [
+  {id: 'claude-opus-5-5', label: 'Opus 5.5', provider: 'Claude'},
+  {id: 'claude-haiku-5-5', label: 'Haiku 5.5', provider: 'Claude'},
+  {id: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'Codex'},
+  {id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', provider: 'Codex'},
+] as const;
+export type StudioModel = (typeof MODELS)[number];
+export type ModelId = StudioModel['id'];
+
+export const ROLES = ['Director', 'Pacing', 'Type', 'Sound', 'Team review'] as const;
+export type AgentRole = (typeof ROLES)[number];
+export type AgentTarget = {kind: 'clip' | 'text'; id: string};
+export type EditPolicy = 'Hybrid' | 'Review' | 'Ask';
+export type ChatOptions = {
+  model: ModelId;
+  role: AgentRole;
+  policy: EditPolicy;
+  selection: AgentTarget | null;
+  base?: string;
+  frames?: boolean;
+  history: {role: 'user' | 'assistant'; text: string}[];
+};
+export type Suggestion = {
+  turn: string;
+  project: string;
+  title: string;
+  changes: string[];
+  automatic: boolean;
+  target?: AgentTarget;
+  summary?: string;
+  posters?: {src: string; at: number}[];
+};
+export type IdeaSuggestion = Pick<Idea, 'title' | 'hook' | 'script' | 'pillar' | 'shots'> & {
+  id?: string;
+  original?: Pick<Idea, 'title' | 'hook' | 'pillar' | 'script'>;
+};
+export type AgentReply = {
+  type: 'studio_reply';
+  role: AgentRole;
+  text: string;
+  target?: AgentTarget;
+  suggestion?: Suggestion;
+  ideas?: IdeaSuggestion[];
+};
+
+export function targetFrame(edit: EditDoc, target: AgentTarget): number | undefined {
+  if (target.kind === 'clip') return clipSpans(edit).find(({clip}) => clip.id === target.id)?.from;
+  const text = edit.texts.find(t => t.id === target.id);
+  return text ? textSpan(edit, text)?.from : undefined;
+}
+
+// Keep markers at the in point, but jump past the first transparent frames of
+// an animated caption when a person follows one.
+export function focusFrame(edit: EditDoc, target: AgentTarget): number | undefined {
+  if (target.kind === 'clip') return targetFrame(edit, target);
+  const text = edit.texts.find(t => t.id === target.id);
+  const span = text && textSpan(edit, text);
+  if (!span) return undefined;
+  return span.from + Math.max(0, Math.min(8, span.len - 1));
+}

@@ -1,0 +1,1168 @@
+import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Player, type PlayerRef} from '@remotion/player';
+import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {addText, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
+import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
+import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
+import {contextLine} from '../context.ts';
+import {EditorCanvas} from './EditorCanvas.tsx';
+import {AssetPanel} from './AssetPanel.tsx';
+import {IconExport, IconSparkle} from './icons.tsx';
+import {NoticeSlot, TopbarSlot} from './slots.ts';
+import {Inspector} from './Inspector.tsx';
+import {copyMuted, forgetChangedMutes, forgetUnseen, noteVersion} from './muteMemory.ts';
+import {mousePicker} from '../focusRelease.ts';
+import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
+import {Timeline} from './Timeline.tsx';
+import {refreshTimelineMedia} from './TimelineMedia.tsx';
+import {Transport} from './Transport.tsx';
+import {canon, editChanges, newId} from '../util.ts';
+import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
+import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
+import {useAssistantSelection} from './AgentActivity.tsx';
+import type {AssistantEditor} from './ChatPanel.tsx';
+import {useWorkspace} from '../workspace.ts';
+import {DockBar, FrameLayer, IconPanelLeft, IconSafe, SafeGuides, SideTabs, StageInfo} from './WorkspaceChrome.tsx';
+
+// The safe-area guides over the player, on or off per browser.
+const loadGuides = () => {
+  try {
+    return localStorage.getItem('studio.guides') === '1';
+  } catch {
+    return false;
+  }
+};
+
+// What the Inspector, the lane and the canvas act on.
+export type Sel = {kind: 'clip' | 'text'; id: string} | null;
+// Every change goes through update(). Consecutive updates with the same group are one undo step
+// (one drag, one typing session, one focused field); endGroup() closes the group.
+export type Update = (fn: (e: EditDoc) => EditDoc, opts?: {group?: string}) => void;
+
+export const clipStart = (edit: EditDoc, id: string) => clipSpans(edit).find((s) => s.clip.id === id)?.from ?? 0;
+const exists = (e: EditDoc, s: Sel) => !!s && (s.kind === 'clip' ? e.clips.some((c) => c.id === s.id) : e.texts.some((t) => t.id === s.id));
+
+// What a failed preview shows. It reports the failure from its own first commit, the one in which the
+// Player caught it: a Player that fails on its first draw does so before its ref (and so any listener)
+// exists. Defined here, not inside EditView, so it mounts once per failure, not on every render.
+const PlayerFailed: React.FC<{message: string; onShow: () => void}> = ({message, onShow}) => {
+  useLayoutEffect(() => onShow(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="player-failed" data-player-failed>
+      The preview stopped: {message}. It comes back with the next change to the edit (fix edit.json, ask the assistant, or undo).
+    </div>
+  );
+};
+
+// What the chat panel needs from the open editor: save now before a message goes out, and put a
+// chat turn's "before" copy back as one undoable step.
+export type EditorHandle = {
+  assistant?: AssistantEditor;
+  project: string;
+  flush: () => Promise<void>;
+  // The doc on screen and the hash of the edit.json it was loaded or last saved as ('' when the project
+  // has none); null while the editor can't show the project or is still loading it.
+  current: () => {edit: EditDoc; base: string} | null;
+  // Resolves once the copy is saved (or held by a drag or typing); throws, saying why, when it isn't.
+  // base: the hash of the edit.json the undo was decided on. The stand-in writes over no other; the
+  // live editor saves on its own hash, as always.
+  restore: (doc: EditDoc, base: string) => Promise<void>;
+  canLeave: () => boolean; // false (with a notice) while the "changed on disk" banner waits for an answer
+  catchUp: () => Promise<void>; // apply a write to edit.json whose file event hasn't arrived (yet)
+};
+
+type Props = {
+  project: string;
+  setContext: (c: string) => void;
+  ask: (m: string) => void;
+  assistantBusy?: boolean;
+  register?: (h: EditorHandle | null) => void;
+  onUnsaved?: (project: string) => void; // changes couldn't be saved as the editor closed (kept in `leftover`)
+  onRestored?: (project: string) => void; // those changes are back on screen
+};
+
+// Changes that couldn't be saved as their editor closed (edit.json changed on disk just then, or the
+// server didn't answer), by project, with the hash they were based on. They come back on screen when
+// the project next opens: saved as usual if the file hasn't changed since, otherwise with the banner.
+const leftover = new Map<string, {edit: EditDoc; base: string}>();
+// They live only in this page: reloading or closing it while one waits, the browser asks first.
+window.addEventListener('beforeunload', (ev) => {
+  if (leftover.size) ev.preventDefault();
+});
+
+// Projects whose editor threw (EditorBoundary adds one as it catches the throw, before the editor's
+// cleanup runs): that editor's doc is neither saved nor kept as it closes, since it would only throw
+// again each time the project opened.
+export const editorFailed = new Set<string>();
+
+// The editor's own successful saves, by project, across editors: the chat compares the count from
+// before and after a turn to know whether the creator saved changes while Chat worked.
+const saves = new Map<string, number>();
+export const savesOf = (project: string) => saves.get(project) ?? 0;
+
+// The line to type into: the one asked for if the text shows it, else the text's first line.
+function linePart(t: TextItem, want: TextPart = 'text'): TextPart {
+  // A popup always shows its title bar, message box and button (the bar and button have default
+  // words; the message box shows even when empty).
+  const has = (p: TextPart) => (p === 'time' ? t.kind === 'label' && !!t.time : p === 'sub' ? t.kind === 'title' && !!t.sub : p === 'bar' || p === 'button' ? t.kind === 'popup' : t.kind === 'popup' || !!t.text);
+  if (has(want)) return want;
+  return (['time', 'text', 'sub', 'bar', 'button'] as const).find(has) ?? 'text';
+}
+
+export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBusy, register, onUnsaved, onRestored}) => {
+  const exportSlot = useContext(TopbarSlot); // the Export button goes in the top bar
+  const noticeSlot = useContext(NoticeSlot); // the app's notice heads the column of notices
+  // The layout and its side panels (workspace.ts): the panels below are always all here, in the same order;
+  // the layout only moves them (styles.css), so switching never remounts one.
+  const ws = useWorkspace();
+  const [guides, setGuides] = useState(loadGuides);
+  const onRestoredRef = useRef(onRestored);
+  onRestoredRef.current = onRestored;
+  const [edit, setEdit] = useState<EditDoc | null>(null);
+  const [media, setMedia] = useState<MediaInfo[]>([]);
+  const [unreadable, setUnreadable] = useState<string[]>([]);
+  const showMedia = useCallback((response: {media: MediaInfo[]; unreadable?: string[]}) => {
+    setMedia(response.media);
+    setUnreadable(response.unreadable ?? []);
+  }, []);
+  const [selection, setSelection] = useState<Sel>(null);
+  useAssistantSelection(project, edit, selection);
+  const [frame, setFrame] = useState(0);
+  const [banner, setBanner] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [toastWarn, setToastWarn] = useState(false); // a refusal or a heads-up: amber, not the green of "done"
+  const [proxyMsg, setProxyMsg] = useState<string | null>(null);
+  const [render, setRender] = useState<{progress: number; stage: string; out?: string; error?: string} | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const player = useRef<PlayerRef | null>(null);
+  const audioCtx = useRef<AudioContext | null>(null); // the Player's (EditorCanvas hands it over)
+  const onAudioContext = useCallback((ac: AudioContext | null) => {
+    audioCtx.current = ac;
+  }, []);
+  // A play waiting for the audio output to wake (togglePlay): its timer, which also tells this wait from a later
+  // one. While it waits, the editor shows it as playing (the button reads Pause), so the press is answered at once.
+  const playWait = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const stopWaiting = useCallback(() => {
+    if (playWait.current !== null) clearTimeout(playWait.current);
+    playWait.current = null;
+    setWaiting(false);
+  }, []);
+  useEffect(() => () => {
+    if (playWait.current !== null) clearTimeout(playWait.current);
+  }, []);
+  // Pause, or call off a play still waiting (Space or the button again, typing, a click on the video).
+  const pausePlayback = useCallback(() => {
+    stopWaiting();
+    player.current?.pause();
+  }, [stopWaiting]);
+  // Play once the Player's audio output runs. The Player holds its playhead until then, but the clip's video
+  // starts at once, so a play that has to wake the output (the page's first click or key; about 0.45 s with
+  // Bluetooth headphones) ran the video ahead of the playhead, past its out point. It never waits more than 2 s
+  // (the button already reads Pause meanwhile).
+  const togglePlay = useCallback(() => {
+    const p = player.current;
+    if (!p) return;
+    if (p.isPlaying() || playWait.current !== null) return pausePlayback();
+    const ac = audioCtx.current;
+    if (!ac || ac.state === 'running' || p.isMuted()) return p.play();
+    const go = () => {
+      if (playWait.current !== timer) return; // called off, or this is an older wait's
+      player.current?.play();
+      stopWaiting();
+    };
+    const timer = setTimeout(go, 2000);
+    playWait.current = timer;
+    setWaiting(true);
+    ac.resume().then(go, go);
+  }, [pausePlayback, stopWaiting]);
+  const [playerObj, setPlayerObj] = useState<PlayerRef | null>(null); // for effects that need the mounted Player
+  // The preview failed (the Player caught a throw while drawing the composition, such as a blur box that
+  // isn't a box; a clip whose file won't load is not one). The Player says what failed until it is
+  // mounted afresh, which happens with the next change to the doc (the file fixed by hand or by Chat,
+  // a clip deleted, an undo). Its overlay is gone meanwhile, so typing on the video is off.
+  // playerFailedOn: the doc it failed on.
+  const [playerKey, setPlayerKey] = useState(0);
+  const playerFailedOn = useRef<EditDoc | null | undefined>(undefined);
+  const onPlayerError = useRef<() => void>(() => {});
+  const [playing, setPlaying] = useState(false);
+  const [typing, setTypingState] = useState<Typing | null>(null);
+  const [flashIds, setFlashIds] = useState<ReadonlySet<string>>(() => new Set());
+  // A stable callback ref: a new function each render would detach and reattach the Player every time.
+  const playerRef = useCallback((r: PlayerRef | null) => {
+    player.current = r;
+    setPlayerObj(r);
+  }, []);
+  const savedHash = useRef('');
+  const dirty = useRef(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const past = useRef<EditDoc[]>([]);
+  const future = useRef<EditDoc[]>([]);
+  const lastGroup = useRef<string | null>(null);
+  const saving = useRef(false);
+  const editRef = useRef<EditDoc | null>(null);
+  editRef.current = edit;
+  const selRef = useRef<Sel>(null);
+  selRef.current = selection;
+  const frameRef = useRef(0);
+  frameRef.current = frame;
+  const contextRef = useRef(''); // the [studio] line last sent to the chat
+  // The save hold: during a drag (canvas, lane, trim) or typing, changes are kept in memory and saved
+  // once when it ends, so one gesture is one history snapshot. A change on disk meanwhile waits too.
+  const gesture = useRef(false);
+  const typingRef = useRef<Typing | null>(null);
+  const conflict = useRef(false); // the "changed on disk" banner is up: nothing saves until it's answered
+  const pendingDisk = useRef(false); // edit.json changed on disk during a gesture
+  const overlayBroken = useRef(false); // the canvas overlay threw: no typing box, so no typing
+  // False once this editor has closed: a load or a disk check still on its way then changes nothing
+  // (a kept change in `leftover` stays for the next open).
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const setTyping = useCallback((t: Typing | null) => {
+    typingRef.current = t;
+    setTypingState(t);
+  }, []);
+
+  // Each toast stays its full time: a timer clears only its own toast, not a later one (even with the same words).
+  const toastSeq = useRef(0);
+  const flash = useCallback((msg: string, ms = 2500, warn = false) => {
+    const seq = ++toastSeq.current;
+    setToast(msg);
+    setToastWarn(warn);
+    setTimeout(() => {
+      if (toastSeq.current === seq) setToast(null);
+    }, ms);
+  }, []);
+
+  // The texts and clips that differ between two versions flash on the canvas and the timeline for 2 s.
+  const flashChanges = useCallback((a: EditDoc, b: EditDoc) => {
+    const changed: ReadonlySet<string> = new Set(editChanges(a, b));
+    setFlashIds(changed);
+    setTimeout(() => setFlashIds((cur) => (cur === changed ? new Set() : cur)), 2000);
+  }, []);
+
+  const holding = () => gesture.current || !!typingRef.current || conflict.current;
+
+  // Saves. One at a time: a save asked for while one is out waits for it, then goes out on the hash
+  // it returned, so the editor's own saves never conflict with each other. Each is based on the
+  // version last loaded or saved: if edit.json changed on disk since (Chat wrote it just now, before
+  // the watcher said so), the server refuses, the banner asks, and nothing more is saved until it's
+  // answered. "Keep mine" saves with force. Resolves true when the disk has what was on screen as the
+  // save went out (or nothing needed saving).
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const inflight = useRef<EditDoc | null>(null); // the doc of the save that's out
+  const saveCount = useRef(0); // saves sent, for catchUp
+  const saveFailed = useRef(false); // the last save failed, other than by a conflict
+  const missedHash = useRef<string | null>(null); // a file event that came while a save was out
+  const conflictRef = useRef<() => void>(() => {});
+  const onDiskRef = useRef<(hash: string) => unknown>(() => {});
+  const save = useCallback((force = false): Promise<boolean> => {
+    clearTimeout(saveTimer.current);
+    const run = async () => {
+      const e = editRef.current;
+      if (!e || (!force && holding())) return false; // held: saved when the gesture ends or the banner is answered
+      if (!force && !dirty.current) return true;
+      saving.current = true;
+      inflight.current = e;
+      saveCount.current++;
+      try {
+        const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
+        savedHash.current = r.hash;
+        saves.set(project, savesOf(project) + 1);
+        if (editRef.current === e) dirty.current = false;
+        saveFailed.current = false;
+        setError(null);
+        return true;
+      } catch (err: any) {
+        if (err instanceof HttpError && err.status === 409) conflictRef.current();
+        else {
+          saveFailed.current = true;
+          setError(`Not saved: ${err.message}`);
+        }
+        return false;
+      } finally {
+        saving.current = false;
+        inflight.current = null;
+        const h = missedHash.current;
+        missedHash.current = null;
+        if (h) onDiskRef.current(h);
+      }
+    };
+    const p = chain.current.then(run, run);
+    chain.current = p.catch(() => {});
+    return p;
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const scheduleSave = useCallback((ms = 500) => {
+    dirty.current = true;
+    clearTimeout(saveTimer.current);
+    if (holding()) return; // saved when the gesture ends (or the banner is answered)
+    saveTimer.current = setTimeout(() => void save(), ms);
+  }, [save]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // edit.json changed on disk while there were unsaved changes: stop saving and ask.
+  const raiseConflict = useCallback(() => {
+    conflict.current = true;
+    clearTimeout(saveTimer.current);
+    setBanner('edit.json changed on disk while you had unsaved changes.');
+  }, []);
+  conflictRef.current = raiseConflict;
+
+  // Load edit.json. quiet: a reload from disk (Chat's write, "Load disk version"), which is one
+  // undoable step and flashes what changed. If a drag or typing began while the request was out, the
+  // disk version waits until it ends, as a file event would. If the doc changed meanwhile (a nudge, a
+  // keystroke), it isn't replaced: the banner asks. Of overlapping loads, only the latest applies, and
+  // "Keep mine" drops one still on its way (its answer would put the disk version on screen over yours).
+  // Resolves true when it put the file on screen.
+  const loadSeq = useRef(0);
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    const seq = ++loadSeq.current;
+    const before = editRef.current;
+    const d = await api.project(project);
+    if (!alive.current || seq !== loadSeq.current) return false;
+    if (quiet && before && (gesture.current || typingRef.current)) {
+      pendingDisk.current = true;
+      return false;
+    }
+    if (editRef.current !== before) {
+      raiseConflict();
+      return false;
+    }
+    // Changes kept from leaving come back with the project's first load (one kept while it was already
+    // open again waits for the next time it opens, as the notice says).
+    const left = before ? undefined : leftover.get(project);
+    if (left) leftover.delete(project);
+    const doc = left?.edit ?? d.edit;
+    if (quiet && before) {
+      past.current.push(before);
+      if (past.current.length > 200) past.current.shift();
+      future.current = [];
+    }
+    savedHash.current = d.hash;
+    dirty.current = false;
+    conflict.current = false;
+    lastGroup.current = null;
+    clearTimeout(saveTimer.current);
+    editRef.current = doc;
+    setEdit(doc);
+    showMedia(d);
+    setBanner(null);
+    setError(null);
+    setSelection((s) => (exists(doc, s) ? s : null));
+    if (quiet && before) flashChanges(before, doc);
+    if (quiet && before) forgetChangedMutes(project, before, doc); // Chat's mutes aren't the track speaker's to undo
+    if (!quiet) forgetUnseen(project, doc); // nor are ones made while the editor was closed
+    if (left) {
+      flash('Your changes from when you last left this project were not saved then: they are back on screen.', 6000);
+      onRestoredRef.current?.(project);
+      if (d.hash === left.base) scheduleSave();
+      else {
+        dirty.current = true;
+        raiseConflict();
+      }
+    } else if (d.warnings?.length) flash(`Studio fixed edit.json as it read it (saved with your next change): ${d.warnings.join('; ')}`, 6000, true);
+    else if (quiet) flash('Cut updated on disk');
+    return true;
+  }, [project, flash, flashChanges, scheduleSave, raiseConflict]);
+
+  useEffect(() => {
+    load().catch((e) => setError(String(e.message || e)));
+  }, [load]);
+
+  // Chat's write (or any outside change) loads as one undoable step. Once it has, the disk is asked
+  // again: the server read the file before it answered, and a later write whose file event came while
+  // the banner asked (or a drag or typing held it) was only noted then. Unasked, it would never load: the
+  // older version would stay on screen over it, with no banner. `loading`: the latest reload, its
+  // check included, for catchUp.
+  const checkDiskRef = useRef<() => Promise<void>>(async () => {});
+  const loading = useRef<Promise<unknown>>(Promise.resolve());
+  const reloadFromDisk = useCallback(() => {
+    const p = load(true)
+      .then((applied) => (applied ? checkDiskRef.current() : undefined))
+      .catch((e) => setError(`Could not load the disk version: ${e.message || e}`));
+    loading.current = p;
+    return p;
+  }, [load]);
+
+  // Is edit.json on disk still the version last loaded or saved? If not, it's an outside write: during
+  // a gesture it waits; with unsaved changes the banner asks; otherwise it loads. A save that goes out
+  // while this asks is checked by the server instead (an outside write before it gets a 409). Only the
+  // hash is asked for; a file the server can't read shows its error when the reload asks for the doc.
+  const checkDisk = useCallback(async () => {
+    const sent = saveCount.current;
+    const d = await api.projectHash(project).catch(() => null);
+    if (!alive.current || !d || d.hash === savedHash.current || saving.current || sent !== saveCount.current) return;
+    if (gesture.current || typingRef.current) pendingDisk.current = true; // after the gesture
+    else if (dirty.current) raiseConflict();
+    else await reloadFromDisk();
+  }, [project, raiseConflict, reloadFromDisk]);
+  checkDiskRef.current = checkDisk;
+
+  // A file event: edit.json is now at `hash`. The editor's own save has the hash it returned. Any other
+  // hash is checked against the disk, not taken as an outside write: the watcher reads the file 150 ms
+  // after it changes, so one save's event can arrive after the next save, with the older hash. While a
+  // save is out, its answer decides first and the event is checked after it.
+  const onDisk = useCallback((hash: string): Promise<unknown> | void => {
+    if (hash === savedHash.current) return;
+    if (saving.current) {
+      missedHash.current = hash;
+      return;
+    }
+    return checkDisk();
+  }, [checkDisk]);
+  onDiskRef.current = onDisk;
+
+  // Catch up with edit.json on disk when its file event may be missed or still on its way: at the end
+  // of a chat turn (before its "Undo this turn" row shows), and when the event stream reconnects. A
+  // reload still on its way ("Load disk version" too) is waited for first: the latest one, with the
+  // check after it.
+  const catchUp = useCallback(async () => {
+    await chain.current;
+    for (let l = loading.current; ; l = loading.current) {
+      await l;
+      if (l === loading.current) break;
+    }
+    await checkDisk();
+  }, [checkDisk]);
+
+  // A drag or a typing session ended: save it now, unless the file changed on disk meanwhile.
+  const endGesture = useCallback(() => {
+    if (gesture.current || typingRef.current) return;
+    if (pendingDisk.current) {
+      pendingDisk.current = false;
+      if (dirty.current) raiseConflict();
+      else void reloadFromDisk();
+      return;
+    }
+    if (dirty.current && !conflict.current) void save();
+  }, [save, raiseConflict, reloadFromDisk]);
+
+  const onGesture = useCallback((on: boolean) => {
+    gesture.current = on;
+    if (!on) endGesture();
+  }, [endGesture]);
+
+  // All edits go through here: history (grouped), then autosave.
+  const update: Update = useCallback((fn, opts = {}) => {
+    const cur = editRef.current;
+    if (!cur) return;
+    const next = fn(cur);
+    if (next === cur) return;
+    const group = opts.group ?? null;
+    if (!group || group !== lastGroup.current) {
+      past.current.push(cur);
+      if (past.current.length > 200) past.current.shift();
+      future.current = [];
+    }
+    lastGroup.current = group;
+    editRef.current = next;
+    setEdit(next);
+    scheduleSave();
+  }, [scheduleSave]);
+
+  const endGroup = useCallback(() => {
+    lastGroup.current = null;
+  }, []);
+
+  const step = useCallback((from: React.RefObject<EditDoc[]>, to: React.RefObject<EditDoc[]>) => {
+    const doc = from.current.pop();
+    if (!doc || !editRef.current) return;
+    to.current.push(editRef.current);
+    lastGroup.current = null;
+    editRef.current = doc;
+    setEdit(doc);
+    setSelection((s) => (exists(doc, s) ? s : null));
+    scheduleSave(300);
+  }, [scheduleSave]);
+  const undo = useCallback(() => step(past, future), [step]);
+  const redo = useCallback(() => step(future, past), [step]);
+
+  // Live updates from disk (Chat editing edit.json), proxies, renders.
+  useEffect(() => onEvent((ev) => {
+    if (ev.type === 'file' && ev.path === `${project}/edit.json`) void onDisk(ev.hash);
+    if (ev.type === 'resync') void catchUp();
+    if (ev.type === 'proxy' && ev.project === project) {
+      const failed = ev.msg.startsWith('error:');
+      if (failed) flash('Preview preparation failed. ' + ev.msg.slice(6).trim(), 6000, true);
+      setProxyMsg(failed || ev.msg === 'proxies ready' ? null : ev.msg + ' (' + ev.done + '/' + ev.total + ')');
+      if (ev.msg === 'proxies ready' || ev.msg.startsWith('proxy')) {
+        refreshTimelineMedia(project);
+        api.project(project).then(showMedia).catch(() => {});
+      }
+    }
+    if (ev.type === 'render' && ev.project === project) setRender(ev);
+  }), [project, onDisk, catchUp, flash]);
+
+  // Track the playhead and whether it plays.
+  useEffect(() => {
+    const p = playerObj;
+    if (!p) return;
+    const fn = (e: {detail: {frame: number}}) => setFrame(e.detail.frame);
+    const on = () => setPlaying(true);
+    const off = () => setPlaying(false);
+    p.addEventListener('frameupdate', fn);
+    p.addEventListener('seeked', fn);
+    p.addEventListener('play', on);
+    p.addEventListener('pause', off);
+    p.addEventListener('ended', off);
+    setPlaying(p.isPlaying());
+    // A Player mounted afresh (the preview came back after failing) starts at 0: put it where you were.
+    const e = editRef.current;
+    const at = e ? Math.max(0, Math.min(totalFrames(e) - 1, frameRef.current)) : 0;
+    if (p.getCurrentFrame() !== at) p.seekTo(at);
+    return () => {
+      p.removeEventListener('frameupdate', fn);
+      p.removeEventListener('seeked', fn);
+      p.removeEventListener('play', on);
+      p.removeEventListener('pause', off);
+      p.removeEventListener('ended', off);
+    };
+  }, [playerObj]);
+
+  // A failed Player comes back, mounted afresh, with the next change to the doc.
+  useEffect(() => {
+    if (playerFailedOn.current === undefined || edit === playerFailedOn.current) return;
+    playerFailedOn.current = undefined;
+    overlayBroken.current = false;
+    setPlayerKey((k) => k + 1);
+  }, [edit]);
+
+  const mediaBySrc = useMemo(() => Object.fromEntries(media.map((m) => [m.src, m])), [media]);
+  const urls = useMemo(() => {
+    const u: Record<string, string> = {};
+    for (const c of edit?.clips || []) {
+      const m = mediaBySrc[c.src];
+      u[c.src] = mediaUrl(project, m?.proxy || c.src);
+    }
+    return u;
+  }, [edit?.clips, mediaBySrc, project]);
+  // Same object until the edit, the media or the typed-into line changes: a new selection or a new
+  // playhead position re-renders the editor, not the video.
+  const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
+  const inputProps = useMemo(() => (edit ? {edit, urls, hideText} : null), [edit, urls, hideText]);
+
+  const seekTo = useCallback((f: number) => {
+    const e = editRef.current;
+    if (!e) return;
+    player.current?.seekTo(Math.max(0, Math.min(totalFrames(e) - 1, f)));
+  }, []);
+
+  // Typing on the canvas: the text must be on screen, settled (past its pop), with the video paused.
+  const startTyping = useCallback((id: string, part?: TextPart, selectAll = false) => {
+    const e = editRef.current;
+    const t = e?.texts.find((x) => x.id === id);
+    if (!e || !t) return;
+    setSelection({kind: 'text', id});
+    if (!player.current) return flash('Add a clip first: typing happens on the video.', 2500, true);
+    if (overlayBroken.current) return flash(playerFailedOn.current !== undefined ? 'Typing on the video is off while the preview is stopped: edit this text in the panel.' : 'Typing on the video is off (the overlay failed): edit this text in the panel, or reload the page.', 4000, true);
+    pausePlayback();
+    const w = textWindow(e, t);
+    if (!w || w.from >= totalFrames(e)) return flash('This text is not on screen (hidden, after the end, or no time left): edit it in the panel.', 2500, true);
+    const f = frameRef.current;
+    if (f < w.from || f >= w.from + w.len) seekTo(w.from + Math.min(8, w.len - 1));
+    clearTimeout(saveTimer.current); // the save waits for the typing to end
+    setTyping({id, part: linePart(t, part), selectAll});
+  }, [seekTo, flash, setTyping, pausePlayback]);
+
+  // Typing committed: an empty text is deleted (in the same undo step), then the held save goes out. A
+  // popup is never empty (its title bar and button show, with their default words when unset), so
+  // typing never takes its window away: Delete or the panel does.
+  const finishTyping = useCallback(() => {
+    const ty = typingRef.current;
+    if (!ty) return;
+    const t = editRef.current?.texts.find((x) => x.id === ty.id);
+    if (t && textName(t) === '(empty)') {
+      update((e) => removeText(e, ty.id), {group: `type:${ty.id}`});
+      setSelection(null);
+    }
+    endGroup();
+    setTyping(null);
+    endGesture();
+  }, [update, endGroup, endGesture, setTyping]);
+
+  const canvasUI: CanvasUI = useMemo(() => ({
+    active: true,
+    selection,
+    playing: playing || waiting, // a play waiting for the audio counts: a click on the video calls it off
+    typing,
+    onSelect: setSelection,
+    update,
+    endGroup,
+    pause: pausePlayback,
+    onType: startTyping,
+    finishTyping,
+    onGesture,
+    flash: flashIds,
+    overlayFailed: () => {
+      overlayBroken.current = true;
+      if (typingRef.current) finishTyping();
+    },
+    onAudioContext,
+  }), [selection, playing, waiting, typing, update, endGroup, pausePlayback, startTyping, finishTyping, onGesture, flashIds, onAudioContext]);
+  // Typing ends first: an empty text it deletes is then part of the doc the preview failed on, so the
+  // deletion doesn't mount a fresh preview (which would fail again on the same frame).
+  onPlayerError.current = () => {
+    canvasUI.overlayFailed();
+    playerFailedOn.current = editRef.current;
+  };
+
+  // Before a chat message goes out: wait for a save in flight, then save what's pending, so the
+  // server's "before this turn" copy is what's on screen. Held changes (a drag, typing, the disk
+  // conflict banner) stay held.
+  const flush = useCallback(async () => {
+    if (editRef.current && !(await save()) && !conflict.current) {
+      throw new Error('Finish the current edit and save the cut before sending.');
+    }
+  }, [save]);
+
+  // "Undo this turn": the doc from before a chat turn, as one undoable step, saved before the chat
+  // marks the turn undone.
+  const restore = useCallback(async (doc: EditDoc) => {
+    const cur = editRef.current;
+    if (!cur) throw new Error('the editor is still loading this project: try again in a moment');
+    if (conflict.current) throw new Error('first choose in the editor: load the disk version, or keep yours');
+    endGroup();
+    update(() => doc);
+    endGroup();
+    setSelection((s) => (exists(doc, s) ? s : null));
+    flashChanges(cur, doc);
+    if (!holding() && !(await save())) throw new Error('the copy from before the turn could not be saved');
+    flash('Turn undone (⌘Z brings it back)');
+  }, [update, endGroup, flashChanges, flash, save]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Switching project or tab while the banner waits would drop one of the two versions: ask first.
+  const canLeave = useCallback(() => {
+    if (!conflict.current) return true;
+    flash('First choose: load the disk version, or keep yours.', 4000, true);
+    return false;
+  }, [flash]);
+
+  // Resolve the target against the current cut. A previous reply can refer
+  // to an item that has since moved or been removed.
+  const focusItem = useCallback((target: AgentTarget) => {
+    const doc = editRef.current;
+    const at = doc && focusFrame(doc, target);
+    if (at == null) return flash('This item is no longer in the cut.', 2500, true);
+    pausePlayback();
+    setSelection(target);
+    seekTo(at);
+  }, [flash, pausePlayback, seekTo]);
+
+  const assistant = useMemo<AssistantEditor>(() => ({
+    selection: () => selRef.current,
+    pause: pausePlayback,
+    focus: focusItem,
+    async apply(before, after, expected, signal) {
+      const {hash} = await api.projectHash(project);
+      signal?.throwIfAborted();
+      if (!alive.current) throw new Error('The project closed before this suggestion could be applied.');
+      if (expected && canon(selRef.current) !== canon(expected)) throw new Error('Your selection changed. Review this suggestion first.');
+      if (holding() || dirty.current || saving.current || pendingDisk.current ||
+          savedHash.current !== hash || canon(editRef.current) !== canon(before)) {
+        throw new Error('The cut changed since this suggestion. Your edits are safe. Ask for an updated suggestion.');
+      }
+      // Save through the same guarded history as a hand edit. The server
+      // rechecks this hash on PUT even if a writer beats the file watcher.
+      pausePlayback();
+      endGroup();
+      update(() => after);
+      setSelection(s => exists(after, s) ? s : null);
+      flashChanges(before, after);
+      if (!(await save())) throw new Error('The edit is on screen but could not be saved. Check the editor before continuing.');
+    },
+  }), [project, pausePlayback, focusItem, endGroup, update, flashChanges, save]);
+
+  useEffect(() => {
+    register?.({project, assistant, flush, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null), restore, canLeave, catchUp});
+    return () => register?.(null);
+  }, [register, project, assistant, flush, restore, canLeave, catchUp]);
+
+  // Leaving this project. Closing the editor (another project, the Ideas tab): what's still waiting
+  // for the autosave goes out after any save in flight, on the hash it returns; if it can't be saved
+  // (edit.json changed on disk just then, or no answer), it's kept in `leftover` and the app says so.
+  // Reloading or closing the page: no time to wait, so it goes out now, with keepalive so the request
+  // outlives the page. The browser asks first when that can't work: while the banner waits for an
+  // answer, while an outside write waits for a drag or typing to end, while an older save is still out,
+  // or after a save failed.
+  const onUnsavedRef = useRef(onUnsaved);
+  onUnsavedRef.current = onUnsaved;
+  useEffect(() => {
+    const onHide = () => {
+      const e = editRef.current;
+      clearTimeout(saveTimer.current);
+      if (!dirty.current || conflict.current || !e || inflight.current === e) return;
+      api.saveEdit(project, e, savedHash.current, true).then((r) => {
+        savedHash.current = r.hash; // the page may come back (back/forward cache)
+        if (editRef.current === e) dirty.current = false;
+      }, () => {});
+    };
+    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+      // pendingDisk: an outside write is waiting for a drag or typing to end, so a save now would be
+      // refused (it goes out on the version before that write).
+      const unsafe = dirty.current && (conflict.current || pendingDisk.current || saveFailed.current || (saving.current && editRef.current !== inflight.current));
+      if (unsafe) ev.preventDefault();
+    };
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      gesture.current = false; // nothing is held once the editor is gone
+      typingRef.current = null;
+      clearTimeout(saveTimer.current);
+      if (editorFailed.has(project)) return; // closed by a throw: see editorFailed
+      const keep = () => {
+        const e = editRef.current;
+        if (!e) return;
+        leftover.set(project, {edit: e, base: savedHash.current});
+        onUnsavedRef.current?.(project);
+      };
+      if (conflict.current && dirty.current) keep();
+      else if (dirty.current) void save().then((ok) => ok || keep());
+    };
+  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Each version of the edit on screen keeps the track speaker's memory as it was (muteMemory.ts).
+  useEffect(() => {
+    if (edit) noteVersion(project, edit);
+  }, [edit, project]);
+
+  // Tell the chat what we're looking at.
+  useEffect(() => {
+    if (!edit) return;
+    contextRef.current = contextLine(edit, project, frame, selection);
+    setContext(contextRef.current);
+  }, [edit, frame, selection, project, setContext]);
+
+  // A text just selected (on the video, the lane, a list) shows its properties where they share a place with
+  // the media; a folded dock stays folded, and Chat keeps its tab.
+  const revealProps = ws?.revealProps;
+  const selectedText = selection?.kind === 'text' ? selection.id : null;
+  useEffect(() => {
+    if (selectedText) revealProps?.(false);
+  }, [selectedText, revealProps]);
+  // A project with no clips yet opens on its footage (once per opening).
+  const revealMedia = ws?.revealMedia;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!edit || opened.current) return;
+    opened.current = true;
+    if (!edit.clips.length) revealMedia?.();
+  }, [edit, media, revealMedia]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('studio.guides', guides ? '1' : '0');
+    } catch {}
+  }, [guides]);
+
+  const splitAtPlayhead = useCallback(() => {
+    const e = editRef.current;
+    if (!e) return;
+    const at = clipAtFrame(e, frameRef.current);
+    if (!at || at.offset < 2) return;
+    const id = newId('c');
+    copyMuted(project, e, at.clip.id, id);
+    update((ed) => splitClip(ed, at.clip.id, at.offset, id, () => newId('t')));
+    setSelection({kind: 'clip', id});
+  }, [update, project]);
+
+  // A clip goes with its texts (one undo step); a text goes alone.
+  const deleteSelected = useCallback(() => {
+    const s = selRef.current;
+    if (!s) return;
+    update((e) => (s.kind === 'clip' ? deleteClip(e, s.id) : removeText(e, s.id)));
+    setSelection(null);
+  }, [update]);
+
+  const duplicateSelected = useCallback(() => {
+    const s = selRef.current;
+    if (!s) return;
+    const id = newId(s.kind === 'clip' ? 'c' : 't');
+    if (s.kind === 'clip' && editRef.current) copyMuted(project, editRef.current, s.id, id);
+    update((e) => (s.kind === 'clip' ? duplicateClip(e, s.id, id, () => newId('t')) : duplicateText(e, s.id, id)));
+    setSelection({kind: s.kind, id});
+  }, [update, project]);
+
+  // The T button: a 2 s caption at the playhead, stuck to the clip there, with typing open. The add
+  // and the typing are one undo step.
+  const addCaptionAtPlayhead = useCallback(() => {
+    const e = editRef.current;
+    if (!e || !e.clips.length) return;
+    const id = newId('t');
+    update((ed) => addText(ed, 'caption', id, {at: Math.min(frameRef.current, totalFrames(ed) - 1)}), {group: `type:${id}`});
+    startTyping(id, 'text', true);
+  }, [update, startTyping]);
+
+  const addTextTo = useCallback((kind: TextKind, clipId?: string) => {
+    const e = editRef.current;
+    if (!e) return;
+    // The opening title and the end card are "title" and "end"; a clip's own title or popup is
+    // "<clip>.title" or "<clip>.popup" (as the migration names them), while those ids are free.
+    const want = clipId ? `${clipId}.${kind}` : kind;
+    const fixed = (clipId ? kind === 'title' || kind === 'popup' : kind === 'title' || kind === 'end') && !e.texts.some((t) => t.id === want) ? want : null;
+    const id = fixed ?? newId('t');
+    update((ed) => addText(ed, kind, id, {clip: clipId}));
+    setSelection({kind: 'text', id});
+  }, [update]);
+
+  // ⌥ + arrows: nudge the selected text 1 px (10 with Shift), as one undo step per run of nudges.
+  const nudge = useCallback((dx: number, dy: number) => {
+    const s = selRef.current;
+    if (s?.kind !== 'text') return;
+    update((e) => {
+      const t = e.texts.find((x) => x.id === s.id);
+      if (!t) return e;
+      const p = placementOf(t, lookFor(e.style), e.width, e.height);
+      const r4 = (v: number) => Math.round(v * 10000) / 10000;
+      return patchText(e, t.id, {x: r4(p.x + dx / e.width), y: r4(p.y + dy / e.height)});
+    }, {group: `nudge:${s.id}`});
+  }, [update]);
+
+  // [ and ]: the selected text starts / ends at the playhead (the playhead's frame included).
+  const trimTextTo = useCallback((side: 'start' | 'end') => {
+    const s = selRef.current;
+    const e = editRef.current;
+    const t = s?.kind === 'text' ? e?.texts.find((x) => x.id === s.id) : undefined;
+    if (!e || !t) return;
+    const w = laneSpan(e, t);
+    const end = w.from + Math.max(1, w.len);
+    const f = frameRef.current;
+    if (side === 'start' && f < end) update((ed) => retimeText(ed, t.id, f, end - f));
+    if (side === 'end' && f >= w.from) update((ed) => retimeText(ed, t.id, w.from, f - w.from + 1));
+  }, [update]);
+
+  // Keyboard. Nothing here while focus is in a field or the typing box.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const field = t.closest('input, textarea, select, [contenteditable]');
+      if (field && !(field === mousePicker() && e.key !== 'Tab')) return;
+      if (field) {
+        // A menu or picker the mouse opened closed without a pick: the key is ours, and not the control's too (a
+        // select would open its menu again on Space, Enter or an arrow). Browser shortcuts (⌘/Ctrl) stay the browser's.
+        (field as HTMLElement).blur();
+        if (!e.metaKey && !e.ctrlKey) e.preventDefault();
+      }
+      const cmd = e.metaKey || e.ctrlKey;
+      const sel = selRef.current;
+      if (e.key === ' ') {
+        e.preventDefault();
+        togglePlay();
+      } else if (cmd && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        e.shiftKey ? redo() : undo();
+      } else if (cmd && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        duplicateSelected();
+      } else if (cmd) {
+        return; // leave the browser's own shortcuts alone
+      } else if (e.key === 'Escape') {
+        if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
+        else setSelection(null);
+      } else if (e.key === 'Enter' && sel?.kind === 'text') {
+        e.preventDefault();
+        startTyping(sel.id);
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        deleteSelected();
+      } else if (e.key.toLowerCase() === 't' && !e.altKey) {
+        e.preventDefault();
+        addCaptionAtPlayhead();
+      } else if (e.key.toLowerCase() === 's' && !e.altKey) {
+        splitAtPlayhead();
+      } else if (e.key === '[' || e.key === ']') {
+        trimTextTo(e.key === '[' ? 'start' : 'end');
+      } else if (e.key.startsWith('Arrow') && e.altKey) {
+        e.preventDefault();
+        const n = e.shiftKey ? 10 : 1;
+        nudge(e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0);
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const p = player.current;
+        if (p) p.seekTo(Math.max(0, p.getCurrentFrame() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay]);
+
+  // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
+  useEffect(() => {
+    (window as unknown as {__studio: object}).__studio = {
+      get player() { return player.current; },
+      get edit() { return editRef.current; },
+      get selection() { return selRef.current; },
+      get frame() { return frameRef.current; },
+      get dirty() { return dirty.current; },
+      get saving() { return saving.current; },
+      get savedHash() { return savedHash.current; },
+      get undoDepth() { return past.current.length; },
+      get context() { return contextRef.current; },
+      get typing() { return typingRef.current; },
+      get holding() { return gesture.current || !!typingRef.current || conflict.current; },
+    };
+  }, []);
+
+  // While the project loads, or when it couldn't be loaded: the editor's empty panels, so nothing jumps when it
+  // arrives, with the message in the Player panel.
+  if (!edit)
+    return (
+      <div className="edit edit-loading">
+        {/* The app's notice stays at the head of the column (no jump to the top bar). */}
+        <div className="notices">
+          <div className="notice-slot" ref={noticeSlot ?? undefined} />
+        </div>
+        <div className="ws-chat-slot" aria-hidden="true" />
+        <DockBar ws={ws} selected={false} />
+        <SideTabs ws={ws} />
+        <aside className="assets" />
+        <section className="stage">
+          <div className="empty">{error ?? 'loading…'}</div>
+        </section>
+        <aside className="inspector" />
+        <section className="timeline" />
+        {exportSlot
+          ? createPortal(
+              <div className="export-ctl">
+                <button className="primary export-btn" disabled title={error ? "The project couldn't be loaded" : 'Loading the project'}>
+                  <IconExport />
+                  Export
+                </button>
+              </div>,
+              exportSlot,
+            )
+          : null}
+      </div>
+    );
+
+  const duration = totalFrames(edit);
+  const seek = seekTo;
+
+  const addClip = (media: MediaInfo, range?: SourceRange) => {
+    const doc = editRef.current;
+    if (!doc) return;
+    try {
+      const cut = insertSource({edit: doc, media, range, afterId: selection?.kind === 'clip' ? selection.id : undefined});
+      pausePlayback();
+      update(() => cut.edit);
+      setSelection({kind: 'clip', id: cut.id});
+      requestAnimationFrame(() => {
+        if (alive.current && editRef.current === cut.edit) seekTo(cut.frame);
+      });
+      if (range?.replace?.blur?.length) flash('Shot replaced. Check the privacy masks on this recording.', 5500, true);
+    } catch (err) {
+      if (!(err instanceof InvalidSourceRange)) throw err;
+      flash(err.message, 4500, true);
+    }
+  };
+
+  const firstCut = () => ask('Propose a first cut for this vertical reel using the available clips and the brief in my project notes. Start with a strong hook, keep the camera sound and attach any labels to their shots.');
+  const silentExport = edit.clips.length > 0 && edit.clips.every(c => c.muted || c.volume === 0);
+  const renderBusy = !!render && render.stage !== 'done' && render.stage !== 'error';
+  const exportCtl = (
+    <div className="export-ctl">
+      {render ? (
+        <div className={`render ${render.stage}`} title={render.stage === 'error' ? `Render failed: ${render.error}` : undefined}>
+          {render.stage === 'done' && render.out ? (
+            <>Rendered: <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>{render.out}</a></>
+          ) : render.stage === 'error' ? (
+            <>Render failed: {render.error}</>
+          ) : (
+            <>{render.stage} {Math.round(render.progress * 100)}%<progress value={render.progress} max={1} /></>
+          )}
+        </div>
+      ) : null}
+      <button
+        className="primary export-btn"
+        data-render
+        disabled={renderBusy || !edit.clips.length}
+        title={!edit.clips.length ? 'Add clips first' : silentExport
+          ? 'All camera audio is muted. This MP4 will be silent. External mixes are separate.'
+          : 'Export MP4 with camera audio. External mixes are separate.'}
+        onClick={async () => {
+          if (conflict.current) return flash('First choose: load the disk version, or keep yours.', 4000, true);
+          // Not saved (a newer edit.json: the banner asks; or the save failed: the error says), so
+          // the mp4 would not be what's on screen.
+          if (!(await save())) return;
+          if (silentExport) flash('Exporting a silent MP4. All camera audio is muted.', 6000, true);
+          setRender({progress: 0, stage: 'starting'});
+          api.render(project).catch((e) => setRender({progress: 0, stage: 'error', error: e.message}));
+        }}
+      >
+        <IconExport />
+        <span>Export</span>
+        {silentExport && <span className="export-silent">Silent</span>}
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="edit">
+      <div className="notices">
+        <div className="notice-slot" ref={noticeSlot ?? undefined} />
+        {banner ? (
+          <div className="banner">
+            {banner}
+            <button onClick={() => void reloadFromDisk()}>Load disk version</button>
+            <button onClick={() => { loadSeq.current++; conflict.current = false; setBanner(null); void save(true); }}>Keep mine</button>
+          </div>
+        ) : null}
+        {error ? <div className="banner error">{error}</div> : null}
+        {toast ? <div className={toastWarn ? 'toast warn' : 'toast'}>{toast}</div> : null}
+      </div>
+      {/* The chat's place in this layout: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}
+      <div className="ws-chat-slot" aria-hidden="true" />
+      <DockBar ws={ws} selected={!!selection} />
+      <SideTabs ws={ws} />
+
+      <AssetPanel
+        project={project}
+        edit={edit}
+        frame={frame}
+        media={media}
+        proxyMsg={proxyMsg}
+        unreadable={unreadable}
+        selectedId={selection?.kind === 'clip' ? selection.id : undefined}
+        onPreview={pausePlayback}
+        onAdd={addClip}
+        onProxies={() => api.proxies(project).catch((e) => setError(e.message))}
+        onRefresh={() => {
+          refreshTimelineMedia(project);
+          void api.project(project).then(showMedia).catch(e => setError(e.message));
+        }}
+        onAddText={addTextTo}
+        onAddCaption={addCaptionAtPlayhead}
+        onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
+        onFirstCut={firstCut}
+      />
+
+      <section className="stage">
+        <div className="panel-head stage-head">
+          {ws ? (
+            <button
+              type="button"
+              className={`icon-btn ws-chat-btn ${ws.chatOpen ? 'on' : ''}`}
+              aria-pressed={ws.chatOpen}
+              onClick={() => ws.setChatOpen(!ws.chatOpen)}
+              title={ws.chatOpen ? 'Hide Chat' : 'Show Chat'}
+              aria-label="Chat panel"
+            >
+              <IconPanelLeft size={15} />
+            </button>
+          ) : null}
+          <StageInfo edit={edit} selection={selection} frame={frame} onType={(id) => startTyping(id)} onProps={() => ws?.revealProps(true)} />
+          {assistantBusy ? <span className="claude-busy" data-claude-busy>Assistant working…</span> : null}
+          <div className="spacer" />
+          <button
+            type="button"
+            className={`icon-btn ws-guides-btn ${guides ? 'on' : ''}`}
+            aria-pressed={guides}
+            onClick={() => setGuides((g) => !g)}
+            title={guides ? 'Hide the safe-area guides' : 'Show the safe-area guides (where Instagram covers a Reel)'}
+            aria-label="Safe-area guides"
+          >
+            <IconSafe size={15} />
+          </button>
+          <span className="muted small stage-count">{edit.clips.length} clips</span>
+        </div>
+        <div className="player-wrap">
+          {edit.clips.length && inputProps ? <FrameLayer width={edit.width} height={edit.height} /> : null}
+          {edit.clips.length && inputProps ? (
+            <CanvasUIContext.Provider value={canvasUI}>
+              <Player
+                key={playerKey}
+                ref={playerRef}
+                component={EditorCanvas}
+                errorFallback={({error}) => <PlayerFailed message={error.message} onShow={() => onPlayerError.current()} />}
+                inputProps={inputProps}
+                durationInFrames={duration}
+                compositionWidth={edit.width}
+                compositionHeight={edit.height}
+                fps={edit.fps}
+                controls={false}
+                clickToPlay={false}
+                doubleClickToFullscreen={false}
+                spaceKeyToPlayOrPause={false}
+                overflowVisible
+                acknowledgeRemotionLicense
+                /* Keep the audio output awake once the page has had a click or a key (Remotion's own option), as
+                   editors do. Otherwise each play first waits for it to wake (about 0.45 s on Bluetooth
+                   headphones) while the clip's video already runs, so the video plays ahead of the playhead and
+                   shows footage past its out point until the next cut. */
+                _experimentalKeepAudioContextAlive
+                style={{height: '100%', aspectRatio: `${edit.width} / ${edit.height}`, maxWidth: '100%'}}
+              />
+              {guides ? <SafeGuides width={edit.width} height={edit.height} /> : null}
+            </CanvasUIContext.Provider>
+          ) : (
+            <div className="player-empty">
+              <p>{media.length
+                ? 'Choose a recording in Media to mark a range, or use + to add a shot.'
+                : 'Start with a recording. Import or drop your videos in Media.'}</p>
+              {media.length ? (
+                <button className="primary" onClick={firstCut} disabled={assistantBusy}>
+                  <IconSparkle /> Suggest a first cut
+                </button>
+              ) : (
+                <button className="primary" onClick={() => {
+                  revealMedia?.();
+                  ws?.setSide('media');
+                  document.querySelector<HTMLInputElement>('.bin input[type=file]')?.click();
+                }}>Import videos</button>
+              )}
+            </div>
+          )}
+        </div>
+        <Transport player={playerObj} onToggle={togglePlay} frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps} playing={playing || waiting} width={edit.width} height={edit.height} />
+      </section>
+
+      <Inspector
+        project={project}
+        edit={edit}
+        media={media}
+        selection={selection}
+        frame={frame}
+        update={update}
+        endGroup={endGroup}
+        onSelect={setSelection}
+        onAddText={addTextTo}
+        onType={(id) => startTyping(id)}
+      />
+
+      <Timeline
+        player={playerObj}
+        edit={edit}
+        mediaBySrc={mediaBySrc}
+        project={project}
+        selection={selection}
+        frame={frame}
+        onSelect={(s) => {
+          setSelection(s);
+          if (s?.kind === 'clip') seek(clipStart(edit, s.id));
+        }}
+        onSeek={seek}
+        update={update}
+        endGroup={endGroup}
+        onType={(id) => startTyping(id)}
+        onAddCaption={addCaptionAtPlayhead}
+        onGesture={onGesture}
+        flash={flashIds}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={past.current.length > 0} // every change to the stacks comes with a new edit, so this re-renders
+        canRedo={future.current.length > 0}
+        onSplit={splitAtPlayhead}
+        onDelete={deleteSelected}
+        onDuplicate={duplicateSelected}
+        compact={ws?.compact}
+        onToggleCompact={ws?.toggleCompact}
+      />
+      {exportSlot ? createPortal(exportCtl, exportSlot) : null}
+    </div>
+  );
+};

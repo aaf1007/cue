@@ -1,0 +1,205 @@
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {api, onEvent, type ProjectSummary} from './api.ts';
+import {ChatPanel, type ChatHandle} from './components/ChatPanel.tsx';
+import {EditView, type EditorHandle} from './components/EditView.tsx';
+import {EditorBoundary} from './components/EditorBoundary.tsx';
+import {IdeasView} from './components/IdeasView.tsx';
+import {ProjectPicker} from './components/ProjectPicker.tsx';
+import {IconEdit, IconIdeas, IconSparkle, Logo} from './components/icons.tsx';
+import {NoticeSlot, TopbarSlot} from './components/slots.ts';
+import {ChatResizer, LayoutSwitch} from './components/WorkspaceChrome.tsx';
+import {releaseFocusAfterMouse} from './focusRelease.ts';
+import {WorkspaceContext, useChatSlotFallback, useWorkspaceState, workspaceClasses} from './workspace.ts';
+
+type Tab = 'ideas' | 'edit';
+const IDEAS = '@ideas'; // the Ideas board in the unsaved notice (no project folder can be named this)
+
+const load = (k: string, d: string) => {
+  try {
+    return localStorage.getItem(k) ?? d;
+  } catch {
+    return d;
+  }
+};
+const store = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {}
+};
+
+export const App: React.FC = () => {
+  const [tab, setTab] = useState<Tab>(() => (load('studio.tab', 'edit') as Tab));
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [project, setProject] = useState<string>(() => load('studio.project', ''));
+  // The layout (Conversation or Timeline), Chat open or closed, and the panels around them (workspace.ts).
+  const ws = useWorkspaceState();
+  const {chatOpen, setChatOpen} = ws;
+  const [appEl, setAppEl] = useState<HTMLDivElement | null>(null);
+  useChatSlotFallback(appEl);
+  const chat = useRef<ChatHandle>(null);
+  // The top bar's right end, where the open editor puts its Export button.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  // The open editor (Edit tab), for the chat's save-before-send and "Undo this turn".
+  const editor = useRef<EditorHandle | null>(null);
+  const register = useCallback((h: EditorHandle | null) => {
+    editor.current = h;
+  }, []);
+  // While the editor can't show the project (EditorBoundary): a stand-in, so a chat turn on it can
+  // still be tracked and undone.
+  const standInRef = useRef<EditorHandle | null>(null);
+  const standIn = useCallback((h: EditorHandle | null) => {
+    standInRef.current = h;
+  }, []);
+  const [assistantBusy, setAssistantBusy] = useState(false);
+  // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed: they
+  // come back when it opens again, and then its name leaves the notice.
+  const [unsaved, setUnsaved] = useState<string[]>([]);
+  const onUnsaved = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u : [...u, p])), []);
+  const onRestored = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u.filter((x) => x !== p) : u)), []);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)
+  // What the creator is looking at, sent with every chat message.
+  const context = useRef<string>('');
+  const setContext = useCallback((c: string) => {
+    context.current = c;
+  }, []);
+
+  const refreshProjects = useCallback(async () => {
+    const p = await api.projects();
+    setProjects(p);
+    if (!project && p.length) setProject(p[0].name);
+  }, [project]);
+
+  // Controls the mouse used give the keyboard back (focusRelease.ts).
+  useEffect(() => releaseFocusAfterMouse(), []);
+
+  useEffect(() => {
+    refreshProjects().catch(() => {});
+    // Keep the picker's covers, titles and render links current.
+    return onEvent((e) => {
+      if (e.type === 'resync' || (e.type === 'render' && e.stage === 'done') || (e.type === 'file' && /(^|\/)(edit|ideas)\.json$/.test(e.path))) {
+        api.projects().then(setProjects, () => {});
+      }
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => store('studio.tab', tab), [tab]);
+  useEffect(() => store('studio.project', project), [project]);
+
+  // The editor may hold a choice the creator hasn't made yet (the "changed on disk" banner).
+  const leave = () => editor.current?.canLeave() ?? true;
+  const pickTab = (t: Tab) => {
+    if (t !== tab && tab === 'edit' && !leave()) return;
+    setTab(t);
+  };
+  const pickProject = (name: string) => {
+    if (name !== project && tab === 'edit' && !leave()) return;
+    setProject(name);
+  };
+
+  const openProject = async (name: string) => {
+    await refreshProjects();
+    setProject(name);
+    setTab('edit');
+  };
+
+  const newProject = async (name: string) => {
+    const r = await api.createProject(name);
+    await openProject(r.name);
+  };
+
+  // The notice heads the open editor's column of notices; with no editor open, it sits in the top bar (it
+  // never floats over the board or a panel).
+  // In the top bar it is kept short, so the instruction stays in view next to the board's notes: two or more are
+  // counted, and the sentence ends at "open it again." (the names and the rest are in the tooltip).
+  const names = unsaved.map((u) => (u === IDEAS ? 'the Ideas board' : u));
+  const say = (what: string, whole = true) => `Changes not saved in ${what}: open ${names.length < 2 ? 'it' : 'them'} again${whole ? ' to get them back' : ''}.`;
+  const noticeText = names.length ? say(names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`) : '';
+  const videos = unsaved.filter((u) => u !== IDEAS).length;
+  const counted = `${videos} video${videos === 1 ? '' : 's'}`;
+  const shown = noticeSlot ? noticeText : say(names.length < 2 ? names[0] : unsaved.includes(IDEAS) ? `${counted} and the Ideas board` : counted, false);
+  const notice = names.length ? (
+    <div className="app-notice" data-unsaved-notice title={`${noticeText} They couldn't be saved as you left (the file changed on disk just then, or the server didn't answer), and they live only in this page: closing or reloading it loses them.`}>
+      <span>{shown}</span>
+      <button onClick={() => setUnsaved([])}>OK</button>
+    </div>
+  ) : null;
+
+  const ask = (message: string) => {
+    ws.showChat(); // open, and in front of the properties where they share a column
+    chat.current?.send(message);
+  };
+
+  return (
+    <WorkspaceContext.Provider value={ws}>
+    <div className={`app ${workspaceClasses(ws)}`} ref={setAppEl}>
+      <header className="topbar">
+        <div className="topbar-left">
+          <div className="brand">
+            <Logo />
+            <span>Studio</span>
+          </div>
+          <nav className="tabs">
+            <button className={tab === 'ideas' ? 'on' : ''} onClick={() => pickTab('ideas')}><IconIdeas />Ideas</button>
+            <button className={tab === 'edit' ? 'on' : ''} onClick={() => pickTab('edit')}><IconEdit />Edit</button>
+          </nav>
+        </div>
+        <div className="topbar-center">
+          {tab === 'edit' ? (
+            <ProjectPicker
+              projects={projects}
+              current={project}
+              onPick={pickProject}
+              onNew={async (name) => {
+                if (leave()) await newProject(name);
+              }}
+              onOpen={() => refreshProjects().catch(() => {})}
+            />
+          ) : (
+            <span className="topbar-title">Ideas board</span>
+          )}
+        </div>
+        <div className="topbar-right">
+          {notice && !noticeSlot ? notice : null}
+          {tab === 'edit' ? <LayoutSwitch ws={ws} /> : null}
+          <button className={`claude-toggle ${chatOpen ? 'on' : ''}`} onClick={() => setChatOpen(!chatOpen)} title={chatOpen ? 'Hide chat' : 'Show chat'} aria-pressed={chatOpen}>
+            <IconSparkle />
+            <span className="claude-toggle-word">Chat</span>
+          </button>
+          <div className="topbar-slot" ref={setSlot} />
+        </div>
+      </header>
+      <TopbarSlot.Provider value={slot}>
+      <NoticeSlot.Provider value={setNoticeSlot}>
+      <main className="main">
+        {notice && noticeSlot ? createPortal(notice, noticeSlot) : null}
+        {tab === 'edit' ? (
+          project ? (
+            <EditorBoundary key={project} project={project} setContext={setContext} standIn={standIn}>
+              <EditView project={project} setContext={setContext} ask={ask} assistantBusy={assistantBusy} register={register} onUnsaved={onUnsaved} onRestored={onRestored} />
+            </EditorBoundary>
+          ) : (
+            <div className="empty">Pick a video above, or make one with “+ New video”; its clips go in <code>videos/&lt;name&gt;/raw/</code>.</div>
+          )
+        ) : (
+          <IdeasView setContext={setContext} ask={ask} openProject={openProject} onUnsaved={() => onUnsaved(IDEAS)} onRestored={() => onRestored(IDEAS)} />
+        )}
+      </main>
+      </NoticeSlot.Provider>
+      </TopbarSlot.Provider>
+      {/* Always mounted, beside the editor: styles.css places it over the editor's chat slot (or in the
+          board's right column), so changing layout never remounts it. */}
+      <ChatPanel
+        ref={chat}
+        hidden={!chatOpen}
+        view={tab}
+        project={tab === 'edit' ? project : undefined}
+        getContext={() => context.current}
+        getEditor={() => (tab === 'edit' ? editor.current ?? standInRef.current : null)}
+        onBusy={setAssistantBusy}
+      />
+      {chatOpen ? <ChatResizer /> : null}
+    </div>
+    </WorkspaceContext.Provider>
+  );
+};

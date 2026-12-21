@@ -1,0 +1,108 @@
+import {spawn, execFile} from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import type {StudioModel} from '../shared/assistant.ts';
+import type {Clip, MediaInfo} from '../shared/types.ts';
+import {projectPath} from './paths.ts';
+
+const run = promisify(execFile);
+export type Sample = {description: string; jpeg: Buffer};
+
+// Frames are attached only when the creator enables them for this turn. Limit each
+// survey to representative shots so the browser never uploads the originals.
+export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal): Promise<Sample[]> {
+  const bySrc = new Map(media.map(m => [m.src, m]));
+  // Another use of the same recording may overlap a privacy mask. Don't send
+  // that source, even when the other clip has no masks of its own.
+  const masked = new Set(clips.filter(c => c.blur?.length).map(c => c.src));
+  const candidates = clips.length
+    ? clips.filter(c => !masked.has(c.src)).map(c => ({src: c.src, at: (c.in + c.out) / 2, id: c.id}))
+    : media.map(m => ({src: m.src, at: m.duration / 2, id: m.src}));
+  const count = Math.min(18, candidates.length);
+  const samples: Sample[] = [];
+  for (let i = 0; i < count; i++) {
+    signal.throwIfAborted();
+    const shot = candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))];
+    const src = bySrc.get(shot.src)?.proxy ?? shot.src;
+    if (!/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
+    try {
+      const {stdout} = await run('ffmpeg', [
+        '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
+        '-frames:v', '1', '-vf', 'scale=320:384:force_original_aspect_ratio=decrease', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
+      ], {encoding: 'buffer', timeout: 6000, signal});
+      if (stdout.length) samples.push({description: shot.id + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout});
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  return samples;
+}
+
+type ProviderInput = {model: StudioModel; prompt: string; samples: Sample[]; signal: AbortSignal};
+
+function parseOutput(model: StudioModel, text: string): string {
+  if (model.provider === 'Claude') {
+    const result = JSON.parse(text.trim().split('\n').at(-1)!);
+    if (result.is_error || !result.result) throw new Error(result.result || 'No answer from Claude.');
+    return String(result.result);
+  }
+  const events = text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const answer = events.findLast(e => e.type === 'item.completed' && e.item?.type === 'agent_message')?.item.text;
+  if (!answer) throw new Error(events.findLast(e => e.type === 'error')?.message || 'No answer from Codex.');
+  return answer;
+}
+
+// Each turn receives explicit, project-scoped history. A provider never runs in
+// the user's video folder and has no direct edit tool on the live cut.
+export async function runProvider({model, prompt, samples, signal}: ProviderInput): Promise<string> {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-agent-'));
+  try {
+    const claude = model.provider === 'Claude';
+    const args = claude
+      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id]
+      : ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--no-subagents',
+          '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'apps', '--disable', 'memories',
+          '--disable', 'plugins', '--disable', 'browser_use', '--disable', 'image_generation', '-c', 'web_search="disabled"',
+          '--model', model.id, '--json'];
+    let input = prompt;
+    if (samples.length && claude) {
+      args.push('--input-format', 'stream-json');
+      const images = samples.map(({jpeg}) => ({type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64')}}));
+      input = JSON.stringify({type: 'user', message: {role: 'user', content: [{type: 'text', text: prompt}, ...images]}});
+    } else if (!claude) {
+      for (const [i, sample] of samples.entries()) {
+        const file = path.join(cwd, i + '.jpg');
+        await fs.writeFile(file, sample.jpeg);
+        args.push('--image', file);
+      }
+      args.push('-');
+    }
+    signal.throwIfAborted();
+    const stdout = await new Promise<string>((resolve, reject) => {
+      const child = spawn(claude ? 'claude' : 'codex', args, {cwd, signal, timeout: 240000, stdio: 'pipe'});
+      let output = '';
+      let errors = '';
+      child.stdout.setEncoding('utf8').on('data', (data: string) => {
+        output += data;
+        if (output.length > 4_000_000) child.kill();
+      });
+      child.stderr.setEncoding('utf8').on('data', (data: string) => { errors = (errors + data).slice(-500); });
+      child.stdin.on('error', () => {}); // an early CLI exit is reported by close
+      child.once('error', reject);
+      child.once('close', (code, term) => {
+        if (code === 0) return resolve(output);
+        let reason = errors.trim();
+        try { parseOutput(model, output); } catch (error) {
+          if (error instanceof Error && !(error instanceof SyntaxError)) reason = error.message;
+        }
+        reject(new Error(model.label + ' stopped. ' + (reason || term || 'Check that the CLI is signed in.').slice(-400)));
+      });
+      child.stdin.end(input + '\n');
+    });
+    return parseOutput(model, stdout);
+  } finally {
+    await fs.rm(cwd, {recursive: true, force: true});
+  }
+}

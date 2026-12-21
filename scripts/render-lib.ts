@@ -1,0 +1,68 @@
+// Shared by the still scripts: a media server for a videos/ folder, bundles, and Chrome settings.
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import {cachedBundle} from '../server/bundle.ts';
+import type {EditDoc} from '../shared/types.ts';
+
+// System Chrome, as in server/render.ts (the bundled headless shell hangs on this Mac).
+export const browserOpts = {
+  browserExecutable: process.env.STUDIO_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  chromeMode: 'chrome-for-testing' as const,
+};
+
+const TYPES: Record<string, string> = {'.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.jpg': 'image/jpeg', '.png': 'image/png'};
+
+// Serves <videos>/<project>/<file> at /media/<project>/<file> on a free local port, with ranges.
+export async function serveVideos(videos: string): Promise<{origin: string; close: () => void}> {
+  const server = http.createServer((req, res) => {
+    // mediaUrl encodes each path segment with encodeURIComponent; a bad escape is a 404.
+    let rel: string[] = [];
+    try {
+      rel = (req.url ?? '').split('?')[0].split('/').map(decodeURIComponent);
+    } catch {}
+    const m = rel.length >= 4 && rel[0] === '' && rel[1] === 'media' && rel[2] ? [rel[2], rel.slice(3).join('/')] : null;
+    const abs = m && m[1] ? path.resolve(videos, m[0], m[1]) : '';
+    if (!m || !abs.startsWith(path.resolve(videos) + path.sep) || !fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    const size = fs.statSync(abs).size;
+    const type = TYPES[path.extname(abs).toLowerCase()] ?? 'application/octet-stream';
+    const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
+    if (range) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+      res.writeHead(206, {'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1});
+      fs.createReadStream(abs, {start, end}).pipe(res);
+    } else {
+      res.writeHead(200, {'Content-Type': type, 'Accept-Ranges': 'bytes', 'Content-Length': size});
+      fs.createReadStream(abs).pipe(res);
+    }
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as {port: number}).port;
+  return {origin: `http://127.0.0.1:${port}`, close: () => server.close()};
+}
+
+// What a render reads for each clip: mezz/<name>.mp4 when present, else the original (as render.ts).
+export function renderUrls(videos: string, project: string, edit: Pick<EditDoc, 'clips'>, origin: string): Record<string, string> {
+  const urls: Record<string, string> = {};
+  for (const c of edit.clips) {
+    const mezz = `mezz/${path.basename(c.src).replace(/\.[^.]+$/, '')}.mp4`;
+    const rel = fs.existsSync(path.join(videos, project, mezz)) ? mezz : c.src;
+    urls[c.src] = `${origin}/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  }
+  return urls;
+}
+
+// Reused while the composition code is unchanged (server/bundle.ts).
+export const bundleOf = (studioDir: string) => cachedBundle(studioDir);
+
+// Runs fn over items with at most n at a time.
+export async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(Array.from({length: Math.min(n, items.length)}, async () => {
+    while (next < items.length) await fn(items[next++]);
+  }));
+}

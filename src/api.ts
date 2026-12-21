@@ -1,0 +1,110 @@
+import type {ChatOptions} from '../shared/assistant.ts';
+import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary} from '../shared/types.ts';
+
+export class HttpError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function req<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}, keepalive = false): Promise<T> {
+  const r = await fetch(url, {
+    method,
+    headers: body === undefined ? headers : {'Content-Type': 'application/json', ...headers},
+    body: body === undefined ? undefined : JSON.stringify(body),
+    keepalive,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new HttpError(j.error || `${method} ${url} failed (${r.status})`, r.status);
+  return j as T;
+}
+
+export type {ProjectSummary};
+export type ProjectData = {edit: EditDoc; warnings: string[]; hash: string; media: MediaInfo[]; unreadable?: string[]};
+
+export const api = {
+  projects: () => req<ProjectSummary[]>('GET', '/api/projects'),
+  createProject: (name: string) => req<{name: string}>('POST', '/api/projects', {name}),
+  project: (name: string) => req<ProjectData>('GET', `/api/project/${encodeURIComponent(name)}`),
+  // Only the hash of edit.json on disk.
+  projectHash: (name: string) => req<{hash: string}>('GET', `/api/project/${encodeURIComponent(name)}/hash`),
+  // `base`: the hash of the edit.json this edit started from. The server refuses the save (409) when the
+  // file has changed since, so a save doesn't overwrite a write by Claude that landed before it (one in
+  // the same millisecond as the save's own write can still be lost: Claude doesn't take the server's
+  // lock). Without a base, it overwrites ("Keep mine").
+  saveEdit: (name: string, edit: EditDoc, base?: string, keepalive = false) =>
+    req<{hash: string}>('PUT', `/api/project/${encodeURIComponent(name)}/edit`, edit, base != null ? {'X-Base-Hash': base} : {}, keepalive),
+  proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
+  render: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/render`),
+  ideas: () => req<{doc: IdeasDoc; hash: string}>('GET', '/api/ideas'),
+  saveIdeas: (doc: IdeasDoc, base: string | undefined, keepalive = false) =>
+    req<{hash: string}>('PUT', '/api/ideas', doc, base != null ? {'X-Base-Hash': base} : {}, keepalive),
+  chatStub: () => req<{stub: boolean}>('GET', '/api/chat/stub'),
+  // The project as it was just before and just after a chat turn (after is null while it runs).
+  turn: (name: string, turn: string) => req<{before: EditDoc; after: EditDoc | null}>('GET', `/api/project/${encodeURIComponent(name)}/turn/${encodeURIComponent(turn)}`),
+};
+
+export const mediaUrl = (project: string, rel: string) =>
+  `/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+
+export type StudioEvent =
+  | {type: 'file'; path: string; hash: string}
+  | {type: 'proxy'; project: string; msg: string; done: number; total: number}
+  | {type: 'render'; project: string; progress: number; stage: string; out?: string; error?: string}
+  | {type: 'ping'}
+  // The event stream reconnected (the server restarted, or the connection dropped): events sent while
+  // it was down are lost, so listeners check the files they show.
+  | {type: 'resync'};
+
+type Listener = (e: StudioEvent) => void;
+const listeners = new Set<Listener>();
+let source: EventSource | null = null;
+
+export function onEvent(fn: Listener): () => void {
+  if (!source) {
+    source = new EventSource('/api/events');
+    let opened = false;
+    source.onopen = () => {
+      if (opened) listeners.forEach((l) => l({type: 'resync'}));
+      opened = true;
+    };
+    source.onmessage = (m) => {
+      try {
+        const e = JSON.parse(m.data) as StudioEvent;
+        listeners.forEach((l) => l(e));
+      } catch {}
+    };
+  }
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+// Conversation events carry advice or a reference to a staged edit. The editor owns every apply.
+export async function* chatStream(message: string, context: string, signal: AbortSignal, options: ChatOptions, turn?: {project: string; turn: string}) {
+  const r = await fetch('/api/chat', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({message, context, ...turn, ...options}),
+    signal,
+  });
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.message || `the chat failed (${r.status})`);
+  if (!r.body) throw new Error('no response body');
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream: true});
+    let i: number;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) {
+        try {
+          yield JSON.parse(line);
+        } catch {}
+      }
+    }
+  }
+}
