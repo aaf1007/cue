@@ -11,7 +11,7 @@ const rootFiles = new Set([
   '.gitignore', 'README.md', 'index.html', 'package.json', 'package-lock.json',
   'tsconfig.json', 'remotion.config.ts', 'vite.config.ts',
 ]);
-const source = /^(?:src|server|remotion|shared|scripts)\/(?:[\w-]+\/)*[\w.-]+\.(?:ts|tsx|css|mjs|sh)$/;
+const source = /^(?:src|server|remotion|shared|scripts)\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:ts|tsx|css|mjs|sh)$/;
 const privateDirs = /^(?:.*\/)?(?:raw|videos|mezz|proxies|thumbs|out|assets|checks|node_modules|dist)\//i;
 const safeBlobs = new Set();
 const refused = new Set();
