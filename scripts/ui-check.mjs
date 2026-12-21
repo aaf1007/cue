@@ -678,8 +678,8 @@ const scenarios = [
   },
   {
     name: 'type-canvas',
-    // 1f: double-click a line on the video to type into it; the typing box sits on the line; nothing
-    // saves while typing; Esc commits and saves once; *stars* and line breaks survive; one undo restores.
+    // Double-click a line on the video. A pause saves the words without closing the box or undo group.
+    // Esc commits the final input. *stars* and line breaks survive.
     async run(h) {
       await h.open();
       await h.seek(100);
@@ -702,10 +702,13 @@ const scenarios = [
       await h.page.key('a', 4, ['selectAll']); // ⌘A
       for (const piece of ['walking ', '*in* ']) await h.page.type(piece);
       await h.page.key('Enter'); // a line break, not a commit
-      await h.page.type('late');
-      await sleep(800); // longer than the autosave delay
-      check(textOf(disk(), 'k1.label').text === 'walking in', 'the file was saved while typing');
-      check((await h.state()).holding, 'the save is not being held while typing');
+      await h.page.type('lat');
+      await sleep(650);
+      check(textOf(disk(), 'k1.label').text === 'walking in', 'an active typing burst saved too early');
+      const idle = await h.saved();
+      check(textOf(idle, 'k1.label').text === 'walking *in* \nlat', 'a pause with focus in the typing box did not save');
+      check(await h.typingOn() === 'k1.label:text' && (await h.state()).holding, 'typing lost focus on autosave');
+      await h.page.type('e');
       await h.page.key('Escape');
       const d = await h.saved();
       check(textOf(d, 'k1.label').text === 'walking *in* \nlate', `on disk after Esc: ${JSON.stringify(textOf(d, 'k1.label').text)}`);
@@ -731,13 +734,13 @@ const scenarios = [
       check(Math.abs(typedCap.size - cap.size) < 0.05, `the typing box's font is ${typedCap.size} px, the caption's ${cap.size} px`);
       check(Math.abs(typedCap.height - cap.height) / s < 2, `the typed copy is ${(typedCap.height / s).toFixed(1)} px tall, the caption line ${(cap.height / s).toFixed(1)} px (it wrapped)`);
       await h.page.key('Escape');
-      return `typing box within ${off.toFixed(1)} px of the line; held while typing; Esc saved "walking *in* \\nlate"; one undo restored; a 1.05 caption is typed at its own ${cap.size} px, on one line`;
+      return `typing box within ${off.toFixed(1)} px of the line; a pause saved in place; Esc saved the last letter; one undo restored; a 1.05 caption is typed at its own ${cap.size} px, on one line`;
     },
   },
   {
     name: 'type-T',
     // 1f: T makes a 2 s caption on the clip under the playhead and opens typing on it (one undo step
-    // with the typing, one save when it ends, however long the pause before typing); a caption
+    // with the typing, no save of an untouched placeholder); a caption
     // committed empty is deleted; Esc pressed outside the typing box commits too.
     async run(h) {
       await h.open();
@@ -745,7 +748,7 @@ const scenarios = [
       await h.page.key('t');
       await h.page.waitFor(`document.activeElement?.dataset?.typing?.endsWith(':text')`, {what: 'typing on the new caption'});
       const id = (await h.state()).selection.id;
-      await sleep(800); // a pause before typing, longer than the autosave's 500 ms
+      await sleep(1550); // even longer than the typing autosave
       check(!textOf(disk(), id), 'the placeholder caption was saved while typing was still open');
       await h.page.type('hello *world*'); // replaces the selected placeholder
       await h.page.key('Escape');
@@ -773,7 +776,7 @@ const scenarios = [
       d = await h.saved();
       const st = await h.state();
       check(textOf(d, id3)?.text === 'esc outside' && !st.typing && !st.holding, `Esc outside the box: ${JSON.stringify(textOf(d, id3))}, typing ${JSON.stringify(st.typing)}, holding ${st.holding}`);
-      return `T → caption on k6 at +0.43 s for 2 s, not saved during an 800 ms pause, typed "hello *world*"; one undo removed it; an empty one is deleted; Esc outside the box committed`;
+      return `T → caption on k6 at +0.43 s for 2 s, placeholder held, typed "hello *world*"; one undo removed it; an empty one is deleted; Esc outside the box committed`;
     },
   },
   {
@@ -2580,7 +2583,8 @@ const scenarios = [
         const during = textOf(await h.edit(), 'k1.label').text;
         check(during === textOf(baseDoc, 'k1.label').text, `the reload was applied under the open typing box: "${during}"`);
         await h.page.type('!');
-        await sleep(60);
+        await sleep(1550);
+        check(canon(disk()) === canon(outside), 'idle typing overwrote an outside write');
         // Leaving now (⌘R, ⌘W) would lose the "!": its save would go out on the version before Claude's
         // write and be refused. The page asks first.
         const asks = await h.page.evaluate(`(() => { const ev = new Event('beforeunload', {cancelable: true}); window.dispatchEvent(ev); return ev.defaultPrevented; })()`);

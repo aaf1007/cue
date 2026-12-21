@@ -209,8 +209,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const frameRef = useRef(0);
   frameRef.current = frame;
   const contextRef = useRef(''); // the [studio] line last sent to the chat
-  // The save hold: during a drag (canvas, lane, trim) or typing, changes are kept in memory and saved
-  // once when it ends, so one gesture is one history snapshot. A change on disk meanwhile waits too.
+  // A drag saves on release. Typing also saves after an idle pause, without ending the undo group.
+  // Both postpone incoming changes until the gesture ends.
   const gesture = useRef(false);
   const typingRef = useRef<Typing | null>(null);
   const conflict = useRef(false); // the "changed on disk" banner is up: nothing saves until it's answered
@@ -263,11 +263,14 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const missedHash = useRef<string | null>(null); // a file event that came while a save was out
   const conflictRef = useRef<() => void>(() => {});
   const onDiskRef = useRef<(hash: string) => unknown>(() => {});
-  const save = useCallback((force = false): Promise<boolean> => {
+  const save = useCallback(({force = false, checkpoint}: {force?: boolean; checkpoint?: EditDoc} = {}): Promise<boolean> => {
     clearTimeout(saveTimer.current);
     const run = async () => {
       const e = editRef.current;
-      if (!e || (!force && holding())) return false; // held: saved when the gesture ends or the banner is answered
+      if (!e || (!force && (gesture.current || conflict.current))) return false;
+      // A queued autosave may have waited behind another request. Only send the exact text that
+      // was idle, and only while the file is still ours. The server also checks the base hash.
+      if (!force && typingRef.current && (pendingDisk.current || checkpoint !== e)) return false;
       if (!force && !dirty.current) return true;
       saving.current = true;
       inflight.current = e;
@@ -303,7 +306,17 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const scheduleSave = useCallback((ms = 500) => {
     dirty.current = true;
     clearTimeout(saveTimer.current);
-    if (holding()) return; // saved when the gesture ends (or the banner is answered)
+    if (gesture.current || conflict.current || pendingDisk.current) return;
+    const typing = typingRef.current;
+    if (typing) {
+      const checkpoint = editRef.current;
+      const text = checkpoint?.texts.find(t => t.id === typing.id);
+      // Let a temporarily empty line stay editable. Committing it may remove the entire text.
+      if (checkpoint && text?.[typing.part]?.trim()) {
+        saveTimer.current = setTimeout(() => void save({checkpoint}), 1200);
+      }
+      return;
+    }
     saveTimer.current = setTimeout(() => void save(), ms);
   }, [save]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -567,7 +580,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (!w || w.from >= totalFrames(e)) return flash('This text is not on screen (hidden, after the end, or no time left): edit it in the panel.', 2500, true);
     const f = frameRef.current;
     if (f < w.from || f >= w.from + w.len) seekTo(w.from + Math.min(8, w.len - 1));
-    clearTimeout(saveTimer.current); // the save waits for the typing to end
+    clearTimeout(saveTimer.current); // T's selected placeholder must not autosave before the first input
     setTyping({id, part: linePart(t, part), selectAll});
   }, [seekTo, flash, setTyping, pausePlayback]);
 
@@ -1010,7 +1023,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           <div className="banner">
             {banner}
             <button onClick={() => void reloadFromDisk()}>Load disk version</button>
-            <button onClick={() => { loadSeq.current++; conflict.current = false; setBanner(null); void save(true); }}>Keep mine</button>
+            <button onClick={() => { loadSeq.current++; conflict.current = false; setBanner(null); void save({force: true}); }}>Keep mine</button>
           </div>
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
