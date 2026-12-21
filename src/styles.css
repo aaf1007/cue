@@ -123,7 +123,11 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
 .export-silent { padding-inline: 4px; font-size: 10px; background: #0001; border-radius: 4px; }
 
 /* ---------- app shell ---------- */
-.app { display: grid; grid-template-rows: 48px minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--bg); position: relative; }
+.app {
+  --bar-height: 48px; --render-extra: 0px;
+  display: grid; grid-template-rows: calc(var(--bar-height) + var(--render-extra)) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr); height: 100vh; height: 100dvh; background: var(--bg); position: relative;
+}
 /* Chat in a column of its own (the Ideas board, an editor that failed) ... */
 .app.with-chat { grid-template-columns: minmax(0, 1fr) calc(var(--chat-w) + var(--g)); } /* the chat, and its margin on the right */
 /* ... except in the editor, whose layout has a place for it (.ws-chat-slot, below). */
@@ -181,8 +185,19 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
   padding: 0 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .render progress { width: 90px; height: 6px; accent-color: var(--accent); flex: none; }
-.render.error { color: var(--danger); border-color: #5a2626; display: block; line-height: 28px; }
-.render.done a { color: var(--ok); overflow: hidden; text-overflow: ellipsis; }
+.render.error { color: var(--danger); border-color: #5a2626; }
+.render.error span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.render.done a { color: var(--ok); text-underline-offset: 3px; }
+.render.done a[download] { color: var(--text); }
+.render-close { flex: none; margin-right: -7px; border: none; background: transparent; padding: 0; width: 24px; height: 24px; font-size: 17px; color: var(--muted); }
+.render-close:hover { color: var(--text); background: var(--panel3); }
+.topbar:has(.render) { grid-template-columns: auto minmax(0, 1fr) auto; }
+/* Keep the project picker and layout switch usable while the MP4 is being written. */
+@media (max-width: 1099px) {
+  .app:has(.topbar .render) { --render-extra: 34px; }
+  .topbar:has(.render) { position: relative; height: var(--bar-height); align-self: start; }
+  .topbar .render { position: absolute; top: calc(100% + 2px); left: 8px; right: 8px; max-width: none; justify-content: center; }
+}
 /* A failed Ideas save, left of the Chat button like a render's status (the detail is its tooltip). */
 .save-error {
   order: -1; font-size: 12px; height: 30px; line-height: 28px; padding: 0 10px; border-radius: 8px; max-width: 320px; min-width: 0;
@@ -367,7 +382,7 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
   .app:has(.ws-chat-slot) > .chat-resize { display: none; }
 }
 @media (max-width: 619px) {
-  .app:has(.ws-switch) { grid-template-rows: 82px minmax(0, 1fr); }
+  .app:has(.ws-switch) { --bar-height: 82px; }
   .topbar { gap: 4px; padding-inline: 6px; }
   .topbar:has(.ws-switch) { position: relative; padding-bottom: 35px; }
   .ws-switch { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); }

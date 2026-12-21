@@ -1005,14 +1005,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const exportCtl = (
     <div className="export-ctl">
       {render ? (
-        <div className={`render ${render.stage}`} title={render.stage === 'error' ? `Render failed: ${render.error}` : undefined}>
+        <div className={`render ${render.stage}`} role={render.stage === 'error' ? 'alert' : 'status'}
+          title={render.stage === 'error' ? render.error : undefined}>
           {render.stage === 'done' && render.out ? (
-            <>Rendered: <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>{render.out}</a></>
+            <>
+              <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>Open MP4</a>
+              <a href={mediaUrl(project, render.out)} download={render.out.split('/').at(-1)} title="Save a copy">Download</a>
+            </>
           ) : render.stage === 'error' ? (
-            <>Render failed: {render.error}</>
+            <span>Render failed · {render.error}</span>
           ) : (
-            <>{render.stage} {Math.round(render.progress * 100)}%<progress value={render.progress} max={1} /></>
+            <>{render.stage === 'rendering' ? 'Exporting' : 'Preparing'} {Math.round(render.progress * 100)}%
+              <progress aria-label="MP4 export" value={render.progress} max={1} /></>
           )}
+          {!renderBusy && <button className="render-close" aria-label="Dismiss export status" onClick={() => setRender(null)}>×</button>}
         </div>
       ) : null}
       <button
@@ -1113,7 +1119,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           >
             <IconSafe size={15} />
           </button>
-          <span className="muted small stage-count">{edit.clips.length} clips</span>
+          <span className="muted small stage-count">{edit.clips.length} {edit.clips.length === 1 ? 'clip' : 'clips'}</span>
         </div>
         <div className="player-wrap">
           {edit.clips.length && inputProps ? <FrameLayer width={edit.width} height={edit.height} /> : null}

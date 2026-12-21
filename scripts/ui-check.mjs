@@ -2996,7 +2996,9 @@ const scenarios = [
         check(!err, `render failed: ${err}${retried ? ' (the second try; the first failed on a frame fetch that timed out)' : ''}`);
         if (retried) secondTries.push(`${h.size}: a frame of ${retried.file} at ${retried.time.toFixed(3)} s`);
         check(await h.rect('[data-outline]'), 'the outline was gone by the end of the render');
-        const mp4 = path.join(v6dir, await h.text('.render.done a'));
+        const filename = await h.page.evaluate(`document.querySelector('.render.done a[download]').download`);
+        check(filename && filename === path.basename(filename) && filename.endsWith('.mp4'), 'the export offers an MP4 download');
+        const mp4 = path.join(v6dir, 'out', filename);
         const count = (f) => Number(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', f]).toString().trim().replace(/,+$/, ''));
         const frames = count(mp4);
         const total = totalFrames(doc);
