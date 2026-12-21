@@ -40,6 +40,13 @@ npm run typecheck
 npm test
 npm run check:timeline
 npm run check:source-tree
+npm run check:history
 ```
 
 The media check creates synthetic video in a temporary folder and verifies the exported sound. The source check reads the Git index and rejects unexpected files, binary data and embedded media. The repository is for editor source only. Leave recordings, project files, credentials, caches and rendered output outside Git.
+
+`npm run check:history` checks every tree reachable from HEAD, including files removed by a later commit. To run this check automatically on every branch or tag you push, install the local hook in a fresh clone with no other pre-push hook.
+
+```sh
+install -m 755 scripts/protect-push.sh "$(git rev-parse --git-path hooks)/pre-push"
+```
