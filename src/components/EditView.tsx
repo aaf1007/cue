@@ -116,6 +116,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // The layout and its side panels (workspace.ts): the panels below are always all here, in the same order;
   // the layout only moves them (styles.css), so switching never remounts one.
   const ws = useWorkspace();
+  const importVideos = useRef<(() => void) | null>(null);
   const [guides, setGuides] = useState(loadGuides);
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
@@ -127,7 +128,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setUnreadable(response.unreadable ?? []);
   }, []);
   const [selection, setSelection] = useState<Sel>(null);
-  useAssistantSelection(project, edit, selection);
+  useAssistantSelection(project, edit, selection, media.length);
   const [frame, setFrame] = useState(0);
   const [banner, setBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -754,7 +755,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (!edit || opened.current) return;
     opened.current = true;
     if (!edit.clips.length) revealMedia?.();
-  }, [edit, media, revealMedia]);
+  }, [edit, revealMedia]);
 
   useEffect(() => {
     try {
@@ -1021,6 +1022,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       <SideTabs ws={ws} />
 
       <AssetPanel
+        importVideos={importVideos}
         project={project}
         edit={edit}
         frame={frame}
@@ -1112,7 +1114,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
                 <button className="primary" onClick={() => {
                   revealMedia?.();
                   ws?.setSide('media');
-                  document.querySelector<HTMLInputElement>('.bin input[type=file]')?.click();
+                  importVideos.current?.();
                 }}>Import videos</button>
               )}
             </div>

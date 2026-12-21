@@ -7,7 +7,21 @@
 
 /* ---------- filmstrip ---------- */
 .tm-poster { display: block; background: var(--inset) no-repeat; }
+.tm-poster[data-ready=false], .tm-film[data-film=none] {
+  background: linear-gradient(110deg, #22252c 25%, #2e333d 50%, #22252c 75%) 0/200% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tm-poster[data-ready=false], .tm-film[data-film=none] { animation: tm-shimmer 1.5s linear 10; }
+}
 .bin-thumb > .tm-poster { position: absolute; inset: 0; }
+/* Keep the bin mounted for uploads and scroll position. Hidden recordings
+   should not start jobs until their panel is actually visible. */
+@media (min-width: 900px) {
+  .ws-a:is(.dock-closed, .dock-props) .bin-thumb > .tm-poster { display: none; }
+}
+@media (max-width: 899px) {
+  .app:not(.side-media) .bin-thumb > .tm-poster { display: none; }
+}
 .proposal-thumbs .tm-poster { flex: none; width: 32px; height: 44px; border-radius: 5px; }
 .proposal-thumbs .tm-poster + .tm-poster { margin-left: -4px; }
 .tm-film {

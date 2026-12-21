@@ -147,6 +147,7 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
   const src: unknown = edit?.clips[0]?.src;
   const first = typeof src === 'string' ? `${path.basename(src).replace(/\.[^.]+$/, '')}.jpg` : null;
   const cover = first && thumbs.includes(first) ? first : (thumbs[0] ?? null);
+  const opening = edit?.clips[0];
   const renders = await Promise.all(
     (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
   );
@@ -165,6 +166,8 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
     seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
     raw,
     cover: cover ? `thumbs/${cover}` : null,
+    coverFrame: !cover && opening && !opening.blur?.length && typeof src === 'string'
+      ? {src, at: (opening.in + opening.out) / 2} : undefined,
     render,
     updated: Math.max(await mtime(path.join(dir, 'edit.json')), render?.at ?? 0),
   };

@@ -1,4 +1,4 @@
-import React, {useRef, useState} from 'react';
+import React, {useState} from 'react';
 import {SourceMonitor} from './SourceMonitor.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
 import type {SourceRange} from '../mediaEdit.ts';
@@ -7,6 +7,7 @@ import {mediaUrl} from '../api.ts';
 import {IconFolder, IconPlus, IconRefresh} from './icons.tsx';
 
 type Props = {
+  picker: React.RefObject<HTMLInputElement | null>;
   project: string;
   media: MediaInfo[];
   unreadable?: string[];
@@ -27,8 +28,7 @@ const len = (s: number) => {
   return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`;
 };
 
-export const MediaBin: React.FC<Props> = ({project, media, unreadable = [], proxyMsg, selected, used, onPreview, onAdd, onProxies, onRefresh}) => {
-  const picker = useRef<HTMLInputElement>(null);
+export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = [], proxyMsg, selected, used, onPreview, onAdd, onProxies, onRefresh}) => {
   const [sourceId, setSource] = useState<string | null>(null);
   const source = media.find(item => item.src === sourceId);
   const [progress, setProgress] = useState('');
@@ -65,7 +65,7 @@ export const MediaBin: React.FC<Props> = ({project, media, unreadable = [], prox
           <IconRefresh />
         </button>
       </div>
-      <input hidden type="file" multiple accept=".mov,.mp4,.m4v,.mkv,.webm" ref={picker}
+      <input hidden disabled={!!progress} type="file" multiple accept=".mov,.mp4,.m4v,.mkv,.webm" ref={picker}
         onChange={event => {void importFiles(Array.from(event.target.files ?? [])); event.target.value = '';}}/>
       <button className="bin-import" disabled={!!progress} onClick={() => picker.current?.click()}
         title="Copy videos into this project's raw folder and prepare preview copies">

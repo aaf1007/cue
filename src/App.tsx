@@ -31,10 +31,14 @@ const store = (k: string, v: string) => {
 export const App: React.FC = () => {
   const [tab, setTab] = useState<Tab>(() => (load('studio.tab', 'edit') as Tab));
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [projectError, setProjectError] = useState('');
+  const startNew = useRef<(() => void) | null>(null);
   const [project, setProject] = useState<string>(() => load('studio.project', ''));
   // The layout (Conversation or Timeline), Chat open or closed, and the panels around them (workspace.ts).
   const ws = useWorkspaceState();
   const {chatOpen, setChatOpen} = ws;
+  const hasContext = tab === 'ideas' || !!project;
   const [appEl, setAppEl] = useState<HTMLDivElement | null>(null);
   useChatSlotFallback(appEl);
   const chat = useRef<ChatHandle>(null);
@@ -65,10 +69,18 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshProjects = useCallback(async () => {
-    const p = await api.projects();
-    setProjects(p);
-    if (!project && p.length) setProject(p[0].name);
-  }, [project]);
+    try {
+      const p = await api.projects();
+      setProjects(p);
+      setProjectError('');
+      if (p.length) setProject(current => current || p[0].name);
+    } catch (error) {
+      setProjectError(error instanceof Error ? error.message : 'Could not load the video library.');
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   // Controls the mouse used give the keyboard back (focusRelease.ts).
   useEffect(() => releaseFocusAfterMouse(), []);
@@ -132,7 +144,7 @@ export const App: React.FC = () => {
 
   return (
     <WorkspaceContext.Provider value={ws}>
-    <div className={`app ${workspaceClasses(ws)}`} ref={setAppEl}>
+    <div className={`app ${workspaceClasses(hasContext ? ws : {...ws, chatOpen: false})}`} ref={setAppEl}>
       <header className="topbar">
         <div className="topbar-left">
           <div className="brand">
@@ -147,6 +159,7 @@ export const App: React.FC = () => {
         <div className="topbar-center">
           {tab === 'edit' ? (
             <ProjectPicker
+              startNew={startNew}
               projects={projects}
               current={project}
               onPick={pickProject}
@@ -161,11 +174,11 @@ export const App: React.FC = () => {
         </div>
         <div className="topbar-right">
           {notice && !noticeSlot ? notice : null}
-          {tab === 'edit' ? <LayoutSwitch ws={ws} /> : null}
-          <button className={`claude-toggle ${chatOpen ? 'on' : ''}`} onClick={() => setChatOpen(!chatOpen)} title={chatOpen ? 'Hide chat' : 'Show chat'} aria-pressed={chatOpen}>
+          {tab === 'edit' && project ? <LayoutSwitch ws={ws} /> : null}
+          {hasContext && <button className={`claude-toggle ${chatOpen ? 'on' : ''}`} onClick={() => setChatOpen(!chatOpen)} title={chatOpen ? 'Hide chat' : 'Show chat'} aria-pressed={chatOpen}>
             <IconSparkle />
             <span className="claude-toggle-word">Chat</span>
-          </button>
+          </button>}
           <div className="topbar-slot" ref={setSlot} />
         </div>
       </header>
@@ -179,7 +192,20 @@ export const App: React.FC = () => {
               <EditView project={project} setContext={setContext} ask={ask} assistantBusy={assistantBusy} register={register} onUnsaved={onUnsaved} onRestored={onRestored} />
             </EditorBoundary>
           ) : (
-            <div className="empty">Pick a video above, or make one with “+ New video”; its clips go in <code>videos/&lt;name&gt;/raw/</code>.</div>
+            <div className="library-start">
+              {loading ? <p role="status">Opening your library…</p> : projectError ? <>
+                <p role="alert">{projectError}</p>
+                <button onClick={() => void refreshProjects().catch(() => {})}>Try again</button>
+              </> : <>
+                <Logo />
+                <h1>Start your first video</h1>
+                <p>Name your project, bring in a few recordings and shape the cut by hand or in chat.</p>
+                <div className="row">
+                  <button className="primary" onClick={() => startNew.current?.()}>+ New video</button>
+                  <button onClick={() => pickTab('ideas')}>Plan an idea</button>
+                </div>
+              </>}
+            </div>
           )
         ) : (
           <IdeasView setContext={setContext} ask={ask} openProject={openProject} onUnsaved={() => onUnsaved(IDEAS)} onRestored={() => onRestored(IDEAS)} />
@@ -191,14 +217,14 @@ export const App: React.FC = () => {
           board's right column), so changing layout never remounts it. */}
       <ChatPanel
         ref={chat}
-        hidden={!chatOpen}
+        hidden={!chatOpen || !hasContext}
         view={tab}
         project={tab === 'edit' ? project : undefined}
         getContext={() => context.current}
         getEditor={() => (tab === 'edit' ? editor.current ?? standInRef.current : null)}
         onBusy={setAssistantBusy}
       />
-      {chatOpen ? <ChatResizer /> : null}
+      {chatOpen && hasContext ? <ChatResizer /> : null}
     </div>
     </WorkspaceContext.Provider>
   );

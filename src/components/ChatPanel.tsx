@@ -356,8 +356,13 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     setState(prev => ({...prev, pointers: []}));
     requestAnimationFrame(() => inputBox.current?.focus());
   };
+  const empty = view === 'edit' && state.cut?.project === project && state.cut?.clips === 0;
+  const hasMedia = !!state.cut?.sources;
   const starters = view === 'ideas'
     ? ['Suggest five video ideas', 'Sharpen the selected hook', 'Write a shot list']
+    : empty
+      ? hasMedia ? ['Suggest a first cut', 'Plan a 20-second reel', 'Help me choose a hook']
+        : ['Plan a day in my life', 'Write a shot list', 'Help me choose a hook']
     : team || policy === 'Ask'
       ? ['How strong is the hook?', 'Check the text timing', 'Where could I cut faster?']
       : currentItem?.target.kind === 'text'
@@ -382,8 +387,10 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
       <div className="chat-list" ref={list} role="log" aria-label="Project conversation">
         {!msgs.length && <div className="chat-hint">
           <div className="assistant-mark"><IconSparkle size={22}/></div>
-          <h2>{view === 'ideas' ? 'What are you filming?' : 'What do you want to change?'}</h2>
+          <h2>{view === 'ideas' || empty ? 'What are you filming?' : 'What do you want to change?'}</h2>
           <p>{view === 'ideas' ? 'Plan a hook, a script or a shot list for the next reel.' :
+            empty ? hasMedia ? 'Describe your reel for a first cut. Turn on Send frames to include stills from your recordings.' :
+            'Describe the story you want to tell. We can plan the shots here before you import footage.' :
             'Select a clip or text to edit it directly. You can preview bigger changes before applying them.'}</p>
           <div className="chat-chips">
             {starters.map(s => <button key={s} onClick={() => {setInput(s); inputBox.current?.focus();}}>{s}</button>)}

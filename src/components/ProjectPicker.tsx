@@ -3,6 +3,7 @@ import {lookFor} from '../../remotion/styles.ts';
 import {TextLook} from '../../remotion/text.tsx';
 import type {ProjectSummary} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
+import {SourcePoster} from './TimelineMedia.tsx';
 
 const COVER_W = 124; // px; the cover is a 9:16 mini frame, the title drawn at 1080 scale and shrunk
 
@@ -21,6 +22,7 @@ const Cover: React.FC<{p: ProjectSummary}> = ({p}) => {
   const look = lookFor(p.style ?? undefined);
   return (
     <div className="pp-cover" style={p.cover ? {backgroundImage: `url("${mediaUrl(p.name, p.cover)}")`} : undefined}>
+      {p.coverFrame && <SourcePoster project={p.name} {...p.coverFrame}/>}
       {p.coverTitle ? (
         // The title as frame 0 draws it (the sub hasn't typed on yet), with its own look fields.
         <div className="pp-frame" style={{transform: `scale(${COVER_W / 1080})`}}>
@@ -34,12 +36,13 @@ const Cover: React.FC<{p: ProjectSummary}> = ({p}) => {
 };
 
 export const ProjectPicker: React.FC<{
+  startNew: React.Ref<() => void>;
   projects: ProjectSummary[];
   current: string;
   onPick: (name: string) => void;
   onNew: (name: string) => Promise<void>;
   onOpen: () => void; // refresh the list
-}> = ({projects, current, onPick, onNew, onOpen}) => {
+}> = ({startNew, projects, current, onPick, onNew, onOpen}) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [naming, setNaming] = useState<string | null>(null); // "+ New video": the name being typed
@@ -48,6 +51,10 @@ export const ProjectPicker: React.FC<{
   const busy = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const cur = projects.find((p) => p.name === current);
+  React.useImperativeHandle(startNew, () => () => {
+    setOpen(true);
+    setNaming('');
+  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -104,10 +111,11 @@ export const ProjectPicker: React.FC<{
   return (
     <div className="pp" ref={root}>
       <button className={`pp-trigger ${open ? 'on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {cur?.cover ? <img src={mediaUrl(cur.name, cur.cover)} alt="" /> : <span className="pp-noimg" />}
+        {cur?.cover ? <img src={mediaUrl(cur.name, cur.cover)} alt="" /> :
+          cur?.coverFrame ? <SourcePoster project={cur.name} {...cur.coverFrame}/> : <span className="pp-noimg" />}
         <span className="pp-trigger-text">
           <span className="pp-trigger-title">{cur ? nameOf(cur) : 'choose a video'}</span>
-          {cur ? <span className="pp-trigger-sub">{cur.name}{cur.seconds ? ` · ${fmtLen(cur.seconds)}` : ''}</span> : null}
+          {cur ? <span className="pp-trigger-sub">{cur.title || !cur.hasEdit ? cur.name : cur.clips + (cur.clips === 1 ? ' clip' : ' clips')}{cur.seconds ? ` · ${fmtLen(cur.seconds)}` : ''}</span> : null}
         </span>
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>

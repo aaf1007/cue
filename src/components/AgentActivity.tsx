@@ -8,6 +8,7 @@ type ActivityState = {
   project?: string;
   pointers: Activity[];
   hidden: boolean;
+  cut?: {project: string; clips: number; sources: number};
   selection?: {target: AgentTarget; label: string; project: string};
 };
 const ActivityContext = createContext<{
@@ -22,8 +23,9 @@ export function ActivityProvider({children}: {children: React.ReactNode}): React
 
 export const useActivity = () => useContext(ActivityContext);
 
-export function useAssistantSelection(project: string, edit: EditDoc | null, target: AgentTarget | null): void {
+export function useAssistantSelection(project: string, edit: EditDoc | null, target: AgentTarget | null, sources: number): void {
   const {setState} = useActivity();
+  const clips = edit?.clips.length;
   let label = '';
   if (edit && target?.kind === 'clip') {
     const index = edit.clips.findIndex(c => c.id === target.id);
@@ -34,8 +36,9 @@ export function useAssistantSelection(project: string, edit: EditDoc | null, tar
   }
   useEffect(() => {
     const selection = target && label ? {target, label, project} : undefined;
-    setState(prev => ({...prev, selection}));
-  }, [project, target, label, setState]);
+    const cut = clips === undefined ? undefined : {project, clips, sources};
+    setState(prev => ({...prev, selection, cut}));
+  }, [project, target, label, clips, sources, setState]);
 }
 
 type Props = {edit: EditDoc; project: string; pad: number; pps: number; onFocus: (target: AgentTarget, frame: number) => void};

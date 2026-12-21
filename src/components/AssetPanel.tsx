@@ -10,6 +10,7 @@ import {IconMedia, IconPlus, IconSparkle, IconStyle, IconText} from './icons.tsx
 type Tab = 'media' | 'text' | 'styles';
 
 type Props = {
+  importVideos: React.RefObject<(() => void) | null>;
   project: string;
   edit: EditDoc;
   frame: number;
@@ -82,8 +83,13 @@ const Sample: React.FC<{kind: TextKind | 'opening'; look: Look}> = ({kind, look}
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({project, edit, frame, selectedId, onPreview, media, unreadable, proxyMsg, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, onFirstCut}) => {
-  const [tab, setTab] = useState<Tab>(loadTab);
+export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, proxyMsg, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, onFirstCut}) => {
+  const [tab, setTab] = useState<Tab>(() => edit.clips.length ? loadTab() : 'media');
+  const picker = React.useRef<HTMLInputElement>(null);
+  React.useImperativeHandle(importVideos, () => () => {
+    setTab('media');
+    picker.current?.click();
+  }, []);
   const pick = (t: Tab) => {
     setTab(t);
     try {
@@ -121,17 +127,16 @@ export const AssetPanel: React.FC<Props> = ({project, edit, frame, selectedId, o
         ))}
       </nav>
       <div className="asset-body">
-        {tab === 'media' ? (
-          <>
+        <div hidden={tab !== 'media'}>
             {media.length && !edit.clips.length ? (
               <button className="ai-card" onClick={onFirstCut} title="Ask the selected model for a first cut based on your footage and brief">
                 <IconSparkle size={16} />
                 <b>Suggest a first cut</b>
               </button>
             ) : null}
-            <MediaBin unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} proxyMsg={proxyMsg} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
-          </>
-        ) : tab === 'text' ? (
+            <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} proxyMsg={proxyMsg} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
+        </div>
+        {tab === 'text' ? (
           <div className="presets">
             <button className="preset-default" onClick={onAddCaption} disabled={!edit.clips.length} title="A caption at the playhead, ready to type (T)">
               <span className="preset-plus"><IconPlus size={14} /></span>
@@ -152,7 +157,7 @@ export const AssetPanel: React.FC<Props> = ({project, edit, frame, selectedId, o
               ))}
             </div>
           </div>
-        ) : (
+        ) : tab === 'styles' ? (
           <div className="presets">
             <div className="panel-title">Text style for the whole video</div>
             <div className="style-grid">
@@ -174,7 +179,7 @@ export const AssetPanel: React.FC<Props> = ({project, edit, frame, selectedId, o
               })}
             </div>
           </div>
-        )}
+        ) : null}
       </div>
     </aside>
   );
