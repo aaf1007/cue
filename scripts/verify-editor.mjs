@@ -1,0 +1,71 @@
+// Exercise a clean checkout with generated media, a private test library and stub chat.
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import fs from 'node:fs/promises';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {createInterface} from 'node:readline';
+
+const root = path.resolve(import.meta.dirname, '..');
+const library = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-check-'));
+const videos = path.join(library, 'videos');
+await fs.mkdir(videos);
+await fs.writeFile(path.join(videos, 'ideas.json'), JSON.stringify({version: 1, ideas: []}));
+
+const probe = net.createServer();
+probe.listen(0, '127.0.0.1');
+await once(probe, 'listening');
+const {port} = probe.address();
+await new Promise(resolve => probe.close(resolve));
+assert.notEqual(port, 4317);
+const env = {
+  ...process.env,
+  STUDIO_PORT: String(port),
+  STUDIO_REPO: library,
+  STUDIO_STATE: path.join(library, '.state'),
+  STUDIO_TIMELINE_CACHE: path.join(library, '.state', 'timeline-media'),
+  STUDIO_CHAT_STUB: '1',
+};
+
+const server = spawn(process.execPath, ['server/index.ts'], {cwd: root, env, stdio: ['ignore', 'pipe', 'inherit']});
+const stopped = once(server, 'exit');
+let check;
+function interrupt() {
+  check?.kill();
+  server.kill();
+}
+process.once('SIGINT', interrupt);
+process.once('SIGTERM', interrupt);
+async function run(script, ...args) {
+  check = spawn(process.execPath, ['scripts/' + script, ...args], {cwd: root, env, stdio: 'inherit'});
+  const [code, signal] = await once(check, 'exit');
+  check = undefined;
+  if (code !== 0) throw new Error(script + ' failed with ' + (signal ?? code));
+}
+
+let passed = false;
+try {
+  // Wait for our own server to bind. An existing server on a reused port must never receive a test write.
+  const output = createInterface({input: server.stdout});
+  const started = once(output, 'line', {signal: AbortSignal.timeout(30000)});
+  const expected = 'Studio running at http://127.0.0.1:' + port;
+  const [line] = await Promise.race([started, stopped]);
+  assert.equal(line, expected, 'Test server failed to start');
+  console.log('Using an isolated library with generated footage and local chat fixtures.');
+  await run('check-first-run.mjs');
+  await run('check-ideas.mjs');
+  await run('check-workspaces.mjs', '--keep');
+  const projects = (await fs.readdir(videos)).filter(name => name.startsWith('zz-workspaces-'));
+  assert.equal(projects.length, 1);
+  await run('layout-check.mjs', '--base', projects[0]);
+  await run('check-audio-render.mjs');
+  passed = true;
+  console.log('Editor verification passed.');
+} finally {
+  server.kill();
+  await stopped;
+  if (passed && !process.argv.includes('--keep')) await fs.rm(library, {recursive: true, force: true, maxRetries: 3});
+  else console.log('Local test library and screenshots in ' + library);
+}

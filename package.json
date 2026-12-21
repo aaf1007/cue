@@ -10,6 +10,7 @@
     "check:texts": "node scripts/check-texts.ts",
     "check:source-tree": "node scripts/check-source-tree.mjs",
     "check:history": "node scripts/check-source-tree.mjs --history",
+    "verify:editor": "node scripts/verify-editor.mjs",
     "check:timeline": "node scripts/check-timeline-media.ts",
     "check:layouts": "node scripts/layout-check.mjs",
     "check:workspaces": "node scripts/check-workspaces.mjs",
