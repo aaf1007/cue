@@ -15,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 import {Unanswered, launch, sleep} from './cdp.mjs';
 import {readRgb} from './img.mjs';
 import {MIN_RUN, caught, cropSpots, describe, drawOverlay, frameFetchTimeout, renderOverlayProbe, scanOverlay} from './scan-overlay.mjs';
-import {VIDEOS, same} from '../server/paths.ts';
+import {VIDEOS, checkStub} from '../server/paths.ts';
 import {clipSpans, textWindow} from '../shared/texts.ts';
 import {totalFrames} from '../shared/types.ts';
 
@@ -25,8 +25,7 @@ const args = process.argv.slice(2);
 const opt = (name, d) => (args.includes(name) ? args[args.indexOf(name) + 1] : d);
 const port = Number(opt('--port', process.env.STUDIO_PORT || 4318));
 if (port === 4317) throw new Error('port 4317 is the live Studio; run the check against the sandbox server');
-if (!process.env.STUDIO_REPO) throw new Error('set STUDIO_REPO (and STUDIO_STATE) to the sandbox');
-if (same(VIDEOS, path.resolve(STUDIO, '..', 'videos'))) throw new Error(`${VIDEOS} is the live videos/ folder; point STUDIO_REPO at the sandbox`);
+checkStub();
 const origin = `http://127.0.0.1:${port}`;
 const base = opt('--base', 'parity-black-clean');
 const sizes = opt('--sizes', '1440x900,1920x1200').split(',').map((s) => s.split('x').map(Number));

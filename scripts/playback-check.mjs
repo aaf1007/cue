@@ -10,11 +10,10 @@
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {launch, sleep} from './cdp.mjs';
-import {VIDEOS, same} from '../server/paths.ts';
+import {VIDEOS, checkStub} from '../server/paths.ts';
 
-if (same(VIDEOS, path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..', 'videos'))) throw new Error(`${VIDEOS} is the live videos/ folder; point STUDIO_REPO at the sandbox`);
+checkStub();
 
 const args = process.argv.slice(2);
 const portArg = args.indexOf('--port');

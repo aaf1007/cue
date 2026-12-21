@@ -6,9 +6,12 @@
   "scripts": {
     "studio": "node server/index.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test scripts/check-assistant.ts scripts/check-source.ts",
+    "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts",
     "check:texts": "node scripts/check-texts.ts",
-    "check:source-tree": "node scripts/check-source-tree.mjs"
+    "check:source-tree": "node scripts/check-source-tree.mjs",
+    "check:timeline": "node scripts/check-timeline-media.ts",
+    "check:layouts": "node scripts/layout-check.mjs",
+    "check:workspaces": "node scripts/check-workspaces.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

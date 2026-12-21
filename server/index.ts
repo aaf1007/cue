@@ -16,6 +16,7 @@ import {registerTimelineMedia} from './timelineMedia.ts';
 import {validate} from './validate.ts';
 
 checkPort();
+await fs.mkdir(VIDEOS, {recursive: true});
 
 const app = express();
 app.use(express.json({limit: '5mb'}));
@@ -104,7 +105,7 @@ function writeOnBase(file: string, text: string, base?: string): Promise<string 
   });
 }
 
-// Watch edit.json files and ideas.json so changes made by Claude (or anyone) show up live.
+// Watch edit.json files and ideas.json so changes made in other windows show up live.
 const pending = new Map<string, NodeJS.Timeout>();
 watch(VIDEOS, {recursive: true}, (_ev, filename) => {
   if (!filename) return;
@@ -330,4 +331,5 @@ app.use(vite.middlewares);
 
 server.listen(PORT, HOST, () => {
   console.log(`Studio running at http://${HOST}:${PORT}`);
+  console.log(`Video library: ${VIDEOS}`);
 });

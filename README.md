@@ -1,0 +1,45 @@
+# Cue
+
+A local video editor for social posts. Use **Conversation** to work with the assistant next to a portrait preview. Use **Timeline** for footage, text tracks, clip timing and camera audio. Both views share the same edit, playhead, selection and undo history.
+
+## Run locally
+
+The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for MP4 export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
+
+```sh
+npm ci
+npm run studio
+```
+
+Open [Studio on this Mac](http://127.0.0.1:4317). The terminal prints the local library path. A fresh checkout uses `~/Movies/Cue/videos` on macOS or `~/Videos/Cue/videos` on other systems. An existing installation named `studio` next to a `videos` folder continues using that folder. To use another library, set `STUDIO_REPO` to the folder containing `videos` and choose another `STUDIO_PORT`.
+
+## Make a cut
+
+1. Open the project picker, choose **+ New video**, and give it a name.
+2. Use **Media** to import or drop recordings. Studio copies the files into the project. Choose a recording to preview it, mark **I** and **O**, then insert it. The **+** shortcut inserts up to 2.5 seconds. Select a timeline shot first to insert after it or to replace it while keeping its length.
+3. Drag shots to reorder them or pull the edges to trim. **Space** plays or pauses, **S** splits, and **T** adds text at the playhead. Double-click text on the preview to type. Drag it to move it. Use **Properties** to adjust the selected item.
+4. Set camera volume and fades under **Properties → Audio**. Muting the preview affects monitoring only. Muting a clip affects export.
+5. **Export** writes a timestamped MP4 into the project's `out` folder. External music and mixes are separate. Edits autosave to `edit.json`, and recent file versions stay in `.studio/history`.
+
+## Chat
+
+Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. Select the model, role and edit policy in the composer.
+
+- **Hybrid** applies small edits to the current selection. Review changes to the structure of the cut before applying them.
+- **Review** stages all edits for approval. Preview the original and proposed versions at the same timecode.
+- **Ask** gives advice only. **Team review** makes two read-only calls with the chosen model, one for pacing and one for typography.
+
+Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations, or the Ideas board when that view is active. **Send frames** opts a single message into sharing up to 18 small stills. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
+
+The local browser keeps project conversations and drafts. **New** saves the current conversation in **History**. Timeline pointers mark selections sent for review or items identified in a reply. Use **Undo this turn** to restore an earlier cut. If later edits would also be undone, Studio asks first.
+
+## Checks
+
+```sh
+npm run typecheck
+npm test
+npm run check:timeline
+npm run check:source-tree
+```
+
+The media check creates synthetic video in a temporary folder and verifies the exported sound. The source check reads the Git index and rejects unexpected files, binary data and embedded media. The repository is for editor source only. Leave recordings, project files, credentials, caches and rendered output outside Git.
