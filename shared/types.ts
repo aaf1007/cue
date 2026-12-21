@@ -129,6 +129,14 @@ export type IdeasDoc = {version: 1; ideas: Idea[]};
 export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
+export type RenderStatus = {id: string; progress: number} & (
+  | {stage: 'starting' | 'bundling' | 'rendering'}
+  | {stage: 'done'; out: string}
+  | {stage: 'error'; error: string}
+);
+export const isRendering = (status: RenderStatus | null): boolean =>
+  !!status && status.stage !== 'done' && status.stage !== 'error';
+
 // One folder under videos/, as the project picker shows it.
 export type ProjectSummary = {
   name: string;

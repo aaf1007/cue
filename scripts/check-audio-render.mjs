@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {HOST, PORT, VIDEOS, checkStub} from '../server/paths.ts';
 import {emptyEdit} from '../shared/types.ts';
+import {launch} from './cdp.mjs';
 
 checkStub();
 assert.notEqual(PORT, 4317);
@@ -30,23 +31,71 @@ const doc = {
   ],
 };
 async function render() {
-  const events = await fetch(base + '/api/events', {signal: timeout});
-  const response = await fetch(api + '/render', {method: 'POST', signal: timeout});
-  assert.ok(response.ok, 'could not start export');
-  let stream = '';
-  for await (const chunk of events.body.pipeThrough(new TextDecoderStream())) {
-    stream += chunk;
-    const lines = stream.split('\n');
-    stream = lines.pop();
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue;
-      const event = JSON.parse(line.slice(6));
-      if (event.type !== 'render' || event.project !== project) continue;
-      if (event.stage === 'error') throw new Error(event.error);
-      if (event.out) return path.join(folder, event.out);
-    }
+  const url = api + '/render';
+  const status = () => fetch(url, {signal: timeout}).then(r => r.json());
+  const stale = await fetch(url, {method: 'POST', headers: {'X-Base-Hash': 'stale'}, signal: timeout});
+  assert.equal(stale.status, 409);
+  assert.equal(await status(), null);
+  const page = await launch({width: 390, height: 844});
+  const center = async selector => {
+    const point = await page.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const r = el.getBoundingClientRect(), x = r.x + r.width/2, y = r.y + r.height/2;
+      return el.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+    })()`);
+    assert.ok(point, selector + ' is covered');
+    return point;
+  };
+  const click = async selector => {
+    const {x, y} = await center(selector);
+    await page.click(x, y);
+  };
+  try {
+    await page.goto(base + '/api/projects');
+    await page.evaluate(`localStorage.setItem('studio.project',${JSON.stringify(project)})`);
+    await page.goto(base);
+    await page.waitFor('window.__studio?.edit?.clips.length === 5 && !!document.querySelector("[data-render]")');
+    await click('[data-render]');
+    await page.waitFor('!!document.querySelector(".render.bundling, .render.rendering")');
+    const job = await status();
+    const duplicate = await fetch(url, {method: 'POST', signal: timeout}).then(r => r.json());
+    assert.equal(duplicate.started, false);
+    assert.equal(duplicate.status.id, job.id);
+    await page.goto(base);
+    await page.waitFor('!!document.querySelector(".render progress") && document.querySelector("[data-render]").disabled');
+    await center('.pp-trigger');
+    // Another window changes the cut mid-export. The MP4 below must still contain all 210 frames.
+    const change = await fetch(api + '/edit', {
+      method: 'PUT', headers: {'Content-Type': 'application/json'}, signal: timeout,
+      body: JSON.stringify({...doc, clips: doc.clips.slice(0, 1)}),
+    });
+    assert.ok(change.ok);
+    await page.waitFor('window.__studio?.edit?.clips.length === 1');
+    await page.waitFor('!!document.querySelector(".render.done a, .render.error")', {timeout: 180000});
+    const finished = await status();
+    assert.equal(finished.id, job.id);
+    assert.equal(finished.stage, 'done', finished.error);
+    await page.goto(base);
+    await page.waitFor('!!document.querySelector(".render.done a")');
+    await center('.render.done a');
+    await center('.render.done a[download]');
+    const href = await page.evaluate('document.querySelector(".render.done a").href');
+    assert.equal(href, base + '/media/' + project + '/' + finished.out);
+    const sample = await fetch(href, {headers: {Range: 'bytes=0-15'}, signal: timeout});
+    assert.equal(sample.status, 206);
+    assert.equal(Buffer.from(await sample.arrayBuffer()).toString('ascii', 4, 8), 'ftyp');
+    assert.deepEqual(fs.readdirSync(path.join(folder, 'out')), [path.basename(finished.out)]);
+    await click('.pp-trigger');
+    await page.waitFor('!!document.querySelector(".pp-panel")');
+    await page.key('Escape');
+    await click('.render-close');
+    await page.waitFor('!document.querySelector(".render")');
+    assert.deepEqual(page.errors, []);
+    console.log('One export survived reloads, a duplicate request and a later cut. The picker and MP4 links work at 390 px.');
+    return path.join(folder, finished.out);
+  } finally {
+    await page.close();
   }
-  throw new Error('Missing render event');
 }
 
 fs.mkdirSync(folder);

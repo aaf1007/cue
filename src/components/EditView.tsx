@@ -9,6 +9,7 @@ import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
 import {IconExport, IconHistory, IconSparkle} from './icons.tsx';
+import {ExportControls} from './ExportControls.tsx';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
 import {Inspector} from './Inspector.tsx';
@@ -141,7 +142,6 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const [toast, setToast] = useState<string | null>(null);
   const [toastWarn, setToastWarn] = useState(false); // a refusal or a heads-up: amber, not the green of "done"
   const [proxyMsg, setProxyMsg] = useState<string | null>(null);
-  const [render, setRender] = useState<{progress: number; stage: string; out?: string; error?: string} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const player = useRef<PlayerRef | null>(null);
   const audioCtx = useRef<AudioContext | null>(null); // the Player's (EditorCanvas hands it over)
@@ -513,7 +513,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const undo = useCallback(() => step(past, future), [step]);
   const redo = useCallback(() => step(future, past), [step]);
 
-  // Live updates from disk (Chat editing edit.json), proxies, renders.
+  // Live updates from disk and proxy creation.
   useEffect(() => onEvent((ev) => {
     if (ev.type === 'file' && ev.path === `${project}/edit.json`) void onDisk(ev.hash);
     if (ev.type === 'resync') void catchUp();
@@ -526,7 +526,6 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         api.project(project).then(showMedia).catch(() => {});
       }
     }
-    if (ev.type === 'render' && ev.project === project) setRender(ev);
   }), [project, onDisk, catchUp, flash]);
 
   // Track the playhead and whether it plays.
@@ -1001,48 +1000,17 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
 
   const firstCut = () => ask('Propose a first cut for this vertical reel using the available clips and the brief in my project notes. Start with a strong hook, keep the camera sound and attach any labels to their shots.');
   const silentExport = edit.clips.length > 0 && edit.clips.every(c => c.muted || c.volume === 0);
-  const renderBusy = !!render && render.stage !== 'done' && render.stage !== 'error';
   const exportCtl = (
-    <div className="export-ctl">
-      {render ? (
-        <div className={`render ${render.stage}`} role={render.stage === 'error' ? 'alert' : 'status'}
-          title={render.stage === 'error' ? render.error : undefined}>
-          {render.stage === 'done' && render.out ? (
-            <>
-              <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>Open MP4</a>
-              <a href={mediaUrl(project, render.out)} download={render.out.split('/').at(-1)} title="Save a copy">Download</a>
-            </>
-          ) : render.stage === 'error' ? (
-            <span>Render failed · {render.error}</span>
-          ) : (
-            <>{render.stage === 'rendering' ? 'Exporting' : 'Preparing'} {Math.round(render.progress * 100)}%
-              <progress aria-label="MP4 export" value={render.progress} max={1} /></>
-          )}
-          {!renderBusy && <button className="render-close" aria-label="Dismiss export status" onClick={() => setRender(null)}>×</button>}
-        </div>
-      ) : null}
-      <button
-        className="primary export-btn"
-        data-render
-        disabled={renderBusy || !edit.clips.length}
-        title={!edit.clips.length ? 'Add clips first' : silentExport
-          ? 'All camera audio is muted. This MP4 will be silent. External mixes are separate.'
-          : 'Export MP4 with camera audio. External mixes are separate.'}
-        onClick={async () => {
-          if (conflict.current) return flash('First choose: load the disk version, or keep yours.', 4000, true);
-          // Not saved (a newer edit.json: the banner asks; or the save failed: the error says), so
-          // the mp4 would not be what's on screen.
-          if (!(await save())) return;
-          if (silentExport) flash('Exporting a silent MP4. All camera audio is muted.', 6000, true);
-          setRender({progress: 0, stage: 'starting'});
-          api.render(project).catch((e) => setRender({progress: 0, stage: 'error', error: e.message}));
-        }}
-      >
-        <IconExport />
-        <span>Export</span>
-        {silentExport && <span className="export-silent">Silent</span>}
-      </button>
-    </div>
+    <ExportControls project={project} empty={!edit.clips.length} silent={silentExport}
+      saveCut={async () => {
+        if (conflict.current) {
+          flash('Choose the disk version or keep your changes before exporting.', 4000, true);
+          return null;
+        }
+        if (!(await save()) || !alive.current || dirty.current) return null;
+        if (silentExport) flash('Exporting a silent MP4. All camera audio is muted.', 6000, true);
+        return savedHash.current;
+      }} />
   );
 
   return (

@@ -19,9 +19,9 @@ Open [Studio on this Mac](http://127.0.0.1:4317). The terminal prints the local 
 2. Use **Media** to import or drop recordings. Studio copies the files into the project. Choose a recording to preview it, mark **I** and **O**, then insert it. The **+** shortcut inserts up to 2.5 seconds. Select a timeline shot first to insert after it or to replace it while keeping its length.
 3. Drag shots to reorder them or pull the edges to trim. **Space** plays or pauses, **S** splits, and **T** adds text at the playhead. Double-click text on the preview to type. Drag it to move it. Use **Properties** to adjust the selected item.
 4. Click a waveform or the volume button above the preview to open **Properties → Audio**. Set the volume and fades there. Muting the preview affects monitoring only. Muting a clip affects export.
-5. **Export** writes a timestamped MP4 into the project's `out` folder. External music and mixes are separate.
+5. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. The project picker also links to the last completed export. External music and mixes are separate.
 
-Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Saved** above the preview to browse earlier cuts. Compare an earlier version with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
+Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Saved** above the preview to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
 
 ## Chat
 

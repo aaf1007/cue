@@ -11,7 +11,7 @@ import type {EditDoc, Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
-import {renderProject} from './render.ts';
+import {renderStatus, startRender} from './render.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {validate} from './validate.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
@@ -264,15 +264,21 @@ app.post('/api/project/:name/proxies', wrap(async (req, res) => {
   res.json({started: true});
 }));
 
+app.get('/api/project/:name/render', (req, res) => {
+  res.set('Cache-Control', 'no-store').json(renderStatus(req.params.name));
+});
+
 app.post('/api/project/:name/render', wrap(async (req, res) => {
-  const name = String(req.params.name);
-  renderProject(name, (p, stage) => broadcast({type: 'render', project: name, progress: p, stage}))
-    .then((out) => broadcast({type: 'render', project: name, progress: 1, stage: 'done', out}))
-    .catch((e) => {
-      console.error(`[render ${name}]`, e);
-      broadcast({type: 'render', project: name, progress: 0, stage: 'error', error: String(e.message || e)});
-    });
-  res.json({started: true});
+  const project = String(req.params.name);
+  // Render exactly the cut the editor just saved, even if another tab edits it a moment later.
+  const raw = await fs.readFile(projectPath(project, 'edit.json'), 'utf8');
+  const base = req.get('X-Base-Hash');
+  if (base != null && hash(raw) !== base) {
+    return res.status(409).json({error: 'The cut changed. Check the current edit before exporting again.'});
+  }
+  const {edit} = normalizeEdit(JSON.parse(raw));
+  validate(edit);
+  res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
 }));
 
 // ---------- ideas ----------

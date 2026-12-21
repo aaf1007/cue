@@ -1,5 +1,5 @@
 import type {ChatOptions} from '../shared/assistant.ts';
-import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, VersionList} from '../shared/types.ts';
+import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
 
 export class HttpError extends Error {
   constructor(message: string, readonly status: number) {
@@ -37,7 +37,9 @@ export const api = {
   saveEdit: (name: string, edit: EditDoc, base?: string, keepalive = false) =>
     req<{hash: string}>('PUT', `/api/project/${encodeURIComponent(name)}/edit`, edit, base != null ? {'X-Base-Hash': base} : {}, keepalive),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
-  render: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/render`),
+  renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
+  render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
+    'POST', `/api/project/${encodeURIComponent(name)}/render`, undefined, {'X-Base-Hash': base}),
   ideas: () => req<{doc: IdeasDoc; hash: string}>('GET', '/api/ideas'),
   saveIdeas: (doc: IdeasDoc, base: string | undefined, keepalive = false) =>
     req<{hash: string}>('PUT', '/api/ideas', doc, base != null ? {'X-Base-Hash': base} : {}, keepalive),
@@ -52,7 +54,7 @@ export const mediaUrl = (project: string, rel: string) =>
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}
   | {type: 'proxy'; project: string; msg: string; done: number; total: number}
-  | {type: 'render'; project: string; progress: number; stage: string; out?: string; error?: string}
+  | ({type: 'render'; project: string} & RenderStatus)
   | {type: 'ping'}
   // The event stream reconnected (the server restarted, or the connection dropped): events sent while
   // it was down are lost, so listeners check the files they show.

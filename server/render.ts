@@ -1,65 +1,71 @@
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {renderMedia, selectComposition} from '@remotion/renderer';
-import {normalizeEdit} from '../shared/texts.ts';
+import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 
-// Rebundled when the composition code changes, so renders match the live preview.
-const getBundle = () => cachedBundle(STUDIO);
-
-// The bundled headless shell hangs on "Waiting for root component" on this Mac; system Chrome works
-// (same fix as remotion.config.ts, which the CLI reads). Override with STUDIO_CHROME.
+// The bundled headless shell hangs on "Waiting for root component" on this Mac. Use system Chrome.
 const browser = {
   browserExecutable: process.env.STUDIO_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   chromeMode: 'chrome-for-testing' as const,
 };
-const busy = new Set<string>();
 
-// Renders from mezz/ copies when present, else the ORIGINAL raw files (never proxies), without music
-// (the creator adds music in the Instagram app).
-export async function renderProject(project: string, report: (p: number, stage: string) => void): Promise<string> {
-  if (busy.has(project)) throw new Error('already rendering');
-  busy.add(project);
-  // Remotion still reports progress for a moment after a render fails (frames in flight, ffmpeg being
-  // stopped). Nothing goes out once the render has ended, so the caller's "done" or "error" is the last
-  // word, not a late "rendering N%" that would leave the editor waiting with Render mp4 disabled.
-  let ended = false;
-  const onProgress = (p: number, stage: string) => {
-    if (!ended) report(p, stage);
+// One export per project. A returning tab can pick up a job during bundling or after its last event.
+const latest = new Map<string, RenderStatus>();
+export const renderStatus = (project: string): RenderStatus | null => latest.get(project) ?? null;
+
+export function startRender(project: string, edit: EditDoc, notify: (status: RenderStatus) => void): {
+  started: boolean; status: RenderStatus;
+} {
+  const current = renderStatus(project);
+  if (current && isRendering(current)) return {started: false, status: current};
+  if (!edit.clips.length) throw new Error('Add a clip before exporting.');
+  const id = randomUUID();
+  const publish = (status: RenderStatus): void => {
+    latest.set(project, status);
+    notify(status);
   };
+  const status: RenderStatus = {id, progress: 0, stage: 'bundling'};
+  publish(status);
+  void encode(project, edit, progress => {
+    // Frames in flight can report progress after an error or even after a retry.
+    const active = renderStatus(project);
+    if (active?.id === id && isRendering(active)) publish({id, progress, stage: 'rendering'});
+  }).then(out => publish({id, progress: 1, stage: 'done', out}), error => {
+    console.error(`[render ${project}]`, error);
+    publish({id, progress: 0, stage: 'error', error: error instanceof Error ? error.message : String(error)});
+  });
+  return {started: true, status};
+}
+
+async function encode(project: string, edit: EditDoc, report: (progress: number) => void): Promise<string> {
+  const serveUrl = await cachedBundle(STUDIO);
+  const origin = `http://${HOST}:${PORT}`;
+  // Use a full-resolution mezzanine copy when present, otherwise the original recording.
+  const urls: Record<string, string> = {};
+  for (const c of edit.clips) {
+    if (Object.hasOwn(urls, c.src)) continue;
+    urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
+  }
+  const inputProps = {edit, urls};
+  const composition = await selectComposition({serveUrl, id: 'Vlog', inputProps, ...browser});
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+  const output = projectPath(project, `out/${project}-${stamp}.mp4`);
+  await fs.mkdir(path.dirname(output), {recursive: true});
+  // Keep incomplete files out of the picker. A failed render leaves the last good MP4 available.
+  const temp = await fs.mkdtemp(projectPath(project, 'out/.render-'));
+  const outputLocation = path.join(temp, 'video.mp4');
   try {
-    const edit = normalizeEdit(JSON.parse(await fs.readFile(projectPath(project, 'edit.json'), 'utf8'))).edit;
-    if (!edit.clips.length) throw new Error('edit has no clips');
-    onProgress(0, 'bundling');
-    const serveUrl = await getBundle();
-    const origin = `http://${HOST}:${PORT}`;
-    // Prefer mezz/<name>.mp4 (a 1080x1920 high-bitrate copy of the original, same size as the output):
-    // decoding 4K originals frame by frame is several times slower for no visible gain.
-    const urls: Record<string, string> = {};
-    for (const c of edit.clips) {
-      if (Object.hasOwn(urls, c.src)) continue;
-      urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
-    }
-    const inputProps = {edit, urls};
-    const composition = await selectComposition({serveUrl, id: 'Vlog', inputProps, ...browser});
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    await fs.mkdir(projectPath(project, 'out'), {recursive: true});
-    const outputLocation = projectPath(project, `out/${project}-${stamp}.mp4`);
     await renderMedia({
-      composition,
-      serveUrl,
-      codec: 'h264',
-      outputLocation,
-      inputProps,
-      ...browser,
-      onProgress: ({progress}) => onProgress(progress, 'rendering'),
+      composition, serveUrl, codec: 'h264', outputLocation, inputProps, ...browser,
+      onProgress: ({progress}) => report(progress),
     });
-    onProgress(1, 'done');
-    return path.relative(projectPath(project), outputLocation);
+    await fs.rename(outputLocation, output);
+    return path.relative(projectPath(project), output);
   } finally {
-    ended = true;
-    busy.delete(project);
+    await fs.rm(temp, {recursive: true, force: true});
   }
 }
