@@ -306,6 +306,35 @@ try {
   await undo();
   assert.deepEqual(await undo(), doc);
   report('Waveforms and the selected clip open audio controls, volume and fades undo across layouts');
+
+  await open();
+  assert.equal(await evaluate('__studio.undoDepth'), 0);
+  const versions = async () => {
+    await click('.version-trigger');
+    await wait('document.querySelector("dialog.versions button.primary")?.disabled === false', 'earlier version available');
+  };
+  await versions();
+  await wait('document.querySelector(".versions video")?.readyState >= 2', 'saved version decoded');
+  assert.match(await evaluate('document.querySelector(".version-list button").textContent'), /150% volume/);
+  await shot('08-versions');
+  await click('.versions .review-tabs button:first-child');
+  assert.equal(await evaluate('document.querySelector(".versions button.primary").disabled'), true);
+  await click('.versions .review-tabs button:last-child');
+  assert.deepEqual(read(), doc, 'comparing versions changed the cut');
+  await click('.versions button.primary');
+  await wait('!document.querySelector("dialog[open]") && __studio.undoDepth===1', 'restored as one edit');
+  const restored = await saved();
+  assert.equal(restored.clips[1].volume, 1.5);
+  assert.deepEqual(await undo(), doc);
+  await versions();
+  const external = {...doc, notes: 'New note from another window'};
+  fs.writeFileSync(file, JSON.stringify(external, null, 2) + '\n');
+  await wait('document.querySelector(".versions [role=alert]")?.textContent.includes("changed")', 'guard against stale restore');
+  assert.equal(await evaluate('document.querySelector(".versions button.primary").disabled'), true);
+  await click('[aria-label="Close versions"]');
+  assert.deepEqual(await saved(), external);
+  assert.deepEqual(await undo(), doc);
+  report('Compare and restore after a reload, undo in one step, preserve an edit from another window');
   assert.deepEqual(page.errors, []);
   console.log('Workspace checks passed. Screenshots in ' + output);
 } catch (err) {

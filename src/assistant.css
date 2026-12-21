@@ -152,3 +152,24 @@
 .studio-chat .chat-head { gap: 4px; }
 .studio-chat .chat-head .chat-title { white-space: nowrap; text-overflow: ellipsis; min-width: 0; overflow: hidden; }
 .studio-chat .chat-head button { flex: none; }
+
+.version-trigger {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; background: transparent;
+  padding: 5px 6px; border: 0; color: var(--muted); font-size: 11px;
+}
+.version-trigger:hover { color: var(--text); }
+.version-list { display: flex; flex-direction: column; flex: 1; min-height: 105px; overflow-y: auto; gap: 5px; padding: 2px; }
+.version-list button { display: flex; flex-direction: column; flex: none; align-items: flex-start; gap: 3px; padding: 9px 11px; text-align: left; }
+.version-list time { font-weight: 590; font-size: 13px; font-variant-numeric: tabular-nums; }
+.version-list :is(span,small) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12px; }
+.version-list [aria-pressed="true"] { color: var(--accent-hi); background: var(--accent-wash); border-color: var(--accent-line); }
+.versions .review-meta .version-change { color: var(--text); overflow-wrap: anywhere; max-height: 58px; flex: none; overflow: auto; }
+.versions .review-meta .row { justify-content: space-between; }
+@container stage (max-width: 540px) {
+  .stage-head .version-trigger span, .stage-head .stage-count { display: none; }
+  .stage-head .claude-busy { max-width: 9px; height: 9px; overflow: hidden; padding: 0; font-size: 0; background: var(--warn); }
+}
+@media (max-width: 640px) {
+  .versions .review-player { height: 37vh; }
+  .versions .review-meta { max-height: 44vh; padding: 10px 12px; gap: 8px; }
+}

@@ -4,6 +4,10 @@ import React from 'react';
 
 type P = {size?: number; className?: string};
 
+export const IconHistory: React.FC<P> = props => (
+  <Svg {...props}><path d="M2 2.8V6h3.2M2.3 6a6 6 0 1 1 .8 5M8 4.8V8l2.4 1.6" /></Svg>
+);
+
 const Svg: React.FC<P & {children: React.ReactNode; fill?: boolean}> = ({size = 16, className, children, fill}) => (
   <svg
     className={`icon ${className ?? ''}`}

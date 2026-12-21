@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
+import {reviewMoments} from '../shared/comparison.ts';
 import {totalFrames, type EditDoc, type VersionList, type VersionSummary} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
 import {validate} from './validate.ts';
@@ -47,7 +48,8 @@ export async function listVersions(project: string, current: EditDoc): Promise<V
         clips: edit.clips.length,
         texts: edit.texts.length,
         seconds: edit.clips.length ? totalFrames(edit) / edit.fps : 0,
-        title: edit.texts.find(t => !t.hidden && t.kind === 'title')?.text.slice(0, 120),
+        summary: reviewMoments(current, edit)[0]?.label.slice(0, 120) ??
+          (current.style !== edit.style ? (edit.style ?? 'clean') + ' style' : 'Project details'),
       });
     } catch {
       // A damaged or concurrently pruned file must not hide older, valid cuts.

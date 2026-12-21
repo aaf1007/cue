@@ -1,0 +1,53 @@
+import {focusFrame} from './assistant.ts';
+import {clipSpans, textName} from './texts.ts';
+import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc} from './types.ts';
+
+// JSON with sorted keys, so two docs compare equal whatever order their keys were written in.
+export const canon = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+
+type ReviewMoment = {frame: number; label: string};
+
+function shotLabel(index: number, from?: Clip, to?: Clip): string {
+  const name = (clip?: Clip) => clip?.src.split('/').at(-1) || '—';
+  if (!from || !to || from.src !== to.src) return name(from) + ' → ' + name(to);
+  const details: string[] = [];
+  if (from.in !== to.in || from.out !== to.out) details.push(to.in.toFixed(2) + '–' + to.out.toFixed(2) + ' s');
+  if (clipSpeed(from) !== clipSpeed(to)) details.push(clipSpeed(to) + '× speed');
+  if (!!from.muted !== !!to.muted) details.push(to.muted ? 'muted' : 'unmuted');
+  if (clipVolume(from) !== clipVolume(to)) details.push(Math.round(clipVolume(to) * 100) + '% volume');
+  if (clipFadeIn(from) !== clipFadeIn(to)) details.push('fade in ' + clipFadeIn(to) + ' s');
+  if (clipFadeOut(from) !== clipFadeOut(to)) details.push('fade out ' + clipFadeOut(to) + ' s');
+  if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
+  if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
+  return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
+}
+
+// The same timeline frame is compared on both sides. Seeking to the moved
+// clip's id on each side would show the same shot twice after a reorder.
+export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
+  const moments: ReviewMoment[] = [];
+  const original = clipSpans(before);
+  const changed = clipSpans(after);
+  for (let i = 0; i < Math.max(original.length, changed.length); i++) {
+    const from = original[i];
+    const to = changed[i];
+    if (canon(from?.clip) === canon(to?.clip)) continue;
+    const label = shotLabel(i, from?.clip, to?.clip);
+    moments.push({frame: to?.from ?? from.from, label});
+  }
+  const was = new Map(before.texts.map(text => [text.id, text]));
+  const next = new Map(after.texts.map(text => [text.id, text]));
+  for (const id of new Set([...was.keys(), ...next.keys()])) {
+    const old = was.get(id);
+    const text = next.get(id);
+    if (canon(old) === canon(text)) continue;
+    const target = {kind: 'text' as const, id};
+    const frame = focusFrame(after, target) ?? focusFrame(before, target);
+    if (frame == null) continue;
+    const size = text && old && text.scale !== old.scale ? Math.round((text.scale ?? 1) * 100) + '% · ' : '';
+    const label = (text ? text.kind : 'Remove ' + old!.kind) + ' · ' + size + textName(text ?? old!);
+    moments.push({frame, label});
+  }
+  return moments.sort((a, b) => a.frame - b.frame);
+}

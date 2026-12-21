@@ -1,11 +1,11 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Player, type PlayerRef} from '@remotion/player';
-import {Vlog} from '../../remotion/Vlog.tsx';
+import type {PlayerRef} from '@remotion/player';
+import {CutPlayer} from './CutPlayer.tsx';
 import type {Suggestion} from '../../shared/assistant.ts';
-import {reviewMoments} from '../reviewMoments.ts';
+import {reviewMoments} from '../../shared/comparison.ts';
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
-import {api, mediaUrl} from '../api.ts';
+import {api} from '../api.ts';
 import {canon} from '../util.ts';
 import {IconPlay} from './icons.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
@@ -36,12 +36,6 @@ export function ProposalPreview({plan, onClose, onApply}: Props): React.ReactPor
     return () => {active = false; dialog.close();};
   }, [plan]);
   const doc = original ? comparison?.before : comparison?.after;
-  const input = useMemo(() => {
-    if (!doc || !comparison) return null;
-    const proxies = new Map(comparison.media.map(m => [m.src, m.proxy]));
-    const urls = Object.fromEntries(doc.clips.map(c => [c.src, mediaUrl(plan.project, proxies.get(c.src) || c.src)]));
-    return {edit: doc, urls};
-  }, [doc, comparison, plan.project]);
   const duration = doc ? totalFrames(doc) : 0;
   const moments = useMemo(() => comparison ? reviewMoments(comparison.before, comparison.after) : [], [comparison]);
   const start = frame.current ?? moments[0]?.frame ?? 0;
@@ -59,14 +53,9 @@ export function ProposalPreview({plan, onClose, onApply}: Props): React.ReactPor
       </div>
       <div className="review-body">
         <div className="review-player">
-          {input && doc && doc.clips.length ? (
-            <Player ref={player} key={String(original)} component={Vlog} inputProps={input} durationInFrames={duration}
-              initialFrame={Math.max(0, Math.min(start, duration - 1))}
-              compositionWidth={doc.width} compositionHeight={doc.height} fps={doc.fps} controls
-              style={{height: '100%', maxWidth: '100%', aspectRatio: doc.width + '/' + doc.height}}
-              errorFallback={({error}) => <div className="msg error">{error.message}</div>}
-              acknowledgeRemotionLicense />
-          ) : <span>{doc ? 'Empty sequence' : error ? 'Preview unavailable' : 'Loading preview…'}</span>}
+          {doc && comparison ? (
+            <CutPlayer player={player} key={String(original)} project={plan.project} edit={doc} media={comparison.media} start={start}/>
+          ) : <span>{error ? 'Preview unavailable' : 'Loading preview…'}</span>}
         </div>
         <div className="review-meta">
           <div className="review-tabs">

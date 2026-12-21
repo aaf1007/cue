@@ -126,10 +126,10 @@ export type Idea = {
 
 export type IdeasDoc = {version: 1; ideas: Idea[]};
 
-// One folder under videos/, as the project picker shows it.
-export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; title?: string};
+export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
+// One folder under videos/, as the project picker shows it.
 export type ProjectSummary = {
   name: string;
   hasEdit: boolean; // false: footage only, no cut yet

@@ -114,7 +114,7 @@ try {
       await click(button);
       await chosen(mode);
       if (!await p.evaluate(q(chat) + '.checkVisibility({visibilityProperty:true})')) await click('.ws-tab-chat');
-      for (const selector of [a,c,'.pp-trigger','[data-render]','.claude-toggle',prompt,'.chat-send','.tp-play','.tl-size','.tl-scroll']) await checkInside(selector,w,h);
+      for (const selector of [a,c,'.pp-trigger','[data-render]','.claude-toggle',prompt,'.chat-send','.tp-play','.tl-size','.tl-scroll','.version-trigger','.ws-guides-btn','.stage-audio']) await checkInside(selector,w,h);
       assert.equal(await p.evaluate('document.body.scrollWidth<=innerWidth'),true,'horizontal overflow at ' + w);
       const stage = await box('.stage'), panel = await box(chat);
       assert.ok(stage.right <= panel.left+1 || panel.right <= stage.left+1 || stage.bottom <= panel.top+1 || panel.bottom <= stage.top+1, 'overlapping stage and chat at ' + w);

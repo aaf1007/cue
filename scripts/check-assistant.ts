@@ -1,7 +1,7 @@
 // Run with node --test scripts/check-assistant.ts. Uses synthetic edits and no provider calls.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {reviewMoments} from '../src/reviewMoments.ts';
+import {reviewMoments} from '../shared/comparison.ts';
 import {focusFrame, targetFrame, type AgentTarget, type EditPolicy} from '../shared/assistant.ts';
 import {emptyEdit, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {InvalidSuggestion, planEdit} from '../server/assistantPlan.ts';

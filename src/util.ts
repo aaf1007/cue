@@ -1,3 +1,4 @@
+import {canon} from '../shared/comparison.ts';
 import type {EditDoc} from '../shared/types.ts';
 
 // Ids for new clips (c…) and texts (t…): time, a counter and a random tail, so ids made in the same
@@ -5,9 +6,7 @@ import type {EditDoc} from '../shared/types.ts';
 let n = 0;
 export const newId = (prefix = 'c') => `${prefix}${Date.now().toString(36)}${(n++ % 1296).toString(36).padStart(2, '0')}${Math.random().toString(36).slice(2, 4)}`;
 
-// JSON with sorted keys, so two docs compare equal whatever order their keys were written in.
-export const canon = (v: unknown): string =>
-  JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
+export {canon};
 
 // What differs between two edits, in edit.json's words: the ids of texts and clips added, removed or
 // changed, then 'clip order', 'text order' and any other top-level field (style, notes...).

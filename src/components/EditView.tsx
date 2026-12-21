@@ -8,7 +8,8 @@ import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
-import {IconExport, IconSparkle} from './icons.tsx';
+import {IconExport, IconHistory, IconSparkle} from './icons.tsx';
+import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
 import {Inspector} from './Inspector.tsx';
 import {copyMuted, forgetChangedMutes, forgetUnseen, noteVersion} from './muteMemory.ts';
@@ -203,6 +204,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }, []);
   const savedHash = useRef('');
   const dirty = useRef(false);
+  const [saveStatus, setSaveStatus] = useState<'Saved' | 'Saving…' | 'Unsaved'>('Saved');
+  const [versionsBase, setVersionsBase] = useState<EditDoc | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const past = useRef<EditDoc[]>([]);
   const future = useRef<EditDoc[]>([]);
@@ -279,17 +282,22 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       if (!force && typingRef.current && (pendingDisk.current || checkpoint !== e)) return false;
       if (!force && !dirty.current) return true;
       saving.current = true;
+      setSaveStatus('Saving…');
       inflight.current = e;
       saveCount.current++;
       try {
         const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
         savedHash.current = r.hash;
         saves.set(project, savesOf(project) + 1);
-        if (editRef.current === e) dirty.current = false;
+        if (editRef.current === e) {
+          dirty.current = false;
+          setSaveStatus('Saved');
+        }
         saveFailed.current = false;
         setError(null);
         return true;
       } catch (err: any) {
+        setSaveStatus('Unsaved');
         if (err instanceof HttpError && err.status === 409) conflictRef.current();
         else {
           saveFailed.current = true;
@@ -311,6 +319,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
 
   const scheduleSave = useCallback((ms = 500) => {
     dirty.current = true;
+    setSaveStatus('Unsaved');
     clearTimeout(saveTimer.current);
     if (gesture.current || conflict.current || pendingDisk.current) return;
     const typing = typingRef.current;
@@ -366,6 +375,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }
     savedHash.current = d.hash;
     dirty.current = false;
+    setSaveStatus(left ? 'Unsaved' : 'Saved');
     conflict.current = false;
     lastGroup.current = null;
     clearTimeout(saveTimer.current);
@@ -674,29 +684,32 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     seekTo(at);
   }, [flash, pausePlayback, seekTo]);
 
+  // Restoring a version and applying a suggestion both replace the cut in one undo step.
+  // The server rechecks the hash on PUT even if a writer beats the file watcher.
+  const applyReviewed = useCallback<AssistantEditor['apply']>(async (before, after, expected, signal) => {
+    const {hash} = await api.projectHash(project);
+    signal?.throwIfAborted();
+    if (!alive.current) throw new Error('The project closed before the change could be applied.');
+    if (expected && canon(selRef.current) !== canon(expected)) throw new Error('Your selection changed. Review this suggestion first.');
+    if (holding() || dirty.current || saving.current || pendingDisk.current ||
+        savedHash.current !== hash || canon(editRef.current) !== canon(before)) {
+      throw new Error('The cut changed during review. Your edits are safe. Start a new review from the latest cut.');
+    }
+    pausePlayback();
+    endGroup();
+    forgetChangedMutes(project, before, after);
+    update(() => after);
+    setSelection(s => exists(after, s) ? s : null);
+    flashChanges(before, after);
+    if (!(await save())) throw new Error('The edit is on screen but could not be saved. Check the editor before continuing.');
+  }, [project, pausePlayback, endGroup, update, flashChanges, save]);
+
   const assistant = useMemo<AssistantEditor>(() => ({
     selection: () => selRef.current,
     pause: pausePlayback,
     focus: focusItem,
-    async apply(before, after, expected, signal) {
-      const {hash} = await api.projectHash(project);
-      signal?.throwIfAborted();
-      if (!alive.current) throw new Error('The project closed before this suggestion could be applied.');
-      if (expected && canon(selRef.current) !== canon(expected)) throw new Error('Your selection changed. Review this suggestion first.');
-      if (holding() || dirty.current || saving.current || pendingDisk.current ||
-          savedHash.current !== hash || canon(editRef.current) !== canon(before)) {
-        throw new Error('The cut changed since this suggestion. Your edits are safe. Ask for an updated suggestion.');
-      }
-      // Save through the same guarded history as a hand edit. The server
-      // rechecks this hash on PUT even if a writer beats the file watcher.
-      pausePlayback();
-      endGroup();
-      update(() => after);
-      setSelection(s => exists(after, s) ? s : null);
-      flashChanges(before, after);
-      if (!(await save())) throw new Error('The edit is on screen but could not be saved. Check the editor before continuing.');
-    },
-  }), [project, pausePlayback, focusItem, endGroup, update, flashChanges, save]);
+    apply: applyReviewed,
+  }), [pausePlayback, focusItem, applyReviewed]);
 
   useEffect(() => {
     register?.({project, assistant, flush, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null), restore, canLeave, catchUp});
@@ -962,6 +975,11 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
 
   const duration = totalFrames(edit);
   const seek = seekTo;
+  const openVersions = async () => {
+    pausePlayback();
+    if (!canLeave() || !(await save()) || dirty.current || !alive.current) return;
+    setVersionsBase(editRef.current);
+  };
 
   const addClip = (media: MediaInfo, range?: SourceRange) => {
     const doc = editRef.current;
@@ -1080,6 +1098,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           {assistantBusy ? <span className="claude-busy" data-claude-busy>Assistant working…</span> : null}
           <div className="spacer" />
           <button
+            type="button" className="version-trigger" aria-label="Saved versions"
+            title={`${saveStatus} · Browse saved versions`} onClick={() => void openVersions()}
+          >
+            <IconHistory size={15}/><span>{saveStatus}</span>
+          </button>
+          <button
             type="button"
             className={`icon-btn ws-guides-btn ${guides ? 'on' : ''}`}
             aria-pressed={guides}
@@ -1186,6 +1210,13 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onToggleCompact={ws?.toggleCompact}
       />
       {exportSlot ? createPortal(exportCtl, exportSlot) : null}
+      {versionsBase && <VersionHistory project={project} current={versionsBase} media={media}
+        stale={versionsBase !== edit || !!banner}
+        onClose={() => setVersionsBase(null)}
+        onRestore={async version => {
+          await applyReviewed(versionsBase, version);
+          flash('Version restored. Undo brings back your cut.');
+        }}/>}
     </div>
   );
 };
