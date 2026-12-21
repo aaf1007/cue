@@ -101,9 +101,11 @@ export function ProposalPreview({plan, onClose, onApply}: Props): React.ReactPor
     </dialog>, document.body);
 }
 
-export function ProposalCard({plan, disabled, preview, discard, apply}: {
+export function ProposalCard({plan, disabled, note, failed, preview, discard, apply}: {
   plan: Suggestion;
   disabled: boolean;
+  note: string;
+  failed: boolean;
   preview: () => void;
   discard: () => void;
   apply: () => void;
@@ -117,6 +119,7 @@ export function ProposalCard({plan, disabled, preview, discard, apply}: {
       <button disabled={disabled} title="Dismiss this suggestion" aria-label="Dismiss suggestion" onClick={discard}>×</button>
     </div>
     <span>{plan.changes[0]}{plan.changes.length > 1 ? ' · +' + (plan.changes.length - 1) + ' more' : ''}</span>
+    {note && <div className={failed ? 'msg error' : 'msg info'} role={failed ? 'alert' : 'status'}>{note}</div>}
     <div className="row">
       <button disabled={disabled} onClick={preview}><IconPlay size={11}/>Preview</button>
       <button className="primary" disabled={disabled} onClick={apply}>Apply</button>

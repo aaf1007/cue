@@ -124,6 +124,14 @@ async function storeTurn(project: string, turn: string, edit: EditDoc, after: bo
 
 function stubReply(req: Request, role: AgentRole, data: Snapshot): Record<string, unknown> {
   const {edit} = data;
+  if (!edit.clips.length && data.media.length && /first cut/i.test(req.message)) {
+    return {
+      text: 'Review the opening shots.', title: 'First cut',
+      operations: data.media.slice(0, 3).map((source, i) => ({
+        op: 'addClip', id: 'opening-' + i, src: source.src, in: 0, out: Math.min(2, source.duration),
+      })),
+    };
+  }
   const t = edit.texts.find(t => t.id === req.selection?.id) ?? edit.texts[0];
   const clip = edit.clips.find(c => c.id === req.selection?.id) ?? edit.clips[0];
   const focus = (role === 'Type' || req.selection?.kind === 'text') && t ? {kind: 'text', id: t.id} : {kind: 'clip', id: clip?.id};

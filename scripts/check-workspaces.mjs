@@ -208,6 +208,7 @@ try {
   await finish();
   await seen('[data-proposal]');
   assert.deepEqual(await saved(), doc);
+  await wait('document.querySelector("[data-proposal] [role=status]")?.textContent.includes("selection changed")', 'reason for review');
   await click('[aria-label="Dismiss suggestion"]');
   report('Stop and a selection change both prevent an incoming automatic edit');
 
@@ -221,9 +222,10 @@ try {
   assert.notDeepEqual(mine, doc);
   assert.equal(mine.texts[0].scale, undefined);
   await click('[data-proposal] .primary');
-  await wait('Array.from(document.querySelectorAll(".msg.error")).some(x=>x.textContent.includes("changed"))', 'stale proposal error');
+  await wait('document.querySelector("[data-proposal] [role=alert]")?.textContent.includes("changed")', 'stale proposal error');
   assert.deepEqual(await saved(), mine);
   await click('[aria-label="Dismiss suggestion"]');
+  assert.equal(await evaluate('document.querySelectorAll(".msg.error").length'), 0);
   assert.deepEqual(await undo(), doc);
   report('A late result cannot overwrite a manual change, even with Apply');
 

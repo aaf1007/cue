@@ -185,7 +185,8 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
         return;
       } catch (e) {
         if (signal.aborted) return;
-        push({role: 'info', text: errorText(e)});
+        push({role: 'info', text: errorText(e), suggestion});
+        return;
       }
     }
     push({role: 'info', text: '', suggestion});
@@ -397,10 +398,12 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
           </div>
         </div>}
         {msgs.map((m, i) => m.suggestion ? (
-          <ProposalCard key={i} plan={m.suggestion} disabled={disabled}
+          <ProposalCard key={i} plan={m.suggestion} disabled={disabled} note={m.text} failed={m.role === 'error'}
             preview={() => {getEditor()?.assistant?.pause(); setPreview(m.suggestion!);}}
             discard={() => setMsgs(xs => xs.map(item => item === m ? {role: 'info', text: 'Suggestion dismissed'} : item))}
-            apply={() => void accept(m.suggestion!).catch(err => push({role: 'error', text: errorText(err)}))}/>
+            apply={() => void accept(m.suggestion!).catch(err => {
+              setMsgs(xs => xs.map(item => item === m ? {...item, role: 'error', text: errorText(err)} : item));
+            })}/>
         ) : m.role === 'turn' ? (
           <div key={i} className="msg turn" data-turn={m.turn}>
             {m.undone ? <span>Turn undone</span> : <>
