@@ -123,6 +123,15 @@ try {
   fs.writeFileSync(file, JSON.stringify(doc, null, 2) + '\n');
   const got = await fetch(url + '/api/project/' + project).then(r => r.json());
   assert.equal(got.edit?.notes, project, 'The server and the check must use the same sandbox');
+  // Observe the preview's actual audio graph without changing the audio connections.
+  await page.send('Page.addScriptToEvaluateOnNewDocument', {source: `(() => {
+    const connect = MediaElementAudioSourceNode.prototype.connect;
+    window.videoGains = new WeakMap();
+    MediaElementAudioSourceNode.prototype.connect = function (node, ...args) {
+      if (node instanceof GainNode) window.videoGains.set(this.mediaElement, node.gain);
+      return connect.call(this, node, ...args);
+    };
+  })()`});
   await page.goto(url + '/api/projects');
   await evaluate('localStorage.clear(); localStorage.setItem("studio.tab","edit"); localStorage.setItem("studio.project",' + json(project) + ');true');
   await open();
@@ -289,12 +298,26 @@ try {
   await audioVisible();
   assert.equal(await evaluate('__studio.selection.id'), 'rain');
   assert.equal(await evaluate('__studio.frame'), 48);
+  await wait('!!Array.from(document.querySelectorAll(".player-wrap video")).find(el=>el.src.includes("rain.mp4") && el.readyState>=2)', 'rain video ready');
+  await evaluate('window.rainVideo=Array.from(document.querySelectorAll(".player-wrap video")).find(el=>el.src.includes("rain.mp4"));true');
   await setField('volume', 150);
   await setField('fadeIn', 0.35);
   await setField('fadeOut', 0.6);
   const mixed = await saved();
   assert.deepEqual(mixed.clips[1], {...doc.clips[1], volume: 1.5, fadeIn: 0.35, fadeOut: 0.6});
   await wait('!!document.querySelector("[data-wave-id=rain] .tm-env-line")', 'waveform fade envelope');
+  assert.ok(await evaluate('rainVideo.isConnected && rainVideo.readyState>=2'), 'the picture dropped while crossing 100% volume');
+  for (const frame of [54, 72, 99]) {
+    // The edit samples audio at each frame's midpoint. Rain starts after 48 output frames.
+    const t = (frame - 48 + 0.5) / 30;
+    const gain = 1.5 * Math.min(1, t / 0.35, (2 - t) / 0.6);
+    await evaluate('__studio.player.seekTo(' + frame + ');true');
+    await wait('__studio.frame===' + frame + ' && Math.abs(videoGains.get(rainVideo)?.value-' + gain + ')<0.002', 'preview gain at frame ' + frame);
+  }
+  await click('.tp-mute');
+  await wait('document.querySelector("[data-audio-lane]").classList.contains("off")', 'monitor muted');
+  assert.deepEqual(read(), mixed);
+  await click('.tp-mute');
   await shot('06-waveform');
   await click('.ws-switch button:first-child');
   assert.equal(await evaluate('document.querySelector(".stage-audio").textContent'), '150%');

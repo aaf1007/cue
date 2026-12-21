@@ -1,7 +1,7 @@
 import React, {useMemo} from 'react';
 import {AbsoluteFill, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
-import {boxOn, clipGain, clipHasGain, clipSpeed, clipVolume, type Clip, type EditDoc} from '../shared/types.ts';
+import {boxOn, clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc} from '../shared/types.ts';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
 
@@ -25,16 +25,13 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url,
   };
   const common = {src: url, trimBefore: Math.round(clip.in * fps), playbackRate: clipSpeed(clip)};
   const rendering = getRemotionEnvironment().isRendering;
-  // Camera audio level (volume and fades), worked out for this frame by the same curve as the timeline's
-  // waveform. Passed as a number, so the preview and the render both take this frame's value. A clip at
-  // its recorded level gets no volume at all, as before. The preview can raise a video's level above 1
-  // only through the Web Audio API, so a clip turned up gets that (a render amplifies on its own). A
-  // <video> routed through Web Audio can't be routed back, so it remounts when that changes.
+  // Preview and export use the waveform's gain curve. Keep one audio path throughout playback:
+  // changing paths at 100% would require a fresh video element and drop a frame while adjusting gain.
   const level = clipHasGain(clip) ? {volume: clipGain(clip, fps, frame)} : {};
-  const amplify = clipVolume(clip) > 1 && !rendering;
+  const webAudio = !rendering && typeof AudioContext !== 'undefined' && typeof GainNode !== 'undefined';
   return (
     <AbsoluteFill style={{overflow: 'hidden'}}>
-      <OffthreadVideo key={amplify ? 'amplified' : 'plain'} {...common} {...level} useWebAudioApi={amplify} muted={!!clip.muted} style={frameStyle} />
+      <OffthreadVideo {...common} {...level} useWebAudioApi={webAudio} muted={!!clip.muted} style={frameStyle} />
       {(clip.blur ?? []).map((b, i) => {
         // A blurred copy of the frame, clipped to the box. In the editor, timed boxes stay mounted (hidden)
         // so the copy is ready when they switch on. A render draws each frame on its own, so it mounts only
