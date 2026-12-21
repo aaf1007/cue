@@ -125,14 +125,18 @@ export function useWorkspaceState(): Workspace {
     setChatOpenState(true);
     setSideRaw('chat');
   }, []);
+  const setLayout = useCallback((next: Layout) => {
+    setLayoutState(next);
+    if (next === 'A') showChat();
+  }, [showChat]);
   const toggleCompact = useCallback(() => (layout === 'A' ? setCompactA((v) => !v) : setCompactC((v) => !v)), [layout]);
 
   return useMemo(
     () => ({
       layout, chatOpen, dock, dockOpen, side, compact,
-      setLayout: setLayoutState, setChatOpen, toggleDock, setDockOpen: setDockOpenState, setSide: setSideRaw, toggleCompact, revealProps, revealMedia, showChat,
+      setLayout, setChatOpen, toggleDock, setDockOpen: setDockOpenState, setSide: setSideRaw, toggleCompact, revealProps, revealMedia, showChat,
     }),
-    [layout, chatOpen, dock, dockOpen, side, compact, setChatOpen, toggleDock, toggleCompact, revealProps, revealMedia, showChat],
+    [layout, chatOpen, dock, dockOpen, side, compact, setLayout, setChatOpen, toggleDock, toggleCompact, revealProps, revealMedia, showChat],
   );
 }
 

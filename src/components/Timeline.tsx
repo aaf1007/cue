@@ -161,7 +161,7 @@ const ClipBlock: React.FC<{
 
 export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, frame, onSelect, onSeek, update, endGroup, onType, onAddCaption, onGesture, flash, onUndo, onRedo, canUndo, canRedo, onSplit, onDelete, onDuplicate, compact = false, onToggleCompact}) => {
   const playerMuted = usePlayerMuted(player);
-  const [zoom, setPps] = useState(70); // pixels per second
+  const [zoom, setZoom] = useState(70); // pixels per second
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   // The visible width, so the ruler and the tracks reach the panel's right edge on a short video.
@@ -240,7 +240,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
   const shown = Math.max(secs, (viewW - headWidth - PAD) / pps); // NaN stays NaN: no ticks
   for (let i = 0; i <= shown / step; i++) ticks.push(i * step);
 
-  const zoomTo = (v: number) => setPps(Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v))));
+  const zoomTo = (v: number) => setZoom(Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v))));
   // Zoom so the whole video fits the visible width.
   const fit = () => {
     const w = scroller.current?.clientWidth ?? 0;
@@ -299,7 +299,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
         <span className="tl-hint muted small">drag to reorder · edges to trim · S split · T text · ⌫ delete</span>
         <div className="tl-zoom">
           <button className="icon-btn" onClick={() => zoomTo(pps / 1.25)} title="Zoom out" aria-label="Zoom out"><IconZoomOut /></button>
-          <input type="range" min={ZOOM_MIN} max={ZOOM_MAX} value={pps} onChange={(e) => setPps(Number(e.target.value))} title="Zoom" aria-label="Zoom" />
+          <input type="range" min={ZOOM_MIN} max={ZOOM_MAX} value={pps} onChange={(e) => setZoom(Number(e.target.value))} title="Zoom" aria-label="Zoom" />
           <button className="icon-btn" onClick={() => zoomTo(pps * 1.25)} title="Zoom in" aria-label="Zoom in"><IconZoomIn /></button>
           <button className="icon-btn" onClick={fit} title="Fit the whole video" aria-label="Fit"><IconFit /></button>
         </div>

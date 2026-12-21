@@ -1,6 +1,6 @@
 /* Chat remains mounted in both workspaces. Style its contents by the panel's
    available space so resizing doesn't change the editor's layout. */
-.studio-chat { container: conversation / inline-size; min-width: 0; }
+.studio-chat { container: conversation / size; min-width: 0; }
 .studio-chat .chat-head { min-height: 42px; padding: 0 14px 0 16px; border-bottom-color: var(--line); }
 .studio-chat .chat-title { font-size: 13px; letter-spacing: -.01em; }
 .studio-chat .chat-head button { background: transparent; border-color: transparent; color: var(--muted); padding: 5px 7px; }
@@ -110,6 +110,23 @@
 .proposal-heading { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .studio-chat .chat-input:has(.chat-target) { padding-top: 9px; }
 .studio-chat .chat-input:has(.chat-target) textarea { height: 42px; }
+@container conversation (max-height: 430px) {
+  .studio-chat .chat-head { height: 32px; min-height: 32px; padding-inline: 9px; }
+  .studio-chat .chat-list { padding: 7px 10px; gap: 8px; }
+  .studio-chat .chat-hint { padding: 0; }
+  .studio-chat .chat-hint h2 { font-size: 15px; margin: 0 0 8px; }
+  .studio-chat .chat-hint :is(p, .assistant-mark) { display: none; }
+  .studio-chat .agent-options { padding: 3px 9px; }
+  .studio-chat .chat-input { padding: 5px 7px; margin: 0 7px 7px; }
+  .studio-chat .chat-input:has(.chat-target) { padding-top: 5px; }
+  .studio-chat .chat-input textarea, .studio-chat .chat-input:has(.chat-target) textarea { min-height: 28px; height: 31px; }
+}
+@container conversation (max-height: 250px) {
+  .studio-chat .chat-hint h2 { display: none; }
+  .studio-chat .chat-chips { flex-wrap: nowrap; overflow-x: auto; }
+  .studio-chat .chat-chips button { flex: none; white-space: nowrap; }
+  .studio-chat .chat-hint { align-self: stretch; }
+}
 
 .review-moments { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 2px; overflow: auto; max-height: min(24vh, 242px); }
 .review-moments b { margin-bottom: 2px; font-size: 12px; font-weight: 600; }

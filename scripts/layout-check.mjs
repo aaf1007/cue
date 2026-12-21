@@ -1,4 +1,4 @@
-// Test the actual Conversation and Timeline layouts at laptop and desktop sizes.
+// Test the actual Conversation and Timeline layouts at phone, laptop and desktop sizes.
 // STUDIO_REPO=<sandbox> node scripts/layout-check.mjs --port 4318 [--base name]
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
@@ -39,6 +39,8 @@ async function checkInside(s, w, h) {
   const b = await box(s);
   assert.ok(b?.width && b.height && b.top >= -1 && b.bottom <= h + 1 && b.left >= -1 && b.right <= w + 1,
     s + ' outside ' + w + 'x' + h + ' ' + JSON.stringify(b));
+  const x = b.x + b.width / 2, y = b.y + b.height / 2;
+  assert.ok(await p.evaluate(q(s) + '.contains(document.elementFromPoint(' + x + ',' + y + '))'), s + ' covered at ' + w + 'x' + h);
 }
 const a = '.ws-switch button:first-child';
 const c = '.ws-switch button:last-child';
@@ -99,24 +101,31 @@ try {
   await shot('timeline');
   await click('.claude-toggle');
   assert.equal(await at(chat, 'width'), 0);
-  await click('.claude-toggle');
-  await sameCut();
   await click(a);
   assert.ok(Math.abs(await at(chat, 'width') - resized) < 2, 'conversation width preference lost');
+  await click('[aria-label="Expand timeline"]');
+  await p.waitFor('!!document.querySelector("[data-audio-lane]")?.offsetHeight');
+  await click('[aria-label="Compact timeline"]');
   await sameCut();
   console.log('ok    Chat resize, fold, hide, safe guides, layout, selection, draft and frame');
-  for (const [w,h] of [[1920,1080],[1440,900],[1280,720],[1024,700],[850,640]]) {
+  for (const [w,h] of [[1920,1080],[1440,900],[1280,720],[1024,700],[850,640],[620,620],[425,850],[390,844],[360,740]]) {
     await p.viewport(w, h);
     for (const [mode, button] of [['a',a],['c',c]]) {
       await click(button);
       await chosen(mode);
-      if (await at(chat, 'width') === 0) await click('.ws-tab-chat');
-      for (const selector of [a,c,'.pp-trigger','[data-render]',prompt,'.chat-send','.stage','.tl-scroll']) await checkInside(selector,w,h);
+      if (!await p.evaluate(q(chat) + '.checkVisibility({visibilityProperty:true})')) await click('.ws-tab-chat');
+      for (const selector of [a,c,'.pp-trigger','[data-render]','.claude-toggle',prompt,'.chat-send','.tp-play','.tl-size','.tl-scroll']) await checkInside(selector,w,h);
       assert.equal(await p.evaluate('document.body.scrollWidth<=innerWidth'),true,'horizontal overflow at ' + w);
       const stage = await box('.stage'), panel = await box(chat);
       assert.ok(stage.right <= panel.left+1 || panel.right <= stage.left+1 || stage.bottom <= panel.top+1 || panel.bottom <= stage.top+1, 'overlapping stage and chat at ' + w);
       await sameCut();
       if (w <= 1024) await shot(mode + '-' + w);
+      if (w < 900) {
+        await click('.ws-tab-media');
+        await checkInside('.bin-import', w, h);
+        await click('.ws-tab-chat');
+        await sameCut();
+      }
     }
     console.log('ok    ' + w + '×' + h + ' both layouts');
   }
