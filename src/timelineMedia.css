@@ -45,10 +45,11 @@
 /* The track's look, at no specificity: the Timeline's own rules for its row win. */
 :where(.tm-audio-lane) { background: var(--track, #16171b); border-bottom: 1px solid var(--line, #26262c); box-sizing: border-box; }
 .tm-wave {
+  padding: 0; min-width: 0; text-align: left;
   position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; border: 2px solid transparent; background-clip: padding-box;
   border-radius: 7px; overflow: hidden; cursor: pointer; background-color: #1a4144; color: #80d4cd;
 }
-.tm-wave:hover { filter: brightness(1.12); }
+button.tm-wave:hover { filter: brightness(1.12); }
 .tm-wave.sel { border-color: #fff; }
 .tm-wave.muted { background-color: #232328; color: #6b6b74; }
 .tm-audio-lane.off .tm-wave { opacity: 0.72; }

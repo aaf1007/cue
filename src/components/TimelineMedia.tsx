@@ -424,7 +424,10 @@ const WaveBlock: React.FC<{project: string; clip: Clip; fps: number; pps: number
     reason ?? '',
   ].filter(Boolean).join(' · ');
   return (
-    <div
+    <button
+      type="button"
+      aria-label={`Edit ${title}`}
+      aria-pressed={selected}
       className={`tm-wave ${state} ${clip.muted ? 'muted' : ''} ${selected ? 'sel' : ''}`}
       data-wave={state}
       data-wave-id={clip.id}
@@ -449,7 +452,7 @@ const WaveBlock: React.FC<{project: string; clip: Clip; fps: number; pps: number
           {note && width >= (clip.muted || vol !== 1 ? 90 : 62) ? <span className="tm-wave-tag note">{note}</span> : null}
         </span>
       ) : null}
-    </div>
+    </button>
   );
 });
 

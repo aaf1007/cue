@@ -81,6 +81,18 @@ const focus = async id => {
   await click('[data-lane-id="' + id + '"]');
   await wait('__studio.selection?.id===' + json(id));
 };
+const audioVisible = () => wait(`['volume','fadeIn','fadeOut'].every(name => {
+  const el = document.querySelector('[data-field="'+name+'"]');
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2) === el;
+})`, 'audio controls in view without scrolling');
+const setField = async (field, value) => {
+  await click('[data-field="' + field + '"]');
+  await page.key('a', 4, ['selectAll']);
+  await page.type(String(value));
+  await page.key('Tab');
+};
 const undo = async () => {
   const depth = await evaluate('__studio.undoDepth');
   await evaluate('document.activeElement?.blur();true');
@@ -267,6 +279,31 @@ try {
   assert.equal(await evaluate('document.querySelector(".chat-input textarea").value'), 'Remember this draft');
   assert.equal(await evaluate('document.querySelectorAll(".msg").length'), messages);
   report('New saves the current conversation, History brings back its messages and draft');
+
+  await click('.ws-switch button:last-child');
+  await focus('caption');
+  await evaluate('localStorage.setItem("studio.section.clip.Audio", "0"); true');
+  await click('[data-wave-id="rain"]');
+  await audioVisible();
+  assert.equal(await evaluate('__studio.selection.id'), 'rain');
+  assert.equal(await evaluate('__studio.frame'), 48);
+  await setField('volume', 150);
+  await setField('fadeIn', 0.35);
+  await setField('fadeOut', 0.6);
+  const mixed = await saved();
+  assert.deepEqual(mixed.clips[1], {...doc.clips[1], volume: 1.5, fadeIn: 0.35, fadeOut: 0.6});
+  await wait('!!document.querySelector("[data-wave-id=rain] .tm-env-line")', 'waveform fade envelope');
+  await shot('06-waveform');
+  await click('.ws-switch button:first-child');
+  assert.equal(await evaluate('document.querySelector(".stage-audio").textContent'), '150%');
+  await click('.stage-audio');
+  await audioVisible();
+  await shot('07-conversation-audio');
+  assert.deepEqual(await saved(), mixed);
+  await undo();
+  await undo();
+  assert.deepEqual(await undo(), doc);
+  report('Waveforms and the selected clip open audio controls, volume and fades undo across layouts');
   assert.deepEqual(page.errors, []);
   console.log('Workspace checks passed. Screenshots in ' + output);
 } catch (err) {

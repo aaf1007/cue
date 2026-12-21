@@ -4,8 +4,9 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {TextKind} from '../../shared/types.ts';
 import {IconChevron, IconPlus} from './icons.tsx';
 
-export const Section: React.FC<{panel: string; title: string; children: React.ReactNode}> = ({panel, title, children}) => {
+export const Section: React.FC<{panel: string; title: string; children: React.ReactNode; reveal?: React.Ref<() => void>}> = ({panel, title, children, reveal}) => {
   const key = `studio.section.${panel}.${title}`;
+  const section = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(() => {
     try {
       return localStorage.getItem(key) !== '0';
@@ -19,8 +20,13 @@ export const Section: React.FC<{panel: string; title: string; children: React.Re
       localStorage.setItem(key, open ? '0' : '1');
     } catch {}
   };
+  React.useImperativeHandle(reveal, () => () => {
+    // A jump from another panel temporarily opens the controls without changing the saved preference.
+    setOpen(true);
+    requestAnimationFrame(() => section.current?.scrollIntoView({block: 'start'}));
+  }, []);
   return (
-    <section className={`insp-sec ${open ? 'open' : ''}`}>
+    <section ref={section} className={`insp-sec ${open ? 'open' : ''}`}>
       <button type="button" className="insp-sec-head" aria-expanded={open} onClick={toggle}>
         <IconChevron size={12} />
         {title}

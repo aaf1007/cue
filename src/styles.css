@@ -48,7 +48,7 @@ button {
   background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 7px;
   padding: 5px 10px; font: inherit; cursor: pointer; white-space: nowrap;
 }
-button:hover { border-color: #4a4e5a; background: var(--panel3); }
+button:hover:where(:not(.tm-wave)) { border-color: #4a4e5a; background: var(--panel3); }
 button:disabled { opacity: 0.45; cursor: default; }
 button:disabled:hover { border-color: var(--line2); background: var(--panel2); }
 button.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-hi); }
@@ -547,6 +547,10 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
 @container stage (max-width: 374px) {
   .tp-total, .tp-ratio { display: none; }
   .tp-side { gap: 2px; }
+  .stage-count { display: none; }
+  .stage-info { gap: 4px; padding-left: 0; }
+  .stage-act { padding-inline: 5px; }
+  .stage-props span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .claude-busy { color: #ffd479; font-size: 11px; padding: 1px 8px; border-radius: 99px; background: rgba(255, 212, 121, 0.1); animation: studio-pulse 1.2s ease-in-out infinite; }
 @keyframes studio-pulse { 50% { opacity: 0.45; } }

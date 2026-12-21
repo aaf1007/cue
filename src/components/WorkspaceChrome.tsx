@@ -4,10 +4,10 @@
 // styles.css's (by the classes workspace.ts puts on .app); none of them owns a panel, so switching remounts nothing.
 import React, {useEffect, useRef, useState} from 'react';
 import {clipAtFrame, textName} from '../../shared/texts.ts';
-import type {EditDoc} from '../../shared/types.ts';
+import {clipVolume, type EditDoc} from '../../shared/types.ts';
 import {setChatWidth, type DockTab, type SideTab, type Workspace} from '../workspace.ts';
 import type {Sel} from './EditView.tsx';
-import {IconMedia, IconSparkle, IconText} from './icons.tsx';
+import {IconMedia, IconMute, IconSparkle, IconSpeaker, IconText} from './icons.tsx';
 
 type P = {size?: number};
 const Svg: React.FC<P & {children: React.ReactNode}> = ({size = 16, children}) => (
@@ -206,7 +206,7 @@ export const SafeGuides: React.FC<{width: number; height: number}> = ({width, he
 );
 
 // The player head's left side: what's selected, with its quick actions, or where the playhead is.
-export const StageInfo: React.FC<{edit: EditDoc; selection: Sel; frame: number; onType: (id: string) => void; onProps: () => void}> = ({edit, selection, frame, onType, onProps}) => {
+export const StageInfo: React.FC<{edit: EditDoc; selection: Sel; frame: number; onType: (id: string) => void; onProps: () => void; onAudio: () => void}> = ({edit, selection, frame, onType, onProps, onAudio}) => {
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
   if (text) {
     return (
@@ -231,6 +231,10 @@ export const StageInfo: React.FC<{edit: EditDoc; selection: Sel; frame: number; 
       <div className="stage-info sel">
         <span className="stage-clip">Clip {n + 1}</span>
         <span className="stage-name" title={c.src}>{c.src.replace(/^raw\//, '')}</span>
+        <button type="button" className="stage-act stage-audio" onClick={onAudio} title="Edit camera volume and fades" aria-label="Edit clip audio">
+          {c.muted ? <IconMute size={13} /> : <IconSpeaker size={13} />}
+          <span>{c.muted ? 'Muted' : Math.round(clipVolume(c) * 100) + '%'}</span>
+        </button>
         <button type="button" className="stage-act stage-props" onClick={onProps} title="Show its properties">
           <IconSliders size={13} />
           <span>Properties</span>

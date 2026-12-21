@@ -18,7 +18,7 @@ Open [Studio on this Mac](http://127.0.0.1:4317). The terminal prints the local 
 1. Open the project picker, choose **+ New video**, and give it a name.
 2. Use **Media** to import or drop recordings. Studio copies the files into the project. Choose a recording to preview it, mark **I** and **O**, then insert it. The **+** shortcut inserts up to 2.5 seconds. Select a timeline shot first to insert after it or to replace it while keeping its length.
 3. Drag shots to reorder them or pull the edges to trim. **Space** plays or pauses, **S** splits, and **T** adds text at the playhead. Double-click text on the preview to type. Drag it to move it. Use **Properties** to adjust the selected item.
-4. Set camera volume and fades under **Properties → Audio**. Muting the preview affects monitoring only. Muting a clip affects export.
+4. Click a waveform or the volume button above the preview to open **Properties → Audio**. Set the volume and fades there. Muting the preview affects monitoring only. Muting a clip affects export.
 5. **Export** writes a timestamped MP4 into the project's `out` folder. External music and mixes are separate. Edits autosave to `edit.json`, and recent file versions stay in `.studio/history`.
 
 ## Chat

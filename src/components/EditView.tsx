@@ -117,6 +117,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // the layout only moves them (styles.css), so switching never remounts one.
   const ws = useWorkspace();
   const importVideos = useRef<(() => void) | null>(null);
+  const revealAudio = useRef<(() => void) | null>(null);
+  const showAudio = () => {
+    ws?.revealProps(true);
+    // Selecting a waveform can mount the clip inspector in place of the text inspector.
+    requestAnimationFrame(() => revealAudio.current?.());
+  };
   const [guides, setGuides] = useState(loadGuides);
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
@@ -1070,7 +1076,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
               <IconPanelLeft size={15} />
             </button>
           ) : null}
-          <StageInfo edit={edit} selection={selection} frame={frame} onType={(id) => startTyping(id)} onProps={() => ws?.revealProps(true)} />
+          <StageInfo edit={edit} selection={selection} frame={frame} onType={(id) => startTyping(id)} onProps={() => ws?.revealProps(true)} onAudio={showAudio} />
           {assistantBusy ? <span className="claude-busy" data-claude-busy>Assistant working…</span> : null}
           <div className="spacer" />
           <button
@@ -1137,6 +1143,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       </section>
 
       <Inspector
+        revealAudio={revealAudio}
         project={project}
         edit={edit}
         media={media}
@@ -1150,6 +1157,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       />
 
       <Timeline
+        onAudio={showAudio}
         player={playerObj}
         edit={edit}
         mediaBySrc={mediaBySrc}

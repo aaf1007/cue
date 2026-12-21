@@ -19,6 +19,7 @@ type Props = {
   onSelect: (s: Sel) => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onType: (id: string) => void;
+  revealAudio: React.Ref<() => void>;
 };
 
 type Slider = {min: number; max: number; step: number};
@@ -61,7 +62,7 @@ const TextList: React.FC<{edit: EditDoc; ids: string[]; onSelect: (s: Sel) => vo
   </div>
 );
 
-export const Inspector: React.FC<Props> = ({project, edit, media, selection, frame, update, endGroup, onSelect, onAddText, onType}) => {
+export const Inspector: React.FC<Props> = ({project, edit, media, selection, frame, update, endGroup, onSelect, onAddText, onType, revealAudio}) => {
   // The zoom's focus point while its field is being typed in: "1.5" reads 1 (no zoom) on the way.
   const zoomFocus = React.useRef<{clip: string; x: number; y: number} | null>(null);
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
@@ -225,7 +226,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
         ))}
         <button className="add-chip wide" onClick={() => setClip({blur: [...(clip.blur ?? []), {x: 0.25, y: 0.35, w: 0.5, h: 0.2}]})}>+ blur box (hide a screen or logo)</button>
       </Section>
-      <Section panel="clip" title="Audio">
+      <Section panel="clip" title="Audio" reveal={revealAudio}>
         <label className="field check">
           <input
             type="checkbox"

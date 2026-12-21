@@ -38,6 +38,7 @@ type Props = {
   selection: Sel;
   frame: number;
   onSelect: (s: Sel) => void;
+  onAudio: () => void;
   onSeek: (frame: number) => void;
   update: Update;
   endGroup: () => void;
@@ -159,7 +160,7 @@ const ClipBlock: React.FC<{
   );
 };
 
-export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, frame, onSelect, onSeek, update, endGroup, onType, onAddCaption, onGesture, flash, onUndo, onRedo, canUndo, canRedo, onSplit, onDelete, onDuplicate, compact = false, onToggleCompact}) => {
+export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, frame, onSelect, onAudio, onSeek, update, endGroup, onType, onAddCaption, onGesture, flash, onUndo, onRedo, canUndo, canRedo, onSplit, onDelete, onDuplicate, compact = false, onToggleCompact}) => {
   const playerMuted = usePlayerMuted(player);
   const [zoom, setZoom] = useState(70); // pixels per second
   const scroller = useRef<HTMLDivElement>(null);
@@ -384,7 +385,10 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             <div className="tl-head tl-head-audio"><IconSpeaker size={14} /><span>Audio</span></div>
             <AudioLane project={project} edit={edit} pps={pps} pad={PAD} playerMuted={playerMuted}
               selectedClipId={selection?.kind === 'clip' ? selection.id : undefined}
-              onSelectClip={id => onSelect({kind: 'clip', id})} />
+              onSelectClip={id => {
+                onSelect({kind: 'clip', id});
+                onAudio();
+              }} />
           </>}
           <div className="tl-head tl-head-fill" />
           <div className="tl-fill" />
