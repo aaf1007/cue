@@ -8,6 +8,7 @@ import {clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaI
 import type {PlayerRef} from '@remotion/player';
 import {AudioLane, ClipFilm, usePlayerMuted} from './TimelineMedia.tsx';
 import type {Sel, Update} from './EditView.tsx';
+import {FindText} from './FindText.tsx';
 import {TextLane} from './TextLane.tsx';
 import {TimelineSplitter} from './Splitter.tsx';
 import {mutedHere, rememberMuted} from './muteMemory.ts';
@@ -353,8 +354,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             ))}
           </div>
           <div className="tl-head tl-head-text">
-            <IconText size={14} />
-            <span>Text</span>
+            <FindText player={player} edit={edit} onSelect={onSelect} onSeek={onSeek} update={update} />
             <button className="icon-btn tl-head-add" onClick={(e) => { e.stopPropagation(); onAddCaption(); }} disabled={!edit.clips.length} title="New caption at the playhead (T)" aria-label="New caption"><IconPlus size={12} /></button>
           </div>
           <TextLane

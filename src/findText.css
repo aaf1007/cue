@@ -1,0 +1,56 @@
+/* Find and replace (src/components/FindText.tsx). Every rule is under a find- class. */
+
+/* The Text track's name as a button, in the room the icon and the name had. */
+.find-open {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; margin: 0 -4px; padding: 0 3px;
+  color: inherit; background: none; border-color: transparent; border-radius: 5px;
+}
+.find-open:hover { color: var(--text); border-color: transparent; }
+
+/* Over the side column, clear of the video and the timeline, so a result shows while the dialog is open. */
+.find-dialog {
+  width: clamp(300px, 27vw, 390px); max-width: none; max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px);
+  margin: 58px 12px auto auto; padding: 0; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 22px 60px rgba(0, 0, 0, 0.6);
+}
+.find-dialog[open] { display: flex; flex-direction: column; }
+.find-dialog::backdrop { background: rgba(5, 5, 8, 0.25); }
+.find-dialog > * { flex: none; }
+.find-dialog .review-top button { min-width: 28px; min-height: 28px; }
+.find-fields { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+.find-fields p { margin: 0; }
+.find-pages {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 0;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.find-pages button { min-height: 28px; padding: 4px 10px; }
+.find-pages button[aria-disabled] { opacity: 0.45; cursor: default; background: var(--panel2); border-color: var(--line2); }
+.find-dialog > .find-results { flex: 0 1 auto; min-height: 96px; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
+.find-results li { display: flex; align-items: center; gap: 6px; }
+.find-results li > button:not(.find-hit) { flex: none; padding: 4px 8px; font-size: 12px; }
+.find-hit {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 7px 8px;
+  text-align: left; white-space: normal; background: none; border-color: transparent;
+}
+.find-hit[aria-current] { background: var(--accent-soft); border-color: var(--accent-line); }
+.find-source { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.find-source em { color: var(--warn); font-style: normal; }
+.find-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.find-words mark { color: var(--accent-ink); background: var(--accent); border-radius: 2px; }
+.find-words del { color: var(--danger); }
+.find-words ins { color: var(--ok); text-decoration: none; }
+.find-foot { padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+.find-foot p { margin: 0 0 9px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.find-foot p:focus { outline: none; }
+
+/* A phone: a sheet under the video, at one height so the fields don't move as the results change. */
+@media (max-width: 619px) {
+  .find-dialog {
+    width: calc(100vw - 12px); height: 60vh; height: 60dvh; margin: auto auto max(6px, env(safe-area-inset-bottom));
+  }
+  .find-dialog:has(.find-pages) #find-scope { display: none; } /* its room goes to the page buttons; still read out */
+  .find-dialog .find-foot { margin-top: auto; }
+  .find-dialog .field.col { flex-direction: row; align-items: center; }
+  .find-dialog .field.col > span { flex: 0 0 74px; }
+  .find-dialog .field.col > input { flex: 1; font-size: 16px; } /* under 16px, iOS zooms the page in */
+}
