@@ -30,7 +30,7 @@ import path from 'node:path';
 import express from 'express';
 import type {Express, Request, Response} from 'express';
 import {STATE, projectPath} from './paths.ts';
-import {copyPath, isCurrent, readClaims, readProbes, renderSource, replacedAt, VIDEO_EXT, type Claims, type ProbeCache} from './media.ts';
+import {copyPath, isCurrent, readClaims, readProbes, renderSource, asSource, VIDEO_EXT, type Claims, type ProbeCache, type Source} from './media.ts';
 
 const VERSION = 1; // part of every fingerprint: bump when what the files hold or how they are made changes
 const MB = 1024 * 1024;
@@ -54,7 +54,7 @@ const MAX_ITEMS = 500;
 const MAX_ENTRIES = 1000;
 
 type Kind = 'film' | 'peaks';
-type FileId = {abs: string; size: number; mtimeMs: number; ctimeMs: number; ino: number; replacedAt: number}; // replacedAt: see Source in media.ts
+type FileId = {abs: string; size: number; mtimeMs: number; ctimeMs: number; ino: number} & Source; // Source: see media.ts
 type Probe = {
   duration: number;
   video: {index: number; codec: string; width: number; height: number} | null; // display size (rotation applied)
@@ -607,7 +607,7 @@ async function statusOf(project: string, it: Item, deadline: number, scanned: Pr
   if (!VIDEO_EXT.test(abs)) return fail('not a video file (.mov, .mp4, .m4v, .mkv or .webm)');
   const orig = await fileId(abs);
   if (!orig) return {src: it.src, status: 'missing', error: 'file not found', film: skipped, peaks: skipped};
-  orig.replacedAt = await replacedAt(project, it.src, orig, scanned);
+  Object.assign(orig, await asSource(project, it.src, orig, scanned));
   const rel = path.relative(projectPath(project), abs).split(path.sep);
   const [proxy, render] = await Promise.all([
     rel[0] === 'raw' && rel.length === 2 ? fileId(projectPath(project, copyPath('proxy', abs, claims))) : null,

@@ -16,10 +16,11 @@ type Probed = Omit<MediaInfo, 'proxy' | 'thumb'>;
 type FileStat = Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs' | 'ino'>;
 // What the last scan saw at a path. Older caches have only `size:mtime` as the key, and no sample.
 // Without info, the file is probed again.
-type Scanned = {key: string; sample?: string; replacedAt?: number; info?: Probed};
+// setAside: the copies made from an earlier take, by copyKey.
+type Scanned = {key: string; sample?: string; replacedAt?: number; setAside?: readonly string[]; info?: Probed};
 export type ProbeCache = Record<string, Scanned>;
 // What a copy is held against. replacedAt: when this recording took another one's path (0: it never did).
-export type Source = {mtimeMs: number; replacedAt: number};
+export type Source = {mtimeMs: number; replacedAt: number; setAside?: readonly string[]};
 
 async function probe(abs: string, src: string): Promise<Probed> {
   const {stdout} = await run('ffprobe', [
@@ -84,6 +85,8 @@ export function copyPath(kind: keyof typeof COPY_KINDS, src: string, claims: Cla
   return `${folder}/${BY_SOURCE}/${createHash('sha1').update(path.basename(src)).digest('hex')}${ext}`;
 }
 
+// Unlike its change time, a copy's size and modification time survive a duplicated project and a hard link.
+const copyKey = (copy: Pick<FileStat, 'size' | 'mtimeMs'>): string => `${copy.size}:${copy.mtimeMs}`;
 const fileRevision = (file: FileStat): string => `${file.size}:${file.mtimeMs}:${file.ctimeMs}:${file.ino}`;
 const SAMPLE_BYTES = 64 * 1024;
 
@@ -95,10 +98,11 @@ const isProbed = (info: unknown, src: string): info is Probed =>
   Number.isFinite(info.rotation) && typeof info.hdr === 'boolean';
 
 // Keeps the parts of a cached row that hold up, so bad info alone doesn't lose a sample or a replacement.
-const readRow = (src: string, {key, sample, replacedAt, info}: Record<string, unknown>): Scanned => ({
+const readRow = (src: string, {key, sample, replacedAt, setAside, info}: Record<string, unknown>): Scanned => ({
   key: typeof key === 'string' ? key : '',
   sample: typeof sample === 'string' && /^[\da-f]{40}$/.test(sample) ? sample : undefined,
   replacedAt: isPositive(replacedAt) ? replacedAt : undefined,
+  setAside: Array.isArray(setAside) ? setAside.filter(copy => typeof copy === 'string') : undefined,
   info: isProbed(info, src) ? info : undefined,
 });
 
@@ -138,22 +142,22 @@ async function identify(abs: string, file: FileStat, known?: Scanned): Promise<S
   if (known?.sample && known.key === key) return known;
   const sample = await contentSample(abs, file.size);
   // Nothing to compare with: a new recording, or a damaged row that can only tell of an earlier replacement.
-  if (!known?.key && !known?.sample) return {key, sample, replacedAt: known?.replacedAt};
+  if (!known?.key && !known?.sample) return {key, sample, replacedAt: known?.replacedAt, setAside: known?.setAside};
   const same = known.key === key || (known.sample ? known.sample === sample : known.key === `${file.size}:${file.mtimeMs}`);
-  return same ? {...known, key, sample} : {key, sample, replacedAt: file.ctimeMs};
+  return same ? {...known, key, sample} : {key, sample, replacedAt: file.ctimeMs, setAside: known.setAside};
 }
 
 // Also notices a replacement no scan has seen yet, for exports and filmstrips asked for before one.
-export async function replacedAt(project: string, src: string, file: FileStat, probes: ProbeCache): Promise<number> {
+export async function asSource(project: string, src: string, file: FileStat, probes: ProbeCache): Promise<Source> {
   const known = probes[src];
-  if (!known) return 0;
-  return (await identify(projectPath(project, src), file, known)).replacedAt ?? 0;
+  const {replacedAt = 0, setAside} = known ? await identify(projectPath(project, src), file, known) : {};
+  return {mtimeMs: file.mtimeMs, replacedAt, setAside};
 }
 
 // A copy is out of date when it is older than its recording, or was here before that recording took the
 // path: a replacement can keep a modification time from before the old copies were made.
-export const isCurrent = (copy: Pick<FileStat, 'mtimeMs' | 'ctimeMs'>, source: Source): boolean =>
-  copy.mtimeMs >= source.mtimeMs && copy.ctimeMs >= source.replacedAt;
+export const isCurrent = (copy: Pick<FileStat, 'size' | 'mtimeMs' | 'ctimeMs'>, source: Source): boolean =>
+  copy.mtimeMs >= source.mtimeMs && copy.ctimeMs >= source.replacedAt && !source.setAside?.includes(copyKey(copy));
 
 async function statCopy(project: string, rel: string): Promise<FileStat | null> {
   const file = await fs.stat(projectPath(project, rel)).catch(() => null);
@@ -167,8 +171,28 @@ async function fresh(project: string, rel: string, source: Source): Promise<bool
 
 async function readSource(project: string, src: string, probes: ProbeCache): Promise<Source> {
   const file = await fs.stat(projectPath(project, src)).catch(() => null);
-  if (!file?.isFile()) return {mtimeMs: 0, replacedAt: 0};
-  return {mtimeMs: file.mtimeMs, replacedAt: await replacedAt(project, src, file, probes)};
+  if (file?.isFile()) return asSource(project, src, file, probes);
+  // Archived: its last scan still tells which copies are of an earlier take.
+  return {mtimeMs: 0, replacedAt: probes[src]?.replacedAt ?? 0, setAside: probes[src]?.setAside};
+}
+
+// The copies at a recording's paths that were made before it took another one's place.
+async function outdatedCopies(project: string, src: string, source: Source): Promise<string[]> {
+  const shared: Claims = new Map(); // no claims: every recording is contested, so copyPath gives its own name
+  const paths = (['proxy', 'thumb'] as const).flatMap(kind =>
+    [`${COPY_KINDS[kind][0]}/${base(src)}${COPY_KINDS[kind][1]}`, copyPath(kind, src, shared)]);
+  const copies = await Promise.all([...paths, `mezz/${base(src)}.mp4`].map(rel => statCopy(project, rel)));
+  return copies.filter(copy => copy !== null).filter(copy => !isCurrent(copy, source)).map(copyKey);
+}
+
+// A recording renamed in Finder keeps its row, and with it its probe and copies, under the new name.
+function adoptRenamed(src: string, sample: string | undefined, listed: ReadonlySet<string>, cache: ProbeCache): Scanned | null {
+  const from = Object.keys(cache).find(other => !listed.has(other) && cache[other].sample === sample
+    && fold(base(other)) === fold(base(src)));
+  if (!sample || !from) return null;
+  const {info, ...row} = cache[from];
+  delete cache[from];
+  return {...row, info: info && {...info, src}};
 }
 
 // Ignore an old mezzanine if the camera file was replaced, and one that another recording also claims.
@@ -190,11 +214,10 @@ export async function renderSource(project: string, src: string, source?: Source
 export async function listMedia(project: string, onUnreadable?: (src: string) => void): Promise<MediaInfo[]> {
   const files = await listRaw(project);
   const cache = await readProbes(project);
-  const claims = claimsOf(files, cache);
+  const listed = new Set(files.map(f => `raw/${f}`));
   let dirty = false;
-  const out: MediaInfo[] = [];
-  for (const f of files) {
-    const src = `raw/${f}`;
+  const scanned: {src: string; st: Stats; info: Probed; source: Source}[] = [];
+  for (const src of listed) {
     const abs = projectPath(project, src);
     if (!cache[src]) {
       cache[src] = {key: ''}; // even an unreadable recording keeps its claim after it leaves
@@ -205,20 +228,27 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
       onUnreadable?.(src);
       continue;
     }
-    let info: Probed;
-    let source: Source;
     try {
-      const seen = await identify(abs, st, cache[src]);
-      info = seen.info ?? await probe(abs, src);
-      source = {mtimeMs: st.mtimeMs, replacedAt: seen.replacedAt ?? 0};
+      const isNew = !cache[src].key && !cache[src].sample;
+      let seen = await identify(abs, st, cache[src]);
+      if (isNew) seen = {...seen, ...adoptRenamed(src, seen.sample, listed, cache), key: seen.key};
+      const info = seen.info ?? await probe(abs, src);
+      const source: Source = {mtimeMs: st.mtimeMs, replacedAt: seen.replacedAt ?? 0, setAside: seen.setAside};
+      if (seen.replacedAt && (!seen.setAside || seen.replacedAt !== cache[src].replacedAt)) {
+        source.setAside = [...new Set([...seen.setAside ?? [], ...await outdatedCopies(project, src, source)])];
+      }
       if (seen !== cache[src] || !seen.info) {
-        cache[src] = {...seen, info};
+        cache[src] = {...seen, setAside: source.setAside, info};
         dirty = true;
       }
+      scanned.push({src, st, info, source});
     } catch {
       onUnreadable?.(src);
-      continue;
     }
+  }
+  const claims = claimsOf(files, cache);
+  const out: MediaInfo[] = [];
+  for (const {src, st, info, source} of scanned) {
     const proxy = copyPath('proxy', src, claims);
     const thumb = copyPath('thumb', src, claims);
     const preview = await fresh(project, proxy, source) ? proxy : await renderSource(project, src, source, claims);
@@ -258,12 +288,17 @@ function ffmpeg(args: string[]): Promise<void> {
 }
 
 // A copy is dated by when it is published, so one read from a recording that was replaced meanwhile would
-// pass for a copy of the new one. Resolves only if the recording is still the file it was at the start.
+// pass for a copy of the new one. Resolves only if the recording is still the one it was at the start: a Finder
+// tag or a hard link added meanwhile changes the file's times, not the footage.
 async function ffmpegFrom(abs: string, src: string, args: string[]): Promise<void> {
-  const revision = (): Promise<string | null> => fs.stat(abs).then(fileRevision, () => null);
-  const before = await revision();
+  const look = async (): Promise<{revision: string; sample: string} | null> => {
+    const file = await fs.stat(abs).catch(() => null);
+    return file && {revision: `${file.size}:${file.mtimeMs}`, sample: await contentSample(abs, file.size)};
+  };
+  const before = await look().catch(() => null);
   const failure = await ffmpeg(args).then(() => null, (err: Error) => err);
-  if (!before || await revision() !== before) throw new Error(`${src} changed while it was being prepared. Rescan, then prepare it again.`);
+  const after = await look().catch(() => null);
+  if (!before || !after || after.revision !== before.revision || after.sample !== before.sample) throw new Error(`${src} changed while it was being prepared. Rescan, then prepare it again.`);
   if (failure) throw failure;
 }
 
