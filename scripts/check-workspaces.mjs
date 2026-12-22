@@ -137,6 +137,65 @@ try {
   await open();
   await seen(input);
   await shot('01-conversation');
+  // Typed jump and arrow navigation on the playhead. Only the playhead moves: no edit, no undo step, same selection.
+  const jumpField = '.tp-input';
+  const blurAll = () => evaluate('document.activeElement?.blur();true');
+  const jump = async text => {
+    await blurAll();
+    await click(jumpField);
+    await page.key('a', 4, ['selectAll']);
+    await page.type(text);
+    await page.key('Enter');
+    await sleep(40);
+  };
+  // Home and End are not in the cdp key table, so they are sent as raw key events.
+  const arrow = async (key, frame) => {
+    await blurAll();
+    const raw = {Home: [36], End: [35]}[key];
+    if (raw) {
+      await page.send('Input.dispatchKeyEvent', {type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: raw[0]});
+      await page.send('Input.dispatchKeyEvent', {type: 'keyUp', key, code: key, windowsVirtualKeyCode: raw[0]});
+    } else await page.key(key);
+    await wait('__studio.frame===' + frame, key + ' to frame ' + frame);
+  };
+  const jumpBefore = await evaluate('({frame: __studio.frame, selection: __studio.selection?.id ?? null, depth: __studio.undoDepth, time: document.querySelector(".tp-input").value})');
+  // Frames: coffee (sped 1.25) is 0–47, rain is 48–107.
+  await jump('00:00:00:24');
+  await wait('__studio.frame===24', 'typed timecode to frame 24');
+  assert.equal(await evaluate('document.querySelector(".tp-input").value'), '00:00:00:24');
+  await jump('0.8');
+  await wait('__studio.frame===24', 'typed seconds to the same frame 24 on the sped shot');
+  await jump('1:75');
+  await wait('document.querySelector(".tp-input")?.getAttribute("aria-invalid")==="true" && document.querySelector(".tp-error")?.textContent.includes("Not a valid time")', 'invalid entry message');
+  assert.equal(await evaluate('__studio.frame'), 24, 'an invalid entry must not move the playhead');
+  await page.key('Escape');
+  await wait('document.activeElement?.className!=="tp-input" && document.querySelector(".tp-input").value==="00:00:00:24" && document.querySelector(".tp-input").getAttribute("aria-invalid")==="false"', 'Escape drops the draft');
+  assert.equal(await evaluate('__studio.frame'), 24);
+  await arrow('ArrowDown', 48);
+  await arrow('ArrowDown', 107);
+  await arrow('ArrowUp', 48);
+  await arrow('ArrowUp', 0);
+  await arrow('End', 107);
+  await arrow('Home', 0);
+  assert.deepEqual(await saved(), doc, 'navigation must not change the cut');
+  assert.equal(await evaluate('__studio.undoDepth'), jumpBefore.depth, 'navigation must not add undo steps');
+  assert.equal(await evaluate('__studio.selection?.id ?? null'), jumpBefore.selection, 'navigation must not change the selection');
+  // Narrow panel: the hint must stay inside a 360 px screen.
+  await page.viewport(360, 740);
+  await blurAll();
+  await click(jumpField);
+  await seen('.tp-hint');
+  const hint = await evaluate('(() => {const r=document.querySelector(".tp-hint").getBoundingClientRect(); return {left:r.left, right:r.right, width:innerWidth}})()');
+  assert.ok(hint.left >= 0 && hint.right <= hint.width + 0.5, 'the jump hint must fit a 360 px screen: ' + JSON.stringify(hint));
+  await shot('01c-jump-hint-360');
+  await page.key('Escape');
+  await page.viewport(1440, 900);
+  await sleep(100);
+  if (await evaluate('__studio.frame') !== jumpBefore.frame) await jump(jumpBefore.time);
+  assert.equal(await evaluate('__studio.frame'), jumpBefore.frame, 'the playhead returns to where it was');
+  assert.deepEqual(await saved(), doc);
+  assert.equal(await evaluate('__studio.undoDepth'), jumpBefore.depth);
+  report('Typed jump, invalid entry and Escape, arrows and Home/End move the playhead, not the cut, the undo history or the selection');
   await seen('.app.ws-a .ws-switch');
   await click('.ws-switch button:last-child');
   await seen('.app.ws-c .tl-scroll');

@@ -1,0 +1,21 @@
+/* The transport's time field (src/components/Transport.tsx). It lies over the timecode it edits, in the same
+   font and place, so nothing moves when it opens; its hint floats above. This file loads before styles.css, so
+   each rule outranks the bare input rules there. */
+.tp-jump { position: relative; display: flex; flex: none; }
+.tp-time b { position: relative; display: inline-block; }
+.tp-time .tp-input {
+  position: absolute; top: -4px; left: -4px; width: calc(100% + 8px); height: calc(100% + 8px);
+  padding: 0 3px; border-color: var(--line); border-radius: 5px; background: none; color: transparent; cursor: text;
+}
+.tp-time .tp-input:hover { border-color: var(--line2); }
+.tp-time .tp-input:disabled { border-color: transparent; cursor: default; }
+.tp-time .tp-input:focus { border-color: var(--accent); background: var(--inset); color: var(--text); }
+.tp-time .tp-input[aria-invalid="true"] { border-color: var(--danger); }
+.tp-hint {
+  display: none; position: absolute; bottom: calc(100% + 12px); left: -4px; z-index: 20;
+  width: max-content; max-width: min(300px, calc(100cqw - 24px)); padding: 7px 9px; border: 1px solid var(--line2); border-radius: 7px;
+  background: var(--panel2); color: var(--muted); font-size: 11px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none;
+}
+.tp-jump:focus-within .tp-hint { display: block; }
+.tp-hint > span { display: block; }
+.tp-hint > .tp-error { color: var(--danger); }
