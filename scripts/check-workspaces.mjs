@@ -516,6 +516,35 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".msg").length'), messages);
   report('New saves the current conversation, History brings back its messages and draft');
 
+  // With a caption selected, Tab reaches a shot: Enter and Space select it, and Shift+Arrow moves it as one undo step.
+  const base = await evaluate('__studio.undoDepth');
+  const playhead = await evaluate('__studio.frame');
+  for (const k of ['Enter', ' ']) {
+    await focus('caption');
+    await evaluate('document.querySelector("[data-clip-id=coffee]").focus();true');
+    await page.key('Tab');
+    assert.equal(await evaluate('document.activeElement?.dataset.clipId'), 'rain');
+    await page.key(k);
+    await sleep(175);
+    assert.deepEqual(await evaluate('({current: __studio.selection?.id, typing: !!__studio.holding || !!document.activeElement?.isContentEditable, playing: __studio.player.isPlaying(), depth: __studio.undoDepth})'),
+      {current: 'rain', typing: false, playing: false, depth: base});
+  }
+  await evaluate('document.querySelector("[data-clip-id=rain]").focus();true');
+  await page.key('ArrowDown', 8);
+  await sleep(100);
+  assert.equal(await evaluate('__studio.undoDepth'), base);
+  await page.key('ArrowUp', 8);
+  await wait('__studio.undoDepth===' + (base + 1) + ' && window.__studio.edit.clips[0].id==="rain"', 'shot moved earlier');
+  await page.key('ArrowUp', 8);
+  await sleep(100);
+  assert.equal(await evaluate('__studio.undoDepth'), base + 1);
+  assert.deepEqual((await saved()).clips.map(c => c.id), ['rain', 'coffee']);
+  assert.deepEqual(await undo(), doc);
+  await evaluate('__studio.player.seekTo(' + playhead + ');true');
+  await focus('caption');
+  await saved();
+  report('Enter and Space select a Tab-reached shot, Shift+Arrow moves it as one undo step');
+
   await click('.ws-switch button:last-child');
   await focus('caption');
   await evaluate('localStorage.setItem("studio.section.clip.Audio", "0"); true');

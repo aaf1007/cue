@@ -740,7 +740,15 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
      The transparent border, with the film clipped to the padding box, is the gap between clips. */
   position: relative; height: 66px; flex: none; border-radius: 7px; overflow: hidden; cursor: grab;
   background: #262931; background-clip: padding-box; border: 2px solid transparent; touch-action: none;
+  scroll-margin: 26px 12px 0 104px; /* scrolled to, it clears the ruler and the track names, which stay put */
 }
+.clip:focus-visible { z-index: 1; outline: 2px solid var(--accent); }
+.clip:not(.narrow):focus-visible::after {
+  content: "⇧↑↓ move"; position: absolute; right: 10px; bottom: 4px; z-index: 2; box-sizing: border-box; max-width: calc(100% - 20px); padding: 1px 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; border-radius: 4px;
+  background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 600;
+}
+.clip-moved { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .clip::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 26px; z-index: 1; pointer-events: none; background: linear-gradient(rgba(0, 0, 0, 0.72), transparent); }
 .clip-body { position: absolute; left: 7px; right: 7px; top: 3px; z-index: 2; display: flex; gap: 6px; align-items: baseline; pointer-events: none; min-width: 0; }
 .clip-label { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000; min-width: 0; }
