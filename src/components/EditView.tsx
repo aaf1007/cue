@@ -19,6 +19,7 @@ import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canv
 import {Timeline} from './Timeline.tsx';
 import {refreshTimelineMedia} from './TimelineMedia.tsx';
 import {Transport} from './Transport.tsx';
+import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
@@ -870,6 +871,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (side === 'end' && f >= w.from) update((ed) => retimeText(ed, t.id, w.from, f - w.from + 1));
   }, [update]);
 
+  // A jump (↑ ↓ Home End, or a time typed in the transport) pauses there. Only the playhead moves.
+  const jumpTo = useCallback((f: number): void => {
+    pausePlayback();
+    seekTo(f);
+  }, [pausePlayback, seekTo]);
+
   // Keyboard. Nothing here while focus is in a field or the typing box.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -917,11 +924,21 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         const p = player.current;
         if (p) p.seekTo(Math.max(0, p.getCurrentFrame() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)));
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
+        const p = player.current;
+        const doc = editRef.current;
+        if (!p || !doc || e.shiftKey || e.altKey) return;
+        // An open dialog, a menu and the conversation (which these keys scroll) keep them.
+        if (document.querySelector('dialog[open], [role="dialog"]') || t.closest('[role="menu"], [role="log"]')) return;
+        e.preventDefault();
+        if (e.key === 'Home') jumpTo(0);
+        else if (e.key === 'End') jumpTo(totalFrames(doc) - 1);
+        else jumpTo(adjacentEdit(doc, p.getCurrentFrame(), e.key === 'ArrowUp' ? -1 : 1));
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay]);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay, jumpTo]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1137,7 +1154,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
             </div>
           )}
         </div>
-        <Transport player={playerObj} onToggle={togglePlay} frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps} playing={playing || waiting} width={edit.width} height={edit.height} />
+        <Transport player={playerObj} onToggle={togglePlay} onSeek={jumpTo} frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps} playing={playing || waiting} width={edit.width} height={edit.height} />
       </section>
 
       <Inspector
