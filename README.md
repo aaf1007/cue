@@ -13,6 +13,22 @@ npm run studio
 
 Open [Studio on this Mac](http://127.0.0.1:4317). The terminal prints the local library path. A fresh checkout uses `~/Movies/Cue/videos` on macOS or `~/Videos/Cue/videos` on other systems. An existing installation named `studio` next to a `videos` folder continues using that folder. To use another library, set `STUDIO_REPO` to the folder containing `videos` and choose another `STUDIO_PORT`.
 
+## Try a practice project
+
+You can learn the editor without any footage. After `npm ci`, start the demo and open the address it prints.
+
+```sh
+npm run demo
+```
+
+1. Press **Space** to play the short cut.
+2. Trim a shot, double-click the title to reword it, and mute a clip. Undo each change.
+3. Open **Media** and add **ripples**, the one recording the cut leaves out.
+4. Click the clock next to **Saved**, compare the earlier cut and restore it. Undo brings yours back.
+5. Open **Ideas** to see the linked shot list, then return to **Edit** and choose **Export**.
+
+Each run makes a new project in a temporary folder and leaves your own library alone. Chat is simulated and calls no model. Your system may clear the temporary folder, so copy any export you want to keep to another folder outside this checkout. The terminal prints where to find it.
+
 ## Make a cut
 
 1. Open the project picker, choose **+ New video**, and give it a name.

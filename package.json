@@ -13,6 +13,7 @@
     "verify:editor": "node scripts/verify-editor.mjs",
     "check:timeline": "node scripts/check-timeline-media.ts",
     "check:layouts": "node scripts/layout-check.mjs",
+    "demo": "node scripts/demo.ts",
     "check:workspaces": "node scripts/check-workspaces.mjs",
     "check:first-run": "node scripts/check-first-run.mjs"
   },
