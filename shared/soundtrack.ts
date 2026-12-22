@@ -26,6 +26,7 @@ export function readSoundtrack(value: unknown): Soundtrack | null {
     name: typeof track.name === 'string' && track.name ? track.name : track.src.slice('music/'.length),
     start: inRange(track.start, lastMusicStart(track.duration)),
     muted: typeof track.muted === 'boolean' ? track.muted : undefined,
+    includeInExport: typeof track.includeInExport === 'boolean' ? track.includeInExport : undefined,
     volume: inRange(track.volume, VOLUME_MAX),
     fadeIn: inRange(track.fadeIn, Infinity),
     fadeOut: inRange(track.fadeOut, Infinity),
@@ -61,28 +62,35 @@ export function soundtrackClip(edit: EditDoc): Clip | null {
   return {id: 'soundtrack', src, in: skipped / fps, out: (skipped + frames) / fps, muted, volume, fadeIn, fadeOut};
 }
 
-// The track when it is part of the mix: there is one, neither muted nor turned all the way down.
+// The track when a preview plays it: there is one, neither muted nor turned all the way down.
 export function audibleSoundtrack(edit: EditDoc): Soundtrack | null {
   const track = edit.soundtrack;
   return track && !track.muted && track.volume !== 0 ? track : null;
 }
 
+// The track when the MP4 carries it: audible, and included by the creator. Only a true flag counts.
+export function exportedSoundtrack(edit: EditDoc): Soundtrack | null {
+  const track = audibleSoundtrack(edit);
+  return track?.includeInExport === true ? track : null;
+}
+
 // A new file keeps the level, fades and mute. The start carries over only to music of the same length, so
-// a missing file can be imported again without losing the edit.
+// a missing file can be imported again without losing the edit. Being in the MP4 never carries over: the
+// same length doesn't prove it is the same song.
 export function withMusic(edit: EditDoc, file: MusicFile): EditDoc {
   const old = edit.soundtrack;
   const same = !!old && sameLength(old.duration, file.duration);
   const start = same && old.start !== undefined ? Math.min(old.start, lastMusicStart(file.duration)) : undefined;
-  return {...edit, soundtrack: {...old, ...file, start}};
+  return {...edit, soundtrack: {...old, ...file, start, includeInExport: undefined}};
 }
 
 // What the MP4 will carry, for the Export button.
 export function exportAudio(edit: EditDoc): {silent: boolean; label: string} {
   const camera = edit.clips.some(clip => !clip.muted && clip.volume !== 0);
-  const music = !!audibleSoundtrack(edit);
+  const music = !!exportedSoundtrack(edit);
   if (camera && music) return {silent: false, label: 'Export MP4 with camera audio and music.'};
-  if (camera) return {silent: false, label: 'Export MP4 with camera audio.' + (edit.soundtrack ? ' The music is muted.' : '')};
   if (music) return {silent: false, label: 'Export MP4 with music only. All camera audio is muted.'};
-  const muted = edit.soundtrack ? 'All camera audio and the music are muted.' : 'All camera audio is muted.';
-  return {silent: edit.clips.length > 0, label: muted + ' This MP4 will be silent.'};
+  const left = audibleSoundtrack(edit) ? ' The music is for the preview only.' : edit.soundtrack ? ' The music is muted.' : '';
+  if (camera) return {silent: false, label: 'Export MP4 with camera audio.' + left};
+  return {silent: edit.clips.length > 0, label: 'All camera audio is muted.' + left + ' This MP4 will be silent.'};
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import type {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {promisify} from 'node:util';
-import {audibleSoundtrack, sameLength, type MusicFile} from '../shared/soundtrack.ts';
+import {exportedSoundtrack, sameLength, type MusicFile} from '../shared/soundtrack.ts';
 import type {EditDoc, Soundtrack} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
 
@@ -76,13 +76,14 @@ export async function importMusic(project: string, filename: string, stream: Rea
   }
 }
 
-// Before an export: the music it has to mix in, or null when there is none to hear. Music that can't be read,
-// or is no longer the file the cut was made with, stops the export rather than leave the MP4 wrong.
+// Before an export: the music it has to mix in, or null when there is none. Music for the preview only is never
+// looked at, so a missing file can't stop the export. Included music that can't be read, or is no longer the
+// file the cut was made with, stops it rather than leave the MP4 wrong.
 export async function checkMusic(project: string, edit: EditDoc): Promise<Soundtrack | null> {
-  const track = audibleSoundtrack(edit);
+  const track = exportedSoundtrack(edit);
   if (!track) return null;
   const problem = (text: string): Error =>
-    new Error('The music “' + track.name + '” ' + text + ' Choose the file again in Soundtrack, or remove it, then export.');
+    new Error('The music “' + track.name + '” ' + text + ' In Soundtrack, choose the file again and include it, or turn off “Include music in MP4”, then export.');
   const root = await projectRoot(project);
   const file = path.join(root, track.src);
   const real = await fs.realpath(file).catch(() => null);

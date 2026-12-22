@@ -52,7 +52,7 @@ async function encode(project: string, edit: EditDoc, report: (progress: number)
     if (Object.hasOwn(urls, c.src)) continue;
     urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
   }
-  if (music) urls[music.src] = mediaUrl(project, music.src, origin); // muted music has no URL, so it is never fetched
+  if (music) urls[music.src] = mediaUrl(project, music.src, origin); // muted or preview-only music has no URL, so it is never fetched
   const inputProps = {edit, urls};
   const composition = await selectComposition({serveUrl, id: 'Vlog', inputProps, ...browser});
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);

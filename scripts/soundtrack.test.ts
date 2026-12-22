@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {after, test} from 'node:test';
-import {exportAudio, lastMusicStart, readSoundtrack, soundtrackClip, withMusic, type MusicFile} from '../shared/soundtrack.ts';
+import {audibleSoundtrack, exportAudio, exportedSoundtrack, lastMusicStart, readSoundtrack, soundtrackClip, withMusic, type MusicFile} from '../shared/soundtrack.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {clipFrames, clipGain, emptyEdit, type Clip, type EditDoc, type Soundtrack} from '../shared/types.ts';
 
@@ -22,6 +22,7 @@ const src = 'music/0a1b2c3d-0000-4000-8000-0123456789ab.mp3';
 const track: Soundtrack = {src, name: 'Morning.mp3', duration: 10, start: 2, volume: 0.5, fadeIn: 1, fadeOut: 2};
 const clip: Clip = {id: 'a', src: 'raw/a.mp4', in: 0, out: 8, speed: 2}; // 4 s in the cut
 const cut = (soundtrack?: Soundtrack, clips: Clip[] = [clip]): EditDoc => ({...emptyEdit(), clips, ...(soundtrack ? {soundtrack} : {})});
+const included = (file: MusicFile): EditDoc => cut({...file, includeInExport: true});
 const near = (actual: number, expected: number): void => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} is not ${expected}`);
 
 const originals = path.join(root, 'originals');
@@ -60,7 +61,7 @@ test('short music ends once, fading to its own end, and never past the file', ()
 });
 
 test('older projects and saved music read back unchanged', () => {
-  for (const doc of [cut(), cut(track)]) {
+  for (const doc of [cut(), cut(track), cut({...track, includeInExport: true}), cut({...track, includeInExport: false})]) {
     const saved = JSON.parse(JSON.stringify(orderEdit(doc))) as EditDoc;
     assert.deepEqual(saved, doc);
     const {edit, warnings} = normalizeEdit(saved);
@@ -88,27 +89,53 @@ test('only imported music is accepted, and hand-written values are brought into 
   validate(edit);
 });
 
-test('a changed file keeps the mix, and keeps the start only for the same music', () => {
+test('music is for the preview only until it is included, and only true includes it', () => {
+  const on = cut({...track, includeInExport: true});
+  assert.equal(exportedSoundtrack(on), on.soundtrack);
+  assert.equal(exportedSoundtrack(cut()), null);
+  for (const edit of [cut(track), cut({...track, includeInExport: false})]) {
+    assert.equal(audibleSoundtrack(edit), edit.soundtrack); // still heard in a preview
+    assert.equal(exportedSoundtrack(edit), null);
+  }
+  for (const quiet of [{muted: true}, {volume: 0}]) {
+    assert.equal(exportedSoundtrack(cut({...track, includeInExport: true, ...quiet})), null);
+  }
+  for (const bad of ['true', 1, null, {}]) {
+    const doc = cut({...track, includeInExport: bad as unknown as boolean});
+    assert.equal(exportedSoundtrack(doc), null);
+    assert.throws(() => validate(doc), /soundtrack/);
+    const {edit, warnings} = normalizeEdit(doc);
+    assert.equal(warnings.length, 1);
+    assert.deepEqual(JSON.parse(JSON.stringify(edit.soundtrack)), track);
+    validate(edit);
+  }
+});
+
+test('a changed file keeps the mix but not its place in the MP4, and keeps the start only for the same music', () => {
   const file: MusicFile = {src: src.replace('0a1b', 'ffff'), name: 'Evening.mp3', duration: 60};
   assert.equal(withMusic(cut(), file).soundtrack?.name, 'Evening.mp3');
-  const changed = withMusic(cut({...track, muted: true}), file);
+  const changed = withMusic(cut({...track, muted: true, includeInExport: true}), file);
   assert.deepEqual(JSON.parse(JSON.stringify(changed.soundtrack)), {...file, muted: true, volume: 0.5, fadeIn: 1, fadeOut: 2});
   validate(changed);
-  const again = withMusic(cut({...track, start: lastMusicStart(10)}), {...file, duration: 9.98});
+  const again = withMusic(cut({...track, start: lastMusicStart(10), includeInExport: true}), {...file, duration: 9.98});
   assert.equal(again.soundtrack?.start, lastMusicStart(9.98));
+  assert.equal(exportedSoundtrack(again), null); // the same length can be another song
   validate(again);
 });
 
 test('the Export button names what the MP4 will carry', () => {
   const quiet: Clip[] = [{...clip, muted: true}, {...clip, id: 'b', volume: 0}];
   assert.deepEqual(exportAudio(cut()), {silent: false, label: 'Export MP4 with camera audio.'});
-  assert.match(exportAudio(cut(track)).label, /camera audio and music/);
-  assert.match(exportAudio(cut({...track, muted: true})).label, /camera audio\. The music is muted/);
-  assert.equal(exportAudio(cut(track, quiet)).silent, false);
-  assert.match(exportAudio(cut(track, quiet)).label, /music only/);
-  for (const soundtrack of [undefined, {...track, muted: true}, {...track, volume: 0}]) {
+  const mixed: Soundtrack = {...track, includeInExport: true};
+  assert.match(exportAudio(cut(mixed)).label, /camera audio and music/);
+  assert.match(exportAudio(cut(track)).label, /camera audio\. The music is for the preview only/);
+  assert.match(exportAudio(cut({...mixed, muted: true})).label, /camera audio\. The music is muted/);
+  assert.equal(exportAudio(cut(mixed, quiet)).silent, false);
+  assert.match(exportAudio(cut(mixed, quiet)).label, /music only/);
+  for (const soundtrack of [undefined, track, {...mixed, muted: true}, {...mixed, volume: 0}]) {
     assert.equal(exportAudio(cut(soundtrack, quiet)).silent, true);
   }
+  assert.match(exportAudio(cut(track, quiet)).label, /for the preview only\. This MP4 will be silent/);
   assert.equal(exportAudio(cut(track, [])).silent, false);
 });
 
@@ -188,12 +215,13 @@ test('an import creates the music folder, and can use a link inside the project'
   await symlink(audio, path.join(root, 'videos', 'inner', 'music'), 'dir');
   const second = await importMusic('inner', 'song.wav', createReadStream(wav));
   assert.deepEqual(await readdir(audio), [path.basename(second.src)]);
-  await checkMusic('inner', withMusic(cut(), second));
+  const edit = included(second);
+  assert.equal(await checkMusic('inner', edit), edit.soundtrack);
 });
 
 test('an export reads no music through a link out of the project', async () => {
   const file = await add('Linked.wav', wav);
-  const edit = withMusic(cut(), file);
+  const edit = included(file);
   const copy = path.join(project, file.src);
   const moved = path.join(project, 'moved.wav');
   await rename(copy, moved);
@@ -208,23 +236,24 @@ test('an export reads no music through a link out of the project', async () => {
 
 test('an export stops when the music was replaced by a file of another length', async () => {
   const file = await add('Evening.wav', wav);
-  const edit = withMusic(cut(), file);
+  const edit = included(file);
   await copyFile(generate('longer.wav', tone.replace('duration=1.5', 'duration=3')), path.join(project, file.src));
   await assert.rejects(checkMusic('cut', edit), /“Evening\.wav” was replaced: the file lasts 3\.00 s, not 1\.50 s/);
   await copyFile(wav, path.join(project, file.src));
   assert.equal(await checkMusic('cut', edit), edit.soundtrack);
 });
 
-test('an export stops when music in the mix is missing or damaged', async () => {
+test('an export stops only when included music is missing or damaged', async () => {
   const file = await add('Morning.wav', wav);
-  const edit = withMusic(cut(), file);
+  const edit = included(file);
   assert.equal(await checkMusic('cut', edit), edit.soundtrack);
   assert.equal(await checkMusic('cut', cut()), null);
+  assert.equal(await checkMusic('cut', withMusic(cut(), file)), null); // there, but for the preview only
   await writeFile(path.join(project, file.src), 'damaged');
   await assert.rejects(checkMusic('cut', edit), /“Morning\.wav” is missing or can’t be read/);
   await rm(path.join(project, file.src));
   await assert.rejects(checkMusic('cut', edit), /“Morning\.wav” is missing or can’t be read/);
-  for (const quiet of [{muted: true}, {volume: 0}]) {
-    assert.equal(await checkMusic('cut', {...edit, soundtrack: {...file, ...quiet}}), null); // not needed, so not missed
+  for (const unused of [{includeInExport: undefined}, {includeInExport: false}, {muted: true}, {volume: 0}]) {
+    assert.equal(await checkMusic('cut', cut({...file, includeInExport: true, ...unused})), null); // not needed, so not missed
   }
 });
