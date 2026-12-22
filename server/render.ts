@@ -6,6 +6,7 @@ import {cachedBundle} from './bundle.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 import {renderStatus, runRender, untilAborted, type RenderTask} from './renderJobs.ts';
+import {withStartupRetry, type RenderAttempt} from './renderRecovery.ts';
 
 // The bundled headless shell hangs on "Waiting for root component" on this Mac. Use system Chrome.
 const browser = {
@@ -33,6 +34,14 @@ async function encode(project: string, edit: EditDoc, {signal, report, claimOutp
     urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
   }
   const inputProps = {edit, urls};
+  return withStartupRetry({signal, report, claimOutput}, attempt => renderVideo(project, serveUrl, inputProps, attempt));
+}
+
+// One attempt, with a browser, server, cancel signal and temp folder of its own.
+async function renderVideo(
+  project: string, serveUrl: string, inputProps: {edit: EditDoc; urls: Record<string, string>},
+  {signal, report, claimOutput, concurrency}: RenderAttempt,
+): Promise<string> {
   const {cancelSignal, cancel} = makeCancelSignal();
   signal.addEventListener('abort', cancel, {once: true});
   signal.throwIfAborted();
@@ -46,8 +55,8 @@ async function encode(project: string, edit: EditDoc, {signal, report, claimOutp
   try {
     signal.throwIfAborted();
     await renderMedia({
-      composition, serveUrl, codec: 'h264', outputLocation, inputProps, cancelSignal, ...browser,
-      onProgress: ({progress}) => report(progress),
+      composition, serveUrl, codec: 'h264', outputLocation, inputProps, cancelSignal, concurrency, ...browser,
+      onProgress: ({progress, renderedFrames}) => report(progress, renderedFrames),
     });
     claimOutput();
     await fs.rename(outputLocation, output);
