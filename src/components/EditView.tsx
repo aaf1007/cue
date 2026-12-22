@@ -5,6 +5,7 @@ import {lookFor, placementOf} from '../../remotion/styles.ts';
 import {addText, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
 import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
+import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
@@ -980,11 +981,13 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setVersionsBase(editRef.current);
   };
 
-  const addClip = (media: MediaInfo, range?: SourceRange) => {
+  const addClip = (item: MediaInfo | BatchRequest, range?: SourceRange): void => {
     const doc = editRef.current;
     if (!doc) return;
     try {
-      const cut = insertSource({edit: doc, media, range, afterId: selection?.kind === 'clip' ? selection.id : undefined});
+      const cut = 'sources' in item
+        ? insertBatch({edit: doc, library: media, request: item})
+        : insertSource({edit: doc, media: item, range, afterId: selection?.kind === 'clip' ? selection.id : undefined});
       pausePlayback();
       update(() => cut.edit);
       setSelection({kind: 'clip', id: cut.id});

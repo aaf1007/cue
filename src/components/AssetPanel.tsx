@@ -19,7 +19,7 @@ type Props = {
   proxyMsg: string | null;
   selectedId?: string;
   onPreview?: () => void;
-  onAdd: (m: MediaInfo, range?: SourceRange) => void;
+  onAdd: (m: MediaInfo | import('../batchEdit.ts').BatchRequest, range?: SourceRange) => void;
   onProxies: () => void;
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
