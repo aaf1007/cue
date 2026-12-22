@@ -69,10 +69,11 @@ const until = async (fn, what, timeout = 4000) => {
 // The server's hash of a file's text (server/index.ts).
 const hashOf = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 // Requests the page makes, held by CDP's Fetch domain until a check lets them go.
+// urlPattern is one glob, or an array of exact globs (each held the same way).
 async function holdRequests(h, urlPattern, requestStage = 'Request') {
   const paused = [];
   const off = h.page.on('Fetch.requestPaused', (p) => paused.push(p));
-  await h.page.send('Fetch.enable', {patterns: [{urlPattern, requestStage}]});
+  await h.page.send('Fetch.enable', {patterns: [urlPattern].flat().map((p) => ({urlPattern: p, requestStage}))});
   return {
     paused,
     release: (p) => h.page.send('Fetch.continueRequest', {requestId: p.requestId}),
@@ -170,7 +171,7 @@ function helpers(page) {
       await sleep(250); // a change the last page still had goes out as it closes; let it land before the reset
       fs.writeFileSync(file, doc ? JSON.stringify(doc, null, 2) + '\n' : baseText);
       await sleep(150); // let the server's watcher see the write before the editor loads
-      await page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
+      await page.evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
       await page.goto(origin);
       await page.waitFor(`!!(window.__studio && window.__studio.edit${player ? ' && window.__studio.player' : ''})`, {timeout: 30000, what: 'the editor and its player'});
       await page.evaluate('document.fonts.ready.then(() => true)');
@@ -1804,6 +1805,15 @@ const scenarios = [
         await h.page.goto(origin);
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor after the reload'});
         await sleep(300);
+        // The change kept from leaving was recovered on this load: its banner asks, the screen shows the kept
+        // change, and the disk is still outside3's. "Load disk version" then loads the disk, clean.
+        await h.page.waitFor(`!!document.querySelector('.edit .banner.recovered')`, {timeout: 6000, what: 'the recovered-work banner after the reload'});
+        check((await h.page.evaluate(`document.querySelector('.edit .banner')?.textContent`)).startsWith('Recovered changes that'), 'the recovered-work banner text');
+        check(textOf(await h.edit(), 'k1.label').x === kept, `the recovered change on screen: x ${textOf(await h.edit(), 'k1.label').x}, kept ${kept}`);
+        check(canon(disk()) === canon(outside3), 'the recovery after the reload changed the disk');
+        await h.button('.edit .banner', 'Load disk version');
+        await h.page.waitFor(`!document.querySelector('.edit .banner') && __studio.dirty === false && __studio.edit.texts.find((t) => t.id === 'k3.bubble').text === 'third write'`, {timeout: 6000, what: 'the clean load of the disk version'});
+        check(canon(await h.edit()) === canon(disk()) && canon(disk()) === canon(outside3), 'the screen differs from the disk after "Load disk version"');
         // Reloading the page right after a change (before the autosave's 500 ms): it goes out as the page closes.
         await h.tab('Edit');
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor again'});
@@ -2717,8 +2727,13 @@ const scenarios = [
       await h.open();
       await h.clickOn('[data-lane-id="k1.label"]');
       const x0 = textOf(disk(), 'k1.label').x;
-      // Hold this project's requests (its loads and its saves), to order them.
-      const hold = await holdRequests(h, `*/api/project/${project}*`);
+      // Hold the editor's loads, its disk checks and its saves, by their exact URLs (not the renders or
+      // other requests under the project path), to order them.
+      const hold = await holdRequests(h, [
+        `${origin}/api/project/${project}`,
+        `${origin}/api/project/${project}/hash`,
+        `${origin}/api/project/${project}/edit`,
+      ]);
       const next = async (method, what) => {
         await until(() => hold.paused.some((p) => p.request.method === method), what);
         const i = hold.paused.findIndex((p) => p.request.method === method);

@@ -139,7 +139,7 @@ export const App: React.FC = () => {
   const counted = `${videos} video${videos === 1 ? '' : 's'}`;
   const shown = noticeSlot ? noticeText : say(names.length < 2 ? names[0] : unsaved.includes(IDEAS) ? `${counted} and the Ideas board` : counted, false);
   const notice = names.length ? (
-    <div className="app-notice" data-unsaved-notice title={`${noticeText} They couldn't be saved as you left (the file changed on disk just then, or the server didn't answer), and they live only in this page: closing or reloading it loses them.`}>
+    <div className="app-notice" data-unsaved-notice title={`${noticeText} Reopen unsaved work before closing or reloading this tab. It stays only in this tab and can be lost.`}>
       <span>{shown}</span>
       <button onClick={() => setUnsaved([])}>OK</button>
     </div>

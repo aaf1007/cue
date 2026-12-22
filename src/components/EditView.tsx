@@ -29,6 +29,7 @@ import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
+import {closing, dropStashed, keepUnlessSaved, leftover, outgrowsKeepalive, stashClosed, stashRecovery, takeRecovery, type Draft} from '../reloadRecovery.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {useWorkspace} from '../workspace.ts';
@@ -91,13 +92,21 @@ type Props = {
   onRestored?: (project: string) => void; // those changes are back on screen
 };
 
-// Changes that couldn't be saved as their editor closed (edit.json changed on disk just then, or the
-// server didn't answer), by project, with the hash they were based on. They come back on screen when
-// the project next opens: saved as usual if the file hasn't changed since, otherwise with the banner.
-const leftover = new Map<string, {edit: EditDoc; base: string}>();
-// They live only in this page: reloading or closing it while one waits, the browser asks first.
+// What the banner asks about: the disk version, or the one on screen. recovered: the one on screen is a cut
+// that wasn't saved when the page was last left (reloadRecovery.ts).
+type Banner = {text: string; recovered?: boolean};
+const DISK_CHANGED: Banner = {text: 'edit.json changed on disk while you had unsaved changes.'};
+
+// Changes of closed editors, unsaved or with their save still out (reloadRecovery.ts), live only in this page:
+// reloading or closing it while one waits, the browser asks first. If it goes anyway, this tab's next load of
+// their project can recover them. (Added before any editor's own listeners, so an open editor's cut of the same
+// project, the later one, is kept over these.)
 window.addEventListener('beforeunload', (ev) => {
-  if (leftover.size) ev.preventDefault();
+  if (leftover.size || closing.size) ev.preventDefault();
+});
+window.addEventListener('pagehide', stashClosed);
+window.addEventListener('pageshow', (ev) => {
+  if (ev.persisted) dropStashed();
 });
 
 // Projects whose editor threw (EditorBoundary adds one as it catches the throw, before the editor's
@@ -146,7 +155,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const [selection, setSelection] = useState<Sel>(null);
   useAssistantSelection(project, edit, selection, media.length);
   const [frame, setFrame] = useState(0);
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastWarn, setToastWarn] = useState(false); // a refusal or a heads-up: amber, not the green of "done"
   const [proxyMsg, setProxyMsg] = useState<string | null>(null);
@@ -231,6 +240,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const gesture = useRef(false);
   const typingRef = useRef<Typing | null>(null);
   const conflict = useRef(false); // the "changed on disk" banner is up: nothing saves until it's answered
+  const recoveredBase = useRef<string | null>(null); // what a recovered cut was based on, until it's saved or the disk version loads
   const pendingDisk = useRef(false); // edit.json changed on disk during a gesture
   const overlayBroken = useRef(false); // the canvas overlay threw: no typing box, so no typing
   // False once this editor has closed: a load or a disk check still on its way then changes nothing
@@ -296,6 +306,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       try {
         const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
         savedHash.current = r.hash;
+        recoveredBase.current = null;
         saves.set(project, savesOf(project) + 1);
         if (editRef.current === e) {
           dirty.current = false;
@@ -343,11 +354,11 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     saveTimer.current = setTimeout(() => void save(), ms);
   }, [save]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // edit.json changed on disk while there were unsaved changes: stop saving and ask.
-  const raiseConflict = useCallback(() => {
+  // edit.json changed on disk while there were unsaved changes (or a cut was recovered): stop saving and ask.
+  const raiseConflict = useCallback((ask: Banner = DISK_CHANGED): void => {
     conflict.current = true;
     clearTimeout(saveTimer.current);
-    setBanner('edit.json changed on disk while you had unsaved changes.');
+    setBanner(ask);
   }, []);
   conflictRef.current = raiseConflict;
 
@@ -375,15 +386,17 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     // open again waits for the next time it opens, as the notice says).
     const left = before ? undefined : leftover.get(project);
     if (left) leftover.delete(project);
-    const doc = left?.edit ?? d.edit;
+    const recovered = left?.recovered ? left : before || left ? null : takeRecovery(project, d.edit);
+    const doc = left?.edit ?? recovered?.edit ?? d.edit;
     if (quiet && before) {
       past.current.push(before);
       if (past.current.length > 200) past.current.shift();
       future.current = [];
     }
     savedHash.current = d.hash;
+    recoveredBase.current = recovered?.base ?? null;
     dirty.current = false;
-    setSaveStatus(left ? 'Unsaved' : 'Saved');
+    setSaveStatus(left || recovered ? 'Unsaved' : 'Saved');
     conflict.current = false;
     lastGroup.current = null;
     clearTimeout(saveTimer.current);
@@ -396,9 +409,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (quiet && before) flashChanges(before, doc);
     if (quiet && before) forgetChangedMutes(project, before, doc); // Chat's mutes aren't the track speaker's to undo
     if (!quiet) forgetUnseen(project, doc); // nor are ones made while the editor was closed
-    if (left) {
+    if (left) onRestoredRef.current?.(project);
+    if (recovered) {
+      // Never saved unasked, even when the file is still the one it was based on.
+      dirty.current = true;
+      // If the file changed, that may have been this cut's own save, with another write after it.
+      raiseConflict({recovered: true, text: d.hash === recovered.base
+        ? 'Recovered changes that were not saved when you left this page. edit.json has not changed since.'
+        : 'Recovered changes that may not have been saved when you left this page. edit.json changed on disk since.'});
+    } else if (left) {
       flash('Your changes from when you last left this project were not saved then: they are back on screen.', 6000);
-      onRestoredRef.current?.(project);
       if (d.hash === left.base) scheduleSave();
       else {
         dirty.current = true;
@@ -731,42 +751,58 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // Reloading or closing the page: no time to wait, so it goes out now, with keepalive so the request
   // outlives the page. The browser asks first when that can't work: while the banner waits for an
   // answer, while an outside write waits for a drag or typing to end, while an older save is still out,
-  // or after a save failed.
+  // after a save failed, or when the cut is too large for keepalive. A large cut's usual save then starts
+  // at once, so it may be done before the page goes. Asked or not, the cut is also kept in this tab as the
+  // page goes (best effort), and the project's next load here offers it if the disk doesn't have it.
   const onUnsavedRef = useRef(onUnsaved);
   onUnsavedRef.current = onUnsaved;
   useEffect(() => {
-    const onHide = () => {
+    const draftOf = (e: EditDoc): Draft => ({edit: e, base: recoveredBase.current ?? savedHash.current, recovered: recoveredBase.current !== null});
+    // A save sent now may not get through: the last one failed, or an older one is still out (this editor's,
+    // or that of the one open on this project before it).
+    const atRisk = (e: EditDoc): boolean => saveFailed.current || closing.has(project) || (saving.current && e !== inflight.current);
+    const onHide = (): void => {
       const e = editRef.current;
       clearTimeout(saveTimer.current);
-      if (!dirty.current || conflict.current || !e || inflight.current === e) return;
+      if (!dirty.current || !e) return;
+      // Kept whatever its size, even with its save out: leaving may cut that short, the one sent below may fail,
+      // and this page won't know. The next load checks what the disk has, and asks only if it differs.
+      stashRecovery({project, base: draftOf(e).base, edit: e, older: leftover.get(project)});
+      if (outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
       api.saveEdit(project, e, savedHash.current, true).then((r) => {
         savedHash.current = r.hash; // the page may come back (back/forward cache)
         if (editRef.current === e) dirty.current = false;
       }, () => {});
     };
-    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+    // Back from the back/forward cache with the cut still in memory: nothing to recover, only to save.
+    const onShow = (ev: PageTransitionEvent): void => {
+      if (ev.persisted && dirty.current) scheduleSave();
+    };
+    const onBeforeUnload = (ev: BeforeUnloadEvent): void => {
+      const e = editRef.current;
+      if (!dirty.current || !e) return;
+      const large = outgrowsKeepalive(e);
       // pendingDisk: an outside write is waiting for a drag or typing to end, so a save now would be
       // refused (it goes out on the version before that write).
-      const unsafe = dirty.current && (conflict.current || pendingDisk.current || saveFailed.current || (saving.current && editRef.current !== inflight.current));
-      if (unsafe) ev.preventDefault();
+      if (large || conflict.current || pendingDisk.current || atRisk(e)) ev.preventDefault();
+      if (large && !holding() && e !== inflight.current) void save();
     };
     window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
       window.removeEventListener('beforeunload', onBeforeUnload);
       gesture.current = false; // nothing is held once the editor is gone
       typingRef.current = null;
       clearTimeout(saveTimer.current);
       if (editorFailed.has(project)) return; // closed by a throw: see editorFailed
-      const keep = () => {
-        const e = editRef.current;
-        if (!e) return;
-        leftover.set(project, {edit: e, base: savedHash.current});
-        onUnsavedRef.current?.(project);
-      };
-      if (conflict.current && dirty.current) keep();
-      else if (dirty.current) void save().then((ok) => ok || keep());
+      const e = editRef.current;
+      if (!dirty.current || !e) return;
+      void keepUnlessSaved(project, () => draftOf(e), conflict.current ? undefined : save()).then((kept) => {
+        if (kept) onUnsavedRef.current?.(project);
+      });
     };
   }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1064,10 +1100,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       <div className="notices">
         <div className="notice-slot" ref={noticeSlot ?? undefined} />
         {banner ? (
-          <div className="banner">
-            {banner}
+          <div className={banner.recovered ? 'banner recovered' : 'banner'} role="alert">
+            {banner.text}
             <button onClick={() => void reloadFromDisk()}>Load disk version</button>
-            <button onClick={() => { loadSeq.current++; conflict.current = false; setBanner(null); void save({force: true}); }}>Keep mine</button>
+            <button onClick={() => {
+              loadSeq.current++;
+              conflict.current = false;
+              setBanner(null);
+              // Recovered work only replaces the version the banner spoke of: over a newer one, it asks again.
+              void save({force: !banner.recovered});
+            }}>{banner.recovered ? 'Keep recovered work' : 'Keep mine'}</button>
           </div>
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}

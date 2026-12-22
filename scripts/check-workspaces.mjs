@@ -29,7 +29,7 @@ const doc = {
   ],
   texts: [{id: 'caption', kind: 'caption', text: 'coffee first', clip: 'coffee'}],
 };
-const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+const read = (editFile = file) => JSON.parse(fs.readFileSync(editFile, 'utf8'));
 const copy = shot => fs.readFileSync(path.join(dir, 'raw', shot));
 const report = text => console.log('ok    ' + text);
 fs.mkdirSync(output, {recursive: true});
@@ -58,10 +58,10 @@ const select = async (label, value) => {
   await sleep(20);
 };
 const input = '.chat-input textarea';
-const saved = async () => {
+const saved = async (editFile = file) => {
   await wait('!__studio.dirty && !__studio.saving && !__studio.holding', 'autosave');
   const current = await evaluate('window.__studio.edit');
-  assert.deepEqual(current, read(), 'The file must match the visible edit');
+  assert.deepEqual(current, read(editFile), 'The file must match the visible edit');
   return current;
 };
 const open = async () => {
@@ -555,7 +555,104 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Waveforms and the selected clip open audio controls, volume and fades undo across layouts');
 
+  // A large cut whose save is interrupted by leaving the page comes back as a recovered cut, not lost.
+  // It has a project of its own, so the saved history of the cut above, which the versions step reads, stays as it is.
+  const late = 'zz-recovery-' + randomUUID().slice(0, 8);
+  const lateDir = path.join(VIDEOS, late);
+  const lateFile = path.join(lateDir, 'edit.json');
+  const large = {...doc, notes: 'ア'.repeat(25000)};
+  try {
+    fs.cpSync(path.join(dir, 'raw'), path.join(lateDir, 'raw'), {recursive: true});
+    fs.writeFileSync(lateFile, JSON.stringify(large, null, 2) + '\n');
+    await evaluate('localStorage.setItem("studio.project", ' + json(late) + '); true');
+    await open();
+    await page.send('Network.enable');
+    await page.send('Network.setBlockedURLs', {urls: [url + '/api/project/' + late + '/edit']});
+    try {
+      await click('.ws-switch button:last-child');
+      await seen('.app.ws-c .tl-scroll');
+      await click('[data-wave-id="coffee"]');
+      await wait('__studio.selection?.id==="coffee"', 'coffee selected');
+      await page.key('d', 4);
+      await wait('__studio.edit.clips.length===3', 'duplicated shot');
+      await wait('__studio.dirty', 'unsaved cut');
+      const dialogs = page.dialogs.length;
+      await page.goto(url + '/api/chat/stub');
+      assert.ok(page.dialogs.length > dialogs, 'leaving an unsaved large cut must ask first');
+      assert.equal(page.dialogs.at(-1).type, 'beforeunload');
+      assert.deepEqual(read(lateFile), large, 'the blocked save must leave the disk unchanged');
+    } finally {
+      await page.send('Network.setBlockedURLs', {urls: []});
+    }
+    await open();
+    await wait('!!document.querySelector(".banner.recovered")', 'recovered cut banner');
+    assert.match(await evaluate('document.querySelector(".banner.recovered").textContent'), /Recovered changes/);
+    assert.equal(await evaluate('__studio.edit.clips.length'), 3);
+    assert.deepEqual(read(lateFile), large, 'the disk must still hold the saved cut');
+    await evaluate('[...document.querySelectorAll(".banner button")].find(b => b.textContent === "Load disk version").click(); true');
+    await wait('__studio.edit.clips.length===2 && !document.querySelector(".banner.recovered")', 'disk version loaded');
+    assert.deepEqual(await saved(lateFile), large);
+    report('A large cut left before its save finished is offered back as recovered, and Load disk version restores the file');
+  } finally {
+    await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
+    fs.rmSync(lateDir, {recursive: true, force: true});
+  }
+
+  // A small cut whose autosave is still in flight when the page is left comes back as recovered, not lost.
+  // Its save is held in CDP Fetch until the page has left, then failed, so the disk keeps the saved cut.
+  const quick = 'zz-recovery-' + randomUUID().slice(0, 8);
+  const quickDir = path.join(VIDEOS, quick);
+  const quickFile = path.join(quickDir, 'edit.json');
+  const small = {...doc, notes: quick};
+  const quickPaused = [];
+  let intercepting = false;
+  const stopPausing = page.on('Fetch.requestPaused', ({requestId, request}) => {
+    if (request.method === 'PUT') quickPaused.push(requestId);
+    else void page.send('Fetch.continueRequest', {requestId});
+  });
+  const stopInterception = async () => {
+    if (!intercepting) return;
+    intercepting = false;
+    await page.send('Fetch.disable');
+    stopPausing();
+  };
+  const until = async (condition, what) => {
+    for (let i = 0; i < 700 && !condition(); i++) await sleep(20);
+    assert.ok(condition(), what);
+  };
+  try {
+    fs.cpSync(path.join(dir, 'raw'), path.join(quickDir, 'raw'), {recursive: true});
+    fs.writeFileSync(quickFile, JSON.stringify(small, null, 2) + '\n');
+    await evaluate('localStorage.setItem("studio.project", ' + json(quick) + '); true');
+    await open();
+    await wait('__studio.edit.clips.length===2 && !__studio.dirty && !__studio.saving', 'small cut loaded');
+    intercepting = true;
+    await page.send('Fetch.enable', {patterns: [{urlPattern: url + '/api/project/' + quick + '/edit', requestStage: 'Request'}]});
+    await click('[data-clip-id=coffee]');
+    await page.key('d', 4);
+    await wait('__studio.edit.clips.length===3 && __studio.dirty', 'duplicated shot');
+    await until(() => quickPaused.length === 1, 'the autosave PUT was held in flight');
+    const candidate = await evaluate('__studio.edit');
+    await page.goto(url + '/api/chat/stub');
+    assert.deepEqual(read(quickFile), small, 'the held save must leave the disk unchanged');
+    await page.send('Fetch.failRequest', {requestId: quickPaused[0], errorReason: 'Failed'});
+    await stopInterception();
+    await open();
+    await wait('!!document.querySelector(".banner.recovered")', 'recovered small cut banner');
+    assert.match(await evaluate('document.querySelector(".banner.recovered").textContent'), /Recovered changes/);
+    assert.equal(await evaluate('__studio.edit.clips.length'), 3, 'the unsaved duplicate must be present');
+    assert.deepEqual(read(quickFile), small, 'the disk must still hold the saved cut');
+    await evaluate('[...document.querySelectorAll(".banner button")].find(b => b.textContent === "Keep recovered work").click(); true');
+    await wait('!document.querySelector(".banner.recovered") && !__studio.holding', 'recovered work kept');
+    assert.deepEqual(await saved(quickFile), candidate);
+    report('A small cut whose autosave was in flight when the page was left is offered back as recovered, and Keep recovered work saves it');
+  } finally {
+    await stopInterception().catch(() => {});
+    await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
+    fs.rmSync(quickDir, {recursive: true, force: true});
+  }
   await open();
+  assert.deepEqual(await saved(), doc);
   assert.equal(await evaluate('__studio.undoDepth'), 0);
   const versions = async () => {
     await click('.version-trigger');
