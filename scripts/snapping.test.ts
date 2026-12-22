@@ -1,4 +1,4 @@
-// Text snapping on the timeline (src/components/textSnap.ts). Run: node --test scripts/check-snapping.ts
+// Text snapping on the timeline (src/components/textSnap.ts). Run: node --test scripts/snapping.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {loadTextSnap, saveTextSnap, snapReach, snapTargets, snapTo, type SnapRules} from '../src/components/textSnap.ts';
