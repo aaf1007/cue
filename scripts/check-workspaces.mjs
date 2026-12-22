@@ -549,8 +549,6 @@ try {
   await focus('caption');
   // Blur timing at the playhead: Start here and End here blur only frame 20 of coffee, an inverted start is refused.
   const blurDepth = await evaluate('__studio.undoDepth');
-  const fps = await evaluate('__studio.edit.fps');
-  const sourceTime = offset => 0.5 + (offset / fps) * 1.25;
   await click('.ws-tab-props');
   await click('[data-clip-id="coffee"]');
   await seen('.inspector[data-panel="clip"]');
@@ -563,7 +561,8 @@ try {
   await click('.blur-time .insp-btns button:nth-child(2)');
   const blurred = await saved();
   const box = blurred.clips[0].blur[0];
-  assert.ok(Math.abs(box.from - sourceTime(20)) < 1e-9 && Math.abs(box.to - sourceTime(21)) < 1e-9, 'Start and End must bracket frame 20 alone');
+  // At 1.25x from 0.5 s, frames 19 to 21 show source frames 38, 40 and 41. The skipped 39 is hidden too, for another trim or speed.
+  assert.deepEqual([box.from, box.to].map(seconds => Number((seconds * 30).toFixed(6))), [39, 41], 'Start and End must bracket frame 20 alone');
   for (const [frame, state] of [[19, 'off'], [20, 'on'], [21, 'off']]) {
     await evaluate('__studio.player.seekTo(' + frame + ');true');
     await wait('__studio.frame===' + frame + ' && !!document.querySelector(".blur-time .blur-' + state + '")', 'blur ' + state + ' on frame ' + frame);
