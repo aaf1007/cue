@@ -46,6 +46,8 @@ npm run check:source-tree
 npm run check:history
 ```
 
+`npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
+
 `npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the first import, Ideas board, edit approvals, undo, audio controls and layouts in Chrome, then exports an MP4 and measures the sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 The source check reads the Git index and rejects unexpected files, binary data and embedded media. The repository is for editor source only. Leave recordings, project files, credentials, caches and rendered output outside Git.
