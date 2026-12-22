@@ -3,6 +3,43 @@ import {createPortal} from 'react-dom';
 import type {Clip, MediaInfo} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
 import type {SourceRange} from '../mediaEdit.ts';
+import {insideRange, moveEdge, parseSeconds, type RangeEdge} from '../sourceRange.ts';
+import '../sourceMonitor.css';
+
+type TimeFieldProps = {
+  label: string;
+  value: number;
+  max: number;
+  onCommit: (seconds: number) => void;
+};
+
+// Unlike NumInput, a typed time applies once, on Enter or blur, so it is one undo step and never clamps half
+// typed. Until then the field keeps its keys. Escape or ⌘Z drops the typing. After that the shortcuts work again.
+function TimeField({label, value, max, onCommit}: TimeFieldProps): React.ReactElement {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = String(Number(value.toFixed(3)));
+  const commit = (): void => {
+    setDraft(null);
+    if (draft === null || draft === shown) return;
+    const seconds = parseSeconds(draft);
+    if (seconds !== null) onCommit(seconds);
+  };
+  return <label>{label}
+    <input type="number" inputMode="decimal" min={0} max={max} step={0.01} value={draft ?? shown}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={commit}
+      onWheel={e => e.currentTarget.blur()} // scroll the panel, don't step the number
+      onKeyDown={e => {
+        if (draft === null) return;
+        e.stopPropagation();
+        if (e.key === 'Enter') commit();
+        const undoTyping = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z';
+        if (e.key !== 'Escape' && !undoTyping) return;
+        e.preventDefault();
+        setDraft(null);
+      }}/>
+  </label>;
+}
 
 type Props = {
   project: string;
@@ -17,8 +54,10 @@ type Props = {
 export function SourceMonitor({project, media, selected, onPrepare, preparing, onInsert, onClose}: Props): React.ReactPortal {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const [start, setStart] = useState(0);
-  const [end, setEnd] = useState(media.duration);
+  const [range, setRange] = useState<SourceRange>({start: 0, end: media.duration});
+  const {start, end} = range;
+  const [note, setNote] = useState('');
+  const [loop, setLoop] = useState(false);
   const [position, setPosition] = useState(0);
   const [failedSource, setFailed] = useState('');
   const src = mediaUrl(project, media.proxy ?? media.src);
@@ -42,50 +81,88 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
     video.current.currentTime = time;
     setPosition(time);
   };
-  const mark = (edge: 'in' | 'out') => {
-    const at = Math.min(max, video.current?.currentTime ?? position);
-    undo.current.push({start, end});
+  const change = (next: SourceRange, message = ''): void => {
+    setNote(message);
+    if (next.start === start && next.end === end) return;
+    undo.current.push(range);
     redo.current = [];
-    if (edge === 'in') setStart(Math.max(0, Math.min(at, end - 0.04)));
-    else setEnd(Math.min(max, Math.max(at, start + 0.04)));
+    setRange(next);
   };
-  const restore = (forward: boolean) => {
+  const mark = (edge: RangeEdge): void => change(moveEdge(range, edge, video.current?.currentTime ?? position, max));
+  const typeEdge = (edge: RangeEdge, seconds: number): void => {
+    const next = moveEdge(range, edge, seconds, max);
+    const [at, name, limit] = edge === 'in' ? [next.start, 'In', 'before Out'] : [next.end, 'Out', 'after In'];
+    change(next, at === seconds ? '' : `${name} was set to ${at.toFixed(2)} s. It has to be within the recording and ${limit}.`);
+  };
+  const restore = (forward: boolean): void => {
     const point = (forward ? redo : undo).current.pop();
     if (!point) return;
-    (forward ? undo : redo).current.push({start, end});
-    setStart(point.start);
-    setEnd(point.end);
+    (forward ? undo : redo).current.push(range);
+    setRange(point);
+    setNote('');
   };
+  const play = (el: HTMLVideoElement): void => {
+    void el.play().catch((error: Error) => {if (error.name !== 'AbortError') setFailed(src);});
+  };
+  const playSelection = (): void => {
+    const el = video.current;
+    if (!el) return;
+    playingRange.current = true;
+    el.currentTime = start;
+    setPosition(start);
+    play(el);
+  };
+  // At Out, Play selection stops or goes around again. Looping never restarts a video the creator paused, and a
+  // seek still under way is left to onSeeking.
+  const finishRange = (el: HTMLVideoElement): boolean => {
+    if (!playingRange.current || el.seeking || el.currentTime < end || (loop && el.paused)) return false;
+    if (loop) playSelection();
+    else seek(end);
+    return true;
+  };
+  useEffect(() => {playingRange.current = false;}, [src, failed]); // a new video element starts paused
   useEffect(() => {
     const el = video.current;
     if (!el?.requestVideoFrameCallback) return;
     let id = 0;
-    const inspect = () => {
-      if (playingRange.current && el.currentTime >= end) seek(end);
+    const inspect = (): void => {
+      finishRange(el);
       id = el.requestVideoFrameCallback(inspect);
     };
     id = el.requestVideoFrameCallback(inspect);
     return () => el.cancelVideoFrameCallback(id);
-  }, [end, src, failed]);
+  }, [start, end, loop, src, failed]);
+  const onKey = (e: KeyboardEvent | React.KeyboardEvent): void => {
+    e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      restore(e.shiftKey);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const letter = e.key.toLowerCase();
+    if (letter === 'i' || letter === 'o') {
+      e.preventDefault(); // some browsers type letters into a number field
+      mark(letter === 'i' ? 'in' : 'out');
+    }
+    if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
+      e.preventDefault();
+      const el = video.current;
+      if (el?.paused) play(el);
+      else el?.pause();
+    }
+  };
+  // A clicked control gives up focus (focusRelease.ts), which puts the next key on the page behind the dialog.
+  // Take it here, before the editor's own shortcuts see it.
+  useEffect(() => {
+    const onStrayKey = (e: KeyboardEvent): void => {
+      if (!dialog.current?.contains(e.target as Node)) onKey(e);
+    };
+    window.addEventListener('keydown', onStrayKey, true);
+    return () => window.removeEventListener('keydown', onStrayKey, true);
+  });
   return createPortal(
-    <dialog className="cut-review source-monitor" ref={dialog} aria-label="Source preview" onCancel={onClose}
-      onKeyDown={e => {
-        e.stopPropagation();
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-          e.preventDefault();
-          restore(e.shiftKey);
-          return;
-        }
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key.toLowerCase() === 'i') mark('in');
-        if (e.key.toLowerCase() === 'o') mark('out');
-        if (e.key === ' ' && !(e.target instanceof HTMLButtonElement)) {
-          e.preventDefault();
-          const v = video.current;
-          if (v?.paused) void v.play().catch(error => {if (error.name !== 'AbortError') setFailed(src);});
-          else v?.pause();
-        }
-      }}>
+    <dialog className="cut-review source-monitor" ref={dialog} aria-label="Source preview" onCancel={onClose} onKeyDown={onKey}>
       <div className="review-top"><b>{media.src.replace(/^raw\//, '')}</b><button aria-label="Close source" onClick={onClose}>×</button></div>
       <div className="review-body">
         <div className="review-player">
@@ -100,28 +177,38 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
               onError={() => setFailed(src)}
               onTimeUpdate={event => {
                 const el = event.currentTarget;
-                if (playingRange.current && el.currentTime >= end) seek(end);
-                else setPosition(el.currentTime);
+                if (!finishRange(el)) setPosition(el.currentTime);
               }}
-              onEnded={() => {playingRange.current = false;}}/>}
+              onSeeking={event => {
+                const el = event.currentTarget;
+                if (el.ended || !insideRange(range, el.currentTime)) playingRange.current = false;
+              }}
+              onEnded={() => {
+                if (loop && playingRange.current) playSelection();
+                else playingRange.current = false;
+              }}/>}
         </div>
         <div className="review-meta">
           <b>Select a moment</b>
-          <p>Scrub through the recording. Press I to mark the start and O to mark the end.</p>
+          <p>Scrub through the recording. Press I to mark the start and O to mark the end, or type exact times.</p>
           <span className="source-time">{position.toFixed(2)} / {max.toFixed(2)} s</span>
           <div className="source-progress"><span style={{left: start / max * 100 + '%', width: (end - start) / max * 100 + '%'}}/></div>
           <input aria-label="Source position" type="range" min={0} max={max} step={0.01} value={position} onChange={e => seek(+e.target.value)}/>
           <div className="source-points">
-            <button onClick={() => mark('in')}>In · I</button><button onClick={() => seek(start)}>{start.toFixed(2)} s</button>
-            <button onClick={() => mark('out')}>Out · O</button><button onClick={() => seek(end)}>{end.toFixed(2)} s</button>
+            <button onClick={() => mark('in')}>In · I</button><button title="Go to In" onClick={() => seek(start)}>{start.toFixed(2)} s</button>
+            <button onClick={() => mark('out')}>Out · O</button><button title="Go to Out" onClick={() => seek(end)}>{end.toFixed(2)} s</button>
           </div>
-          <button disabled={failed} onClick={() => {
-            const el = video.current;
-            if (!el) return;
-            el.currentTime = start;
-            playingRange.current = true;
-            void el.play().catch(error => {if (error.name !== 'AbortError') setFailed(src);});
-          }}>Play selection</button>
+          <div className="source-range">
+            <TimeField label="In time (s)" value={start} max={max} onCommit={seconds => typeEdge('in', seconds)}/>
+            <TimeField label="Out time (s)" value={end} max={max} onCommit={seconds => typeEdge('out', seconds)}/>
+            <button onClick={() => change({start: 0, end: max})}>Reset range</button>
+          </div>
+          <div className="source-play">
+            <button disabled={failed} onClick={playSelection}>Play selection</button>
+            <button className={loop ? 'on' : undefined} aria-pressed={loop} title="Repeat Play selection from In to Out"
+              onClick={() => setLoop(!loop)}>Loop selection</button>
+          </div>
+          <p className="source-note" role="status">{note}</p>
           <div className="spacer"/>
           <button className="primary" onClick={() => onInsert({start, end})}>Insert {(end - start).toFixed(2)} s</button>
           {selected && <>
