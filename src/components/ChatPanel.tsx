@@ -1,7 +1,7 @@
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {EditDoc} from '../../shared/types.ts';
-import {MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type IdeaSuggestion, type ModelId, type Suggestion} from '../../shared/assistant.ts';
+import {EFFORTS, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type IdeaSuggestion, type ModelId, type Suggestion} from '../../shared/assistant.ts';
 import {api, chatStream} from '../api.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {savesOf, type EditorHandle} from './EditView.tsx';
@@ -9,11 +9,13 @@ import {IconChevron, IconCursor, IconPlus, IconSend, IconSparkle} from './icons.
 import {useActivity} from './AgentActivity.tsx';
 import {ProposalCard, ProposalPreview} from './ProposalPreview.tsx';
 import {acceptIdea, flushIdeas} from './IdeasView.tsx';
+import '../effort.css';
 
 type Msg = {
   role: 'user' | 'assistant' | 'error' | 'info' | 'turn';
   text: string;
   model?: string;
+  effort?: string;
   agent?: AgentRole;
   target?: AgentTarget;
   suggestion?: Suggestion;
@@ -51,6 +53,8 @@ function read(key: string): string {
 function remember(key: string, value: string): boolean {
   try {localStorage.setItem(key, value); return true;} catch {return false;}
 }
+const asEffort = (value: string): Effort | undefined => EFFORTS.find(e => e.id === value)?.id;
+const savedEffort = (model: ModelId): Effort | undefined => asEffort(read('studio.effort.' + model));
 
 function previousChats(scope: string, project?: string): SavedChat[] {
   const recent = read(scope + '.recent');
@@ -118,6 +122,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
   const [showHistory, setShowHistory] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [model, setModel] = useState<ModelId>(() => MODELS.find(m => m.id === read('studio.model'))?.id ?? MODELS[0].id);
+  const [effort, setEffort] = useState<Effort | undefined>(() => savedEffort(model));
   const [role, setRole] = useState<AgentRole>('Director');
   const [policy, setPolicy] = useState<EditPolicy>(() => read(scope + '.policy') === 'Ask' ? 'Ask' : read(scope + '.policy') === 'Review' ? 'Review' : 'Hybrid');
   const [frames, setFrames] = useState(false);
@@ -131,7 +136,9 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
   const inputBox = useRef<HTMLTextAreaElement>(null);
   const alive = useRef(true);
   const {state, setState} = useActivity();
-  const modelLabel = MODELS.find(m => m.id === model)!.label;
+  const {label: modelLabel, provider: modelProvider} = MODELS.find(m => m.id === model)!;
+  const claude = modelProvider === 'Claude';
+  const effortLabel = claude ? EFFORTS.find(e => e.id === effort)?.label : undefined;
   const team = role === 'Team review';
   const currentItem = view === 'edit' && project === state.selection?.project ? state.selection : undefined;
 
@@ -176,7 +183,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     setState(prev => ({...prev, project, pointers: [
       ...prev.pointers.filter(p => p.role !== agent), ...(target ? [{role: agent, target, pending: false}] : []),
     ]}));
-    push({role: 'assistant', text: reply.text, model: modelLabel, agent, target, ideas: reply.ideas});
+    push({role: 'assistant', text: reply.text, model: modelLabel, effort: effortLabel, agent, target, ideas: reply.ideas});
     if (!suggestion) return;
     if (suggestion.automatic && selection && !signal.aborted) {
       try {
@@ -238,7 +245,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
       const history: ChatOptions['history'] = msgs.flatMap<ChatOptions['history'][number]>(m =>
         m.role === 'user' || m.role === 'assistant' ? [{role: m.role, text: m.text.slice(0, 3000)}] : []);
       const options: ChatOptions = {
-        model, role, policy: team ? 'Ask' : policy, selection, base: ed?.current()?.base ?? boardBase,
+        model, effort: claude ? effort : undefined, role, policy: team ? 'Ask' : policy, selection, base: ed?.current()?.base ?? boardBase,
         frames: !team && frames, history: history.slice(-14),
       };
       for await (const ev of chatStream(message, context, controller.signal, options, turn)) {
@@ -421,7 +428,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
           </div>
         ) : (
           <div key={i} className={'msg ' + m.role}>
-            {m.model && <div className="answer-by"><IconSparkle size={16}/><b>{m.model}</b><span>{m.agent}</span></div>}
+            {m.model && <div className="answer-by"><IconSparkle size={16}/><b>{m.model}</b><span>{m.agent}{m.effort && ' · ' + m.effort + ' effort'}</span></div>}
             {m.text}
             {m.target && <button className="agent-jump" title="Select this item in the timeline" onClick={() => follow(m.target!)}><IconCursor size={13}/> {m.target.kind} · {m.target.id}</button>}
             {m.ideas?.map((idea, index) => <div className="suggestion idea-suggestion" key={index}>
@@ -474,7 +481,8 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
         <div className="composer-controls">
           <label className="model-picker">
             <select aria-label="Model" value={model} disabled={disabled} onChange={e => {
-              setModel(e.target.value as ModelId); remember('studio.model', e.target.value);
+              const next = e.target.value as ModelId;
+              setModel(next); setEffort(savedEffort(next)); remember('studio.model', next);
             }}>
               {['Claude', 'Codex'].map(provider => <optgroup label={provider} key={provider}>
                 {MODELS.filter(m => m.provider === provider).map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -482,6 +490,17 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
             </select>
             <IconChevron size={13}/>
           </label>
+          {claude && <label className="model-picker effort-picker" title="Claude effort. Higher can take longer and use more tokens. Default lets Claude Code decide.">
+            <select aria-label="Claude effort" value={effort ?? ''} disabled={disabled} onChange={e => {
+              setEffort(asEffort(e.target.value)); remember('studio.effort.' + model, e.target.value);
+            }}>
+              <optgroup label="Effort">
+                <option value="">Default</option>
+                {EFFORTS.map(({id, label}) => <option key={id} value={id}>{label}</option>)}
+              </optgroup>
+            </select>
+            <IconChevron size={13}/>
+          </label>}
           <div className="spacer"/>
           {view === 'edit' && <label className="policy-picker" title={policies[team ? 'Ask' : policy]}>
             <select aria-label="Edit approval" value={team ? 'Ask' : policy} disabled={disabled || team}
