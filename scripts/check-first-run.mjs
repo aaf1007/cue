@@ -35,8 +35,15 @@ const click = async selector => {
   await sleep(90);
 };
 const shot = name => page.screenshot().then(bytes => fs.writeFileSync(path.join(output, name + '.png'), bytes));
+const missing = 'gone-' + randomUUID().slice(0, 8);
 try {
+  // Remember a project that is not in the library, as an old session might.
+  await page.goto(origin + '/api/chat/stub');
+  await page.evaluate(`localStorage.setItem('studio.project', ${JSON.stringify(missing)})`);
   await page.goto(origin);
+  await page.waitFor('document.body.innerText.includes("Start your first video")');
+  assert.equal(await page.evaluate('!!window.__studio?.edit'), false, 'A missing saved project must not open an editor');
+  console.log('ok    Missing saved project shows the empty library welcome');
   await click('.library-start .primary');
   await click('.pp-new input');
   await page.type(id);
@@ -123,6 +130,8 @@ try {
   await page.waitFor('!!document.querySelector("[data-film=strip]")');
   await shot('imported');
   console.log('ok    Picked and imported a file, marked it into a cut and loaded its filmstrip');
+  // The saved cut's project is the real one; the missing name must not win the reload.
+  await page.evaluate(`localStorage.setItem('studio.project', ${JSON.stringify(missing)})`);
   await page.goto(origin);
   await page.waitFor('window.__studio?.edit?.clips.length === 1');
   assert.equal(await page.evaluate('__studio.edit.clips[0].src'), 'raw/Sample reel.mp4');
