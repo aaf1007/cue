@@ -119,6 +119,32 @@ test('the status matches what is drawn for any saved range', () => {
   }
 });
 
+test('a shot with more frames than 32 bits hold is still timed to the frame', () => {
+  const long: Clip = {...shot, in: 0, out: 1e8};
+  const last = clipFrames(long, FPS) - 1;
+  assert.equal(last, 2_999_999_999);
+  for (const frame of [1, 2_500_000_000, last]) {
+    const box: Box = {...area, from: sourceAt(long, FPS, frame), to: sourceAt(long, FPS, frame + 1)};
+    assert.equal(blurStatus(long, FPS, box, frame), 'on', `frame ${frame}`);
+    assert.equal(blurStatus(long, FPS, box, frame - 1), 'off', `before frame ${frame}`);
+  }
+  assert.equal(blurStatus(long, FPS, {...area, from: sourceAt(long, FPS, last + 0.5)}, last), 'never');
+});
+
+test('a damaged length never hangs the search for a blurred frame', () => {
+  const box: Box = {...area, from: 1, to: 2}; // on from frame 15
+  for (const out of [1e300, Number.MAX_VALUE, Infinity]) {
+    const endless: Clip = {...shot, out};
+    assert.deepEqual([14, 15].map((offset) => blurStatus(endless, FPS, box, offset)), ['off', 'on'], `out ${out}`);
+    assert.equal(blurStatus(endless, FPS, {...area, from: Number.MAX_VALUE}, 0), 'never', `out ${out}`);
+  }
+  assert.equal(blurStatus({...shot, speed: 1e-320}, FPS, box, 0), 'never');
+  for (const broken of [{in: NaN}, {out: NaN}]) assert.equal(blurStatus({...shot, ...broken}, FPS, box, 0), 'never');
+  // At 1 fps from 0 s a frame's time is its number, so this is the last step the search can take.
+  const top = Number.MAX_SAFE_INTEGER - 1;
+  assert.equal(blurStatus({...shot, in: 0, out: 1e300}, 1, {...area, from: top}, top), 'on');
+});
+
 const PICTURE = {width: 1080, height: 1920};
 
 test('typed numbers that would hide the box are refused and leave it as it was', () => {
