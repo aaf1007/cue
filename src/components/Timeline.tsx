@@ -11,8 +11,10 @@ import type {Sel, Update} from './EditView.tsx';
 import {TextLane} from './TextLane.tsx';
 import {TimelineSplitter} from './Splitter.tsx';
 import {mutedHere, rememberMuted} from './muteMemory.ts';
+import {loadTextSnap, saveTextSnap} from './textSnap.ts';
 import {releaseFocus} from '../util.ts';
-import {IconCopy, IconFilm, IconFit, IconPlus, IconRedo, IconSpeaker, IconMute, IconSplit, IconText, IconTrash, IconUndo, IconZoomIn, IconZoomOut} from './icons.tsx';
+import '../snapping.css';
+import {IconCopy, IconFilm, IconFit, IconMagnet, IconPlus, IconRedo, IconSpeaker, IconMute, IconSplit, IconText, IconTrash, IconUndo, IconZoomIn, IconZoomOut} from './icons.tsx';
 import {IconChevronUp} from './WorkspaceChrome.tsx';
 
 // dnd-kit's pointer sensor for reordering clips, but not on a ctrl-click (the Mac's right click): its
@@ -163,6 +165,16 @@ const ClipBlock: React.FC<{
 export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, frame, onSelect, onAudio, onSeek, update, endGroup, onType, onAddCaption, onGesture, flash, onUndo, onRedo, canUndo, canRedo, onSplit, onDelete, onDuplicate, compact = false, onToggleCompact}) => {
   const playerMuted = usePlayerMuted(player);
   const [zoom, setZoom] = useState(70); // pixels per second
+  const [snap, setSnap] = useState(loadTextSnap);
+  const [guide, setGuide] = useState<number | null>(null); // the frame a dragged text is snapped to
+  const toggleSnap = (): void => {
+    setSnap(!snap);
+    saveTextSnap(!snap);
+  };
+  // Enter and Space press the switch when it has the keyboard: the editor would type in the text or play.
+  const keepPressKeys = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   // The visible width, so the ruler and the tracks reach the panel's right edge on a short video.
@@ -295,6 +307,19 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
           <button className="icon-btn" onClick={onDelete} disabled={!selection} title="Delete the selection (⌫); a clip takes its texts with it" aria-label="Delete"><IconTrash /></button>
           <span className="tl-sep" />
           <button className="icon-btn" onClick={onAddCaption} disabled={!edit.clips.length} title="New caption at the playhead (T)" aria-label="Add text"><IconText /></button>
+          {/* The compact strip has no text track to drag on. */}
+          {!compact ? (
+            <button
+              className={`icon-btn tl-snap ${snap ? 'on' : ''}`}
+              onClick={toggleSnap}
+              onKeyDown={keepPressKeys}
+              aria-pressed={snap}
+              title="Snap dragged text to cuts, the playhead and other texts (hold ⌥ or Alt to move freely)"
+              aria-label="Snap text"
+            >
+              <IconMagnet /><span>Snap</span>
+            </button>
+          ) : null}
         </div>
         <div className="spacer" />
         <span className="tl-hint muted small">drag to reorder · edges to trim · S split · T text · ⌫ delete</span>
@@ -344,6 +369,8 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             endGroup={endGroup}
             onType={onType}
             onGesture={gesture}
+            snap={snap}
+            onGuide={setGuide}
             flash={flash}
           />
           <div className="tl-head tl-head-main" title={`${edit.clips.length} clip${edit.clips.length === 1 ? '' : 's'}`}>
@@ -396,6 +423,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             <AgentPointers project={project} edit={edit} pad={PAD} pps={pps}
               onFocus={(target, frame) => {onSelect(target); onSeek(frame);}} />
             <div className="playhead" style={{left: PAD + (frame / fps) * pps}} />
+            {guide != null ? <div className="snap-guide" style={{left: PAD + (guide / fps) * pps}} /> : null}
           </div>
         </div>
       </div>
