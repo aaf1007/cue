@@ -29,10 +29,9 @@ export const sourceAt = (clip: Clip, fps: number, offset: number): number => dra
 const started = (box: Box, frame: number, fps: number): boolean => box.from == null || (frame + 1) / fps - HAIR > box.from;
 const ended = (box: Box, frame: number, fps: number): boolean => box.to != null && !(frame / fps + HAIR < box.to);
 
-export function boxOn(clip: Clip, fps: number, box: Box, offset: number): boolean {
-  const frame = drawnFrame(clip, fps, offset);
-  return started(box, frame, fps) && !ended(box, frame, fps);
-}
+export const hidesSource = (box: Box, fps: number, frame: number): boolean => started(box, frame, fps) && !ended(box, frame, fps);
+
+export const boxOn = (clip: Clip, fps: number, box: Box, offset: number): boolean => hidesSource(box, fps, drawnFrame(clip, fps, offset));
 
 export const onShot = (clip: Clip, fps: number, offset: number): boolean => offset >= 0 && offset < clipFrames(clip, fps);
 
