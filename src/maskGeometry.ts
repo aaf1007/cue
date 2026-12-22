@@ -1,8 +1,9 @@
 // Blur boxes on the canvas: which are on at the playhead, where a press can grab them, and what a drag does
 // to one. Boxes are fractions of the frame, as in edit.json; areas are composition px.
+import {boxOn} from '../shared/blur.ts';
 import {canon} from '../shared/comparison.ts';
 import {clipAtFrame} from '../shared/texts.ts';
-import {boxOn, clipSpeed, type Box, type EditDoc} from '../shared/types.ts';
+import type {Box, EditDoc} from '../shared/types.ts';
 import type {Box as Area} from './components/canvasUI.ts';
 
 export type MaskCorner = 'nw' | 'ne' | 'sw' | 'se';
@@ -12,15 +13,14 @@ export type ActiveMask = {index: number; box: Box}; // index: its place in clip.
 const MIN_SIZE = 0.01; // of the frame: a corner drag stops here, so a box never disappears
 const round4 = (v: number): number => Math.round(v * 10000) / 10000;
 
-// The clip's boxes that are on at this frame, by the composition's own clock (Vlog.tsx), or none when the
+// The clip's boxes that are on at this frame, by the composition's own rule, or none when the
 // playhead is elsewhere. Large to small: drawn in this order, a small box stays reachable inside a big one.
 export function masksAt(edit: EditDoc, clipId: string, frame: number): ActiveMask[] {
   const at = clipAtFrame(edit, frame);
   if (!at || at.clip.id !== clipId) return [];
-  const seconds = at.clip.in + (at.offset / edit.fps) * clipSpeed(at.clip);
   return (at.clip.blur ?? [])
     .map((box, index) => ({index, box}))
-    .filter(({box}) => boxOn(box, seconds) && [box.x, box.y, box.w, box.h].every((v) => Number.isFinite(v)))
+    .filter(({box}) => boxOn(at.clip, edit.fps, box, at.offset) && [box.x, box.y, box.w, box.h].every((v) => Number.isFinite(v)))
     .sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h);
 }
 

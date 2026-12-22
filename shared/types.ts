@@ -6,9 +6,8 @@ export const STYLE_NAMES = ['bold', 'clean', 'serif', 'typewriter', 'pixel', 'ha
 export type StyleName = (typeof STYLE_NAMES)[number];
 
 // x/y/w/h: fractions 0..1 of the frame. from/to: source seconds the box is on (unset = the whole clip);
-// several timed boxes follow something that moves, like a badge.
+// several timed boxes follow something that moves, like a badge. blur.ts says which frames that is.
 export type Box = {x: number; y: number; w: number; h: number; from?: number; to?: number};
-export const boxOn = (b: Box, t: number) => (b.from == null || t >= b.from) && (b.to == null || t < b.to);
 
 export type Clip = {
   id: string; // stable id, e.g. "c7"

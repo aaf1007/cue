@@ -112,7 +112,7 @@ const hidesNothing = (error: unknown): boolean => error instanceof InvalidSugges
 const unseen: [string, unknown[]][] = [
   ['past the right edge', [blur({...box, x: 1})]],
   ['past the bottom edge', [blur({...box, y: 1})]],
-  ['between two frames', [blur({...box, from: 0.501, to: 0.502})]],
+  ['inside a source frame the speed skips', [blur({...box, from: 0.64, to: 0.66})]],
   ['after the shot', [blur(late)]],
   ['before the shot', [blur({...box, to: 0.2})]],
   ['beside a good box', [blur(box, late)]],
@@ -133,6 +133,9 @@ test('a new blur box is judged on the finished cut and its picture size', () => 
   assert.equal(extended.automatic, false);
   assert.deepEqual(extended.after.clips[0].blur, [late]);
   assert.deepEqual(planMask([blur(early), halve])!.after.clips.map(c => c.blur), [[early], [early], undefined]);
+  // On from the frame the shot is then split at: judged on the half it went to.
+  const second: Box = {...box, from: 1.5, to: 1.7};
+  assert.deepEqual(planMask([blur(second), halve])!.after.clips.map(c => c.blur), [[second], [second], undefined]);
   assert.deepEqual(planMask([blur(late), blur(box)])!.after.clips[0].blur, [box]);
   const sliver: Box = {...box, w: 0.001}; // 1.08 px of 1080, 0.72 px of 720
   assert.ok(planMask([blur(sliver)]));

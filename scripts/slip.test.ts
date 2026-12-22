@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InvalidSourceRange, insertSource, maskedFrames, replaceSource, slippedIn, slipSource} from '../src/mediaEdit.ts';
-import {boxOn, clipFrames, clipSpeed, emptyEdit, totalFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {blurredFrames} from '../shared/blur.ts';
+import {InvalidSourceRange, insertSource, replaceSource, slippedIn, slipSource} from '../src/mediaEdit.ts';
+import {clipFrames, clipSpeed, emptyEdit, totalFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 
 const recording = (src: string, duration: number): MediaInfo => ({
   src, duration, width: 720, height: 1280, rotation: 0, hdr: false, thumb: null, proxy: null,
@@ -20,9 +21,11 @@ const cut = (clip: Clip): EditDoc => ({
 });
 const edit = cut(shot);
 
-// For each output frame, which masks are on, worked out as the composition does.
-const masksByFrame = (clip: Clip): boolean[][] => Array.from({length: clipFrames(clip, edit.fps)}, (_, frame) =>
-  (clip.blur ?? []).map(box => boxOn(box, clip.in + (frame / edit.fps) * clipSpeed(clip))));
+// For each output frame, which masks are on: those with any part of the source frame on screen in their range.
+const masksByFrame = (clip: Clip): boolean[][] => Array.from({length: clipFrames(clip, edit.fps)}, (_, frame) => {
+  const source = Math.floor(Math.round(clip.in * edit.fps) + frame * clipSpeed(clip) + 1e-6);
+  return (clip.blur ?? []).map(box => source + 1 - (box.from ?? -Infinity) * edit.fps > 1e-4 && (box.to ?? Infinity) * edit.fps - source > 1e-4);
+});
 // The source frames a normal-speed shot shows, and those of them under a mask.
 const shownFrames = (clip: Clip): number[] => Array.from({length: clipFrames(clip, edit.fps)}, (_, frame) => Math.round(clip.in * edit.fps) + frame);
 const hiddenFrames = (clip: Clip): number[] => {
@@ -168,7 +171,7 @@ test('the first and last masked frames are the ones the composition masks', () =
         const box: Box = {...place, from, to};
         const frames = masksByFrame({...clip, blur: [box]}).flatMap(([on], frame) => on ? [frame] : []);
         const expected = frames.length ? [frames[0], frames[frames.length - 1]] : null;
-        assert.deepEqual(maskedFrames(box, clip, edit.fps), expected, `${from} to ${to} from In ${clip.in}`);
+        assert.deepEqual(blurredFrames(clip, edit.fps, box), expected, `${from} to ${to} from In ${clip.in}`);
       }
     }
   }
@@ -176,7 +179,7 @@ test('the first and last masked frames are the ones the composition masks', () =
 
 test('finding the masked frames does not list every frame of the shot', () => {
   const endless: Clip = {id: 'shot', src: coffee.src, in: 0, out: 200_000_000}; // more frames than an array can hold
-  assert.deepEqual(maskedFrames({...place, from: 50_000_000, to: 50_000_001}, endless, 30), [1_500_000_000, 1_500_000_029]);
+  assert.deepEqual(blurredFrames(endless, 30, {...place, from: 50_000_000, to: 50_000_001}), [1_500_000_000, 1_500_000_029]);
 });
 
 test('a mask that would end before the recording starts is left out', () => {

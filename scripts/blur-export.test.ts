@@ -68,7 +68,7 @@ test('splitting a masked shot at any frame never asks about the half without the
 test('times on the shot with no frame between them, and areas under a pixel, are reported', () => {
   reported({...area, from: 1, to: 1}, /covers no frame: its end/);
   reported({...area, from: 4, to: 3}, /covers no frame: its end/); // never valid, so not a trimmed one
-  reported({...area, from: 1.01, to: 1.03}, /no video frame falls between/);
+  reported({...area, from: 0.64, to: 0.66}, /no video frame falls between/); // inside a source frame this speed skips
   reported({...area, from: 2.47, to: 2.5}, /no video frame falls between/); // after the last frame, before `out`
   for (const change of [{w: 0}, {h: 0.0001}, {w: -0.2}, {x: 1}, {y: -0.4}]) reported({...area, ...change}, /unusable area: .*(nothing|outside the picture)\./);
 });

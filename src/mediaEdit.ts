@@ -1,5 +1,6 @@
+import {blurredFrames, drawnFrame, firstFrame} from '../shared/blur.ts';
 import {clipSpans} from '../shared/texts.ts';
-import {boxOn, clipFrames, clipSpeed, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {clipFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {canon, newId} from './util.ts';
 
 export type SourceRange = {start: number; end: number; replace?: Clip};
@@ -7,7 +8,7 @@ type InsertOptions = {edit: EditDoc; media: MediaInfo; afterId?: string; range?:
 type InsertResult = {edit: EditDoc; id: string; frame: number};
 
 const END_SLACK = 0.00001; // how far past a recording's measured length a range may end
-const HAIR = 0.000001; // seconds: float rounding then never turns a timed mask on a frame late
+const HAIR = 0.000001; // seconds: more than float rounding moves an Out
 
 export class InvalidSourceRange extends Error {}
 
@@ -27,74 +28,28 @@ function outFrom(clip: Clip, start: number, fps: number): number {
   return [out, out + HAIR, out - HAIR].find(end => clipFrames({...clip, in: start, out: end}, fps) === frames) ?? out;
 }
 
-// The composition trims the picture to whole source frames but times masks from the exact In. This is the
-// In that keeps the two in step on a given frame.
-const frameIn = (frame: number, fps: number): number => frame === 0 ? 0 : frame / fps + HAIR;
-const maskTime = (clip: Clip, frame: number, fps: number): number => clip.in + (frame / fps) * clipSpeed(clip);
-const maskLead = (clip: Clip, fps: number): number => clip.in - Math.round(clip.in * fps) / fps;
-const hasTimedMask = (clip: Clip): boolean => !!clip.blur?.some(box => box.from != null || box.to != null);
-
-// The first of `count` frames that passes a test every later one passes too, or `count` when none does.
-function firstFrame(count: number, passes: (frame: number) => boolean): number {
-  let low = 0;
-  let high = count;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (passes(middle)) high = middle;
-    else low = middle + 1;
-  }
-  return low;
-}
-
-// The first and last of a shot's frames a mask is on, or null when it never shows. Mask time only moves
-// forward, so each end of the window is searched for on its own, by the same rule the composition uses.
-export function maskedFrames(box: Box, clip: Clip, fps: number): [number, number] | null {
-  const count = clipFrames(clip, fps);
-  const opening: Box = {...box, to: undefined};
-  const closing: Box = {...box, from: undefined};
-  const first = firstFrame(count, frame => boxOn(opening, maskTime(clip, frame, fps)));
-  const end = firstFrame(count, frame => !boxOn(closing, maskTime(clip, frame, fps)));
-  return first < end ? [first, end - 1] : null;
-}
-
-// Widens a timed mask only as far as it must to be on from one moment through another. Half a HAIR
-// absorbs float rounding, and keeps the next move from widening it again.
-function coverMoments(box: Box, first: number, last: number): Box {
-  const wide = {...box};
-  if (box.from != null && box.from > first - HAIR / 2) wide.from = Math.max(0, first - HAIR);
-  if (box.to != null && box.to < last + HAIR / 2) wide.to = last + HAIR;
-  return wide;
-}
-
-// Another recording: timed masks move with In, so they stay on the same frames of the shot.
+// Another recording: timed masks move with the picture, so they stay on the same frames of the shot.
 // One that would end before the recording starts can never show, so it is left out.
 function moveMasks(clip: Clip, next: Clip, fps: number): Box[] {
   const boxes = clip.blur ?? [];
-  const by = next.in - clip.in;
+  const by = (firstFrame(next, fps) - firstFrame(clip, fps)) / fps;
   if (!by) return boxes;
-  return boxes.map(box => {
-    const moved = {...box};
-    if (box.from != null) moved.from = Math.max(0, box.from + by);
-    if (box.to != null) moved.to = box.to + by;
-    const on = maskedFrames(box, clip, fps);
-    return on ? coverMoments(moved, maskTime(next, on[0], fps), maskTime(next, on[1], fps)) : moved;
-  }).filter(box => box.to == null || box.to > 0);
+  return boxes.map(box => ({
+    ...box,
+    ...(box.from != null ? {from: Math.max(0, box.from + by)} : {}),
+    ...(box.to != null ? {to: box.to + by} : {}),
+  })).filter(box => box.to == null || box.to > 0);
 }
 
 // The same recording: timed masks keep their source seconds, so they stay on the footage they hide. One on
 // the shot's first or last frame stretches to cover what the new range brings in there.
 function keepMasks(clip: Clip, next: Clip, fps: number): Box[] {
-  const shift = maskLead(next, fps) - maskLead(clip, fps);
+  const last = clipFrames(clip, fps) - 1;
   return (clip.blur ?? []).map(box => {
-    const on = maskedFrames(box, clip, fps);
-    if (!on) return box;
-    const first = maskTime(clip, on[0], fps) + shift;
-    const last = maskTime(clip, on[1], fps) + shift;
-    return coverMoments(
-      box,
-      on[0] === 0 ? Math.min(first, next.in) : first,
-      on[1] === clipFrames(clip, fps) - 1 ? Math.max(last, next.out) : last,
-    );
+    const on = blurredFrames(clip, fps, box);
+    const from = on?.[0] === 0 && box.from != null ? Math.min(box.from, drawnFrame(next, fps, 0) / fps) : box.from;
+    const to = on?.[1] === last && box.to != null ? Math.max(box.to, (drawnFrame(next, fps, last) + 1) / fps) : box.to;
+    return from === box.from && to === box.to ? box : {...box, ...(from != null ? {from} : {}), ...(to != null ? {to} : {})};
   });
 }
 
@@ -102,14 +57,6 @@ function keepMasks(clip: Clip, next: Clip, fps: number): Box[] {
 function moveWithin(clip: Clip, start: number, fps: number): Clip {
   const next = {...clip, in: start, out: outFrom(clip, start, fps)};
   return clip.blur ? {...next, blur: keepMasks(clip, next, fps)} : next;
-}
-
-// The In for the frame a chosen In plays from, or for the one before when rounding up would run past the end.
-// The shot must fit from the chosen In: frame 0 then always fits, so this never goes below it.
-function wholeFrameIn(clip: Clip, start: number, media: MediaInfo, fps: number): number {
-  const frame = Math.round(start * fps);
-  const whole = frameIn(frame, fps);
-  return fits(clip, whole, media) ? whole : frameIn(frame - 1, fps);
 }
 
 // Insert after the selected shot (or append). Replacing preserves the shot id,
@@ -137,7 +84,7 @@ export function insertSource({edit, media, afterId, range}: InsertOptions): Inse
       delete next.note;
       clips[index] = next;
     } else if (start !== replace.in) {
-      clips[index] = moveWithin(replace, hasTimedMask(replace) ? wholeFrameIn(replace, start, media, edit.fps) : start, edit.fps);
+      clips[index] = moveWithin(replace, start, edit.fps);
     }
   } else {
     const index = clips.findIndex(clip => clip.id === afterId);
@@ -166,7 +113,7 @@ export function replaceSource(edit: EditDoc, id: string, media: MediaInfo): Edit
 export function slippedIn(clip: Clip, media: MediaInfo, fps: number, by: 1 | -1): number | null {
   const frame = Math.round(clip.in * fps) + by;
   if (!readable(media) || !(clip.out > clip.in) || frame < 0) return null;
-  const start = frameIn(frame, fps);
+  const start = frame / fps;
   return fits(clip, start, media) ? start : null;
 }
 

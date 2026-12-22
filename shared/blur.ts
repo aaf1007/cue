@@ -1,6 +1,10 @@
-// Whether a blur box hides anything: a pixel of the picture, on a frame of its shot. Shared by the
-// Inspector and the check on chat proposals, so both refuse the same boxes.
-import {boxOn, clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from './types.ts';
+// When a blur box is on, and whether it hides anything: a pixel of the picture, on a frame of its shot. The
+// composition, the Inspector, the edits that move masks and the checks before an export all ask here.
+//
+// A box belongs to the footage it hides, not to a place in the shot. So it is timed by the source frame on
+// screen, never by the shot's exact In: the picture starts on the whole frame nearest that In, up to half a frame
+// away. Once a source frame is hidden, no trim, slip, split or speed change can show it.
+import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from './types.ts';
 
 export const BLUR_SIDES = ['x', 'y', 'w', 'h'] as const;
 export type BlurSide = (typeof BLUR_SIDES)[number];
@@ -8,26 +12,53 @@ export type Picture = Pick<EditDoc, 'width' | 'height'>;
 
 export const showSeconds = (seconds: number): string => String(Number(seconds.toFixed(3)));
 
-// The source second Vlog.tsx draws on the shot's frame `offset`. The same arithmetic, term for term: a
-// saved time is compared with it exactly, so a rounding difference would cover a frame too many or too few.
-export const sourceAt = (clip: Clip, fps: number, offset: number): number => clip.in + (offset / fps) * clipSpeed(clip);
+const HAIR = 1e-6; // float noise, in frames or seconds
+
+// Where the composition starts the picture (its trimBefore), in frames of the source at the video's fps.
+export const firstFrame = (clip: Clip, fps: number): number => Math.round(clip.in * fps);
+
+// The source frame on screen on the shot's frame `offset`, counted at the video's fps.
+export const drawnFrame = (clip: Clip, fps: number, offset: number): number =>
+  Math.floor(firstFrame(clip, fps) + offset * clipSpeed(clip) + HAIR);
+
+// The second that source frame starts on.
+export const sourceAt = (clip: Clip, fps: number, offset: number): number => drawnFrame(clip, fps, offset) / fps;
+
+// A box is on for every source frame that any part of [from, to) falls in: a time typed or written between two
+// frames hides both sides of it. (The box's number stands alone: one written as text still compares as a number.)
+const started = (box: Box, frame: number, fps: number): boolean => box.from == null || (frame + 1) / fps - HAIR > box.from;
+const ended = (box: Box, frame: number, fps: number): boolean => box.to != null && !(frame / fps + HAIR < box.to);
+
+export function boxOn(clip: Clip, fps: number, box: Box, offset: number): boolean {
+  const frame = drawnFrame(clip, fps, offset);
+  return started(box, frame, fps) && !ended(box, frame, fps);
+}
 
 export const onShot = (clip: Clip, fps: number, offset: number): boolean => offset >= 0 && offset < clipFrames(clip, fps);
 
-// Only the first frame at or after `from` needs checking: if the box is off there, it is off on every later
-// one. Frame times only rise, so halving finds it (this runs on every frame while the video plays). A
-// hand-written length can give more frames than whole numbers can count, even Infinity, where halving would
-// never end: the search stops at the last safe one.
-export function blursAnyFrame(clip: Clip, fps: number, box: Box): boolean {
+// The first of the shot's frames that passes a test every later one passes too, or its length when none does.
+// Source frames only rise, so halving finds it (this runs on every frame while the video plays). A hand-written
+// length can give more frames than whole numbers can count, even Infinity, where halving would never end: the
+// search stops at the last safe one.
+function firstOffset(clip: Clip, fps: number, passes: (frame: number) => boolean): number {
   let low = 0;
-  let high = box.from == null ? 0 : Math.min(clipFrames(clip, fps), Number.MAX_SAFE_INTEGER);
+  let high = Math.min(clipFrames(clip, fps), Number.MAX_SAFE_INTEGER);
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
-    if (sourceAt(clip, fps, middle) < box.from!) low = middle + 1;
-    else high = middle;
+    if (passes(drawnFrame(clip, fps, middle))) high = middle;
+    else low = middle + 1;
   }
-  return onShot(clip, fps, low) && boxOn(box, sourceAt(clip, fps, low));
+  return low;
 }
+
+// The first and last of the shot's frames a box is on, or null when it never shows.
+export function blurredFrames(clip: Clip, fps: number, box: Box): [first: number, last: number] | null {
+  const first = firstOffset(clip, fps, (frame) => started(box, frame, fps));
+  const end = firstOffset(clip, fps, (frame) => ended(box, frame, fps));
+  return first < end ? [first, end - 1] : null;
+}
+
+export const blursAnyFrame = (clip: Clip, fps: number, box: Box): boolean => blurredFrames(clip, fps, box) !== null;
 
 // Under one pixel of the picture, float noise aside. False for NaN: a missing number is reported as that.
 const thin = (part: number, pixels: number): boolean => part * pixels < 1 - 1e-6;

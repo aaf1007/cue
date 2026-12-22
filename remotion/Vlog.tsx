@@ -1,7 +1,8 @@
 import React, {useMemo} from 'react';
 import {AbsoluteFill, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
-import {boxOn, clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc} from '../shared/types.ts';
+import {boxOn, firstFrame} from '../shared/blur.ts';
+import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc} from '../shared/types.ts';
 import {SoundtrackLayer} from './Soundtrack.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
@@ -16,7 +17,6 @@ const HOLD: React.CSSProperties = {opacity: 1}; // a postmounted clip stays visi
 
 const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url, fps}) => {
   const frame = useCurrentFrame(); // output frames since the clip started
-  const t = clip.in + (frame / fps) * clipSpeed(clip); // source seconds
   const z = clip.zoom;
   const frameStyle: React.CSSProperties = {
     width: '100%',
@@ -24,7 +24,7 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url,
     objectFit: 'cover',
     ...(z && z.scale > 1 ? {transform: `scale(${z.scale})`, transformOrigin: `${z.x * 100}% ${z.y * 100}%`} : {}),
   };
-  const common = {src: url, trimBefore: Math.round(clip.in * fps), playbackRate: clipSpeed(clip)};
+  const common = {src: url, trimBefore: firstFrame(clip, fps), playbackRate: clipSpeed(clip)};
   const rendering = getRemotionEnvironment().isRendering;
   // Preview and export use the waveform's gain curve. Keep one audio path throughout playback:
   // changing paths at 100% would require a fresh video element and drop a frame while adjusting gain.
@@ -38,7 +38,7 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url,
         // so the copy is ready when they switch on. A render draws each frame on its own, so it mounts only
         // the boxes that are on: each mounted copy is one more video frame to fetch (v6's f03, with four
         // timed boxes, fetched five per frame, and one of them timed out under load).
-        const on = boxOn(b, t);
+        const on = boxOn(clip, fps, b, frame);
         if (!on && rendering) return null;
         return (
           <AbsoluteFill

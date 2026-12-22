@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {blurAreaProblem, blurStatus, markBlurTime, showSide, sourceAt, typeBlurArea, typeBlurTime, wholeShot, type BlurEdge, type BlurSide, type BlurTimingResult} from '../src/blurTiming.ts';
+import {blurAreaProblem, blurStatus, markBlurTime, showSide, typeBlurArea, typeBlurTime, wholeShot, type BlurEdge, type BlurSide, type BlurTimingResult} from '../src/blurTiming.ts';
 import {clipSpans} from '../shared/texts.ts';
-import {boxOn, clipFrames, clipSpeed, type Box, type Clip} from '../shared/types.ts';
+import {sourceAt} from '../shared/blur.ts';
+import {clipFrames, clipSpeed, type Box, type Clip} from '../shared/types.ts';
 
 const FPS = 30;
 const area: Box = {x: 0.1, y: 0.2, w: 0.3, h: 0.4};
@@ -10,9 +11,13 @@ const shot: Clip = {id: 'shot', src: 'raw/desk.mp4', in: 0.5, out: 3.5};
 const fast: Clip = {id: 'fast', src: 'raw/walk.mp4', in: 1.2345, out: 3.7, speed: 1.5};
 const thirds: Clip = {id: 'thirds', src: 'raw/train.mp4', in: 1 / 3, out: 8 / 3, speed: 4};
 
-// The frames Vlog.tsx blurs, with its own expression for the source time.
+// The source frame on screen, and the shot's frames that show a source frame any part of the box's range falls in.
+const source = (clip: Clip, frame: number, fps: number = FPS): number => Math.floor(Math.round(clip.in * fps) + frame * clipSpeed(clip) + 1e-6);
 const drawn = (clip: Clip, box: Box, fps: number = FPS): number[] =>
-  Array.from({length: clipFrames(clip, fps)}, (_, frame) => frame).filter((frame) => boxOn(box, clip.in + (frame / fps) * clipSpeed(clip)));
+  Array.from({length: clipFrames(clip, fps)}, (_, frame) => frame).filter((frame) => {
+    const start = source(clip, frame, fps);
+    return start + 1 - (box.from ?? -Infinity) * fps > 1e-4 && (box.to ?? Infinity) * fps - start > 1e-4;
+  });
 
 function accepted(result: BlurTimingResult): Box {
   if ('problem' in result) throw new Error(result.problem);
@@ -23,16 +28,20 @@ function refused(result: BlurTimingResult, reason: RegExp): void {
   assert.match(result.problem, reason);
 }
 
-test('start and end on one frame blur exactly that frame, at any speed, trim and frame rate', () => {
+test('start and end on one frame blur exactly what it shows, at any speed, trim and frame rate', () => {
   for (const fps of [24, 29.97, 30, 60]) {
     for (const clip of [shot, fast, thirds, {...shot, in: 7.003, out: 9.21, speed: 0.75}]) {
       const last = clipFrames(clip, fps) - 1;
       for (let frame = 0; frame <= last; frame++) {
         const from = accepted(markBlurTime(clip, fps, area, 'from', frame));
         const box = accepted(markBlurTime(clip, fps, from, 'to', frame));
-        assert.deepEqual(drawn(clip, box, fps), [frame], `${clip.id} at ${fps} fps, frame ${frame}`);
-        assert.equal(box.from, clip.in + (frame / fps) * clipSpeed(clip));
-        assert.equal(box.to, frame === last ? clip.out : clip.in + ((frame + 1) / fps) * clipSpeed(clip));
+        const what = `${clip.id} at ${fps} fps, frame ${frame}`;
+        const shown = source(clip, frame, fps);
+        const alike = Array.from({length: last + 1}, (_, other) => other).filter((other) => source(clip, other, fps) === shown); // slowed down
+        assert.deepEqual(drawn(clip, box, fps), alike, what);
+        // Nothing the speed skips next to it is left bare for a later trim or speed to show.
+        if (frame > 0) assert.ok(box.from! * fps <= source(clip, frame - 1, fps) + 1 + 1e-6, what);
+        if (frame < last) assert.ok(box.to! * fps >= source(clip, frame + 1, fps) - 1e-6, what);
       }
     }
   }
@@ -56,13 +65,13 @@ test('a single-frame shot can be marked on its only frame', () => {
   const flash: Clip = {...shot, in: 2, out: 2.01};
   assert.equal(clipFrames(flash, FPS), 1);
   const box = accepted(markBlurTime(flash, FPS, accepted(markBlurTime(flash, FPS, area, 'to', 0)), 'from', 0));
-  assert.deepEqual(box, {...area, from: 2, to: 2.01});
+  assert.deepEqual(box, {...area, from: 2, to: 61 / 30}); // the whole source frame, past the shot's own end
   assert.deepEqual(drawn(flash, box), [0]);
   refused(markBlurTime(flash, FPS, box, 'to', 1), /playhead/);
 });
 
 test('marks that would invert or empty the range are refused, and a repeated mark changes nothing', () => {
-  const box: Box = {...area, from: sourceAt(fast, FPS, 20), to: sourceAt(fast, FPS, 30)};
+  const box = accepted(markBlurTime(fast, FPS, accepted(markBlurTime(fast, FPS, area, 'from', 20)), 'to', 29));
   refused(markBlurTime(fast, FPS, box, 'from', 30), /before the end/);
   refused(markBlurTime(fast, FPS, box, 'to', 19), /after the start/);
   assert.deepEqual(drawn(fast, accepted(markBlurTime(fast, FPS, box, 'from', 29))), [29]);
@@ -80,9 +89,17 @@ test('typed times that would switch the box off are refused and leave it as it w
   ];
   for (const [edge, text, reason] of cases) refused(typeBlurTime(shot, FPS, box, edge, text), reason);
   assert.deepEqual(box, {...area, from: 1, to: 2});
-  // Frames sit at 1 s and 1.0333 s: nothing is drawn in between.
-  refused(typeBlurTime(shot, FPS, {...area, from: 1.001}, 'to', '1.02'), /No video frame/);
+  // At 4x this shot shows the source frames at 1.133 s and 1.267 s: nothing in between is drawn.
+  refused(typeBlurTime(thirds, FPS, {...area, from: 1.17}, 'to', '1.26'), /No video frame/);
   refused(typeBlurTime(shot, FPS, area, 'from', '3.5'), /No video frame/);
+});
+
+test('a time typed as it is shown, or between two frames, hides the frame it falls in', () => {
+  // Source frame 32 starts at 1.0667 s and shows as 1.067: typed again as a new start, it must not begin a frame late.
+  assert.equal(drawn(shot, accepted(typeBlurTime(shot, FPS, area, 'from', '1.067')))[0], 32 - 15);
+  assert.equal(drawn(shot, accepted(typeBlurTime(shot, FPS, area, 'from', '1.08')))[0], 32 - 15);
+  assert.equal(drawn(shot, accepted(typeBlurTime(shot, FPS, area, 'to', '1.08'))).at(-1), 32 - 15);
+  assert.deepEqual(drawn(shot, accepted(typeBlurTime(shot, FPS, {...area, from: 1.001}, 'to', '1.02'))), [15]);
 });
 
 test('typed times keep their precision, and the rounded time on show never replaces the exact one', () => {
@@ -128,7 +145,7 @@ test('a shot with more frames than 32 bits hold is still timed to the frame', ()
     assert.equal(blurStatus(long, FPS, box, frame), 'on', `frame ${frame}`);
     assert.equal(blurStatus(long, FPS, box, frame - 1), 'off', `before frame ${frame}`);
   }
-  assert.equal(blurStatus(long, FPS, {...area, from: sourceAt(long, FPS, last + 0.5)}, last), 'never');
+  assert.equal(blurStatus(long, FPS, {...area, from: sourceAt(long, FPS, last + 1)}, last), 'never');
 });
 
 test('a damaged length never hangs the search for a blurred frame', () => {

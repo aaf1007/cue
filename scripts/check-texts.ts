@@ -18,7 +18,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {addText, anchorText, checkEdit, clipSpans, deleteClip, duplicateClip, heldTexts, laneRows, laneSpan, normalizeEdit, orderEdit, patchText, retimeText, secondsFor, splitClip, textName, textWindow, type Span} from '../shared/texts.ts';
-import {TEXT_KINDS, boxOn, clipFrames, clipSpeed, emptyEdit, totalFrames, type ClipV1, type EditDoc, type EditDocV1, type FontName, type StyleName, type TextAlign, type TextItem} from '../shared/types.ts';
+import {boxOn} from '../shared/blur.ts';
+import {TEXT_KINDS, clipFrames, clipSpeed, emptyEdit, totalFrames, type ClipV1, type EditDoc, type EditDocV1, type FontName, type StyleName, type TextAlign, type TextItem} from '../shared/types.ts';
 import {validate} from '../server/validate.ts';
 import {ANCHOR, LOOKS, defaultPlacement, lookFor, placementOf, withFont} from '../remotion/styles.ts';
 import {describeV1, v1Texts} from './v1-windows.ts';
@@ -1133,8 +1134,7 @@ const bLen = clipFrames(opsDoc.clips[1], 30); // 90
     expect(p, !!a && isDeepStrictEqual(a.blur, (raw.clips[0] as {blur: unknown}).blur) && a.src === 'raw/a.mp4', 'other clip fields changed');
     // The timed blur box on a (from 2 s of source) turns on 15 frames in, as with numbers.
     if (a?.blur) {
-      const t = (f: number) => a.in + (f / 30) * clipSpeed(a);
-      expect(p, !boxOn(a.blur[0], t(14)) && boxOn(a.blur[0], t(15)), `the timed blur box on a: t(15) = ${JSON.stringify(t(15))}`);
+      expect(p, !boxOn(a, 30, a.blur[0], 14) && boxOn(a, 30, a.blur[0], 15), `the timed blur box on a: ${JSON.stringify(a.blur[0])}`);
     }
     if (!p.length) {
       expect(p, isDeepStrictEqual(normalizeEdit(edit).edit, edit) && normalizeEdit(edit).warnings.length === 0, `not stable: ${normalizeEdit(edit).warnings}`);

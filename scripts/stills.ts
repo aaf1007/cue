@@ -28,7 +28,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {openBrowser, renderFrames, selectComposition} from '@remotion/renderer';
 import {clipSpans} from '../shared/texts.ts';
-import {boxOn, type EditDoc, type EditDocV1} from '../shared/types.ts';
+import {boxOn} from '../shared/blur.ts';
+import type {EditDoc, EditDocV1} from '../shared/types.ts';
 import {browserOpts, bundleOf, pool, renderUrls, serveVideos} from './render-lib.ts';
 import {v1Texts} from './v1-windows.ts';
 
@@ -95,17 +96,15 @@ function framesFor(v1: EditDocV1): number[] {
       }
     }
   }
-  // Each frame a blur box switches on or off (and either side), as the composition decides it: the
-  // source time in + (frame / fps) * speed against the box's from and to.
+  // Each frame a blur box switches on or off (and either side), as the composition decides it.
   for (const s of spans) {
     add(s.from);
     const c = s.clip;
-    const speed = c.speed && c.speed > 0 ? c.speed : 1;
     for (const b of c.blur ?? []) {
       if (b.from == null && b.to == null) continue;
       let was: boolean | null = null;
       for (let f = 0; f < s.len; f++) {
-        const on = boxOn(b, c.in + (f / fps) * speed);
+        const on = boxOn(c, fps, b, f);
         if (was !== null && on !== was) [f - 1, f, f + 1].forEach((g) => g < s.len && add(s.from + g));
         was = on;
       }

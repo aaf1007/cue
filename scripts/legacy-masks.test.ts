@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {normalizeEdit} from '../shared/texts.ts';
-import {boxOn, type Box, type Clip} from '../shared/types.ts';
+import {boxOn} from '../shared/blur.ts';
+import type {Box, Clip} from '../shared/types.ts';
 
 const valid = {x: 0.25, y: 0.25, w: 0.4, h: 0.4};
 const full = {x: 0, y: 0, w: 1, h: 1};
@@ -106,7 +107,7 @@ test('an unreadable time keeps the box on for the whole shot', () => {
   for (const times of [{from: 'soon', to: 1.25}, {from: 1, to: ''}, {from: false}, {to: Infinity}, {from: {}, to: '2'}]) {
     const {boxes, warnings} = readMasks([{...valid, ...times, label: 'badge'}]);
     assert.deepEqual(boxes, [{...valid, label: 'badge'}]);
-    for (const at of [0.5, 1.25, 2.99]) assert.ok(boxOn(boxes[0], at));
+    for (const frame of [0, 22, 74]) assert.ok(boxOn({id: 'desk', src: 'raw/desk.mp4', in: 0.5, out: 3}, 30, boxes[0], frame));
     assert.match(warnings.join(), /whole shot/);
   }
 });

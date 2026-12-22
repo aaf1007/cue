@@ -1,15 +1,21 @@
 // The question before an MP4 export when a saved blur box hides nothing. The Inspector refuses to make such a
 // box now, but an older edit.json can still hold one.
-import {blurAreaProblem, blursAnyFrame, showSeconds, sourceAt} from '../shared/blur.ts';
+import {blurAreaProblem, blursAnyFrame, drawnFrame, showSeconds} from '../shared/blur.ts';
 import {clipFrames, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 
 const MOST_SHOWN = 3; // the rest are counted
+const HAIR = 1e-6; // seconds: float noise
 
 // A saved time as boxOn compares it: unset is open, a number written as a string is that number.
 const savedTime = (time: unknown, open: number): number => (time == null ? open : typeof time === 'object' ? NaN : Number(time));
 
 // Anything saved as `blur` that isn't a list counts as one broken box.
 const savedBoxes = (clip: Clip): unknown[] => (Array.isArray(clip.blur) ? clip.blur : clip.blur == null ? [] : [null]);
+
+function areaProblemOf(edit: EditDoc, box: Box): string | null {
+  const problem = blurAreaProblem(edit, box);
+  return problem && `has an unusable area: ${problem}`;
+}
 
 // What is wrong with a saved box, or null when it blurs a frame or was left outside its shot on purpose.
 function maskProblem(edit: EditDoc, clip: Clip, saved: unknown): string | null {
@@ -19,13 +25,13 @@ function maskProblem(edit: EditDoc, clip: Clip, saved: unknown): string | null {
   const end = savedTime(box.to, Infinity);
   if (Number.isNaN(start) || Number.isNaN(end)) return 'covers no frame: its times must be numbers.';
   if (start >= end) return `covers no frame: its end (${showSeconds(end)} s) is not after its start (${showSeconds(start)} s).`;
+  if (blursAnyFrame(clip, edit.fps, box)) return areaProblemOf(edit, box);
   // Trimmed or split away: it ends before the shot, or starts after the last frame drawn and runs on past the
-  // shot's end. A split between two frames leaves such a box starting just inside the first half's `out`.
-  const lastFrame = sourceAt(clip, edit.fps, clipFrames(clip, edit.fps) - 1);
-  if (end <= clip.in || (start > lastFrame && end > clip.out)) return null;
-  const areaProblem = blurAreaProblem(edit, box);
-  if (areaProblem) return `has an unusable area: ${areaProblem}`;
-  return blursAnyFrame(clip, edit.fps, box) ? null : 'covers no frame: no video frame falls between its times.';
+  // shot's end. The picture starts and ends on whole frames, up to half a frame from the shot's own times.
+  const firstDrawn = drawnFrame(clip, edit.fps, 0) / edit.fps;
+  const drawnEnd = (drawnFrame(clip, edit.fps, clipFrames(clip, edit.fps) - 1) + 1) / edit.fps;
+  if (end <= Math.max(clip.in, firstDrawn) + HAIR || (start >= drawnEnd - HAIR && end > clip.out)) return null;
+  return areaProblemOf(edit, box) ?? 'covers no frame: no video frame falls between its times.';
 }
 
 export function maskExportQuestion(edit: EditDoc): string | null {

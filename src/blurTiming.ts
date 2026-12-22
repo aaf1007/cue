@@ -1,7 +1,7 @@
-import {blursAnyFrame, onShot, showSeconds, sideProblem, sourceAt, type BlurSide, type Picture} from '../shared/blur.ts';
-import {boxOn, clipFrames, type Box, type Clip} from '../shared/types.ts';
+import {blursAnyFrame, boxOn, drawnFrame, onShot, showSeconds, sideProblem, type BlurSide, type Picture} from '../shared/blur.ts';
+import {clipFrames, type Box, type Clip} from '../shared/types.ts';
 
-export {BLUR_SIDES, blurAreaProblem, showSeconds, sourceAt, type BlurSide} from '../shared/blur.ts';
+export {BLUR_SIDES, blurAreaProblem, showSeconds, type BlurSide} from '../shared/blur.ts';
 export type BlurEdge = 'from' | 'to';
 export type BlurStatus = 'on' | 'off' | 'outside' | 'never';
 export type BlurTimingResult = {box: Box} | {problem: string};
@@ -11,15 +11,17 @@ export const blurSeconds = (clip: Clip, box: Box, edge: BlurEdge): number => box
 export function blurStatus(clip: Clip, fps: number, box: Box, offset: number): BlurStatus {
   if (!blursAnyFrame(clip, fps, box)) return 'never';
   if (!onShot(clip, fps, offset)) return 'outside';
-  return boxOn(box, sourceAt(clip, fps, offset)) ? 'on' : 'off';
+  return boxOn(clip, fps, box, offset) ? 'on' : 'off';
 }
+
+const wrongOrder = (box: Box, edge: BlurEdge): BlurTimingResult => ({
+  problem: edge === 'from' ? `Start must be before the end (${showSeconds(box.to!)} s).` : `End must be after the start (${showSeconds(box.from!)} s).`,
+});
 
 // The box with one time changed, or why not. An unchanged time gives back the same box.
 function setBlurTime(clip: Clip, fps: number, box: Box, edge: BlurEdge, seconds: number): BlurTimingResult {
   const next: Box = {...box, [edge]: seconds};
-  if (next.from != null && next.to != null && next.from >= next.to) {
-    return {problem: edge === 'from' ? `Start must be before the end (${showSeconds(next.to)} s).` : `End must be after the start (${showSeconds(next.from)} s).`};
-  }
+  if (next.from != null && next.to != null && next.from >= next.to) return wrongOrder(box, edge);
   if (!blursAnyFrame(clip, fps, next)) return {problem: 'No video frame falls between these times.'};
   return {box: box[edge] === seconds ? box : next};
 }
@@ -36,12 +38,20 @@ export function typeBlurTime(clip: Clip, fps: number, box: Box, edge: BlurEdge, 
   return setBlurTime(clip, fps, box, edge, bound);
 }
 
-// Make the shot's frame `offset` the first or the last blurred one. `to` is exclusive: the next frame's time.
+// Make the shot's frame `offset` the first or the last blurred one. Source frames the shot's speed skips on that
+// side are hidden too: another speed or trim may show them. `to` is exclusive.
 export function markBlurTime(clip: Clip, fps: number, box: Box, edge: BlurEdge, offset: number): BlurTimingResult {
   if (!onShot(clip, fps, offset)) return {problem: 'Move the playhead onto this shot first.'};
-  if (edge === 'from') return setBlurTime(clip, fps, box, edge, sourceAt(clip, fps, offset));
-  const last = offset === clipFrames(clip, fps) - 1;
-  return setBlurTime(clip, fps, box, edge, last ? clip.out : Math.min(clip.out, sourceAt(clip, fps, offset + 1)));
+  const drawn = drawnFrame(clip, fps, offset);
+  let seconds: number;
+  if (edge === 'from') {
+    seconds = offset === 0 ? Math.min(clip.in, drawn / fps) : Math.min(drawn, drawnFrame(clip, fps, offset - 1) + 1) / fps;
+  } else {
+    const last = offset === clipFrames(clip, fps) - 1;
+    seconds = last ? Math.max(clip.out, (drawn + 1) / fps) : Math.max(drawn + 1, drawnFrame(clip, fps, offset + 1)) / fps;
+  }
+  if (!boxOn(clip, fps, {...box, [edge]: seconds}, offset)) return wrongOrder(box, edge);
+  return setBlurTime(clip, fps, box, edge, seconds);
 }
 
 export function wholeShot(box: Box): Box {
