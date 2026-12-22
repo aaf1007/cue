@@ -330,6 +330,57 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Waveforms and the selected clip open audio controls, volume and fades undo across layouts');
 
+  // A large cut whose save is interrupted by leaving the page comes back as a recovered cut, not lost.
+  // It has a project of its own, so the saved history of the cut above, which the versions step reads, stays as it is.
+  const late = 'zz-recovery-' + randomUUID().slice(0, 8);
+  const lateDir = path.join(VIDEOS, late);
+  const lateFile = path.join(lateDir, 'edit.json');
+  const large = {...doc, notes: 'ア'.repeat(25000)};
+  const lateSaved = async () => {
+    await wait('!__studio.dirty && !__studio.saving && !__studio.holding', 'autosave');
+    const current = await evaluate('window.__studio.edit');
+    assert.deepEqual(current, JSON.parse(fs.readFileSync(lateFile, 'utf8')), 'The file must match the visible edit');
+    return current;
+  };
+  try {
+    fs.cpSync(path.join(dir, 'raw'), path.join(lateDir, 'raw'), {recursive: true});
+    fs.writeFileSync(lateFile, JSON.stringify(large, null, 2) + '\n');
+    await evaluate('localStorage.setItem("studio.project", ' + json(late) + '); true');
+    await open();
+    await page.send('Network.enable');
+    await page.send('Network.setBlockedURLs', {urls: [url + '/api/project/' + late + '/edit']});
+    try {
+      await click('.ws-switch button:last-child');
+      await seen('.app.ws-c .tl-scroll');
+      await click('[data-wave-id="coffee"]');
+      await wait('__studio.selection?.id==="coffee"', 'coffee selected');
+      await page.key('d', 4);
+      await wait('__studio.edit.clips.length===3', 'duplicated shot');
+      await wait('__studio.dirty', 'unsaved cut');
+      const dialogs = page.dialogs.length;
+      await page.goto(url + '/api/chat/stub');
+      assert.ok(page.dialogs.length > dialogs, 'leaving an unsaved large cut must ask first');
+      assert.equal(page.dialogs.at(-1).type, 'beforeunload');
+      assert.deepEqual(JSON.parse(fs.readFileSync(lateFile, 'utf8')), large, 'the blocked save must leave the disk unchanged');
+    } finally {
+      await page.send('Network.setBlockedURLs', {urls: []});
+    }
+    await open();
+    await wait('!!document.querySelector(".banner.recovered")', 'recovered cut banner');
+    assert.match(await evaluate('document.querySelector(".banner.recovered").textContent'), /Recovered changes/);
+    assert.equal(await evaluate('__studio.edit.clips.length'), 3);
+    assert.deepEqual(JSON.parse(fs.readFileSync(lateFile, 'utf8')), large, 'the disk must still hold the saved cut');
+    await evaluate('[...document.querySelectorAll(".banner button")].find(b => b.textContent === "Load disk version").click(); true');
+    await wait('__studio.edit.clips.length===2 && !document.querySelector(".banner.recovered")', 'disk version loaded');
+    assert.deepEqual(await lateSaved(), large);
+    report('A large cut left before its save finished is offered back as recovered, and Load disk version restores the file');
+  } finally {
+    await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
+    fs.rmSync(lateDir, {recursive: true, force: true});
+  }
+  await open();
+  assert.deepEqual(await saved(), doc);
+
   await open();
   assert.equal(await evaluate('__studio.undoDepth'), 0);
   const versions = async () => {
