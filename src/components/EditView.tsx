@@ -16,8 +16,10 @@ import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
 import {FrameExport, type FrameCut} from './FrameExport.tsx';
 import {Inspector} from './Inspector.tsx';
+import {KeyboardGuide, KeyboardGuideContext} from './KeyboardGuide.tsx';
 import {copyMuted, forgetChangedMutes, forgetUnseen, noteVersion} from './muteMemory.ts';
 import {mousePicker} from '../focusRelease.ts';
+import {opensGuide, pressesControl} from '../keyboard.ts';
 import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
 import {Timeline} from './Timeline.tsx';
 import {refreshTimelineMedia} from './TimelineMedia.tsx';
@@ -130,6 +132,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     requestAnimationFrame(() => revealAudio.current?.());
   };
   const [guides, setGuides] = useState(loadGuides);
+  const [keyboardOpen, setKeyboardOpen] = useState(false); // the keyboard guide
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
   const [edit, setEdit] = useState<EditDoc | null>(null);
@@ -885,6 +888,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // Keyboard. Nothing here while focus is in a field or the typing box.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Nor for a key already handled or part of a composition, nor behind an open dialog (after a click in one the
+      // focus is on the page, so its keys come here).
+      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [role="dialog"]')) return;
       const t = e.target as HTMLElement;
       const field = t.closest('input, textarea, select, [contenteditable]');
       if (field && !(field === mousePicker() && e.key !== 'Tab')) return;
@@ -894,6 +900,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         (field as HTMLElement).blur();
         if (!e.metaKey && !e.ctrlKey) e.preventDefault();
       }
+      if (pressesControl(t.tagName, e.key)) return; // the browser presses the button or link Tab reached
       const cmd = e.metaKey || e.ctrlKey;
       const sel = selRef.current;
       if (e.key === ' ') {
@@ -907,6 +914,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         duplicateSelected();
       } else if (cmd) {
         return; // leave the browser's own shortcuts alone
+      } else if (opensGuide(e) && editRef.current) {
+        e.preventDefault();
+        setKeyboardOpen(true);
       } else if (e.key === 'Escape') {
         if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
         else setSelection(null);
@@ -1190,6 +1200,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onType={(id) => startTyping(id)}
       />
 
+      <KeyboardGuideContext.Provider value={setKeyboardOpen}>
       <Timeline
         onAudio={showAudio}
         player={playerObj}
@@ -1219,6 +1230,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         compact={ws?.compact}
         onToggleCompact={ws?.toggleCompact}
       />
+      </KeyboardGuideContext.Provider>
+      {keyboardOpen ? <KeyboardGuide onClose={() => setKeyboardOpen(false)} /> : null}
       {exportSlot ? createPortal(exportCtl, exportSlot) : null}
       {versionsBase && <VersionHistory project={project} current={versionsBase} media={media}
         stale={versionsBase !== edit || !!banner}

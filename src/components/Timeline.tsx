@@ -1,4 +1,5 @@
 import {AgentPointers} from './AgentActivity.tsx';
+import {KeyboardButton} from './KeyboardGuide.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type PointerSensorOptions} from '@dnd-kit/core';
 import {SortableContext, arrayMove, horizontalListSortingStrategy, useSortable} from '@dnd-kit/sortable';
@@ -323,7 +324,8 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
           ) : null}
         </div>
         <div className="spacer" />
-        <span className="tl-hint muted small">drag to reorder · edges to trim · S split · T text · ⌫ delete</span>
+        <span className="tl-hint muted small">drag to reorder · edges to trim</span>
+        <KeyboardButton />
         <div className="tl-zoom">
           <button className="icon-btn" onClick={() => zoomTo(pps / 1.25)} title="Zoom out" aria-label="Zoom out"><IconZoomOut /></button>
           <input type="range" min={ZOOM_MIN} max={ZOOM_MAX} value={pps} onChange={(e) => setZoom(Number(e.target.value))} title="Zoom" aria-label="Zoom" />
