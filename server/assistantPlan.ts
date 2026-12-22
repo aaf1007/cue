@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
+import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
-import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, clipFrames, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
+import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -68,6 +69,18 @@ function checkClip(clip: Clip, max: number): void {
   }
 }
 
+// A new box that hides nothing would pass for a privacy edit. Judged on the finished cut: a later step can
+// trim the shot or drop the box, and after a split it only has to show on one half.
+function checkNewBlur(edit: EditDoc, boxes: Set<Box>): void {
+  for (const box of boxes) {
+    const shots = edit.clips.filter(c => Array.isArray(c.blur) && c.blur.includes(box));
+    if (!shots.length) continue;
+    const problem = blurAreaProblem(edit, box);
+    if (problem) throw new InvalidSuggestion('A new blur box hides nothing: ' + problem);
+    if (!shots.some(c => blursAnyFrame(c, edit.fps, box))) throw new InvalidSuggestion('A new blur box hides nothing: no video frame of its shot falls between its times.');
+  }
+}
+
 function checkText(text: TextItem, edit: EditDoc): void {
   choice(text.kind, TEXT_KINDS, 'text kind');
   string(text.text, 'text');
@@ -116,6 +129,13 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
     if ([...edit.clips, ...edit.texts].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
     return id;
   };
+  // Later steps carry these same objects along, so a new box is still known after a trim or a split.
+  const newBoxes = new Set<Box>();
+  const addBox = (box: Box): Box => {
+    const added = {...box};
+    newBoxes.add(added);
+    return added;
+  };
   for (const raw of operations) {
     const action = object(raw);
     const op = action.op;
@@ -129,6 +149,10 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         const old = clipById(id);
         const changed = {...old, ...fields};
         checkClip(changed, Math.max(old.out, durations.get(old.src) ?? 0));
+        // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
+        // edit can hold anything here, and sending a list repairs it.
+        const saved = Array.isArray(old.blur) ? old.blur : [];
+        if ('blur' in fields) changed.blur = changed.blur?.map(box => saved.find(b => isDeepStrictEqual(b, box)) ?? addBox(box));
         // Changing which frames a mask covers requires the creator to check it.
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
         edit = {...edit, clips: edit.clips.map(c => c === old ? changed : c)};
@@ -219,6 +243,7 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
   const existing = new Set(checkEdit(before).map(w => w.msg));
   const problems = checkEdit(edit).filter(w => !existing.has(w.msg));
   if (problems.length) throw new InvalidSuggestion(problems[0].msg);
+  checkNewBlur(edit, newBoxes);
   // Evaluate the combined effect of all steps, so a large trim or retime
   // can't become automatic by being split into several smaller operations.
   if (automatic && selection?.kind === 'clip') {

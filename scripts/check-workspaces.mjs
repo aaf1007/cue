@@ -547,6 +547,41 @@ try {
 
   await click('.ws-switch button:last-child');
   await focus('caption');
+  // Blur timing at the playhead: Start here and End here blur only frame 20 of coffee, an inverted start is refused.
+  const blurDepth = await evaluate('__studio.undoDepth');
+  const fps = await evaluate('__studio.edit.fps');
+  const sourceTime = offset => 0.5 + (offset / fps) * 1.25;
+  await click('.ws-tab-props');
+  await click('[data-clip-id="coffee"]');
+  await seen('.inspector[data-panel="clip"]');
+  await evaluate('document.querySelector(".add-chip.wide").scrollIntoView({block:"center"});true');
+  await click('.add-chip.wide');
+  await evaluate('__studio.player.seekTo(20);true');
+  await wait('__studio.frame===20', 'playhead on frame 20');
+  await evaluate('document.querySelector(".blur-time").scrollIntoView({block:"center"});true');
+  await click('.blur-time .insp-btns button:first-child');
+  await click('.blur-time .insp-btns button:nth-child(2)');
+  const blurred = await saved();
+  const box = blurred.clips[0].blur[0];
+  assert.ok(Math.abs(box.from - sourceTime(20)) < 1e-9 && Math.abs(box.to - sourceTime(21)) < 1e-9, 'Start and End must bracket frame 20 alone');
+  for (const [frame, state] of [[19, 'off'], [20, 'on'], [21, 'off']]) {
+    await evaluate('__studio.player.seekTo(' + frame + ');true');
+    await wait('__studio.frame===' + frame + ' && !!document.querySelector(".blur-time .blur-' + state + '")', 'blur ' + state + ' on frame ' + frame);
+  }
+  const refusedDepth = await evaluate('__studio.undoDepth');
+  await click('.blur-time label:first-child input');
+  await page.key('a', 4, ['selectAll']);
+  await page.type('2.2');
+  await page.key('Enter');
+  await wait('document.querySelector(".blur-problem")?.textContent.includes("Start must be before the end")', 'inverted start refused');
+  assert.equal(await evaluate('__studio.undoDepth'), refusedDepth);
+  assert.deepEqual(await saved(), blurred);
+  await page.key('Escape');
+  await wait('!document.querySelector(".blur-problem")', 'refusal dismissed');
+  while (await evaluate('__studio.undoDepth') > blurDepth) await undo();
+  assert.deepEqual(await saved(), doc);
+  await focus('caption');
+  report('Blur Start here and End here cover one playhead frame, an inverted start is refused');
   await evaluate('localStorage.setItem("studio.section.clip.Audio", "0"); true');
   await click('[data-wave-id="rain"]');
   await audioVisible();

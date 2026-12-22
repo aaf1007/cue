@@ -1,4 +1,5 @@
 import React from 'react';
+import {BlurTiming} from './BlurTiming.tsx';
 import {checkEdit, clipTexts, patchText, removeText, textName, anchorText, clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, VOLUME_MAX, clipFadeIn, clipFadeOut, clipFrames, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
 import type {Sel, Update} from './EditView.tsx';
@@ -195,16 +196,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
                 <IconTrash size={14} />
               </button>
             </div>
-            <div className="row grid4">
-              {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <Num key={k} label={k} value={b[k]} step={0.02} min={0} max={1} onChange={(v) => setClip({blur: clip.blur!.map((x, j) => (j === i ? {...x, [k]: v} : x))}, `blur${i}${k}`)} onBlur={endGroup} />
-              ))}
-            </div>
-            <div className="row">
-              {(['from', 'to'] as const).map((k) => (
-                <Num key={k} label={`${k} (s)`} value={b[k] ?? (k === 'from' ? clip.in : clip.out)} step={0.05} min={clip.in} max={clip.out} onChange={(v) => setClip({blur: clip.blur!.map((x, j) => (j === i ? {...x, [k]: v} : x))}, `blur${i}${k}`)} onBlur={endGroup} />
-              ))}
-            </div>
+            <BlurTiming edit={edit} clip={clip} box={b} index={i} frame={frame} onChange={(box) => setClip({blur: clip.blur!.map((x, j) => (j === i ? box : x))})} />
           </div>
         ))}
         <button className="add-chip wide" onClick={() => setClip({blur: [...(clip.blur ?? []), {x: 0.25, y: 0.35, w: 0.5, h: 0.2}]})}>+ blur box (hide a screen or logo)</button>

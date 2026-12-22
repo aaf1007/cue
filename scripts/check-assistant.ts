@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {reviewMoments} from '../shared/comparison.ts';
+import {normalizeEdit} from '../shared/texts.ts';
 import {focusFrame, targetFrame, type AgentTarget, type EditPolicy} from '../shared/assistant.ts';
-import {emptyEdit, type EditDoc, type MediaInfo} from '../shared/types.ts';
-import {InvalidSuggestion, planEdit} from '../server/assistantPlan.ts';
+import {emptyEdit, type Box, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {InvalidSuggestion, planEdit, type EditPlan} from '../server/assistantPlan.ts';
 import {sampleFrames} from '../server/assistantProvider.ts';
 
 const before: EditDoc = {
@@ -95,6 +96,75 @@ test('a privacy mask requires review for timing, removal and reframing', async (
   // Neither use of this source should be sampled. The invalid project name catches any attempted read.
   const samples = await sampleFrames('../invalid', [masked.clips[0], before.clips[0]], media, AbortSignal.abort());
   assert.deepEqual(samples, []);
+});
+
+// 48 frames, 1/24 s of source apart: 0.5, 0.5417, …
+const quick: EditDoc = {...before, clips: [{...before.clips[0], in: 0.5, out: 2.5, speed: 1.25}, before.clips[1]]};
+const box: Box = {x: 0.1, y: 0.3, w: 0.2, h: 0.2};
+const early: Box = {...box, to: 1};
+const late: Box = {...box, from: 2.8};
+const blur = (...boxes: Box[]): object => clip({blur: boxes});
+const halve = {op: 'split', id: 'walk', frame: 24, newId: 'right'}; // at 1.5 s of source
+const planMask = (operations: unknown[], edit: EditDoc = quick): EditPlan | null =>
+  planEdit({before: edit, operations, selection: shot, policy: 'Hybrid', media});
+const hidesNothing = (error: unknown): boolean => error instanceof InvalidSuggestion && /hides nothing/.test(error.message);
+
+const unseen: [string, unknown[]][] = [
+  ['past the right edge', [blur({...box, x: 1})]],
+  ['past the bottom edge', [blur({...box, y: 1})]],
+  ['between two frames', [blur({...box, from: 0.501, to: 0.502})]],
+  ['after the shot', [blur(late)]],
+  ['before the shot', [blur({...box, to: 0.2})]],
+  ['beside a good box', [blur(box, late)]],
+  ['trimmed away by a later step', [blur(early), clip({in: 1.2})]],
+  ['trimmed away and sent again', [blur(early), clip({in: 1.2, blur: [early]})]],
+  ['left on the wrong half of a split', [blur(early), halve, {op: 'deleteClip', id: 'walk'}]],
+];
+for (const [name, operations] of unseen) {
+  test('reject a new blur box ' + name, () => {
+    const untouched = structuredClone(quick);
+    assert.throws(() => planMask(operations), hidesNothing);
+    assert.deepEqual(quick, untouched);
+  });
+}
+
+test('a new blur box is judged on the finished cut and its picture size', () => {
+  const extended = planMask([blur(late), clip({out: 3.5})])!;
+  assert.equal(extended.automatic, false);
+  assert.deepEqual(extended.after.clips[0].blur, [late]);
+  assert.deepEqual(planMask([blur(early), halve])!.after.clips.map(c => c.blur), [[early], [early], undefined]);
+  assert.deepEqual(planMask([blur(late), blur(box)])!.after.clips[0].blur, [box]);
+  const sliver: Box = {...box, w: 0.001}; // 1.08 px of 1080, 0.72 px of 720
+  assert.ok(planMask([blur(sliver)]));
+  assert.throws(() => planMask([blur(sliver)], {...quick, width: 720, height: 1280}), hidesNothing);
+});
+
+test('a saved mask that hides nothing blocks no edit until it is changed', () => {
+  const saved: EditDoc = {...quick, clips: [{...quick.clips[0], blur: [late, early]}, quick.clips[1]]};
+  assert.equal(planMask([clip({muted: true})], saved)?.automatic, true);
+  for (const operation of [text({scale: 1.25}), reorder, halve, clip({in: 1.2}), blur(late), blur(late, early, box), blur(box), blur()]) {
+    assert.equal(planMask([operation], saved)?.automatic, false, JSON.stringify(operation));
+  }
+  assert.deepEqual(planMask([blur(late, box)], saved)!.after.clips[0].blur, [late, box]);
+  assert.throws(() => planMask([blur({...late, x: 0.2}, early)], saved), hidesNothing);
+});
+
+test('a damaged hand-written mask can be replaced and blocks no mask on another shot', () => {
+  for (const damaged of [{damaged: true}, 'face', 7, null, [null, 'face', {x: 'left'}]]) {
+    const saved: EditDoc = {...quick, clips: [{...quick.clips[0], blur: damaged as unknown as Box[]}, quick.clips[1]]};
+    const untouched = structuredClone(saved);
+    const repaired = planMask([blur(box)], saved)!;
+    assert.equal(repaired.automatic, false);
+    assert.deepEqual(repaired.after.clips[0].blur, [box]);
+    const normalized = normalizeEdit(structuredClone(saved)).edit;
+    const firstShot = structuredClone(normalized.clips[0].blur);
+    const other = planMask([{op: 'clip', id: 'bus', set: {blur: [box]}}], normalized)!;
+    assert.deepEqual(other.after.clips[0].blur, firstShot);
+    assert.deepEqual(other.after.clips[1].blur, [box]);
+    assert.throws(() => planMask([blur(late)], saved), hidesNothing);
+    assert.throws(() => planMask([clip({muted: true})], saved), InvalidSuggestion);
+    assert.deepEqual(saved, untouched);
+  }
 });
 
 const bad: [string, unknown][] = [
