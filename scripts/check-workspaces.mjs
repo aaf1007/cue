@@ -261,17 +261,6 @@ try {
   assert.equal(inserted.in, 0.5);
   assert.equal(inserted.out, 2);
   assert.deepEqual(await undo(), doc);
-  await click('[data-clip-id="coffee"]');
-  await click('.source-tile .bin-item[title^="raw/rain.mp4"]');
-  await wait('document.querySelector("dialog video")?.readyState>=2');
-  await slider(0.75);
-  await click('.source-points button:first-child');
-  await click('.source-monitor .primary + button');
-  const replaced = await saved();
-  assert.deepEqual(replaced.clips[0], {...doc.clips[0], src:'raw/rain.mp4', in:0.75, out:2.75});
-  assert.deepEqual(replaced.texts, doc.texts);
-  assert.deepEqual(await undo(), doc);
-  report('Drop import, collision handling, I/O marks, insert, replacement and undo');
 
   // Typed In/Out times are exact, each commit is one local undo step, Escape drops typing, and Reset range is undone
   // locally. None of it touches the project's undo history, and closing without Insert leaves the cut unchanged.
@@ -320,6 +309,18 @@ try {
   assert.equal(await evaluate('__studio.undoDepth'), depthBefore);
   assert.deepEqual(await saved(), doc);
   report('Typed In/Out values, Escape, Reset range and local undo leave the project untouched');
+
+  await click('[data-clip-id="coffee"]');
+  await click('.source-tile .bin-item[title^="raw/rain.mp4"]');
+  await wait('document.querySelector("dialog video")?.readyState>=2');
+  await slider(0.75);
+  await click('.source-points button:first-child');
+  await click('.source-monitor .primary + button');
+  const replaced = await saved();
+  assert.deepEqual(replaced.clips[0], {...doc.clips[0], src:'raw/rain.mp4', in:0.75, out:2.75});
+  assert.deepEqual(replaced.texts, doc.texts);
+  assert.deepEqual(await undo(), doc);
+  report('Drop import, collision handling, I/O marks, insert, replacement and undo');
 
   await click(input);
   await page.type('Remember this draft');
