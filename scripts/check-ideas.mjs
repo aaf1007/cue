@@ -59,6 +59,31 @@ try {
   await wait('!document.querySelector(".ideas-conflict")');
   assert.equal(written().ideas[0].title,'preferred');
   console.log('ok    Both conflict choices work, no text is lost before a choice');
+  // Unsaved work survives leaving the page as a recovered draft. It waits for a choice, and Keep recovered work
+  // never overwrites a board that changed on disk.
+  await input('lost draft');
+  const leaves = page.dialogs.length;
+  await page.goto(origin + '/api/chat/stub'); // leaves before autosave: the leave warning is accepted, pagehide keeps the copy
+  assert.ok(page.dialogs.length > leaves, 'leaving with unsaved work asks first');
+  const base = await get();
+  assert.equal(base.doc.ideas[0].title,'preferred');
+  assert.equal((await save(make('disk edit'), base.hash)).status,200);
+  await page.goto(origin);
+  await wait('!!document.querySelector(".ideas-conflict")');
+  assert.equal(written().ideas[0].title,'disk edit','recovered work is not saved before a choice');
+  await click('.card');
+  await wait('!!document.querySelector(".title-input")');
+  assert.equal(await page.evaluate('document.querySelector(".title-input").value'),'lost draft');
+  await click('.ideas-conflict button:last-of-type');
+  await wait('document.querySelector(".ideas-conflict")?.textContent.includes("changed in another window")');
+  assert.equal(written().ideas[0].title,'disk edit','a changed board is not overwritten unasked');
+  await click('.ideas-conflict button:first-of-type');
+  await wait('!document.querySelector(".ideas-conflict") && document.querySelector(".title-input").value==="disk edit"');
+  const restore = await get();
+  assert.equal((await save(make('preferred'), restore.hash)).status,200);
+  await wait('document.querySelector(".title-input").value==="preferred"');
+  assert.equal(written().ideas[0].title,'preferred');
+  console.log('ok    Recovered work waits for a choice, a changed board gets a conflict, Load disk version returns to the baseline');
   await input('new brief');
   await click('.ideas-bar button:nth-of-type(2)');
   await wait('!!document.querySelector(".idea-suggestion")');
