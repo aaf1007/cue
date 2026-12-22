@@ -2,6 +2,7 @@ import React from 'react';
 import {checkEdit, clipTexts, patchText, removeText, textName, anchorText, clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, VOLUME_MAX, clipFadeIn, clipFadeOut, clipFrames, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
 import type {Sel, Update} from './EditView.tsx';
+import {SlipControl, SourcePicker} from './ClipSource.tsx';
 import {TextInspector} from './TextInspector.tsx';
 import {NumInput} from './NumInput.tsx';
 import {IconTrash} from './icons.tsx';
@@ -154,18 +155,13 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
         <span className="muted small insp-sub">{clip.src.replace(/^raw\//, '')}</span>
         <span className="insp-id" title="The clip's id in edit.json">{clip.id}</span>
       </h3>
-      <label className="field col">
-        <span>Source</span>
-        <select value={clip.src} onChange={(e) => setClip({src: e.target.value})}>
-          {media.map((x) => <option key={x.src} value={x.src}>{x.src}</option>)}
-          {!m ? <option value={clip.src}>{clip.src}</option> : null}
-        </select>
-      </label>
+      <SourcePicker clip={clip} media={media} update={update} />
       <div className="row">
         <Num label="In (s)" field="in" value={clip.in} min={0} max={clip.out - 0.05} onChange={(v) => setClip({in: Math.max(0, Math.min(v, clip.out - 0.05))}, 'in')} onBlur={endGroup} />
         <Num label="Out (s)" field="out" value={clip.out} min={clip.in + 0.05} max={m?.duration} onChange={(v) => setClip({out: Math.max(clip.in + 0.05, Math.min(v, m?.duration ?? v))}, 'out')} onBlur={endGroup} />
       </div>
       <p className="muted small">{((clip.out - clip.in) / clipSpeed(clip)).toFixed(2)}s on the timeline, from {m ? `${m.duration.toFixed(1)}s` : '?'}{m?.hdr ? ' · HDR source' : ''}</p>
+      <SlipControl clip={clip} recording={m} fps={edit.fps} update={update} />
       <Section panel="clip" title="Words on this clip">
         {words.length ? <TextList edit={edit} ids={words.map((t) => t.id)} onSelect={onSelect} /> : <p className="muted small">none yet</p>}
         <AddTextMenu
