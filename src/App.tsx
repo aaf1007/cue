@@ -10,6 +10,7 @@ import {IconEdit, IconIdeas, IconSparkle, Logo} from './components/icons.tsx';
 import {NoticeSlot, TopbarSlot} from './components/slots.ts';
 import {ChatResizer, LayoutSwitch} from './components/WorkspaceChrome.tsx';
 import {releaseFocusAfterMouse} from './focusRelease.ts';
+import {readDraft} from './ideaRecovery.ts';
 import {recoverable} from './reloadRecovery.ts';
 import {WorkspaceContext, useChatSlotFallback, useWorkspaceState, workspaceClasses} from './workspace.ts';
 
@@ -61,8 +62,9 @@ export const App: React.FC = () => {
   const [assistantBusy, setAssistantBusy] = useState(false);
   // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed, or as
   // the page was last left: they come back when it opens again, and then its name leaves the notice. The project
-  // this page starts on is about to open, so it isn't named.
-  const [unsaved, setUnsaved] = useState<string[]>(() => recoverable().filter((p) => tab !== 'edit' || p !== load('studio.project', '')));
+  // or board this page starts on is about to open, so it isn't named.
+  const [unsaved, setUnsaved] = useState<string[]>(() => [...recoverable(), ...(readDraft() ? [IDEAS] : [])]
+    .filter((p) => p !== (tab === 'ideas' ? IDEAS : startWith.current)));
   const onUnsaved = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u : [...u, p])), []);
   const onRestored = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u.filter((x) => x !== p) : u)), []);
   const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)

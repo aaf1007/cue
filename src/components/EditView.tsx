@@ -1068,9 +1068,11 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setVersionsBase(editRef.current);
   };
   // A frame export draws the playhead and the cut as they were at the click, once that cut is saved.
-  const captureFrame = async (): Promise<FrameCut> => {
+  const captureFrame = async (): Promise<FrameCut | null> => {
     const doc = editRef.current ?? edit;
     const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
+    const maskQuestion = maskExportQuestion(doc, at);
+    if (maskQuestion && !window.confirm(maskQuestion)) return null;
     await flush().catch(() => {
       throw new Error('The cut is not saved yet. Finish the current edit, then try again.');
     });

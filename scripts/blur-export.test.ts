@@ -84,6 +84,16 @@ test('damaged boxes are reported without throwing', () => {
   assert.equal(maskExportQuestion(cut({...shot, blur: null as unknown as Box[]})), null);
 });
 
+test('a frame saved as an image asks only about its own shot', () => {
+  const broken: Box = {...area, from: 2, to: 1};
+  const edit = cut(masked(area), {...masked(broken), id: 'walk'});
+  assert.equal(maskExportQuestion(edit, 0), null);
+  assert.equal(maskExportQuestion(edit, 47), null);
+  assert.match(maskExportQuestion(edit, 48) ?? '', /will not work in this image:[^]*Shot 2 \(desk\.mp4\), box 1/);
+  assert.match(maskExportQuestion(edit) ?? '', /will not work in this MP4:/);
+  assert.equal(maskExportQuestion(cut(), 0), null);
+});
+
 test('three issues are named and the rest counted', () => {
   const broken: Box = {...area, from: 2, to: 1};
   const named = (question: string | null): number => question?.match(/^Shot /gm)?.length ?? 0;

@@ -7,6 +7,7 @@ import type {Clip, MediaInfo} from '../../shared/types.ts';
 import type {BatchRequest} from '../batchEdit.ts';
 import {AddMultiple} from './AddMultiple.tsx';
 import {mediaUrl} from '../api.ts';
+import {sourceNames} from '../util.ts';
 import {IconFolder, IconPlus, IconRefresh} from './icons.tsx';
 import '../mediaBin.css';
 
@@ -47,6 +48,7 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
   const sorted = useMemo(() => sortSources(media, view.order), [media, view.order]);
   const shown = sorted.filter(item => inView(item.src, used, view));
   const narrowed = isNarrowed(view);
+  const nameOf = useMemo(() => sourceNames(media), [media]);
   const [sourceId, setSource] = useState<string | null>(null);
   const source = media.find(item => item.src === sourceId);
   const [progress, setProgress] = useState('');
@@ -148,7 +150,7 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
               ) : null}
               {used.has(m.src) && <span className="bin-used" title="Used in this cut">✓</span>}
             </span>
-            <span className="name">{m.src.replace(/^raw\//, '').replace(/\.[^.]+$/, '')}</span>
+            <span className="name">{nameOf(m.src)}</span>
           </button>
           <button className="bin-add" aria-label={'Quick add ' + m.src} onClick={() => onAdd(m)}
             title="Quick add the first 2.5 seconds"><IconPlus size={12}/></button>

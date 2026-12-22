@@ -35,6 +35,11 @@ test('? with a modifier other than Shift stays the browser’s', () => {
   }
 });
 
+test('the guide has every key the timeline and the search answer to', () => {
+  const keys = new Set(shortcutGroups(true).flatMap(group => group.shortcuts.flatMap(shortcut => shortcut.keys)));
+  for (const key of ['↑', '↓', 'Shift ↑', 'Shift ↓', 'Home', 'End', '/']) assert.ok(keys.has(key), key);
+});
+
 test('the guide names the modifiers of the keyboard in use', () => {
   const words = (mac: boolean): Set<string> =>
     new Set(shortcutGroups(mac).flatMap(group => group.shortcuts.flatMap(shortcut => shortcut.keys.flatMap(keys => keys.split(' ')))));

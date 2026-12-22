@@ -9,7 +9,7 @@ export type FrameCut = {frame: number; base: string}; // base: the hash of the s
 type Props = {
   project: string;
   empty: boolean;
-  capture: () => Promise<FrameCut>;
+  capture: () => Promise<FrameCut | null>; // null: the creator changed their mind
   notify: (message: string, ms?: number, warn?: boolean) => void;
 };
 
@@ -59,6 +59,7 @@ export function FrameExport({project, empty, capture, notify}: Props): React.Rea
     say('Saving this frame…', 120_000); // up until the result replaces it
     try {
       const cut = await capture();
+      if (!cut) return say('Frame not saved', 3000);
       const png = await fetchFrame(project, cut, signal);
       if (signal.aborted) return;
       download(png, `${project}-frame-${cut.frame}.png`);

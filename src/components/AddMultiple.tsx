@@ -1,8 +1,9 @@
-import React, {useLayoutEffect, useRef, useState} from 'react';
+import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Clip, MediaInfo} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
 import {DEFAULT_SECONDS, isCurrent, isShotLength, isUsable, MIN_SECONDS, shotSeconds, type BatchRequest} from '../batchEdit.ts';
+import {sourceNames} from '../util.ts';
 import {IconDown, IconPlus, IconUp} from './icons.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
 import '../addMultiple.css';
@@ -17,7 +18,6 @@ type DialogProps = {
 };
 type Props = Omit<DialogProps, 'onClose'> & {onOpen?: () => void};
 
-const shotName = (src: string): string => src.replace(/^raw\//, '').replace(/\.[^.]+$/, '');
 const time = (seconds: number): string => {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const whole = Math.round(seconds);
@@ -47,6 +47,7 @@ function AddMultipleDialog({project, media, selected, used, onInsert, onClose}: 
     return () => el.close();
   }, []);
 
+  const shotName = useMemo(() => sourceNames(media), [media]);
   const usable = media.filter(isUsable);
   const isPicked = (source: MediaInfo): boolean => picked.some(item => item.src === source.src);
   const unused = usable.filter(source => !used.has(source.src) && !isPicked(source));
@@ -97,7 +98,7 @@ function AddMultipleDialog({project, media, selected, used, onInsert, onClose}: 
                   aria-label={`${shotName(source.src)}, ${time(source.duration)}${used.has(source.src) ? ', used in this cut' : ''}${position ? `, shot ${position}` : ''}`}
                   onClick={() => toggle(source)}>
                   <span className="bin-thumb">
-                    {source.thumb ? <img loading="lazy" src={mediaUrl(project, source.thumb)} alt=""/>
+                    {source.thumb ? <img loading="lazy" src={mediaUrl(project, source.thumb, source.revision)} alt=""/>
                       : <SourcePoster project={project} src={source.src} at={source.duration / 2}/>}
                     <span className="bin-len">{time(source.duration)}</span>
                     {used.has(source.src) && <span className="bin-used" title="Used in this cut">✓</span>}
