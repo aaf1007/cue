@@ -117,6 +117,31 @@ test('nothing is replaced once any matched words have changed', () => {
   assert.equal(replaceMatches(edit, [], 'stop'), edit);
 });
 
+test('words are found as the video shows them, across line breaks and highlights', () => {
+  const found = (text: string, query: string): string[] => findMatches(cut([caption(text)]), query, false).map((match) => match.hit);
+  assert.deepEqual(found('day in\nmy life', 'day in my life'), ['day in\nmy life']);
+  assert.deepEqual(found('let the *color* pop', 'the color'), ['the *color*']);
+  assert.deepEqual(found('let the *color* pop', 'the color pop'), ['the *color* pop']);
+  assert.deepEqual(found('let the *color* pop', '*color*'), ['*color*']);
+  assert.deepEqual(found('2 * 3', '2 3'), []);
+});
+
+test('a replacement never leaves a highlight open or empty', () => {
+  const replaced = (text: string, query: string, words: string): string => {
+    const edit = cut([caption(text)]);
+    return replaceMatches(edit, findMatches(edit, query, false), words).texts[0].text;
+  };
+  assert.equal(replaced('hot *coffee* now', 'coffee', ''), 'hot  now');
+  assert.equal(replaced('*coffee*', 'coffee', ''), '');
+  assert.equal(replaced('*gogo*', 'go', ''), '');
+  assert.equal(replaced('*iced coffee*', 'coffee', ''), '*iced *');
+  assert.equal(replaced('the *color* pop', 'the color', 'a hue'), 'a hue pop');
+  assert.equal(replaced('the *color* pop', 'color pop', 'hue'), 'the hue');
+  assert.equal(replaced('the *color pop* now', 'the color', 'hue'), 'hue* pop* now');
+  assert.equal(replaced('*the color* pop', 'color pop', 'hue'), '*the *hue');
+  assert.equal(replaced('a ** b', 'b', ''), 'a ** '); // typed that way, so it stays
+});
+
 test('pages of 50 cover every result once, in order', () => {
   const edit = cut([caption('e'.repeat(70)), {id: 'end', kind: 'end', text: 'e'.repeat(50)}]);
   const matches = findMatches(edit, 'e', false);

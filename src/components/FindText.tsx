@@ -167,7 +167,11 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
 
   const status = (): string => {
     if (notice) return notice;
-    if (reviewing) return `Replace ${matchSummary(changes)}? ${replacement ? '' : 'The words are removed and each text stays. '}One Undo brings them back.`;
+    if (reviewing) {
+      const usesDefault = !replacement && changes.some(({field, start, end, value}) => (field === 'bar' || field === 'button') && end - start === value.length);
+      return [`Replace ${matchSummary(changes)}?`, replacement ? '' : 'The words are removed and each text stays.',
+        usesDefault ? 'An empty popup bar or button shows its default words.' : '', 'One Undo brings them back.'].filter(Boolean).join(' ');
+    }
     if (review) return CHANGED;
     if (!query) return 'Type the words to find.';
     return matches.length ? `${matchSummary(matches)}.` : 'No matches.';
