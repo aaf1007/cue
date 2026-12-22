@@ -34,7 +34,9 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [projectError, setProjectError] = useState('');
   const startNew = useRef<(() => void) | null>(null);
-  const [project, setProject] = useState<string>(() => load('studio.project', ''));
+  const [project, setProject] = useState<string>(''); // none until the library lists it, or the creator opens one
+  // The project to start on: the last one open, which may be gone from the library by now.
+  const startWith = useRef<string>(load('studio.project', ''));
   // The layout (Conversation or Timeline), Chat open or closed, and the panels around them (workspace.ts).
   const ws = useWorkspaceState();
   const {chatOpen, setChatOpen} = ws;
@@ -73,7 +75,8 @@ export const App: React.FC = () => {
       const p = await api.projects();
       setProjects(p);
       setProjectError('');
-      if (p.length) setProject(current => current || p[0].name);
+      const initial = p.find(({name}) => name === startWith.current) ?? p[0];
+      if (initial) setProject(current => current || initial.name);
     } catch (error) {
       setProjectError(error instanceof Error ? error.message : 'Could not load the video library.');
       throw error;
@@ -96,7 +99,9 @@ export const App: React.FC = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => store('studio.tab', tab), [tab]);
-  useEffect(() => store('studio.project', project), [project]);
+  useEffect(() => {
+    if (project) store('studio.project', project); // with none open, the last one stays remembered
+  }, [project]);
 
   // The editor may hold a choice the creator hasn't made yet (the "changed on disk" banner).
   const leave = () => editor.current?.canLeave() ?? true;
@@ -110,6 +115,7 @@ export const App: React.FC = () => {
   };
 
   const openProject = async (name: string) => {
+    startWith.current = name; // if this list fails with nothing open yet, Try again opens it
     await refreshProjects();
     setProject(name);
     setTab('edit');
