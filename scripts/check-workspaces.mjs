@@ -178,6 +178,39 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Order preview is non-destructive, Apply commits one undoable change');
 
+  // A focused guides button takes Enter and Space itself, and the editor's keys stay off it; ? opens the keyboard guide.
+  await focus('caption');
+  const cut = await saved();
+  const pressed = () => evaluate('document.querySelector(".ws-guides-btn").getAttribute("aria-pressed")');
+  const press = (key, code, keyCode, text = '') => {
+    const type = text ? 'keyDown' : 'rawKeyDown';
+    return page.send('Input.dispatchKeyEvent', {type, key, code, windowsVirtualKeyCode: keyCode, text, ...(key === '?' ? {modifiers: 8} : {})})
+      .then(() => page.send('Input.dispatchKeyEvent', {type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode}));
+  };
+  const untouched = async () => {
+    assert.equal(await evaluate('__studio.typing'), null, 'typing opened');
+    assert.equal(await evaluate('__studio.player.isPlaying()'), false, 'video played');
+    assert.equal(await evaluate('__studio.selection?.id'), 'caption', 'selection changed');
+    assert.deepEqual(await saved(), cut, 'the cut changed');
+  };
+  const before = await pressed();
+  const flipped = before === 'true' ? 'false' : 'true';
+  await evaluate('document.querySelector(".ws-guides-btn").focus();true');
+  await press('Enter', 'Enter', 13, '\r');
+  await wait('document.querySelector(".ws-guides-btn").getAttribute("aria-pressed") === ' + json(flipped), 'Enter toggles the guides button');
+  await untouched();
+  await press(' ', 'Space', 32, ' ');
+  await wait('document.querySelector(".ws-guides-btn").getAttribute("aria-pressed") === ' + json(before), 'Space toggles the guides button back');
+  await untouched();
+  await press('?', 'Slash', 191, '?');
+  await wait('!!document.querySelector("dialog.keys-guide[open]")', 'keyboard guide opened by ?');
+  await press('Escape', 'Escape', 27);
+  await wait('!document.querySelector("dialog[open]")', 'keyboard guide closed by Escape');
+  await evaluate('document.activeElement?.blur();true');
+  assert.equal(await pressed(), before, 'the guides button changed after the guide closed');
+  await untouched();
+  report('A focused guides button toggles on Enter and Space, ? opens the keyboard guide and Escape closes it, the cut stays');
+
   await select('Edit approval', 'Review');
   await focus('caption');
   await send('Make this caption bigger');

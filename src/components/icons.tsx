@@ -38,6 +38,7 @@ export const IconText: React.FC<P> = (p) => <Svg {...p}><path d="M3 3.8V2.6h10v1
 export const IconZoomIn: React.FC<P> = (p) => <Svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.1 3.1M5 7h4M7 5v4" /></Svg>;
 export const IconZoomOut: React.FC<P> = (p) => <Svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.1 3.1M5 7h4" /></Svg>;
 export const IconFit: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 8h11M5 5.5 2.5 8 5 10.5M11 5.5 13.5 8 11 10.5" /></Svg>;
+export const IconKeyboard: React.FC<P> = (p) => <Svg {...p}><rect x="1.6" y="3.8" width="12.8" height="8.4" rx="1.6" /><path d="M4.4 6.6h.01M6.8 6.6h.01M9.2 6.6h.01M11.6 6.6h.01M5.4 9.5h5.2" /></Svg>;
 export const IconCursor: React.FC<P> = (p) => <Svg {...p}><path d="m3.5 2.5 9 4.2-3.9 1.2-1.4 4-3.7-9.4Z" /></Svg>;
 export const IconFilm: React.FC<P> = (p) => <Svg {...p}><rect x="2" y="2.8" width="12" height="10.4" rx="1.6" /><path d="M5 2.8v10.4M11 2.8v10.4M2 6.2h3M2 9.8h3M11 6.2h3M11 9.8h3" /></Svg>;
 export const IconMedia: React.FC<P> = (p) => <Svg {...p}><rect x="2" y="3" width="12" height="10" rx="1.6" /><path d="m2.5 11 3.3-3.2 2.6 2.4 1.8-1.6 3.3 2.9" /><circle cx="10.6" cy="5.9" r="1" /></Svg>;
