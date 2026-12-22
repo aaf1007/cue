@@ -52,7 +52,7 @@ const PlayerFailed: React.FC<{message: string; onShow: () => void}> = ({message,
   useLayoutEffect(() => onShow(), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="player-failed" data-player-failed>
-      The preview stopped: {message}. It comes back with the next change to the edit (fix edit.json, ask the assistant, or undo).
+      The preview stopped: {message}. It comes back with the next change to the edit (fix edit.json, ask the assistant, or undo) or a rescan in Media.
     </div>
   );
 };
@@ -189,9 +189,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // The preview failed (the Player caught a throw while drawing the composition, such as a blur box that
   // isn't a box; a clip whose file won't load is not one). The Player says what failed until it is
   // mounted afresh, which happens with the next change to the doc (the file fixed by hand or by Chat,
-  // a clip deleted, an undo). Its overlay is gone meanwhile, so typing on the video is off.
+  // a clip deleted, an undo) or a rescan. Its overlay is gone meanwhile, so typing on the video is off.
   // playerFailedOn: the doc it failed on.
   const [playerKey, setPlayerKey] = useState(0);
+  const [rescans, setRescans] = useState(0); // rescans of raw/ that have been answered
   const playerFailedOn = useRef<EditDoc | null | undefined>(undefined);
   const onPlayerError = useRef<() => void>(() => {});
   const [playing, setPlaying] = useState(false);
@@ -554,20 +555,35 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
   }, [playerObj]);
 
-  // A failed Player comes back, mounted afresh, with the next change to the doc.
-  useEffect(() => {
-    if (playerFailedOn.current === undefined || edit === playerFailedOn.current) return;
+  // A failed Player comes back, mounted afresh, with the next change to the doc or a rescan.
+  const revivePlayer = useCallback((): void => {
+    if (playerFailedOn.current === undefined) return;
     playerFailedOn.current = undefined;
     overlayBroken.current = false;
     setPlayerKey((k) => k + 1);
-  }, [edit]);
+  }, []);
+  // A rescan also reloads a video that is still in error: its file can come back exactly as it was (a drive
+  // reconnected), which leaves its URL the same. A replaced file has a new URL, and a working video is left alone.
+  useEffect(() => {
+    if (!rescans) return;
+    revivePlayer();
+    for (const video of player.current?.getContainerNode()?.querySelectorAll('video') ?? []) {
+      if (!video.error) continue;
+      const at = video.currentTime;
+      video.load();
+      video.currentTime = at;
+    }
+  }, [rescans, revivePlayer]);
+  useEffect(() => {
+    if (edit !== playerFailedOn.current) revivePlayer();
+  }, [edit, revivePlayer]);
 
   const mediaBySrc = useMemo(() => Object.fromEntries(media.map((m) => [m.src, m])), [media]);
   const urls = useMemo(() => {
     const u: Record<string, string> = {};
     for (const c of edit?.clips || []) {
       const m = mediaBySrc[c.src];
-      u[c.src] = mediaUrl(project, m?.proxy || c.src);
+      u[c.src] = mediaUrl(project, m?.proxy || c.src) + (m?.revision ? `?v=${encodeURIComponent(m.revision)}` : '');
     }
     return u;
   }, [edit?.clips, mediaBySrc, project]);
@@ -1046,7 +1062,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onProxies={() => api.proxies(project).catch((e) => setError(e.message))}
         onRefresh={() => {
           refreshTimelineMedia(project);
-          void api.project(project).then(showMedia).catch(e => setError(e.message));
+          void api.project(project).then((response) => {
+            showMedia(response);
+            setRescans((n) => n + 1);
+          }).catch(e => setError(e.message));
         }}
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}

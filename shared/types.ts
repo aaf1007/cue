@@ -107,6 +107,7 @@ export type MediaInfo = {
   hdr: boolean;
   proxy: string | null; // "proxies/IMG_0412.mp4" when generated
   thumb: string | null; // "thumbs/IMG_0412.jpg"
+  revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 
 export type IdeaStatus = 'idea' | 'scripted' | 'shooting' | 'editing' | 'posted';

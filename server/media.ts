@@ -36,6 +36,7 @@ async function probe(abs: string, src: string): Promise<Omit<MediaInfo, 'proxy' 
 }
 
 const base = (src: string) => path.basename(src).replace(/\.[^.]+$/, '');
+const fileRevision = (file: {size: number; mtimeMs: number}): string => `${file.size}:${file.mtimeMs}`;
 
 async function fresh(project: string, rel: string, sourceModified: number): Promise<boolean> {
   return fs.stat(projectPath(project, rel)).then(file =>
@@ -74,7 +75,7 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
       onUnreadable?.(src);
       continue;
     }
-    const key = `${st.size}:${st.mtimeMs}`;
+    const key = fileRevision(st);
     let info = cache[src]?.key === key ? cache[src].info : null;
     if (!info) {
       try {
@@ -89,7 +90,12 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
     const proxy = `proxies/${base(f)}.mp4`;
     const thumb = `thumbs/${base(f)}.jpg`;
     const preview = await fresh(project, proxy, st.mtimeMs) ? proxy : await renderSource(project, src, st.mtimeMs);
-    out.push({...info, proxy: preview === src ? null : preview, thumb: await fresh(project, thumb, st.mtimeMs) ? thumb : null});
+    // A copy made again keeps its path too, so the revision is that of the file that plays.
+    const played = preview === src ? st : await fs.stat(projectPath(project, preview)).catch(() => st);
+    out.push({
+      ...info, proxy: preview === src ? null : preview, thumb: await fresh(project, thumb, st.mtimeMs) ? thumb : null,
+      revision: fileRevision(played),
+    });
   }
   if (dirty) {
     await fs.mkdir(path.dirname(cachePath), {recursive: true});

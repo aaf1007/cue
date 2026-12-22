@@ -79,6 +79,23 @@ try {
   await page.waitFor('__studio.edit.clips.length === 1 && !__studio.dirty && !__studio.saving');
   await page.waitFor('!!document.querySelector("[data-film=strip]")');
   await shot('imported');
+  // Replace the imported file at its path with a same-length lime-green clip: Rescan must show it in the preview.
+  const centreRgb = `(() => { const v = document.querySelector('.player-wrap video'); if (!v || v.readyState < 2 || !v.videoWidth) return null; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const x = c.getContext('2d'); x.drawImage(v, 0, 0); const d = x.getImageData(c.width >> 1, c.height >> 1, 1, 1).data; return [d[0], d[1], d[2]]; })()`;
+  const isLime = rgb => Boolean(rgb) && rgb[1] > 200 && rgb[0] < 80 && rgb[2] < 80;
+  await page.waitFor('(' + centreRgb + ') !== null', {what: 'the imported clip shown in the preview'});
+  const originalRgb = await page.evaluate(centreRgb);
+  assert.equal(isLime(originalRgb), false, 'The imported clip must not already be lime green');
+  const savedCut = read();
+  const undoDepth = await page.evaluate('__studio.undoDepth');
+  const replacement = path.join(output, 'Lime reel.mp4');
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=lime:size=270x480:rate=30',
+    '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '3', '-c:v', 'libx264', '-c:a', 'aac', replacement]);
+  fs.renameSync(replacement, path.join(dir, 'raw', path.basename(sample)));
+  await click('[aria-label="Rescan raw/"]');
+  await page.waitFor('(() => { const c = ' + centreRgb + '; return c !== null && c[1] > 200 && c[0] < 80 && c[2] < 80; })()', {timeout: 30000, what: 'the lime-green replacement in the preview'});
+  assert.deepEqual(read(), savedCut, 'Rescan must leave the saved cut unchanged');
+  assert.equal(await page.evaluate('__studio.undoDepth'), undoDepth, 'Rescan must leave the undo depth unchanged');
+  console.log('ok    Rescan showed a replaced file of the same length in the preview, cut and undo unchanged');
   console.log('ok    Picked and imported a file, marked it into a cut and loaded its filmstrip');
   await page.goto(origin);
   await page.waitFor('window.__studio?.edit?.clips.length === 1');
