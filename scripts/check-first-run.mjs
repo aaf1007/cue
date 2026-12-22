@@ -60,6 +60,49 @@ try {
   assert.deepEqual(fs.readFileSync(path.join(dir, 'raw', path.basename(sample))), fs.readFileSync(sample));
   const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'edit.json'), 'utf8'));
   const empty = read();
+  // Wait for import to finish writing its thumbnail before replacing it twice at the same path.
+  await page.waitFor('!!document.querySelector(".bin-thumb img")?.naturalWidth', {what: 'the imported thumbnail'});
+  const thumb = path.join(dir, 'thumbs', 'Sample reel.jpg');
+  const originalThumb = fs.readFileSync(thumb);
+  const frame = colour => {
+    const file = path.join(output, colour + '.jpg');
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=' + colour + ':size=240x426', '-frames:v', '1', file]);
+    return file;
+  };
+  const trigger = () => page.evaluate(`document.querySelector('.pp-trigger img')?.getAttribute('src') ?? null`);
+  const shows = test => page.waitFor(`(async () => {
+    const img = document.querySelector('.pp-trigger img');
+    await img?.decode().catch(() => {});
+    if (!img?.naturalWidth) return false;
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, 1, 1);
+    const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
+    return ${test};
+  })()`, {what: 'picker thumbnail with ' + test});
+  const cardShows = () => page.evaluate(`(() => {
+    const css = document.querySelector('.pp-card .pp-cover')?.style.backgroundImage ?? '';
+    const img = document.querySelector('.pp-trigger img');
+    return !!css && !!img && new URL(css.slice(4, -1).replace(/^"|"$/g, ''), location.href).href === img.src;
+  })()`);
+  try {
+    fs.copyFileSync(frame('red'), thumb);
+    await click('.pp-trigger');
+    await shows('r > 200 && gr < 60 && b < 60');
+    assert.ok(await cardShows(), 'picker card does not show the trigger thumbnail');
+    const before = await trigger();
+    await click('.pp-trigger');
+    fs.renameSync(frame('lime'), thumb);
+    await click('.pp-trigger');
+    await page.waitFor(`document.querySelector('.pp-trigger img')?.getAttribute('src') !== ${JSON.stringify(before)}`, {what: 'a new picker thumbnail URL'});
+    await shows('gr > 200 && r < 60 && b < 60');
+    assert.ok(await cardShows(), 'picker card does not show the new thumbnail');
+    await click('.pp-trigger');
+    console.log('ok    Picker thumbnail and card show a replaced cover image under a new URL');
+  } finally {
+    fs.writeFileSync(thumb, originalThumb);
+  }
   await page.waitFor('document.querySelector(".chat-chips button")?.textContent.includes("first cut")');
   await click('.chat-chips button');
   await click('.chat-send');

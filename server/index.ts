@@ -9,7 +9,7 @@ import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
-import {knownOriginals, projectCover, readCut} from './covers.ts';
+import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {renderStatus, startRender} from './render.ts';
@@ -152,8 +152,9 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
   const {edit} = cut;
   if (!edit && !(await mtime(path.join(dir, 'raw')))) return null; // not a video folder
   const thumbs = (await ls(path.join(dir, 'thumbs'))).filter((f) => f.endsWith('.jpg')).sort();
-  // Only a thumbnail needs the names of archived originals.
-  const known = originals && thumbs.length ? await knownOriginals(originals, readDocument(path.join(dir, '.studio/probe.json'))) : originals;
+  // Only a thumbnail needs the earlier scans: the names of archived originals, and when one was replaced.
+  const scans = originals && thumbs.length ? readDocument(path.join(dir, '.studio/probe.json')) : Promise.resolve(null);
+  const cover = await currentCover(cut, thumbs, originals, scans, (file) => fs.stat(path.join(dir, file)));
   const renders = await Promise.all(
     (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
   );
@@ -171,7 +172,7 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
     clips,
     seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
     raw: originals?.length ?? 0,
-    ...projectCover(cut, thumbs, known),
+    ...cover,
     render,
     updated: Math.max(await mtime(path.join(dir, 'edit.json')), render?.at ?? 0),
   };

@@ -17,11 +17,15 @@ const nameOf = (p: ProjectSummary) => p.title ?? p.name;
 // The folder name the server makes from what was typed (server/index.ts, POST /api/projects).
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
 
+// A thumbnail drawn again keeps its path: its revision makes the browser fetch the new one.
+const coverUrl = (p: ProjectSummary, cover: string): string =>
+  mediaUrl(p.name, cover) + (p.coverRevision ? `?v=${encodeURIComponent(p.coverRevision)}` : '');
+
 // The video's first shot with its title in its own font: what the reel opens on.
 const Cover: React.FC<{p: ProjectSummary}> = ({p}) => {
   const look = lookFor(p.style ?? undefined);
   return (
-    <div className="pp-cover" style={p.cover ? {backgroundImage: `url("${mediaUrl(p.name, p.cover)}")`} : undefined}>
+    <div className="pp-cover" style={p.cover ? {backgroundImage: `url("${coverUrl(p, p.cover)}")`} : undefined}>
       {p.coverFrame && <SourcePoster project={p.name} {...p.coverFrame}/>}
       {p.coverTitle ? (
         // The title as frame 0 draws it (the sub hasn't typed on yet), with its own look fields.
@@ -111,7 +115,7 @@ export const ProjectPicker: React.FC<{
   return (
     <div className="pp" ref={root}>
       <button className={`pp-trigger ${open ? 'on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {cur?.cover ? <img src={mediaUrl(cur.name, cur.cover)} alt="" /> :
+        {cur?.cover ? <img src={coverUrl(cur, cur.cover)} alt="" /> :
           cur?.coverFrame ? <SourcePoster project={cur.name} {...cur.coverFrame}/> : <span className="pp-noimg" />}
         <span className="pp-trigger-text">
           <span className="pp-trigger-title">{cur ? nameOf(cur) : 'choose a video'}</span>
@@ -200,7 +204,7 @@ export const ProjectPicker: React.FC<{
                 <div className="pp-footage">
                   {footage.map((p) => (
                     <button key={p.name} className={`pp-row ${p.name === current ? 'on' : ''}`} onClick={() => pick(p.name)}>
-                      {p.cover ? <img src={mediaUrl(p.name, p.cover)} alt="" /> : <span className="pp-noimg" />}
+                      {p.cover ? <img src={coverUrl(p, p.cover)} alt="" /> : <span className="pp-noimg" />}
                       <span>
                         <span className="pp-name">{p.name}</span>
                         <span className="pp-meta">{p.raw ? `${p.raw} source clips` : 'Ready to import'}</span>

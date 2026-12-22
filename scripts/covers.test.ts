@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {frameCandidates, sampleFrames} from '../server/assistantProvider.ts';
 import {suggestionPosters} from '../server/privacy.ts';
-import {knownOriginals, projectCover, readCut, type Cut} from '../server/covers.ts';
+import {currentCover, knownOriginals, projectCover, readCut, readScans, type Cut} from '../server/covers.ts';
 import {emptyEdit, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 
 const blur = [{x: 0.1, y: 0.1, w: 0.3, h: 0.2}];
@@ -86,30 +86,31 @@ test('an archived project keeps its thumbnail, but an unreadable raw folder supp
 });
 
 const probed = (...paths: string[]): Promise<string> => Promise.resolve(JSON.stringify(Object.fromEntries(paths.map((p) => [p, {key: '1:1'}]))));
+const originalsIn = async (raw: string[], text: Promise<string | null>): Promise<readonly string[] | null> => knownOriginals(raw, await readScans(text));
 
 test('a thumbnail stays shared once one of its originals is archived', async () => {
   const opening = cut(clip('raw/take.mp4'));
   const scanned = ['raw/take.mov', 'raw/take.mp4'];
-  assert.deepEqual(projectCover(opening, ['take.jpg'], await knownOriginals(['take.mp4'], probed(...scanned))), takeFrame);
-  assert.deepEqual(projectCover(opening, ['take.jpg'], await knownOriginals([], probed(...scanned))), takeFrame);
-  const others = await knownOriginals(['take.mp4', 'walk.mov'], probed(...scanned, 'raw/walk.mov'));
+  assert.deepEqual(projectCover(opening, ['take.jpg'], await originalsIn(['take.mp4'], probed(...scanned))), takeFrame);
+  assert.deepEqual(projectCover(opening, ['take.jpg'], await originalsIn([], probed(...scanned))), takeFrame);
+  const others = await originalsIn(['take.mp4', 'walk.mov'], probed(...scanned, 'raw/walk.mov'));
   assert.deepEqual(projectCover(opening, ['take.jpg', 'walk.jpg'], others), {cover: 'thumbs/walk.jpg'});
   // A name both sources list is one original.
-  assert.deepEqual(projectCover(opening, ['take.jpg'], await knownOriginals(['take.mp4'], probed('raw/take.mp4'))), {cover: 'thumbs/take.jpg'});
+  assert.deepEqual(projectCover(opening, ['take.jpg'], await originalsIn(['take.mp4'], probed('raw/take.mp4'))), {cover: 'thumbs/take.jpg'});
 });
 
 test('only videos directly in raw/ count as scanned originals', async () => {
   const text = probed('raw/take.mp4', 'raw/TAKE.MOV', 'raw/take.txt', 'raw/take', 'raw/old/take.mkv', 'proxies/take.mp4', 'take.webm', '/raw/take.m4v');
-  assert.deepEqual(await knownOriginals(['take.mp4'], text), ['take.mp4', 'TAKE.MOV']);
+  assert.deepEqual(await originalsIn(['take.mp4'], text), ['take.mp4', 'TAKE.MOV']);
 });
 
 test('a missing probe cache changes nothing, but a damaged one supplies no thumbnail', async () => {
-  assert.deepEqual(await knownOriginals(['take.mp4'], Promise.resolve(null)), ['take.mp4']);
-  assert.deepEqual(await knownOriginals(['take.mp4'], Promise.resolve('{}')), ['take.mp4']);
+  assert.deepEqual(await originalsIn(['take.mp4'], Promise.resolve(null)), ['take.mp4']);
+  assert.deepEqual(await originalsIn(['take.mp4'], Promise.resolve('{}')), ['take.mp4']);
   for (const text of ['', 'null', '[]', '["raw/take.mov"]', '7', '"raw/take.mov"', '{"raw/take.mov": {"key": "1']) {
-    assert.equal(await knownOriginals(['take.mp4'], Promise.resolve(text)), null, text);
+    assert.equal(await originalsIn(['take.mp4'], Promise.resolve(text)), null, text);
   }
-  assert.equal(await knownOriginals(['take.mp4'], Promise.reject(new Error('EACCES'))), null);
+  assert.equal(await originalsIn(['take.mp4'], Promise.reject(new Error('EACCES'))), null);
 });
 
 test('an original only the cut still names shares its thumbnail, however a listed one is spelled', () => {
@@ -147,6 +148,131 @@ test('malformed masks and sources written by hand fail safe', async () => {
 test('a version 1 cut keeps its masks', async () => {
   const old = {version: 1, fps: 30, width: 1080, height: 1920, clips: [clip('raw/walk.mov', {blur})]};
   assert.deepEqual(projectCover(await readCut(Promise.resolve(JSON.stringify(old))), ['walk.jpg']), neutral);
+});
+
+// A project's raw/ and thumbs/ by path. A number is the file's time, a string the code its stat fails with.
+// at: its modified time. changed: its change time, the same unless given.
+type DiskFile = {at: number; changed?: number; size?: number; ino?: number; folder?: boolean};
+type Disk = Record<string, number | string | DiskFile>;
+const uncut: Cut = {edit: null, readable: true};
+// A thumbnail shown, by default one of time 20. revision: "change time:size:modified time:inode".
+const shown = (thumb: string, revision = '20:1:20:7'): ReturnType<typeof projectCover> => ({cover: `thumbs/${thumb}`, coverRevision: revision});
+
+// asked: the files looked at, in order. rows: probe.json.
+async function coverOf(from: Cut, disk: Disk, rows: object = {}): Promise<{cover: ReturnType<typeof projectCover>; asked: string[]}> {
+  const asked: string[] = [];
+  const names = (folder: string): string[] => Object.keys(disk).filter((f) => f.startsWith(folder)).map((f) => f.slice(folder.length)).sort();
+  const stat = async (file: string): Promise<{isFile: () => boolean; size: number; mtimeMs: number; ctimeMs: number; ino: number}> => {
+    asked.push(file);
+    const found = disk[file] ?? 'ENOENT';
+    if (typeof found === 'string') throw Object.assign(new Error(file), {code: found});
+    const {at, changed = at, size = 1, ino = 7, folder = false}: DiskFile = typeof found === 'number' ? {at: found} : found;
+    return {isFile: () => !folder, size, mtimeMs: at, ctimeMs: changed, ino};
+  };
+  const cover = await currentCover(from, names('thumbs/'), names('raw/'), Promise.resolve(JSON.stringify(rows)), stat);
+  return {cover, asked};
+}
+
+test('a thumbnail older than its recording gives way to the opening frame, and no other file is looked at', async () => {
+  const opening = cut(clip('raw/take.mp4'), clip('raw/coffee.mov'));
+  const others = {'raw/coffee.mov': 10, 'thumbs/coffee.jpg': 20};
+  const asked = ['thumbs/take.jpg', 'raw/take.mp4'];
+  for (const at of [10, 20]) {
+    assert.deepEqual(await coverOf(opening, {...others, 'raw/take.mp4': at, 'thumbs/take.jpg': 20}), {cover: shown('take.jpg'), asked});
+  }
+  assert.deepEqual(await coverOf(opening, {...others, 'raw/take.mp4': 30, 'thumbs/take.jpg': 20}), {cover: takeFrame, asked});
+  // The same for another shot's thumbnail standing in for the opening one.
+  assert.deepEqual((await coverOf(opening, {'raw/take.mp4': 10, 'raw/coffee.mov': 30, 'thumbs/coffee.jpg': 20})).cover, takeFrame);
+});
+
+test('a replacement that kept an old time is told by its scan, and older caches still work', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  const row = {key: '1:10', replacedAt: 30};
+  const drawnAt = (at: number, scan: unknown): Promise<{cover: ReturnType<typeof projectCover>}> => coverOf(opening, {'raw/take.mp4': 10, 'thumbs/take.jpg': at}, {'raw/take.mp4': scan});
+  assert.deepEqual((await drawnAt(20, row)).cover, takeFrame);
+  assert.deepEqual((await drawnAt(30, row)).cover, shown('take.jpg', '30:1:30:7'));
+  for (const scan of [{key: '1:10'}, {key: '1:10', replacedAt: null}, {}, null, 7]) {
+    assert.deepEqual((await drawnAt(20, scan)).cover, shown('take.jpg'), JSON.stringify(scan));
+  }
+});
+
+test('beside a replaced recording, a thumbnail needs both a modified time and a change time that are new enough', async () => {
+  const replaced = async (recorded: number, thumb: DiskFile): Promise<ReturnType<typeof projectCover>> =>
+    (await coverOf(cut(clip('raw/take.mp4')), {'raw/take.mp4': recorded, 'thumbs/take.jpg': thumb}, {'raw/take.mp4': {key: `1:${recorded}`, replacedAt: 30}})).cover;
+  // An old thumbnail copied in after the replacement, its own time kept.
+  assert.deepEqual(await replaced(25, {at: 20, changed: 40}), takeFrame);
+  // One dated later than both, but in place since before the replacement.
+  assert.deepEqual(await replaced(25, {at: 40, changed: 20}), takeFrame);
+  assert.deepEqual(await replaced(25, {at: 20, changed: 20}), takeFrame);
+  assert.deepEqual(await replaced(25, {at: 25, changed: 30}), shown('take.jpg', '30:1:25:7'));
+});
+
+test('the revision follows any change to the chosen thumbnail, and nothing else', async () => {
+  const drawn = {at: 20, changed: 25, size: 3, ino: 8};
+  const revisionOf = async (thumb: DiskFile, others: Disk = {}): Promise<string | undefined> =>
+    (await coverOf(uncut, {'raw/take.mp4': 10, ...others, 'thumbs/take.jpg': thumb})).cover.coverRevision;
+  assert.equal(await revisionOf(drawn), '25:3:20:8');
+  assert.equal(await revisionOf(drawn, {'raw/take.mp4': 15, 'raw/walk.mov': 10, 'thumbs/walk.jpg': 90}), '25:3:20:8');
+  for (const change of [{at: 21}, {changed: 26}, {size: 4}, {ino: 9}]) {
+    assert.notEqual(await revisionOf({...drawn, ...change}), '25:3:20:8', JSON.stringify(change));
+  }
+});
+
+test('a thumbnail is compared with its original whatever the case or accents', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  assert.deepEqual((await coverOf(opening, {'raw/TAKE.MP4': 30, 'thumbs/take.jpg': 20})).cover, takeFrame);
+  assert.deepEqual((await coverOf(opening, {'raw/TAKE.MP4': 10, 'thumbs/take.jpg': 20}, {'raw/TAKE.MP4': {replacedAt: 30}})).cover, takeFrame);
+  assert.deepEqual((await coverOf(opening, {'raw/TAKE.MP4': 10, 'thumbs/take.jpg': 20})).cover, shown('take.jpg'));
+  assert.deepEqual((await coverOf(uncut, {'raw/cafe\u0301.mov': 30, 'thumbs/caf\u00e9.jpg': 20})).cover, neutral);
+});
+
+test('an archived original is compared by its last scan, if there was one', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  for (const rows of [{}, {'raw/take.mp4': {key: '1:10'}}, {'raw/take.mp4': {key: 'old'}}]) {
+    assert.deepEqual((await coverOf(opening, {'thumbs/take.jpg': 20}, rows)).cover, shown('take.jpg'), JSON.stringify(rows));
+  }
+  for (const row of [{key: '1:30'}, {key: '1:10', replacedAt: 30}]) {
+    assert.deepEqual((await coverOf(opening, {'thumbs/take.jpg': 20}, {'raw/take.mp4': row})).cover, takeFrame, JSON.stringify(row));
+  }
+  // A damaged cache: which originals there were is unknown.
+  assert.deepEqual(await coverOf(opening, {'thumbs/take.jpg': 20}, []), {cover: takeFrame, asked: []});
+});
+
+test('with no opening frame to show, stale thumbnails are passed over without uncovering a masked recording', async () => {
+  const masked = cut(clip('raw/take.mp4', {blur}), clip('raw/coffee.mov'), clip('raw/train.mov'));
+  const disk = {'raw/take.mp4': 10, 'thumbs/take.jpg': 20, 'raw/coffee.mov': 30, 'thumbs/coffee.jpg': 20, 'raw/train.mov': 10, 'thumbs/train.jpg': 20};
+  const asked = ['thumbs/coffee.jpg', 'raw/coffee.mov', 'thumbs/train.jpg', 'raw/train.mov'];
+  assert.deepEqual(await coverOf(masked, disk), {cover: shown('train.jpg'), asked});
+  assert.deepEqual(await coverOf(masked, {...disk, 'raw/train.mov': 30}), {cover: neutral, asked});
+  assert.deepEqual((await coverOf(uncut, disk)).cover, shown('take.jpg'));
+  assert.deepEqual((await coverOf(uncut, {'raw/take.mp4': 30, 'thumbs/take.jpg': 20})).cover, neutral);
+  assert.deepEqual(await coverOf({edit: null, readable: false}, disk), {cover: neutral, asked: []});
+});
+
+test('with no cut and every thumbnail stale, each is looked at once, in order', async () => {
+  const names = Array.from({length: 200}, (_, i): string => `take-${1000 + i}`);
+  const disk = Object.fromEntries(names.flatMap((name): [string, number][] => [[`raw/${name}.mov`, 30], [`thumbs/${name}.jpg`, 20]]));
+  const asked = names.flatMap((name): string[] => [`thumbs/${name}.jpg`, `raw/${name}.mov`]);
+  assert.deepEqual(await coverOf(uncut, disk), {cover: neutral, asked});
+  assert.deepEqual(await coverOf(uncut, {...disk, 'raw/take-1199.mov': 10}), {cover: shown('take-1199.jpg'), asked});
+});
+
+test('an unfinished or hidden thumbnail is never a cover', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  const disk = {'raw/take.mp4': 10, 'thumbs/take.jpg.2f3c0d0f-d8bc-4377-ac11-4c054bb6f917.part.jpg': 20, 'thumbs/._take.jpg': 20};
+  assert.deepEqual(await coverOf(opening, disk), {cover: takeFrame, asked: []});
+  assert.deepEqual(await coverOf(uncut, disk), {cover: neutral, asked: []});
+  assert.deepEqual((await coverOf(uncut, {...disk, 'thumbs/take.jpg': 20})).cover, shown('take.jpg'));
+  // A recording may have such a name of its own.
+  assert.deepEqual((await coverOf(cut(clip('raw/take.part.mov')), {'raw/take.part.mov': 10, 'thumbs/take.part.jpg': 20})).cover, shown('take.part.jpg'));
+});
+
+test('a missing, empty or folder thumbnail is skipped, and so is one whose original cannot be checked', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  for (const thumb of ['ENOENT', {at: 20, size: 0}, {at: 20, folder: true}]) {
+    assert.deepEqual((await coverOf(opening, {'raw/take.mp4': 10, 'thumbs/take.jpg': thumb})).cover, takeFrame, JSON.stringify(thumb));
+  }
+  assert.deepEqual((await coverOf(opening, {'raw/take.mp4': 'EACCES', 'thumbs/take.jpg': 20})).cover, takeFrame);
 });
 
 // Chat frames and suggestion posters: which shots are left to draw, with no video read.
