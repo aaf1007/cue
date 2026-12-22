@@ -20,6 +20,7 @@ import {Timeline} from './Timeline.tsx';
 import {refreshTimelineMedia} from './TimelineMedia.tsx';
 import {Transport} from './Transport.tsx';
 import {canon, editChanges, newId} from '../util.ts';
+import {maskExportQuestion} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
@@ -1003,6 +1004,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const exportCtl = (
     <ExportControls project={project} empty={!edit.clips.length} silent={silentExport}
       saveCut={async () => {
+        const maskQuestion = !conflict.current ? maskExportQuestion(editRef.current ?? edit) : null;
+        if (maskQuestion && !window.confirm(maskQuestion)) return null;
         if (conflict.current) {
           flash('Choose the disk version or keep your changes before exporting.', 4000, true);
           return null;
