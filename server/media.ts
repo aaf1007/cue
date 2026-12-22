@@ -411,8 +411,10 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
       await fs.mkdir(path.dirname(proxy), {recursive: true});
       try {
         // HDR sources: no zscale in this ffmpeg build, so preview colours are approximate; renders use the original.
+        // -enc_time_base demux: every frame keeps the recording's own time. By default ffmpeg spaces them evenly, which
+        // moves a phone's by up to 20 ms or so, and the paused editor then shows another frame than the export.
         await ffmpegFrom(abs, m.src, ['-i', abs, '-vf', 'scale=-2:1280:flags=bicubic,format=yuv420p',
-          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-g', '15',
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-g', '15', '-enc_time_base', 'demux',
           '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]);
         await fs.rename(tmp, proxy);

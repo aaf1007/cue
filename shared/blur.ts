@@ -3,10 +3,10 @@
 //
 // A box belongs to the footage it hides, not to a place in the shot, so its times are seconds of the recording. At
 // normal speed the video only ever shows the recording at whole frames of its own fps: the picture starts on the one
-// nearest the shot's In, up to half a frame away. Another speed also shows it between two of them, and what is on
-// screen there is the picture of the one before or the one after, whatever the recording's own frame rate. So a box
-// is on there when it is on at either, which can blur a frame beside the ones marked. What a marked frame shows stays
-// hidden through any trim, slip, split or speed change, unless the recording is slower than the video.
+// nearest the shot's In, up to half a frame away. Another speed also shows it between two of them, where the picture
+// can be the one before, the one after or, in a faster recording, one in between. So a box is on there when it is on
+// at either, which can blur a frame beside the ones marked. What a marked frame shows stays hidden through any trim,
+// slip, split or speed change, unless the recording is slower than the video.
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from './types.ts';
 
 export const BLUR_SIDES = ['x', 'y', 'w', 'h'] as const;

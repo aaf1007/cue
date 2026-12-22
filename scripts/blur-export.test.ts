@@ -160,6 +160,9 @@ test('footage blurred in one shot is asked about by what its box says, and only 
   assert.match(maskExportQuestion(cut(two, at('long', 0, 9))) ?? '', /shows 1–1\.2 s and 8–8\.2 s of its recording without the blur that shot 1 has there\./);
   // Sped up past everything its box covers: nothing to hide, nothing to ask.
   assert.equal(maskExportQuestion(cut(at('sped', 0, 3, {speed: 3, blur: [{...area, from: 31 / 30, to: 32 / 30}]}))), null);
+  // At another speed, an instant between the box's last frame and the next can show either: 46 + 11 × 1.25 is 59.75.
+  const between = cut(at('badge', 0, 3, {blur: [timed]}), at('quick', 46 / 30, 3, {speed: 1.25}));
+  assert.deepEqual([90 + 11, 90 + 12].map((frame) => maskExportQuestion(between, frame) !== null), [true, false]);
   // The same file, spelled another way by hand.
   for (const [one, other] of [['raw/Desk.MP4', 'raw/desk.mp4'], ['raw/caf\u00e9.mp4', 'raw/cafe\u0301.mp4']]) {
     assert.match(maskExportQuestion(cut(at('badge', 0, 3, {src: one, blur: [timed]}), at('bare', 0, 3, {src: other}))) ?? '', /Shot 2 .* shows 1–2 s/, other);

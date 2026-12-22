@@ -16,8 +16,9 @@ export type VlogProps = {
 const HOLD: React.CSSProperties = {opacity: 1}; // a postmounted clip stays visible (Sequence hides it by default)
 
 // Frames past the one wanted that the editor seeks to. Chrome cuts a seek to a whole microsecond, which can fall just
-// before the frame and show the one before it, not what the export has. 10 µs at 30 fps: frames of a 29.97 fps
-// recording can start as little as 33 µs after one of the video's.
+// before the frame and show the one before it, not what the export has. 10 µs at 30 fps, less than the 33 µs a frame
+// of a 29.97 fps recording can start after the instant wanted at normal speed. At other speeds and rates it can start
+// sooner than that, and the pause then shows a frame a few µs early.
 const SEEK_PAST = 0.0003;
 
 const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url, fps}) => {

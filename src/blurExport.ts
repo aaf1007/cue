@@ -87,7 +87,8 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number): Map<number, Seen[]
   for (let offset = at ?? 0; offset < (at === undefined ? count : at + 1); offset++) {
     const [before, after] = framesAround(clip, edit.fps, offset);
     const on = own.filter((box) => boxOn(clip, edit.fps, box, offset));
-    const by = others.find(({boxes, hides}) => boxes.some((box) => hides(box, before) && hides(box, after) && !on.some((mine) => coversMiddle(mine, box))));
+    // An instant between two frames shows one of them, and the first may be the last one a box hides.
+    const by = others.find(({boxes, hides}) => boxes.some((box) => hides(box, before) && !on.some((mine) => coversMiddle(mine, box))));
     if (!by) continue;
     const runs = found.get(by.shot) ?? [];
     found.set(by.shot, runs);
