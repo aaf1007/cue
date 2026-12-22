@@ -167,7 +167,7 @@ try {
   await pool(projects, parallel, async (name) => {
     const v1 = readJson(path.join(videos, name, '.studio/edit.v1.json')) as EditDocV1;
     const v2 = readJson(path.join(videos, name, 'edit.json')) as EditDoc;
-    const urls = renderUrls(videos, name, v2, media.origin);
+    const urls = await renderUrls(videos, name, v2, media.origin);
     const frames = framesFor(v1);
     const sides = [
       {side: 'v1', serveUrl: v1Url, inputProps: {edit: v1, urls}},

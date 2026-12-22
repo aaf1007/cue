@@ -25,7 +25,7 @@ const serveUrl = await bundleOf(STUDIO);
 const media = await serveVideos(VIDEOS);
 const browser = await openBrowser('chrome', browserOpts);
 try {
-  const inputProps = {edit, urls: renderUrls(VIDEOS, project, edit, media.origin)};
+  const inputProps = {edit, urls: await renderUrls(VIDEOS, project, edit, media.origin)};
   const common = {serveUrl, inputProps, puppeteerInstance: browser, logLevel: 'error' as const, ...browserOpts};
   const composition = await selectComposition({...common, id: 'Vlog'});
   fs.mkdirSync(projectPath(project, 'out'), {recursive: true});
