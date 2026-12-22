@@ -11,8 +11,9 @@
 //   GET  /api/timeline/stats            Counters: jobs, probes, cache size (for checks and debugging).
 //
 // Sources: any video file in the project (raw/, capcut/shots/, ...). Frames come from the cheapest copy
-// with the same timings: proxies/<name>.mp4 (for raw/ files), then mezz/<name>.mp4, then the original;
-// a copy is used only when it is current (isCurrent in media.ts) and its length and shape match. Audio comes
+// with the same timings: its proxy (for raw/ files: copyPath in media.ts), then mezz/<name>.mp4, then the
+// original; a copy is used only when it is current (isCurrent in media.ts) and no other recording claims
+// it, and its length and shape match. Audio comes
 // from the file a render reads: an up-to-date mezzanine for a raw clip, else the original, first audio stream
 // (as Remotion's audioStreamIndex 0). Each cache file is named by a fingerprint of the original and the
 // copy it was made from (path, size, change time, inode), so a changed file is made again and the old
@@ -29,7 +30,7 @@ import path from 'node:path';
 import express from 'express';
 import type {Express, Request, Response} from 'express';
 import {STATE, projectPath} from './paths.ts';
-import {isCurrent, readProbes, renderSource, replacedAt, VIDEO_EXT, type ProbeCache} from './media.ts';
+import {copyPath, isCurrent, readClaims, readProbes, renderSource, replacedAt, VIDEO_EXT, type Claims, type ProbeCache} from './media.ts';
 
 const VERSION = 1; // part of every fingerprint: bump when what the files hold or how they are made changes
 const MB = 1024 * 1024;
@@ -594,7 +595,7 @@ function kindStatus(e: Entry, kind: Kind): KindStatus {
 
 type Item = {src: string; film: boolean; peaks: boolean};
 
-async function statusOf(project: string, it: Item, deadline: number, scanned: ProbeCache): Promise<SourceStatus> {
+async function statusOf(project: string, it: Item, deadline: number, scanned: ProbeCache, claims: Claims): Promise<SourceStatus> {
   const skipped = {status: 'skipped'} as const;
   const fail = (error: string): SourceStatus => ({src: it.src, status: 'error', error, film: skipped, peaks: skipped});
   let abs: string;
@@ -608,10 +609,9 @@ async function statusOf(project: string, it: Item, deadline: number, scanned: Pr
   if (!orig) return {src: it.src, status: 'missing', error: 'file not found', film: skipped, peaks: skipped};
   orig.replacedAt = await replacedAt(project, it.src, orig, scanned);
   const rel = path.relative(projectPath(project), abs).split(path.sep);
-  const base = path.basename(abs).replace(/\.[^.]+$/, '');
   const [proxy, render] = await Promise.all([
-    rel[0] === 'raw' && rel.length === 2 ? fileId(projectPath(project, `proxies/${base}.mp4`)) : null,
-    renderSource(project, it.src, orig),
+    rel[0] === 'raw' && rel.length === 2 ? fileId(projectPath(project, copyPath('proxy', abs, claims))) : null,
+    renderSource(project, it.src, orig, claims),
   ]);
   const mezz = render === it.src ? null : await fileId(projectPath(project, render));
   const e = remember([idKey(orig), proxy ? idKey(proxy) : '-', mezz ? idKey(mezz) : '-'].join('|'), abs);
@@ -667,7 +667,8 @@ export function registerTimelineMedia(app: Express): void {
     }
     const deadline = Date.now() + SETTLE_MS;
     const scanned = await readProbes(project);
-    const out = await Promise.all(items.map((it) => statusOf(project, it, deadline, scanned).catch((e): SourceStatus => ({src: it.src, status: 'error', error: msg(e), film: {status: 'skipped'}, peaks: {status: 'skipped'}}))));
+    const claims = await readClaims(project, scanned);
+    const out = await Promise.all(items.map((it) => statusOf(project, it, deadline, scanned, claims).catch((e): SourceStatus => ({src: it.src, status: 'error', error: msg(e), film: {status: 'skipped'}, peaks: {status: 'skipped'}}))));
     const pending = out.some((s) => s.status === 'pending');
     res.json({sources: Object.fromEntries(out.map((s) => [s.src, s])), retryMs: pending ? (jobs.stats().queued > 4 ? 1500 : 500) : null});
   });

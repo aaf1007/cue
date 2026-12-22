@@ -21,7 +21,7 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
   const [end, setEnd] = useState(media.duration);
   const [position, setPosition] = useState(0);
   const [failedSource, setFailed] = useState('');
-  const src = mediaUrl(project, media.proxy ?? media.src);
+  const src = mediaUrl(project, media);
   const failed = failedSource === src;
   const playingRange = useRef(false);
   const undo = useRef<SourceRange[]>([]);

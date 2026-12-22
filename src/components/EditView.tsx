@@ -582,8 +582,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const urls = useMemo(() => {
     const u: Record<string, string> = {};
     for (const c of edit?.clips || []) {
-      const m = mediaBySrc[c.src];
-      u[c.src] = mediaUrl(project, m?.proxy || c.src) + (m?.revision ? `?v=${encodeURIComponent(m.revision)}` : '');
+      u[c.src] = mediaUrl(project, mediaBySrc[c.src] || c.src);
     }
     return u;
   }, [edit?.clips, mediaBySrc, project]);

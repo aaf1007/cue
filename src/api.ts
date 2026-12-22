@@ -48,8 +48,13 @@ export const api = {
   turn: (name: string, turn: string) => req<{before: EditDoc; after: EditDoc | null}>('GET', `/api/project/${encodeURIComponent(name)}/turn/${encodeURIComponent(turn)}`),
 };
 
-export const mediaUrl = (project: string, rel: string) =>
-  `/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+// A MediaInfo stands for the file its preview plays: the proxy, else the recording itself.
+// `revision` (MediaInfo.revision) gives a file replaced at the same path a new URL, so the browser loads it again.
+export const mediaUrl = (project: string, file: string | MediaInfo, revision?: string): string => {
+  if (typeof file !== 'string') return mediaUrl(project, file.proxy || file.src, file.revision);
+  const url = `/media/${encodeURIComponent(project)}/${file.split('/').map(encodeURIComponent).join('/')}`;
+  return revision ? `${url}?v=${encodeURIComponent(revision)}` : url;
+};
 
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}

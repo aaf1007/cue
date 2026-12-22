@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {once} from 'node:events';
 import fs, {chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile} from 'node:fs/promises';
 import type {AddressInfo} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import {Readable} from 'node:stream';
 import {after, test, type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {MediaInfo} from '../shared/types.ts';
@@ -24,10 +26,14 @@ echo "$file" >> "${probeLog}"
 grep -q playable "$file" || exit 1
 echo '{"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}],"format":{"duration":"2"}}'
 `, {mode: 0o755});
-// Stands in for ffmpeg: a filmstrip of one frame at 0 s, and silence for a waveform.
+// Stands in for ffmpeg: a filmstrip of one frame at 0 s, silence for a waveform, and for a frame
+// written to stdout, the content of the file it is from.
 await writeFile(path.join(bin, 'ffmpeg'), `#!/bin/sh
 for out in "$@"; do :; done
-case "$out" in *.jpg) echo strip > "$out"; echo '[Parsed_showinfo_1 @ 0x1] n:   0 pts:      0 pts_time:0' >&2;; esac
+case "$out" in
+  *.jpg) echo strip > "$out"; echo '[Parsed_showinfo_1 @ 0x1] n:   0 pts:      0 pts_time:0' >&2;;
+  -) while [ "$1" != -i ]; do shift; done; cat "$2";;
+esac
 `, {mode: 0o755});
 // Another ffmpeg, for makeProxies: it reads its recording, runs the script left for that kind of copy (once,
 // with the recording's path), and only then writes what it had read.
@@ -47,7 +53,8 @@ fi
 printf 'copy of %s' "$footage" > "$out"
 `, {mode: 0o755});
 process.env.PATH = bin + path.delimiter + process.env.PATH;
-const {listMedia, makeProxies, renderSource} = await import('../server/media.ts');
+const {importMedia, listMedia, makeProxies, renderSource} = await import('../server/media.ts');
+const {sampleFrames} = await import('../server/assistantProvider.ts');
 
 const start = 1700000000;
 const inProject = (project: string, rel: string): string => path.join(root, 'videos', project, rel);
@@ -216,6 +223,70 @@ test('a read-only project with an older cache still lists its recording and copi
   }
 });
 
+const blankCaches: [name: string, content: string][] = [
+  ['null', 'null'], ['number', '7'], ['text', '"cache"'], ['array', '[]'], ['cut-short', '{"raw/a.mp4": {'],
+];
+for (const [name, content] of blankCaches) {
+  test(`a ${name} cache counts as blank and is repaired by one scan`, async () => {
+    const project = `cache-${name}`;
+    await put(project, 'raw/a.mp4', 'playable', 0);
+    await putCopies(project, 5);
+    await put(project, '.studio/probe.json', content, 0);
+    assert.equal(await renderSource(project, 'raw/a.mp4'), 'mezz/a.mp4', 'an export before the rescan');
+    const listed = await onlySource(project);
+    assert.equal(listed.duration, 2);
+    assert.deepEqual(await onlySource(project), listed);
+    assert.deepEqual(await inUse(project), COPIES);
+    assert.equal(await probesIn(project), 1);
+  });
+}
+
+test('only the rows without usable info are probed again', async () => {
+  const key = `8:${start * 1000}`;
+  const rowFor = (src: string, flaw: object): object =>
+    ({key, info: {src, duration: 3, width: 1080, height: 1920, rotation: 0, hdr: false, ...flaw}});
+  const flaws: object[] = [
+    {src: 'raw/healthy.mp4'}, {duration: '3'}, {duration: undefined}, {duration: 'endless'}, {duration: 0},
+    {width: null}, {height: -1}, {rotation: '90'}, {hdr: 'no'},
+  ];
+  const rows: Record<string, unknown> = {
+    'raw/healthy.mp4': rowFor('raw/healthy.mp4', {}), 'raw/no-row.mp4': null, 'raw/list.mp4': [], 'raw/no-info.mp4': {key},
+    ...Object.fromEntries(flaws.map((flaw, i) => [`raw/${i}.mp4`, rowFor(`raw/${i}.mp4`, flaw)])),
+  };
+  const sources = Object.keys(rows).sort();
+  for (const src of sources) await put('rows', src, 'playable', 0);
+  await put('rows', '.studio/probe.json', JSON.stringify(rows).replace('"endless"', '1e999'), 0); // parsed as Infinity
+  const media = await listMedia('rows');
+  assert.deepEqual(media.map(({src, duration}) => [src, duration]), sources.map(src => [src, src === 'raw/healthy.mp4' ? 3 : 2]));
+  assert.equal(await probesIn('rows'), sources.length - 1);
+  assert.deepEqual(await listMedia('rows'), media);
+  assert.equal(await probesIn('rows'), sources.length - 1, 'the repaired rows are used');
+});
+
+for (const replaced of [false, true]) {
+  test(`a damaged row keeps what still holds for a recording that was ${replaced ? '' : 'never '}replaced`, async () => {
+    const project = replaced ? 'damaged-replaced' : 'damaged-original';
+    const cache = inProject(project, '.studio/probe.json');
+    await put(project, 'raw/a.mp4', 'playable one', 0);
+    await putCopies(project, 5);
+    await onlySource(project);
+    await delay(20); // past the tick of a coarse file clock
+    if (replaced) await moveIn(project, 'raw/a.mp4', 'playable two', 0);
+    const listed = await onlySource(project);
+    const rows = JSON.parse(await readFile(cache, 'utf8'));
+    const row = rows['raw/a.mp4'];
+    const damages: object[] = [
+      {...row, info: {...row.info, duration: '2'}}, {...row, sample: 7}, {...row, key: null}, {replacedAt: row.replacedAt},
+    ];
+    for (const damaged of damages) {
+      await put(project, '.studio/probe.json', JSON.stringify({'raw/a.mp4': damaged}), 0);
+      assert.equal(await renderSource(project, 'raw/a.mp4'), replaced ? 'raw/a.mp4' : 'mezz/a.mp4', 'an export before the rescan');
+      assert.deepEqual(await onlySource(project), listed);
+      assert.deepEqual(JSON.parse(await readFile(cache, 'utf8')), rows);
+    }
+  });
+}
+
 async function prepareCopies(project: string): Promise<void> {
   const usual = process.env.PATH;
   process.env.PATH = copyBin + path.delimiter + usual;
@@ -226,16 +297,23 @@ async function prepareCopies(project: string): Promise<void> {
   }
 }
 
-// What proxies/ and thumbs/ hold, with any temporary file left behind.
+// What proxies/ and thumbs/ hold at any depth, with any temporary file left behind.
 async function published(project: string): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
   for (const folder of ['proxies', 'thumbs']) {
-    for (const file of await readdir(inProject(project, folder))) {
-      found[`${folder}/${file}`] = await readFile(inProject(project, `${folder}/${file}`), 'utf8');
+    for (const entry of await readdir(inProject(project, folder), {recursive: true, withFileTypes: true})) {
+      if (!entry.isFile()) continue;
+      const file = path.join(entry.parentPath, entry.name);
+      found[path.relative(inProject(project, ''), file)] = await readFile(file, 'utf8');
     }
   }
   return found;
 }
+
+const hashOf = (src: string): string => createHash('sha1').update(path.basename(src)).digest('hex');
+// The proxy and thumbnail of a recording that shares its stem, and the flat files with the same names.
+const ownCopies = (src: string): string[] => [`proxies/by-source/${hashOf(src)}.mp4`, `thumbs/by-source/${hashOf(src)}.jpg`];
+const flatCopies = (src: string): string[] => ownCopies(src).map(copy => copy.replace('by-source/', ''));
 
 // The other take, in "ready", has the same size and modification time.
 const changes: [name: string, script: (ready: string) => string][] = [
@@ -273,21 +351,167 @@ test('a copy that fails while its recording stays the same reports why', async (
   assert.deepEqual(await published('failing'), {'thumbs/a.jpg': 'copy of playable'});
 });
 
-test('the filmstrip and waveform leave the copies of a replaced recording too', async () => {
+// Each pair has one stem to a Mac, so one set of old copies. In the order they are listed.
+const pairs: [difference: string, red: string, green: string][] = [
+  ['extension', 'raw/take.mov', 'raw/take.mp4'],
+  ['case', 'raw/Take.MOV', 'raw/take.mp4'],
+  ['unicode', 'raw/cafe\u0301.mov', 'raw/caf\u00e9.mp4'],
+];
+for (const [difference, red, green] of pairs) {
+  test(`two recordings with one stem (${difference}) never share a copy`, async () => {
+    const project = `shared-${difference}`;
+    const stem = path.parse(green).name;
+    const old = [`proxies/${stem}.mp4`, `thumbs/${stem}.jpg`, `mezz/${stem}.mp4`, ...flatCopies(red), ...flatCopies(green)];
+    await put(project, red, 'playable red', 0);
+    await put(project, green, 'playable green', 0);
+    for (const copy of old) await put(project, copy, 'playable old copy', 5);
+    const exported = (): Promise<string[]> => Promise.all([red, green].map(src => renderSource(project, src)));
+    // What each recording's preview and thumbnail show.
+    const shown = async (): Promise<Record<string, (string | null)[]>> => {
+      const found: Record<string, (string | null)[]> = {};
+      for (const {src, proxy, thumb} of await listMedia(project)) {
+        found[src] = await Promise.all([proxy, thumb].map(copy => copy && readFile(inProject(project, copy), 'utf8')));
+      }
+      return found;
+    };
+    const copyOf = (take: string): string[] => Array<string>(2).fill(`copy of playable ${take}`);
+
+    assert.deepEqual(await exported(), [red, green], 'an export before any scan');
+    assert.deepEqual(await shown(), {[red]: [null, null], [green]: [null, null]});
+    await prepareCopies(project);
+    assert.deepEqual(await shown(), {[red]: copyOf('red'), [green]: copyOf('green')});
+    assert.deepEqual(await exported(), [red, green]);
+    const prepared = await listMedia(project);
+    assert.deepEqual(prepared.map(({proxy, thumb}) => [proxy, thumb]), [red, green].map(ownCopies));
+    assert.equal(Object.keys(await published(project)).length, 10, 'the six old copies, two each, and nothing temporary');
+
+    await rm(inProject(project, red));
+    assert.deepEqual(await listMedia(project), prepared.slice(1));
+    assert.deepEqual(await exported(), [red, green], 'the old mezzanine can still be of either one');
+    await moveIn(project, red, 'playable red', 0);
+    assert.deepEqual(await listMedia(project), prepared, 'back from an archive');
+    await delay(20); // past the tick of a coarse file clock
+    await moveIn(project, red, 'playable new', 0);
+    assert.deepEqual(await shown(), {[red]: [null, null], [green]: copyOf('green')}, 'replaced');
+    await prepareCopies(project);
+    assert.deepEqual(await shown(), {[red]: copyOf('new'), [green]: copyOf('green')});
+    for (const copy of old) assert.equal(await readFile(inProject(project, copy), 'utf8'), 'playable old copy');
+  });
+}
+
+test('folders for copies are made only when a copy goes in them', async () => {
+  const foldersIn = async (rel: string): Promise<string[]> =>
+    (await readdir(inProject('folders', rel), {withFileTypes: true})).filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
+  await put('folders', 'raw/broken.mp4', 'cut short', 0);
+  await prepareCopies('folders');
+  assert.deepEqual(await foldersIn(''), ['.studio', 'raw'], 'nothing to prepare');
+  await put('folders', 'raw/take.mp4', 'playable green', 0);
+  await prepareCopies('folders');
+  assert.deepEqual(await published('folders'), {'proxies/take.mp4': 'copy of playable green', 'thumbs/take.jpg': 'copy of playable green'});
+  await put('folders', 'raw/take.mov', 'playable red', 0);
+  await listMedia('folders');
+  await renderSource('folders', 'raw/take.mov');
+  for (const folder of ['proxies', 'thumbs']) assert.deepEqual(await foldersIn(folder), [], 'a scan of two takes');
+  await prepareCopies('folders');
+  for (const folder of ['proxies', 'thumbs']) assert.deepEqual(await foldersIn(folder), ['by-source']);
+});
+
+test('imports named like the copies of two takes, or their folder, keep that name and get copies of their own', async () => {
+  const importAs = (name: string): Promise<string> => importMedia('beside', name, Readable.from([`playable ${name}`]));
+  await put('beside', 'raw/take.mov', 'playable red', 0);
+  await put('beside', 'raw/take.mp4', 'playable green', 0);
+  await prepareCopies('beside');
+  const copies = await published('beside');
+  assert.deepEqual(Object.keys(copies).sort(), ['raw/take.mov', 'raw/take.mp4'].flatMap(ownCopies).sort(), 'nothing to take for a cover');
+  for (const stem of [hashOf('raw/take.mov'), 'by-source']) {
+    assert.equal(await importAs(`${stem}.mp4`), `raw/${stem}.mp4`);
+    copies[`proxies/${stem}.mp4`] = copies[`thumbs/${stem}.jpg`] = `copy of playable ${stem}.mp4`;
+  }
+  await prepareCopies('beside');
+  assert.deepEqual(await published('beside'), copies);
+  assert.equal(await importAs('take.mkv'), 'raw/take-2.mkv', 'a stem in use');
+});
+
+test('frames for the assistant come from the hashed proxy of a listed recording, and no other nested path', async () => {
+  const [red, green] = ['raw/take.mov', 'raw/take.mp4'];
+  await put('sampled', red, 'playable red', 0);
+  await put('sampled', green, 'playable green', 0);
+  await prepareCopies('sampled');
+  const media = await listMedia('sampled');
+  const framesOf = async (sources: string[], listed: MediaInfo[] = media): Promise<string[]> => {
+    const clips = sources.map(src => ({id: src, src, in: 0, out: 2}));
+    const samples = await sampleFrames('sampled', clips, listed, new AbortController().signal);
+    return samples.map(({jpeg}) => jpeg.toString());
+  };
+  const both = ['copy of playable red', 'copy of playable green'];
+  assert.deepEqual(await framesOf([red, green]), both);
+  assert.deepEqual(await framesOf([]), both, 'no clips yet');
+  assert.deepEqual(await framesOf([ownCopies(red)[0]]), [], 'a clip of the proxy itself');
+
+  const hash = hashOf(red);
+  const refused = [
+    `proxies/other/${hash}.mp4`, `proxies/by-source/more/${hash}.mp4`, `mezz/by-source/${hash}.mp4`, `raw/by-source/${hash}.mp4`,
+    'proxies/by-source/take.mp4', `proxies/by-source/${hash.slice(1)}.mp4`, `proxies/by-source/${hash}0.mp4`,
+    `proxies/by-source/${hash.toUpperCase()}.mp4`, `proxies/by-source/${hash}.mov`, `proxies/by-source/${hash}.avi`,
+  ];
+  for (const proxy of refused) {
+    await put('sampled', proxy, 'playable', 5); // there to be read, so only its path keeps it out
+    assert.deepEqual(await framesOf([red], [{...media[0], proxy}]), [], proxy);
+  }
+});
+
+for (const [state, content] of [['readable', 'playable red'], ['unreadable', 'cut short']]) {
+  test(`a ${state} recording that left after a scan still claims the old copies`, async () => {
+    const project = `left-${state}`;
+    await put(project, 'raw/a.mov', content, 0);
+    await put(project, 'raw/a.mp4', 'playable green', 0);
+    await putCopies(project, 5);
+    await listMedia(project);
+    await rm(inProject(project, 'raw/a.mov'));
+    assert.deepEqual(await inUse(project), [null, null, 'raw/a.mp4']);
+    await rm(inProject(project, 'raw/a.mp4'));
+    assert.equal(await renderSource(project, 'raw/a.mp4'), 'raw/a.mp4', 'with both archived');
+  });
+}
+
+test('a missing original does not borrow the mezzanine of the recording that is there', async () => {
+  await put('missing', 'raw/a.mp4', 'playable', 0);
+  await putCopies('missing', 5);
+  assert.equal(await renderSource('missing', 'raw/a.mov'), 'raw/a.mov');
+  assert.deepEqual(await inUse('missing'), COPIES);
+});
+
+test('a scan lists raw/ once, however many recordings have a mezzanine', async (t: TestContext) => {
+  for (const name of ['a', 'b', 'c']) {
+    await put('once', `raw/${name}.mov`, 'playable', 0);
+    await put('once', `mezz/${name}.mp4`, 'copy', 5);
+  }
+  const listings = t.mock.method(fs, 'readdir').mock;
+  assert.deepEqual((await listMedia('once')).map(item => item.proxy), ['mezz/a.mp4', 'mezz/b.mp4', 'mezz/c.mp4']);
+  assert.equal(listings.callCount(), 1);
+});
+
+test('an import avoids a stem that is taken in another Unicode form', async () => {
+  await put('import', 'raw/caf\u00e9.mov', 'playable', 0);
+  assert.equal(await importMedia('import', 'cafe\u0301.mp4', Readable.from(['playable'])), 'raw/cafe\u0301-2.mp4');
+});
+
+test('the filmstrip and waveform leave the copies of a replaced recording too, and those two recordings claim', async () => {
   const express = (await import('express')).default;
   const {registerTimelineMedia} = await import('../server/timelineMedia.ts');
   const app = express();
   registerTimelineMedia(app);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/timeline/strip/status`;
-  const body = JSON.stringify({items: [{src: 'raw/a.mp4', film: true, peaks: true}]});
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   type Answer = {sources: Record<string, {film: {from?: string}; peaks: {from?: string}}>; retryMs: number | null};
-  const madeFrom = async (): Promise<(string | undefined)[]> => {
+  const madeFrom = async (project: string = 'strip', src: string = 'raw/a.mp4'): Promise<(string | undefined)[]> => {
+    const url = `${origin}/api/timeline/${project}/status`;
+    const body = JSON.stringify({items: [{src, film: true, peaks: true}]});
     for (let attempt = 0; attempt < 100; attempt++) {
       const response = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
       const {sources, retryMs} = await response.json() as Answer;
-      if (retryMs === null) return [sources['raw/a.mp4'].film.from, sources['raw/a.mp4'].peaks.from];
+      if (retryMs === null) return [sources[src].film.from, sources[src].peaks.from];
       await delay(50);
     }
     throw new Error('The timeline media never settled.');
@@ -304,6 +528,13 @@ test('the filmstrip and waveform leave the copies of a replaced recording too', 
     assert.deepEqual(await madeFrom(), ['original', 'original']);
     await putCopies('strip', 6);
     assert.deepEqual(await madeFrom(), ['proxy', 'mezz']);
+
+    const takes = ['raw/a.mov', 'raw/a.mp4'];
+    for (const src of takes) await put('strip-shared', src, `playable ${src}`, 0);
+    await putCopies('strip-shared', 5);
+    for (const src of takes) assert.deepEqual(await madeFrom('strip-shared', src), ['original', 'original'], src);
+    await prepareCopies('strip-shared');
+    for (const src of takes) assert.deepEqual(await madeFrom('strip-shared', src), ['proxy', 'original'], src);
   } finally {
     server.close();
     server.closeAllConnections();

@@ -324,7 +324,7 @@ export const ClipFilm: React.FC<ClipFilmProps> = React.memo(function ClipFilm({p
   const speed = clipSpeed(clip);
   const layout = useMemo(() => (film && height > 0 ? filmTiles({inS: clip.in, speed, pps, width, height, film}) : null), [film, clip.in, speed, pps, width, height]);
   const missing = m.status?.status === 'missing';
-  const thumb = !film && !missing && media?.thumb ? mediaUrl(project, media.thumb) : null;
+  const thumb = !film && !missing && media?.thumb ? mediaUrl(project, media.thumb, media.revision) : null;
   const state = missing ? 'missing' : layout ? 'strip' : thumb ? 'thumb' : 'none';
   return (
     <div
