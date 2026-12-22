@@ -70,8 +70,15 @@ const TIME = String.raw`(?:(\d{1,3}):)?([0-5]\d):([0-5]\d)[.,](\d{3})`;
 const TIMING = new RegExp(String.raw`^\s*${TIME}\s*-->\s*${TIME}(?:\s.*)?$`);
 // WebVTT escapes a < that is a word, so anything in brackets is a tag or a word's time.
 const VTT_TAGS = /<\/?[a-z][^<>]*>|<\d[\d:]*\.\d{3}>|\{\\[^{}]*\}/gi;
-// SRT has no escapes, so only the tags players know and {\an8} positions: "a<b and c>d" are words.
-const SRT_TAGS = /<\/?(?:b|i|u|s|em|strong|font|span|br|script)\s*\/?>|<(?:font|span|script)\s[^<>]*=[^<>]*>|\{\\[^{}]*\}/gi;
+// SRT has no escapes, so only the tags players and converters write, and {\an8} positions: "a<b and c>d" are words.
+const SRT_NAMES = 'b|i|u|s|em|strong|strike|del|font|span|br|p|div|ruby|rt|rp|script';
+const SRT_TAGS = new RegExp([
+  String.raw`<\/?(?:${SRT_NAMES}|c|v)\s*\/?>`,
+  String.raw`<(?:${SRT_NAMES})\s[^<>=]*=[^<>]*>`,
+  String.raw`<c(?:\.[\w-]+)+>|(?<!\w)<v(?:\.[\w-]+)*\s[^<>]+>`, // WebVTT's, kept by some converters
+  String.raw`<(?:\d+:)?\d\d:\d\d[.,]\d{3}>`,
+  String.raw`\{\\[^{}]*\}`,
+].join('|'), 'gi');
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 const ENTITIES: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0', lrm: '\u200e', rlm: '\u200f'};
 
@@ -113,7 +120,7 @@ export function parseSubtitles(source: string): ParsedSubtitles {
     const end = milliseconds(timing.slice(5, 9));
     if (end < start) throw new SubtitleError(`${line}: this caption ends before it starts.`);
     const raw = block.slice(arrows[0] + 1).join('\n');
-    const bare = raw.replace(vtt ? VTT_TAGS : SRT_TAGS, '');
+    const bare = raw.replace(/<br\s*\/?>/gi, '\n').replace(vtt ? VTT_TAGS : SRT_TAGS, '');
     const text = plainWords(bare, vtt);
     if (!text) {
       empty++;

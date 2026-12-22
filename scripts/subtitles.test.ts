@@ -149,6 +149,20 @@ test('SRT keeps words in angle brackets that are not formatting', () => {
   assert.equal(parseSubtitles(cue(1, '<I>one</I> <font color="red">two</font>')).cues[0].text, 'one two');
 });
 
+test('SRT drops the formatting that players and converters write', () => {
+  for (const [words, plain] of [
+    ['<v Bob>hello</v>', 'hello'], ['<c.yellow>now</c>', 'now'], ['<00:00:00.500>word <00:01,500>by', 'word by'],
+    ['<strike>old</strike> new', 'old new'], ['<ruby>x<rt>y</rt></ruby>', 'xy'], ['<p>hi</p>', 'hi'], ['<div class="x">hi</div>', 'hi'],
+    ['one<br>two<BR />three', 'one\ntwo\nthree'], ['x<v and y>z', 'x<v and y>z'],
+  ]) assert.equal(parseSubtitles(cue(1, words)).cues[0].text, plain);
+});
+
+test('a caption full of unclosed tags is read without delay', () => {
+  const started = performance.now();
+  assert.throws(() => parseSubtitles(cue(1, `<font ${'='.repeat(200_000)}`)), /too long/);
+  assert.ok(performance.now() - started < 1000);
+});
+
 test('captions in one file that overlap each other are counted', () => {
   const file = (times: string[]): string => times.map((time, i) => `${i + 1}\n${time}\nword ${i}`).join('\n\n');
   const place = (times: string[]): string[] => placeSubtitles(parseSubtitles(file(times)), withTexts([])).warnings;
