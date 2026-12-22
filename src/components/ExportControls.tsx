@@ -9,11 +9,11 @@ const STAGE_LABEL = {starting: 'Preparing', bundling: 'Preparing', rendering: 'E
 type Props = {
   project: string;
   empty: boolean;
-  silent: boolean;
+  audio: {silent: boolean; label: string}; // what the MP4 will carry (exportAudio)
   saveCut: () => Promise<string | null>;
 };
 
-export function ExportControls({project, empty, silent, saveCut}: Props): React.ReactElement {
+export function ExportControls({project, empty, audio, saveCut}: Props): React.ReactElement {
   const [render, setRender] = useState<RenderStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [cancelRequest, setCancelRequest] = useState<{id: string; failed: boolean} | null>(null);
@@ -113,12 +113,10 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
         </div>
       )}
       <button className="primary export-btn" data-render disabled={saving || busy || empty} onClick={start}
-        title={empty ? 'Add clips first' : silent
-          ? 'All camera audio is muted. This MP4 will be silent. External mixes are separate.'
-          : 'Export MP4 with camera audio. External mixes are separate.'}>
+        title={empty ? 'Add clips first' : audio.label}>
         <IconExport />
         <span>Export</span>
-        {silent && <span className="export-silent">Silent</span>}
+        {audio.silent && <span className="export-silent">Silent</span>}
       </button>
     </div>
   );

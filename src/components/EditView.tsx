@@ -2,6 +2,7 @@ import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {exportAudio} from '../../shared/soundtrack.ts';
 import {addText, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
 import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
@@ -10,6 +11,7 @@ import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
 import {IconExport, IconHistory, IconSparkle} from './icons.tsx';
 import {ExportControls} from './ExportControls.tsx';
+import {SoundtrackAlert} from './SoundtrackPanel.tsx';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
 import {Inspector} from './Inspector.tsx';
@@ -564,14 +566,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }, [edit]);
 
   const mediaBySrc = useMemo(() => Object.fromEntries(media.map((m) => [m.src, m])), [media]);
+  const music = edit?.soundtrack?.src;
   const urls = useMemo(() => {
     const u: Record<string, string> = {};
     for (const c of edit?.clips || []) {
       const m = mediaBySrc[c.src];
       u[c.src] = mediaUrl(project, m?.proxy || c.src);
     }
+    if (music) u[music] = mediaUrl(project, music);
     return u;
-  }, [edit?.clips, mediaBySrc, project]);
+  }, [edit?.clips, music, mediaBySrc, project]);
   // Same object until the edit, the media or the typed-into line changes: a new selection or a new
   // playhead position re-renders the editor, not the video.
   const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
@@ -1016,16 +1020,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   };
 
   const firstCut = () => ask('Propose a first cut for this vertical reel using the available clips and the brief in my project notes. Start with a strong hook, keep the camera sound and attach any labels to their shots.');
-  const silentExport = edit.clips.length > 0 && edit.clips.every(c => c.muted || c.volume === 0);
+  const audio = exportAudio(edit);
   const exportCtl = (
-    <ExportControls project={project} empty={!edit.clips.length} silent={silentExport}
+    <ExportControls project={project} empty={!edit.clips.length} audio={audio}
       saveCut={async () => {
         if (conflict.current) {
           flash('Choose the disk version or keep your changes before exporting.', 4000, true);
           return null;
         }
         if (!(await save()) || !alive.current || dirty.current) return null;
-        if (silentExport) flash('Exporting a silent MP4. All camera audio is muted.', 6000, true);
+        if (audio.silent) flash(audio.label, 6000, true);
         return savedHash.current;
       }} />
   );
@@ -1042,6 +1046,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           </div>
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
+        <SoundtrackAlert project={project} edit={edit} onOpen={() => { setSelection(null); ws?.revealProps(true); }} />
         {toast ? <div className={toastWarn ? 'toast warn' : 'toast'}>{toast}</div> : null}
       </div>
       {/* The chat's place in this layout: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}

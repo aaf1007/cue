@@ -78,6 +78,7 @@ try {
   await run('check-workspaces.mjs', '--keep');
   const projects = (await fs.readdir(videos)).filter(name => name.startsWith('zz-workspaces-'));
   assert.equal(projects.length, 1);
+  await run('check-soundtrack-render.mjs');
   await run('layout-check.mjs', '--base', projects[0]);
   await run('check-audio-render.mjs');
   await run('check-blur-render.mjs');
