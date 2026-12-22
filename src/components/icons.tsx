@@ -35,6 +35,7 @@ export const IconSplit: React.FC<P> = (p) => <Svg {...p}><path d="M8 1.8v12.4" /
 export const IconTrash: React.FC<P> = (p) => <Svg {...p}><path d="M2.8 4.3h10.4M6.3 4.3V2.8h3.4v1.5M4.2 4.3l.6 8.6c0 .5.4.8.9.8h4.6c.5 0 .9-.3.9-.8l.6-8.6" /><path d="M6.7 6.8v4.4M9.3 6.8v4.4" /></Svg>;
 export const IconCopy: React.FC<P> = (p) => <Svg {...p}><rect x="5.3" y="5.3" width="8.2" height="8.2" rx="1.4" /><path d="M10.7 5.3V3.9c0-.8-.6-1.4-1.4-1.4H3.9c-.8 0-1.4.6-1.4 1.4v5.4c0 .8.6 1.4 1.4 1.4h1.4" /></Svg>;
 export const IconText: React.FC<P> = (p) => <Svg {...p}><path d="M3 3.8V2.6h10v1.2M8 2.6v10.8M6.2 13.4h3.6" /></Svg>;
+export const IconMagnet: React.FC<P> = (p) => <Svg {...p}><path d="M3.2 2.5v5.3a4.8 4.8 0 0 0 9.6 0V2.5H9.7v5.3a1.7 1.7 0 0 1-3.4 0V2.5Z" /><path d="M3.2 5.3h3.1M9.7 5.3h3.1" /></Svg>;
 export const IconZoomIn: React.FC<P> = (p) => <Svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.1 3.1M5 7h4M7 5v4" /></Svg>;
 export const IconZoomOut: React.FC<P> = (p) => <Svg {...p}><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.1 3.1M5 7h4" /></Svg>;
 export const IconFit: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 8h11M5 5.5 2.5 8 5 10.5M11 5.5 13.5 8 11 10.5" /></Svg>;
