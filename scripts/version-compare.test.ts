@@ -70,6 +70,55 @@ test('project settings, notes and unknown metadata keep their direction', () => 
   assert.deepEqual(rows(compareVersions(now, other)), [['Soundtrack', 'changed']]);
 });
 
+const track = (extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  ({src: 'music/3f2b8c1e-7d4a-4e5b-9a6f-0c1d2e3f4a5b.mp3', name: 'Morning coffee.mp3', duration: 92, ...extra});
+const scored = (soundtrack: unknown): EditDoc => cut([clip('a')], [], {soundtrack});
+
+test('soundtrack levels and export read from now to after the restore', () => {
+  const now = scored(track({volume: 0.6, includeInExport: true}));
+  const saved = scored(track());
+  assert.deepEqual(titles(compareVersions(now, saved)), ['Change 1 project detail']);
+  assert.deepEqual(rows(compareVersions(now, saved)), [
+    ['Soundtrack · Morning coffee.mp3', 'volume from 60% to 100% · MP4 export from included to preview only'],
+  ]);
+  assert.deepEqual(rows(compareVersions(saved, now)), [
+    ['Soundtrack · Morning coffee.mp3', 'volume from 100% to 60% · MP4 export from preview only to included'],
+  ]);
+  assert.deepEqual(rows(compareVersions(saved, scored(track({start: 12.5, muted: true, fadeIn: 1.5, fadeOut: 2})))), [[
+    'Soundtrack · Morning coffee.mp3',
+    'start from 0 s to 12.5 s · sound from on to muted · fade in from 0 s to 1.5 s · fade out from 0 s to 2 s',
+  ]]);
+});
+
+test('an added, removed or replaced soundtrack goes by its name', () => {
+  const now = scored(track({volume: 0.6}));
+  const other = scored(track({src: 'music/other.mp3', name: 'Night drive.mp3', duration: 40}));
+  assert.deepEqual(titles(compareVersions(short, now)), ['Add 1 project detail']);
+  assert.deepEqual(rows(compareVersions(short, now)), [['Soundtrack · Morning coffee.mp3', '']]);
+  assert.deepEqual(titles(compareVersions(now, short)), ['Remove 1 project detail']);
+  assert.deepEqual(rows(compareVersions(now, short)), [['Soundtrack · Morning coffee.mp3', '']]);
+  assert.deepEqual(rows(compareVersions(now, other)), [['Soundtrack · Morning coffee.mp3', 'becomes Night drive.mp3 · volume from 60% to 100%']]);
+  const sameName = scored(track({src: 'music/other.mp3', volume: 0.6}));
+  assert.deepEqual(rows(compareVersions(now, sameName)), [['Soundtrack · Morning coffee.mp3', 'file changed']]);
+});
+
+test('soundtrack defaults are not changes, spelled out or not', () => {
+  const spelledOut = track({start: 0, volume: 1, muted: false, fadeIn: 0, fadeOut: 0, includeInExport: false});
+  assert.deepEqual(compareVersions(scored(track()), scored(spelledOut)), []);
+  assert.deepEqual(compareVersions(scored(spelledOut), scored(track({volume: null}))), []);
+  assert.deepEqual(compareVersions(short, scored(null)), []);
+});
+
+test('a soundtrack that cannot be read keeps the generic words', () => {
+  const unreadable = ['loud', 42, [], {}, track({name: ' '}), track({duration: undefined}), track({volume: 'loud'}), track({volume: 9}), track({fadeIn: -1}), track({muted: 'yes'})];
+  for (const soundtrack of unreadable) {
+    assert.deepEqual(rows(compareVersions(scored(soundtrack), scored(track()))), [['Soundtrack', 'changed']]);
+    assert.deepEqual(rows(compareVersions(scored(track()), scored(soundtrack))), [['Soundtrack', 'changed']]);
+    assert.deepEqual(rows(compareVersions(scored(soundtrack), short)), [['Soundtrack', '']]);
+  }
+  assert.deepEqual(rows(compareVersions(scored(track()), scored(track({loop: true})))), [['Soundtrack · Morning coffee.mp3', 'loop added']]);
+});
+
 test('unset values and key order are not changes', () => {
   assert.deepEqual(compareVersions(long, structuredClone(long)), []);
   const spelledOut = cut([{out: 2, in: 0, src: 'raw/a.mp4', id: 'a', speed: 1, muted: false, volume: 1, zoom: null, blur: [], note: ''}], [], {style: 'clean'});

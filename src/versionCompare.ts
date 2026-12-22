@@ -3,7 +3,7 @@
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
 import {canon} from '../shared/comparison.ts';
 import {textName, textSpan} from '../shared/texts.ts';
-import {POPUP_WORDS, clipFadeIn, clipFadeOut, clipSpeed, clipVolume, totalFrames, type Clip, type EditDoc, type TextItem} from '../shared/types.ts';
+import {POPUP_WORDS, VOLUME_MAX, clipFadeIn, clipFadeOut, clipSpeed, clipVolume, totalFrames, type Clip, type EditDoc, type TextItem} from '../shared/types.ts';
 
 type Verb = 'add' | 'remove' | 'move' | 'change';
 type Noun = 'shot' | 'text' | 'project detail';
@@ -23,6 +23,18 @@ type Lane<T> = {
   moved: (from: number, to: number) => string;
 };
 type ProjectDetails = Omit<EditDoc, 'clips' | 'texts'>;
+// The music a newer editor can put under a cut. src is a generated path, so only the name is shown.
+type Track = {
+  src: string;
+  name: string;
+  duration: number;
+  start?: number | null;
+  volume?: number | null;
+  muted?: boolean | null;
+  fadeIn?: number | null;
+  fadeOut?: number | null;
+  includeInExport?: boolean | null;
+};
 
 const VERBS: [verb: Verb, name: string][] = [['add', 'Add'], ['remove', 'Remove'], ['move', 'Reorder'], ['change', 'Change']];
 const NOUNS: Noun[] = ['shot', 'text', 'project detail'];
@@ -30,7 +42,7 @@ const NOUNS: Noun[] = ['shot', 'text', 'project detail'];
 // Unset means the same as these, so a switch turned on and off again is no change.
 const DEFAULTS: Record<string, unknown> = {
   style: 'clean', speed: 1, muted: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
-  hidden: false, start: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button,
+  hidden: false, start: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
 };
 
 const count = (n: number, noun: string): string => n + ' ' + noun + (n === 1 ? '' : 's');
@@ -38,6 +50,8 @@ const capital = (words: string): string => words.charAt(0).toUpperCase() + words
 const plainKey = (key: string): string => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
 const range = (from: number, to: number): string => from.toFixed(2) + '–' + to.toFixed(2) + ' s';
 const percent = (value: number): string => Math.round(value * 100) + '%';
+const seconds = (value: number): string => Number(value.toFixed(2)) + ' s';
+const inWords = ({name, detail}: FieldChange): string => (name + ' ' + detail).trim();
 const fileName = (clip: Clip): string => clip.src.split('/').at(-1) || clip.src;
 const kindName = (text: TextItem): string => text.kind === 'end' ? 'end card' : text.kind;
 const quoted = (text: TextItem): string => {
@@ -93,9 +107,32 @@ const PROJECT_FIELDS: Field<ProjectDetails>[] = [
   {name: 'frame rate', keys: ['fps'], show: edit => edit.fps + ' fps'},
 ];
 
+const TRACK_FIELDS: Field<Track>[] = [
+  {name: 'file', keys: ['src', 'name', 'duration'], show: track => track.name, inLabel: true},
+  {name: 'start', keys: ['start'], show: track => seconds(track.start ?? 0)},
+  {name: 'sound', keys: ['muted'], show: track => track.muted ? 'muted' : 'on'},
+  {name: 'volume', keys: ['volume'], show: track => percent(track.volume ?? 1)},
+  {name: 'fade in', keys: ['fadeIn'], show: track => seconds(track.fadeIn ?? 0)},
+  {name: 'fade out', keys: ['fadeOut'], show: track => seconds(track.fadeOut ?? 0)},
+  {name: 'MP4 export', keys: ['includeInExport'], show: track => track.includeInExport ? 'included' : 'preview only'},
+];
+
+const valuesOf = (item: object): Record<string, unknown> => item as Record<string, unknown>;
+
 function valueOf(item: object, key: string): string {
-  const value = (item as Record<string, unknown>)[key];
+  const value = valuesOf(item)[key];
   return canon((value === '' ? null : value) ?? DEFAULTS[key] ?? null);
+}
+
+const isAmount = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+function isTrack(value: unknown): value is Track {
+  if (!value || typeof value !== 'object') return false;
+  const {src, name, duration, start, volume, muted, fadeIn, fadeOut, includeInExport} = valuesOf(value);
+  return [src, name].every(words => typeof words === 'string' && words.trim() !== '')
+    && [duration, start ?? 0, volume ?? 1, fadeIn ?? 0, fadeOut ?? 0].every(amount => isAmount(amount))
+    && Number(volume ?? 1) <= VOLUME_MAX
+    && [muted ?? false, includeInExport ?? false].every(flag => typeof flag === 'boolean');
 }
 
 // Keys without a field of their own (notes, or ones added to edit.json later) go by their name.
@@ -156,7 +193,7 @@ function itemChanges<T extends Clip | TextItem>(current: EditDoc, saved: EditDoc
     const position = positions.get(item.id);
     if (position === undefined) return [change('add', item.id, lane.label(item, index))];
     const label = lane.label(now[position], position);
-    const details = fieldChanges(now[position], item, lane.fields, current, saved).map(({name, detail}) => (name + ' ' + detail).trim());
+    const details = fieldChanges(now[position], item, lane.fields, current, saved).map(inWords);
     return [
       ...(moved.has(item.id) ? [change('move', item.id, label, lane.moved(position, index))] : []),
       ...(details.length ? [change('change', item.id, label, details.join(' · '))] : []),
@@ -165,10 +202,24 @@ function itemChanges<T extends Clip | TextItem>(current: EditDoc, saved: EditDoc
   return [...removed, ...others];
 }
 
+// Empty when only the spelling of a default differs. Undefined when either side isn't a track this
+// editor can read, so the change keeps its generic words.
+function trackChanges(verb: Verb, current: EditDoc, saved: EditDoc): VersionChange[] | undefined {
+  const now = valuesOf(current).soundtrack;
+  const next = valuesOf(saved).soundtrack;
+  const change = (track: Track, detail: string = ''): VersionChange => ({verb, noun: 'project detail', label: 'Soundtrack · ' + track.name, detail});
+  if (verb === 'add') return isTrack(next) ? [change(next)] : undefined;
+  if (verb === 'remove') return isTrack(now) ? [change(now)] : undefined;
+  if (!isTrack(now) || !isTrack(next)) return undefined;
+  const details = fieldChanges(now, next, TRACK_FIELDS, current, saved).map(inWords);
+  return details.length ? [change(now, details.join(' · '))] : [];
+}
+
 function projectChanges(current: EditDoc, saved: EditDoc): VersionChange[] {
   const details = ({clips: _clips, texts: _texts, ...rest}: EditDoc): ProjectDetails => rest;
   return fieldChanges(details(current), details(saved), PROJECT_FIELDS, current, saved)
-    .map(({name, verb, detail}): VersionChange => ({verb, noun: 'project detail', label: capital(name), detail: verb === 'change' ? detail : ''}));
+    .flatMap(({name, verb, detail}): VersionChange[] => (name === 'soundtrack' ? trackChanges(verb, current, saved) : undefined)
+      ?? [{verb, noun: 'project detail', label: capital(name), detail: verb === 'change' ? detail : ''}]);
 }
 
 export function compareVersions(current: EditDoc, saved: EditDoc): VersionGroup[] {
