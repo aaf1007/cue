@@ -44,6 +44,7 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url,
             key={i}
             style={{
               overflow: 'hidden',
+              backgroundColor: 'black', // the blur fades out at the picture's edge; never show the sharp clip through it
               visibility: on ? 'visible' : 'hidden',
               clipPath: `inset(${b.y * 100}% ${(1 - b.x - b.w) * 100}% ${(1 - b.y - b.h) * 100}% ${b.x * 100}%)`,
             }}
