@@ -2,6 +2,7 @@ import React, {useCallback, useContext, useEffect, useReducer, useRef, useState}
 import {createPortal} from 'react-dom';
 import type {Idea, IdeaStatus, IdeasDoc} from '../../shared/types.ts';
 import {api, HttpError, onEvent} from '../api.ts';
+import {draftIntact, forgetDraft, keepDraft, readDraft, sameIdeas, type IdeasDraft} from '../ideaRecovery.ts';
 import type {IdeaSuggestion} from '../../shared/assistant.ts';
 import {newId} from '../util.ts';
 import {ShotList} from './ShotList.tsx';
@@ -26,18 +27,40 @@ type Props = {
   onRestored?: () => void; // that change is back on screen
 };
 
-// A change the board couldn't save as it closed (its last try failed): it comes back, and is saved as usual,
-// when the board next opens. It lives only in this page: reloading or closing it while one waits, the
-// browser asks first.
-let leftover: {doc: IdeasDoc; base: string} | null = null;
-window.addEventListener('beforeunload', (ev) => {
-  if (leftover) ev.preventDefault();
-});
+// The choice the board waits for, saving nothing meanwhile: ideas.json changed on disk, or a change from before a
+// reload was recovered.
+type Conflict = 'disk' | 'recovered';
+
+// A change the board couldn't save as it closed (its last try failed): it comes back when the board next opens,
+// and is saved as usual (a recovered one asks again).
+let leftover: IdeasDraft | null = null;
 // The closed board's last save (see the unmount below): a write made after the board closed waits for it.
 let closing: Promise<unknown> = Promise.resolve();
+let closingDraft: (() => IdeasDraft | null) | null = null; // what that save hasn't written yet
 // The open board, for a Start that finishes after the board it was clicked on closed: its ideas (null while they
-// load), and a change made through it (false while they load).
-let openBoard: {doc: () => IdeasDoc | null; flush: () => Promise<string>; change: (fn: (d: IdeasDoc) => IdeasDoc) => boolean} | null = null;
+// load), and a change made through it (false while they load). For leaving the page: its unsaved change, and `hold`,
+// which asks before saving it.
+let openBoard: {
+  doc: () => IdeasDoc | null; flush: () => Promise<string>; change: (fn: (d: IdeasDoc) => IdeasDoc) => boolean;
+  draft: () => IdeasDraft | null; hold: () => void;
+} | null = null;
+
+// Reloading or closing the page with a change not on disk: the browser asks first, and this tab keeps a copy
+// (ideaRecovery.ts). A page back from the back/forward cache still has its change and carries on, unless the copy
+// was dealt with in between: then it asks.
+const unsavedDraft = (): IdeasDraft | null => openBoard?.draft() ?? leftover ?? closingDraft?.() ?? null;
+window.addEventListener('beforeunload', (ev) => {
+  if (unsavedDraft()) ev.preventDefault();
+});
+window.addEventListener('pagehide', () => {
+  const draft = unsavedDraft();
+  if (draft) keepDraft(draft);
+});
+window.addEventListener('pageshow', (ev) => {
+  if (!ev.persisted || draftIntact()) return;
+  openBoard?.hold();
+  if (leftover) leftover = {...leftover, recovered: true};
+});
 // Start video project, per idea and outside any one board (a board can close, and open again, while a folder is
 // being made): busy while its create is in flight, else its refusal until `until`. Every open board shows it.
 type StartState = {busy: true} | {busy: false; why: string; until: number};
@@ -122,39 +145,47 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
   tell.current = {onUnsaved, onRestored};
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
-  const blocked = useRef(false);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const blocked = useRef<Conflict | null>(null);
   const topbar = useContext(TopbarSlot);
   const alive = useRef(true);
   const revision = useRef(0);
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
 
-  const showConflict = useCallback((value: boolean) => {
+  const showConflict = useCallback((value: Conflict | null) => {
     blocked.current = value;
     setConflict(value);
     setSaveError(null);
     setToast(null);
   }, []);
 
+  // The change not on disk yet, if any, with the version it started from.
+  const draft = useCallback((): IdeasDraft | null => dirty.current && docRef.current
+    ? {doc: docRef.current, base: savedHash.current, recovered: blocked.current === 'recovered'} : null, []);
+
   // Only the most recent document can clear the dirty flag. A second save
   // waits for the hash returned by the first, even as the board is closing.
-  const save = useCallback((force = false): Promise<boolean> => {
+  // While the board asks, only a choice saves. Just "Keep mine" overwrites a
+  // changed file: recovered work goes out on its base, and may be refused.
+  const save = useCallback((choice?: 'recovered' | 'mine'): Promise<boolean> => {
     clearTimeout(timer.current);
     const send = async () => {
       const current = docRef.current;
       if (!current || !dirty.current) return true;
-      if (blocked.current && !force) return false;
+      if (blocked.current && !choice) return false;
       try {
-        const result = await api.saveIdeas(current, force ? undefined : savedHash.current, !alive.current);
+        const result = await api.saveIdeas(current, choice === 'mine' ? undefined : savedHash.current);
         savedHash.current = result.hash;
+        forgetDraft();
         if (docRef.current === current) dirty.current = false;
-        blocked.current = false;
-        if (alive.current) showConflict(false);
+        else if (choice && alive.current) timer.current = setTimeout(() => void save(), 500); // typed meanwhile
+        blocked.current = null;
+        if (alive.current) showConflict(null);
         return true;
       } catch (error) {
         if (!alive.current) return false;
         if (error instanceof HttpError && error.status === 409) {
-          showConflict(true);
+          showConflict('disk');
         } else {
           setToast(null);
           setSaveError(error instanceof Error ? error.message : String(error));
@@ -178,20 +209,24 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
     const token = ++revision.current;
     try {
       await closing;
+      if (discard) await chain.current; // a choice still being saved lands first
       const latest = await api.ideas();
       if (!alive.current || revision.current !== token || (!discard && dirty.current)) return;
       setLoadError(null);
-      const left = !quiet && !discard ? leftover : null;
+      const kept = !quiet && !discard ? leftover ?? readDraft() : null;
+      // Recovered, but its save did land: nothing to choose.
+      const left = kept?.recovered && sameIdeas(kept.doc, latest.doc) ? null : kept;
       const next = left?.doc ?? latest.doc;
       savedHash.current = left?.base ?? latest.hash;
       docRef.current = next;
       setDoc(next);
       dirty.current = !!left;
-      showConflict(!!left && left.base !== latest.hash);
-      if (left) {
+      showConflict(left?.recovered ? 'recovered' : left && left.base !== latest.hash ? 'disk' : null);
+      if (discard || (kept && !left)) forgetDraft();
+      if (kept) {
         leftover = null;
         tell.current.onRestored?.();
-        if (!blocked.current) {
+        if (left && !blocked.current) {
           schedule();
           flash('Your changes are back.', 6000);
         }
@@ -210,24 +245,21 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
       if (!docRef.current || dirty.current) return;
       if (ev.type === 'resync' || (ev.type === 'file' && ev.path === 'ideas.json' && ev.hash !== savedHash.current)) void load(true);
     });
-    const leaving = (ev: BeforeUnloadEvent) => {
-      if (dirty.current) ev.preventDefault();
-    };
-    window.addEventListener('beforeunload', leaving);
     return () => {
       stop();
-      window.removeEventListener('beforeunload', leaving);
       alive.current = false;
       revision.current++;
       clearTimeout(timer.current);
       if (!dirty.current || !docRef.current) return;
+      closingDraft = draft;
       closing = save().then(ok => {
-        if (ok || !docRef.current) return;
-        leftover = {doc: docRef.current, base: savedHash.current};
+        closingDraft = null;
+        if (ok) return;
+        leftover = draft();
         tell.current.onUnsaved?.();
       });
     };
-  }, [save, load]);
+  }, [save, load, draft]);
 
   const update = useCallback((fn: (d: IdeasDoc) => IdeasDoc) => {
     if (!docRef.current) return;
@@ -255,12 +287,18 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
         updateRef.current(fn);
         return true;
       },
+      draft,
+      hold: () => {
+        if (!dirty.current || blocked.current) return;
+        clearTimeout(timer.current);
+        showConflict('recovered');
+      },
     };
     openBoard = me;
     return () => {
       if (openBoard === me) openBoard = null;
     };
-  }, [save]);
+  }, [save, draft, showConflict]);
 
   const idea = doc?.ideas.find((i) => i.id === sel) || null;
   const startState = idea ? starts.get(idea.id) : undefined; // Start video project: starting, or refused
@@ -295,11 +333,16 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
   // The link a Start makes (a change to the ideas as they are by then). If the board closed while the folder was
   // being made (its tab was left), it goes to the board open now, else straight to disk after the board's last save,
   // on top of a change that save kept. That doc is kept first, so a board opening meanwhile restores it linked.
+  // Recovered work not chosen yet only gets the link: it still waits for the choice.
   const linkIdea = async (linked: (d: IdeasDoc) => IdeasDoc) => {
     if (alive.current) return update(linked);
     await closing;
     if (openBoard?.change(linked)) return;
     const kept = leftover;
+    if (kept?.recovered) {
+      leftover = {...kept, doc: linked(kept.doc)};
+      return;
+    }
     let next: IdeasDoc | null = null;
     try {
       const source = kept ?? await api.ideas().then<{doc: IdeasDoc; base: string}>(r => ({doc: r.doc, base: r.hash}));
@@ -309,6 +352,7 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
       await api.saveIdeas(next, source.base);
       if (leftover?.doc === next) {
         leftover = null;
+        forgetDraft();
         if (kept) tell.current.onRestored?.();
       }
     } catch {
@@ -357,16 +401,26 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
     openProject(r.name);
   };
 
+  // One answer per press: the second click of a double-click could land on the next question's button.
+  const choose = (act: () => void) => (e: React.MouseEvent): void => {
+    if (e.detail < 2) act();
+  };
+
   return (
     <div className="ideas">
       {/* In the top bar, like the save error: on the board it would cover the open drawer's title row. Both keep
           their one line, and a failing save outranks the note (it says the changes are there, not yet saved). */}
       {toast && !saveError ? withTopbar(<div className="toast" data-ideas-toast title={toast.full}>{toast.msg}</div>) : null}
-      {saveError ? withTopbar(<span className="save-error" data-ideas-error title={`Couldn't save the ideas (${saveError}). Trying again every 3 s.`}>Ideas not saved: retrying…</span>) : null}
-      {conflict && <div role="alert" className="ideas-conflict">
-        <span>Ideas changed in another window. Your version is still here.</span>
-        <button onClick={() => void load(false, true)}>Load disk version</button>
-        <button onClick={() => void save(true)}>Keep mine</button>
+      {saveError ? withTopbar(<span className="save-error" data-ideas-error title={`Couldn't save the ideas (${saveError}). ${conflict ? 'Choose again on the board.' : 'Trying again every 3 s.'}`}>Ideas not saved: {conflict ? 'choose again' : 'retrying…'}</span>) : null}
+      {/* Keyed: a second question is a new alert with new buttons, so a held Enter can't answer it too. */}
+      {conflict && <div key={conflict} role="alert" className="ideas-conflict">
+        <span>{conflict === 'recovered'
+          ? 'Recovered unsaved changes are shown here. Your saved board stays as it is until you choose.'
+          : 'Ideas changed in another window. Your version is still here.'}</span>
+        <button onClick={choose(() => void load(false, true))}>Load disk version</button>
+        {conflict === 'recovered'
+          ? <button onClick={choose(() => void save('recovered'))}>Keep recovered work</button>
+          : <button onClick={choose(() => void save('mine'))}>Keep mine</button>}
       </div>}
       {loadError && <div role="alert" className="ideas-conflict">{loadError}<button onClick={() => void load(true)}>Try again</button></div>}
       <div className="ideas-bar">
