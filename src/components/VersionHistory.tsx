@@ -3,7 +3,9 @@ import {createPortal} from 'react-dom';
 import type {PlayerRef} from '@remotion/player';
 import type {EditDoc, MediaInfo, VersionList} from '../../shared/types.ts';
 import {api} from '../api.ts';
+import type {VersionJump} from '../versionCompare.ts';
 import {CutPlayer} from './CutPlayer.tsx';
+import {VersionChanges} from './VersionChanges.tsx';
 
 type Props = {
   project: string;
@@ -55,6 +57,15 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
   const start = frame.current ?? selected?.frame ?? 0;
   const empty = list?.versions.length === 0;
   const preview = showCurrent || empty ? current : candidate;
+  const jump = ({inCurrent, frame: target}: VersionJump): void => {
+    player.current?.pause();
+    if (inCurrent === showCurrent) {
+      player.current?.seekTo(target);
+      return;
+    }
+    frame.current = target;
+    setShowCurrent(inCurrent);
+  };
   const restore = async () => {
     if (!candidate || stale || restoring || showCurrent) return;
     player.current?.pause();
@@ -112,6 +123,8 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
               ))}
             </div>
             {selected && <p className="version-change">{(selected.frame / current.fps).toFixed(2)} s · {selected.summary}</p>}
+            {!stale && (candidate || !error) && <VersionChanges key={stamp} current={current} saved={candidate}
+              disabled={restoring} onJump={jump}/>}
             <p>Restoring replaces the current edit. You can undo it in one step.</p>
           </>}
           {!!list?.skipped && <p>Some versions could not be read.</p>}
