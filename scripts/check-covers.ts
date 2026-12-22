@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {frameCandidates, sampleFrames} from '../server/assistantProvider.ts';
-import {suggestionPosters} from '../server/chat.ts';
+import {suggestionPosters} from '../server/privacy.ts';
 import {projectCover, readCut, type Cut} from '../server/covers.ts';
 import {emptyEdit, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 

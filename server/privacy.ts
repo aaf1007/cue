@@ -1,7 +1,7 @@
 // Which footage a cut's privacy masks protect. Covers, chat frames and posters are drawn without the masks,
 // so a recording masked anywhere in the cut supplies none of them, from any of its files.
 import path from 'node:path';
-import type {Clip, MediaInfo} from '../shared/types.ts';
+import type {Clip, EditDoc, MediaInfo} from '../shared/types.ts';
 
 // The name of the file a src opens, without its extension. (A src that isn't a string, written by hand, has
 // no stem rather than failing the whole list.)
@@ -23,4 +23,10 @@ export function protectedSources(clips: readonly Clip[], media: readonly MediaIn
   if (!masked.size) return () => false;
   if (masked.has('')) return () => true; // a mask on an unknown recording: any footage could be its
   return (src) => names(src).some((name) => !name || masked.has(name));
+}
+
+// Posters are drawn without masks, so a recording masked before or after the change supplies none.
+export function suggestionPosters(changed: Clip[], before: EditDoc, after: EditDoc, media: MediaInfo[]): {src: string; at: number}[] {
+  const isProtected = protectedSources([...before.clips, ...after.clips], media);
+  return changed.filter(c => !isProtected(c.src)).slice(0, 2).map(c => ({src: c.src, at: (c.in + c.out) / 2}));
 }

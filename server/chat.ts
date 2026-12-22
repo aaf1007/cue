@@ -5,13 +5,13 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
 import {MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type IdeaSuggestion} from '../shared/assistant.ts';
-import {FONT_NAMES, STYLE_NAMES, emptyEdit, totalFrames, type Clip, type EditDoc, type IdeasDoc, type MediaInfo} from '../shared/types.ts';
+import {FONT_NAMES, STYLE_NAMES, emptyEdit, totalFrames, type EditDoc, type IdeasDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {IDEAS, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
 import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
-import {protectedSources} from './privacy.ts';
+import {suggestionPosters} from './privacy.ts';
 
 export const CHAT_STUB = process.env.STUDIO_CHAT_STUB === '1';
 if (CHAT_STUB) checkStub();
@@ -142,12 +142,6 @@ function stubReply(req: Request, role: AgentRole, data: Snapshot): Record<string
     : focus.kind === 'text' && t ? [{op: 'text', id: t.id, set: {scale: (t.scale ?? 1) + 0.25}}]
       : clip ? [{op: 'clip', id: clip.id, set: {muted: !clip.muted}}] : [];
   return {text: 'Sandbox reply from ' + role, title: 'Example cut', focus, operations, ideas: [{title: 'A day in the rain', hook: 'Rain on the commute'}]};
-}
-
-// Posters are drawn without masks, so a recording masked before or after the change supplies none.
-export function suggestionPosters(changed: Clip[], before: EditDoc, after: EditDoc, media: MediaInfo[]): {src: string; at: number}[] {
-  const isProtected = protectedSources([...before.clips, ...after.clips], media);
-  return changed.filter(c => !isProtected(c.src)).slice(0, 2).map(c => ({src: c.src, at: (c.in + c.out) / 2}));
 }
 
 async function propose(req: Request, role: AgentRole, data: Snapshot, samples: Sample[], signal: AbortSignal): Promise<AgentReply> {
