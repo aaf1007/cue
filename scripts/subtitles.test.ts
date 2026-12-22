@@ -1,4 +1,4 @@
-// Subtitle files in and out (src/subtitles.ts). Usage: node --test scripts/check-subtitles.ts
+// Subtitle files in and out (src/subtitles.ts). Usage: node --test scripts/subtitles.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {SubtitleError, appendCaptions, captionCues, formatSubtitles, parseSubtitles, placeSubtitles, readSubtitleFile, timelineKey} from '../src/subtitles.ts';
