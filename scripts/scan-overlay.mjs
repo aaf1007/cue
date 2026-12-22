@@ -246,7 +246,7 @@ export async function renderOverlayProbe({videos, project, select, from, frames 
   const serveUrl = await bundle({entryPoint: path.join(HERE, 'overlay-probe/index.ts')});
   const media = await serveVideos(videos);
   try {
-    const inputProps = {edit, urls: renderUrls(videos, project, edit, media.origin), select};
+    const inputProps = {edit, urls: await renderUrls(videos, project, edit, media.origin), select};
     const composition = await selectComposition({serveUrl, id: 'OverlayProbe', inputProps, logLevel: 'error', ...browserOpts});
     await renderMedia({composition, serveUrl, codec: 'h264', outputLocation: file, inputProps, frameRange: [from, from + frames - 1], logLevel: 'error', ...browserOpts});
   } finally {

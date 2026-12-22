@@ -664,7 +664,7 @@ async function renderCheck() {
     const media = await serveVideos(VIDEOS);
     const out = path.join(sandbox, 'render.mp4');
     try {
-      const inputProps = {edit, urls: renderUrls(VIDEOS, P, edit, media.origin)};
+      const inputProps = {edit, urls: await renderUrls(VIDEOS, P, edit, media.origin)};
       const composition = await selectComposition({serveUrl, id: 'Vlog', inputProps, ...browserOpts, logLevel: 'error'});
       await renderMedia({composition, serveUrl, codec: 'h264', outputLocation: out, inputProps, ...browserOpts, logLevel: 'error'});
     } finally {

@@ -56,7 +56,7 @@ offsets.add(span.len - 1);
 
 const media = await serveVideos(path.resolve(videos));
 const serveUrl = await bundleOf(STUDIO);
-const inputProps = {edit, urls: renderUrls(path.resolve(videos), project, edit, media.origin)};
+const inputProps = {edit, urls: await renderUrls(path.resolve(videos), project, edit, media.origin)};
 const browser = await renderer.openBrowser('chrome', {...browserOpts, chromiumOptions: {gl: 'swangle'}});
 const rows: string[] = [];
 const bad: number[] = [];
