@@ -726,6 +726,88 @@ try {
     await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
     fs.rmSync(quickDir, {recursive: true, force: true});
   }
+
+  // Back returns to a page as it was left, while a later page in the tab may have kept a cut of its own, or dealt
+  // with the one the first page left unsaved.
+  const twice = 'zz-recovery-' + randomUUID().slice(0, 8);
+  const twiceDir = path.join(VIDEOS, twice);
+  const twiceFile = path.join(twiceDir, 'edit.json');
+  const first = {...doc, notes: twice + 'ア'.repeat(25000)}; // too large for the save sent as the page goes
+  const saves = blocked => page.send('Network.setBlockedURLs', {urls: blocked ? [url + '/api/project/' + twice + '/edit'] : []});
+  const answer = label => evaluate('[...document.querySelectorAll(".banner button")].find(b => b.textContent === ' + json(label) + ').click(); true');
+  const openAgain = async (query = '') => {
+    await page.goto(url + '/' + query);
+    await wait('!!window.__studio?.edit', 'editor with the cut loaded');
+  };
+  const start = async () => {
+    fs.writeFileSync(twiceFile, JSON.stringify(first, null, 2) + '\n');
+    await saves(false);
+    await openAgain();
+    await wait('__studio.edit.clips.length===2 && !__studio.dirty', 'saved cut loaded');
+    await evaluate('window.cached = null; addEventListener("pageshow", ev => { window.cached = ev.persisted; }); true');
+  };
+  const duplicate = async () => {
+    const count = await evaluate('__studio.edit.clips.length');
+    await click('[data-clip-id=coffee]');
+    await page.key('d', 4);
+    await wait('__studio.edit.clips.length===' + (count + 1) + ' && __studio.dirty', 'duplicated shot');
+  };
+  const back = async () => {
+    await evaluate('history.back(); true').catch(() => {});
+    await sleep(300);
+    await wait('window.cached===true', 'first page back from the back/forward cache');
+  };
+  try {
+    fs.cpSync(path.join(dir, 'raw'), path.join(twiceDir, 'raw'), {recursive: true});
+    fs.writeFileSync(twiceFile, JSON.stringify(first, null, 2) + '\n');
+    await evaluate('localStorage.setItem("studio.project", ' + json(twice) + '); true');
+    await page.send('Network.enable');
+
+    await start();
+    await openAgain('?later');
+    await saves(true);
+    await duplicate();
+    await back();
+    await saves(false);
+    await wait('!!document.querySelector(".banner.recovered") && __studio.edit.clips.length===3', 'cut the later page kept');
+    assert.equal(await kept(twice), true);
+    await answer('Keep recovered work');
+    await wait('!document.querySelector(".banner") && !__studio.dirty', 'later cut saved');
+    assert.equal(read(twiceFile).clips.length, 3);
+    assert.equal(await kept(twice), false);
+
+    await start();
+    await saves(true);
+    await duplicate();
+    await openAgain('?later');
+    await saves(false);
+    await wait('!!document.querySelector(".banner.recovered")', 'cut offered on the later page');
+    await answer('Load disk version');
+    await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2', 'cut given up');
+    await back();
+    await wait('!!document.querySelector(".banner.recovered") && __studio.edit.clips.length===3', 'cut given up elsewhere asked about');
+    await sleep(900); // past the autosave
+    assert.deepEqual(read(twiceFile), first, 'a cut given up on a later page must not be saved unasked');
+    await answer('Load disk version');
+    await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2 && !__studio.dirty', 'disk version loaded');
+
+    await start();
+    await saves(true);
+    await duplicate();
+    await openAgain('?later');
+    await saves(false);
+    await wait('!!document.querySelector(".banner.recovered")', 'cut offered on the later page');
+    await answer('Keep recovered work');
+    await wait('!document.querySelector(".banner") && !__studio.dirty', 'cut saved on the later page');
+    await back();
+    await wait('!__studio.dirty && !document.querySelector(".banner")', 'cut saved elsewhere, nothing to ask');
+    assert.equal(read(twiceFile).clips.length, 3);
+    report('Back to an earlier page offers a cut the later page kept, and never saves one it gave up');
+  } finally {
+    await saves(false).catch(() => {});
+    await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
+    fs.rmSync(twiceDir, {recursive: true, force: true});
+  }
   await open();
   assert.deepEqual(await saved(), doc);
   assert.equal(await evaluate('__studio.undoDepth'), 0);
