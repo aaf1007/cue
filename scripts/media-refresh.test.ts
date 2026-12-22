@@ -80,9 +80,10 @@ async function onlySource(project: string): Promise<MediaInfo> {
 const probesIn = async (project: string): Promise<number> =>
   (await readFile(probeLog, 'utf8')).split('\n').filter(file => file.includes(`/${project}/`)).length;
 
+// Copies made at different times are of different takes here, so their content differs too.
 const COPIES = ['proxies/a.mp4', 'thumbs/a.jpg', 'mezz/a.mp4'];
 async function putCopies(project: string, seconds: number): Promise<void> {
-  for (const copy of COPIES) await put(project, copy, 'playable copy', seconds);
+  for (const copy of COPIES) await put(project, copy, `playable ${copy} ${seconds}`, seconds);
 }
 // The preview, thumbnail and export file in use, in the order of COPIES.
 async function inUse(project: string): Promise<(string | null)[]> {
@@ -165,12 +166,59 @@ test('copies of the earlier take stay set aside once the project is duplicated o
   assert.deepEqual(await inUse('variant'), setAside);
   await cp(inProject('variant', ''), inProject('variant-2', ''), {recursive: true, preserveTimestamps: true});
   assert.deepEqual(await inUse('variant-2'), setAside, 'in the duplicate');
+  // rsync and zip keep whole seconds, a plain copy the time it was made.
+  for (const [project, seconds] of [['variant-3', null], ['variant-4', 9]] as const) {
+    await cp(inProject('variant', ''), inProject(project, ''), {recursive: true});
+    for (const file of ['raw/a.mp4', ...COPIES]) {
+      const at = seconds === null ? Math.floor((await fs.stat(inProject('variant', file))).mtimeMs / 1000) : start + seconds;
+      await utimes(inProject(project, file), at, at);
+    }
+    assert.deepEqual(await inUse(project), setAside, project);
+    assert.deepEqual(await inUse(project), setAside, project + ', scanned again');
+  }
   for (const copy of COPIES) await link(inProject('variant', copy), inProject('variant', copy + '.linked'));
   assert.deepEqual(await inUse('variant'), setAside, 'after linking');
   for (const project of ['variant', 'variant-2']) {
     await putCopies(project, 6);
     assert.deepEqual(await inUse(project), COPIES, 'made again');
   }
+});
+
+test('an earlier take that comes back takes its own copies with it, and leaves those of the other', async () => {
+  await put('returned', 'raw/a.mp4', 'playable one', 0);
+  await putCopies('returned', 5);
+  await onlySource('returned');
+  await delay(20);
+  await moveIn('returned', 'raw/a.mp4', 'playable two', 2);
+  await onlySource('returned');
+  await putCopies('returned', 6);
+  assert.deepEqual(await inUse('returned'), COPIES, 'copies of the second take');
+  await delay(20);
+  await moveIn('returned', 'raw/a.mp4', 'playable one', 0);
+  assert.deepEqual(await inUse('returned'), [null, null, 'raw/a.mp4'], 'the first take beside copies of the second');
+  await delay(20);
+  await putCopies('returned', 5);
+  assert.deepEqual(await inUse('returned'), COPIES, 'its own copies again');
+});
+
+test('a library scanned before copies were set aside gets its list on the next scan, once', async () => {
+  await put('unlisted', 'raw/a.mp4', 'playable one', 0);
+  await putCopies('unlisted', 5);
+  await onlySource('unlisted');
+  await delay(20);
+  await moveIn('unlisted', 'raw/a.mp4', 'playable two', 2);
+  await onlySource('unlisted');
+  const cache = inProject('unlisted', '.studio/probe.json');
+  const {'raw/a.mp4': {setAside, ...row}} = JSON.parse(await readFile(cache, 'utf8'));
+  assert.equal(setAside.length, 3);
+  await writeFile(cache, JSON.stringify({'raw/a.mp4': row}));
+  await onlySource('unlisted');
+  await cp(inProject('unlisted', ''), inProject('unlisted-2', ''), {recursive: true, preserveTimestamps: true});
+  assert.deepEqual(await inUse('unlisted-2'), [null, null, 'raw/a.mp4']);
+  const {mtimeMs} = await fs.stat(cache);
+  await delay(20);
+  await onlySource('unlisted');
+  assert.equal((await fs.stat(cache)).mtimeMs, mtimeMs, 'nothing new to write');
 });
 
 test('archiving a replaced recording does not bring back the mezzanine of the take before it', async () => {
@@ -332,7 +380,9 @@ for (const replaced of [false, true]) {
       await put(project, '.studio/probe.json', JSON.stringify({'raw/a.mp4': damaged}), 0);
       assert.equal(await renderSource(project, 'raw/a.mp4'), replaced ? 'raw/a.mp4' : 'mezz/a.mp4', 'an export before the rescan');
       assert.deepEqual(await onlySource(project), listed);
-      assert.deepEqual(JSON.parse(await readFile(cache, 'utf8')), rows);
+      // Which take the copies set aside are of is lost with the sample, not that they are set aside.
+      const withoutTakes = (text: string): unknown => JSON.parse(text, (key, value) => (key === 'setAside' ? value.map((entry: string) => entry.replace(/^.*:/, '')) : value));
+      assert.deepEqual(withoutTakes(await readFile(cache, 'utf8')), withoutTakes(JSON.stringify(rows)));
     }
   });
 }
@@ -403,6 +453,19 @@ for (const [change, script] of [['chmod', 'chmod 600 "$1"'], ['hard link', 'ln "
     assert.deepEqual((await listMedia(project)).map(item => item.proxy), ['proxies/a.mp4', 'proxies/b.mp4']);
   });
 }
+
+test('a copy made again counts even when it comes out the same as the one set aside', async () => {
+  await put('retagged', 'raw/a.mp4', 'playable one', 0);
+  for (const copy of ['proxies/a.mp4', 'thumbs/a.jpg']) await put('retagged', copy, 'copy of playable two', 5);
+  await onlySource('retagged');
+  await delay(20);
+  await moveIn('retagged', 'raw/a.mp4', 'playable two', 2); // as after an edit to the recording's metadata
+  const {proxy, thumb} = await onlySource('retagged');
+  assert.deepEqual([proxy, thumb], [null, null]);
+  await prepareCopies('retagged');
+  const again = await onlySource('retagged');
+  assert.deepEqual([again.proxy, again.thumb], ['proxies/a.mp4', 'thumbs/a.jpg']);
+});
 
 test('a copy that fails while its recording stays the same reports why', async () => {
   await put('failing', 'raw/a.mp4', 'playable', 0);

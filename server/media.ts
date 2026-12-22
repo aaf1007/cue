@@ -16,10 +16,12 @@ type Probed = Omit<MediaInfo, 'proxy' | 'thumb'>;
 type FileStat = Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs' | 'ino'>;
 // What the last scan saw at a path. Older caches have only `size:mtime` as the key, and no sample.
 // Without info, the file is probed again.
-// setAside: the copies made from an earlier take, by copyKey.
-type Scanned = {key: string; sample?: string; replacedAt?: number; setAside?: readonly string[]; info?: Probed};
+// setAside: the copies made from an earlier take, each as "<that take's sample>:<the copy's own sample>" (the
+// first part empty when the take is unknown).
+export type Scanned = {key: string; sample?: string; replacedAt?: number; setAside?: readonly string[]; info?: Probed};
 export type ProbeCache = Record<string, Scanned>;
 // What a copy is held against. replacedAt: when this recording took another one's path (0: it never did).
+// setAside: the samples of copies known to be of another take.
 export type Source = {mtimeMs: number; replacedAt: number; setAside?: readonly string[]};
 
 async function probe(abs: string, src: string): Promise<Probed> {
@@ -85,8 +87,6 @@ export function copyPath(kind: keyof typeof COPY_KINDS, src: string, claims: Cla
   return `${folder}/${BY_SOURCE}/${createHash('sha1').update(path.basename(src)).digest('hex')}${ext}`;
 }
 
-// Unlike its change time, a copy's size and modification time survive a duplicated project and a hard link.
-const copyKey = (copy: Pick<FileStat, 'size' | 'mtimeMs'>): string => `${copy.size}:${copy.mtimeMs}`;
 const fileRevision = (file: FileStat): string => `${file.size}:${file.mtimeMs}:${file.ctimeMs}:${file.ino}`;
 const SAMPLE_BYTES = 64 * 1024;
 
@@ -119,6 +119,22 @@ export async function readProbes(project: string): Promise<ProbeCache> {
   return probes;
 }
 
+// Swapped in whole: an export reading half a cache would miss that a recording was replaced.
+async function writeProbes(project: string, probes: ProbeCache): Promise<void> {
+  const cachePath = projectPath(project, '.studio/probe.json');
+  const temp = cachePath + '.' + randomUUID();
+  try {
+    await fs.mkdir(path.dirname(cachePath), {recursive: true});
+    await fs.writeFile(temp, JSON.stringify(probes, null, 2));
+    await fs.rename(temp, cachePath);
+  } catch (err) {
+    // A read-only project still opens when an older cache needs its samples: the next scan takes them again.
+    if (!['EACCES', 'EPERM', 'EROFS'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+  } finally {
+    await fs.rm(temp, {force: true});
+  }
+}
+
 // A recording's size and both ends, where its container keeps the index: these differ between takes, but
 // not after a Finder tag, a chmod or a trip to an archive and back, which change its ctime or inode.
 async function contentSample(abs: string, size: number): Promise<string> {
@@ -147,17 +163,27 @@ async function identify(abs: string, file: FileStat, known?: Scanned): Promise<S
   return same ? {...known, key, sample} : {key, sample, replacedAt: file.ctimeMs, setAside: known.setAside};
 }
 
+// An earlier take can come back, and its own copies with it: only those of other takes stay set aside.
+export const setAsideFor = ({sample, setAside}: Pick<Scanned, 'sample' | 'setAside'>): string[] =>
+  (setAside ?? []).filter(entry => !sample || !entry.startsWith(sample + ':')).map(entry => entry.slice(entry.indexOf(':') + 1));
+
 // Also notices a replacement no scan has seen yet, for exports and filmstrips asked for before one.
 export async function asSource(project: string, src: string, file: FileStat, probes: ProbeCache): Promise<Source> {
   const known = probes[src];
-  const {replacedAt = 0, setAside} = known ? await identify(projectPath(project, src), file, known) : {};
-  return {mtimeMs: file.mtimeMs, replacedAt, setAside};
+  const seen = known && await identify(projectPath(project, src), file, known);
+  return {mtimeMs: file.mtimeMs, replacedAt: seen?.replacedAt ?? 0, setAside: seen && setAsideFor(seen)};
 }
+
+// By their footage: a duplicated, zipped or synced project gives every file new times, whole seconds or today's.
+export const isSetAside = async (abs: string, size: number, setAside: readonly string[] | undefined): Promise<boolean> =>
+  !!setAside?.length && setAside.includes(await contentSample(abs, size));
 
 // A copy is out of date when it is older than its recording, or was here before that recording took the
 // path: a replacement can keep a modification time from before the old copies were made.
-export const isCurrent = (copy: Pick<FileStat, 'size' | 'mtimeMs' | 'ctimeMs'>, source: Source): boolean =>
-  copy.mtimeMs >= source.mtimeMs && copy.ctimeMs >= source.replacedAt && !source.setAside?.includes(copyKey(copy));
+export async function isCurrent(abs: string, copy: Pick<FileStat, 'size' | 'mtimeMs' | 'ctimeMs'>, source: Source): Promise<boolean> {
+  if (copy.mtimeMs < source.mtimeMs || copy.ctimeMs < source.replacedAt) return false;
+  return !await isSetAside(abs, copy.size, source.setAside).catch(() => true); // gone, or unreadable
+}
 
 async function statCopy(project: string, rel: string): Promise<FileStat | null> {
   const file = await fs.stat(projectPath(project, rel)).catch(() => null);
@@ -166,23 +192,30 @@ async function statCopy(project: string, rel: string): Promise<FileStat | null> 
 
 async function fresh(project: string, rel: string, source: Source): Promise<boolean> {
   const copy = await statCopy(project, rel);
-  return copy !== null && isCurrent(copy, source);
+  return copy !== null && isCurrent(projectPath(project, rel), copy, source);
 }
 
 async function readSource(project: string, src: string, probes: ProbeCache): Promise<Source> {
   const file = await fs.stat(projectPath(project, src)).catch(() => null);
   if (file?.isFile()) return asSource(project, src, file, probes);
   // Archived: its last scan still tells which copies are of an earlier take.
-  return {mtimeMs: 0, replacedAt: probes[src]?.replacedAt ?? 0, setAside: probes[src]?.setAside};
+  return {mtimeMs: 0, replacedAt: probes[src]?.replacedAt ?? 0, setAside: probes[src] && setAsideFor(probes[src])};
 }
 
-// The copies at a recording's paths that were made before it took another one's place.
-async function outdatedCopies(project: string, src: string, source: Source): Promise<string[]> {
+// The row's setAside once the copies at the recording's paths that are out of date are in it, as those of `take`.
+async function setAsideOutdated(project: string, src: string, source: Source, take: string, known: readonly string[]): Promise<string[]> {
   const shared: Claims = new Map(); // no claims: every recording is contested, so copyPath gives its own name
   const paths = (['proxy', 'thumb'] as const).flatMap(kind =>
     [`${COPY_KINDS[kind][0]}/${base(src)}${COPY_KINDS[kind][1]}`, copyPath(kind, src, shared)]);
-  const copies = await Promise.all([...paths, `mezz/${base(src)}.mp4`].map(rel => statCopy(project, rel)));
-  return copies.filter(copy => copy !== null).filter(copy => !isCurrent(copy, source)).map(copyKey);
+  const entries = [...known];
+  for (const rel of [...paths, `mezz/${base(src)}.mp4`]) {
+    const abs = projectPath(project, rel);
+    const copy = await statCopy(project, rel);
+    if (!copy || await isCurrent(abs, copy, source)) continue;
+    const sample = await contentSample(abs, copy.size).catch(() => null);
+    if (sample && !entries.some(entry => entry.endsWith(':' + sample))) entries.push(`${take}:${sample}`);
+  }
+  return entries;
 }
 
 // A recording renamed in Finder keeps its row, and with it its probe and copies, under the new name.
@@ -208,7 +241,7 @@ export async function renderSource(project: string, src: string, source?: Source
     source ??= await readSource(project, src, probes);
     claims ??= await readClaims(project, probes);
   }
-  return !isContested(src, claims) && isCurrent(copy, source) ? mezz : src;
+  return !isContested(src, claims) && await isCurrent(projectPath(project, mezz), copy, source) ? mezz : src;
 }
 
 export async function listMedia(project: string, onUnreadable?: (src: string) => void): Promise<MediaInfo[]> {
@@ -233,12 +266,15 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
       let seen = await identify(abs, st, cache[src]);
       if (isNew) seen = {...seen, ...adoptRenamed(src, seen.sample, listed, cache), key: seen.key};
       const info = seen.info ?? await probe(abs, src);
-      const source: Source = {mtimeMs: st.mtimeMs, replacedAt: seen.replacedAt ?? 0, setAside: seen.setAside};
-      if (seen.replacedAt && (!seen.setAside || seen.replacedAt !== cache[src].replacedAt)) {
-        source.setAside = [...new Set([...seen.setAside ?? [], ...await outdatedCopies(project, src, source)])];
+      const source: Source = {mtimeMs: st.mtimeMs, replacedAt: seen.replacedAt ?? 0, setAside: setAsideFor(seen)};
+      const replaced = seen.replacedAt !== cache[src].replacedAt && !isNew;
+      let {setAside} = seen;
+      if (seen.replacedAt && (replaced || !setAside)) { // a row from before copies were set aside has no list
+        setAside = await setAsideOutdated(project, src, source, (replaced && cache[src].sample) || '', setAside ?? []);
+        source.setAside = setAsideFor({...seen, setAside});
       }
-      if (seen !== cache[src] || !seen.info) {
-        cache[src] = {...seen, setAside: source.setAside, info};
+      if (seen !== cache[src] || !seen.info || setAside !== seen.setAside) {
+        cache[src] = {...seen, setAside, info};
         dirty = true;
       }
       scanned.push({src, st, info, source});
@@ -259,21 +295,7 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
       revision: fileRevision(played),
     });
   }
-  if (dirty) {
-    // Swapped in whole: an export reading half a cache would miss that a recording was replaced.
-    const cachePath = projectPath(project, '.studio/probe.json');
-    const temp = cachePath + '.' + randomUUID();
-    try {
-      await fs.mkdir(path.dirname(cachePath), {recursive: true});
-      await fs.writeFile(temp, JSON.stringify(cache, null, 2));
-      await fs.rename(temp, cachePath);
-    } catch (err) {
-      // A read-only project still opens when an older cache needs its samples: the next scan takes them again.
-      if (!['EACCES', 'EPERM', 'EROFS'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
-    } finally {
-      await fs.rm(temp, {force: true});
-    }
-  }
+  if (dirty) await writeProbes(project, cache);
   return out;
 }
 
@@ -300,6 +322,17 @@ async function ffmpegFrom(abs: string, src: string, args: string[]): Promise<voi
   const after = await look().catch(() => null);
   if (!before || !after || after.revision !== before.revision || after.sample !== before.sample) throw new Error(`${src} changed while it was being prepared. Rescan, then prepare it again.`);
   if (failure) throw failure;
+}
+
+// A copy just made can be byte for byte one that was set aside, as after an edit to a recording's metadata only.
+// It is of the recording there now, so it counts again.
+async function takeBack(project: string, src: string, abs: string): Promise<void> {
+  const probes = await readProbes(project);
+  const row = probes[src];
+  if (!row?.setAside?.length) return;
+  const sample = await contentSample(abs, (await fs.stat(abs)).size);
+  const setAside = row.setAside.filter(entry => !entry.endsWith(':' + sample));
+  if (setAside.length < row.setAside.length) await writeProbes(project, {...probes, [src]: {...row, setAside}});
 }
 
 const queues = new Map<string, Promise<void>>();
@@ -365,6 +398,7 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
       try {
         await ffmpegFrom(abs, m.src, ['-ss', String(Math.max(0, m.duration / 2)), '-i', abs, '-frames:v', '1', '-vf', 'scale=240:-2', temp]);
         await fs.rename(temp, thumb);
+        await takeBack(project, m.src, thumb);
       } finally {
         await fs.rm(temp, {force: true});
       }
@@ -380,6 +414,7 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
           '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]);
         await fs.rename(tmp, proxy);
+        await takeBack(project, m.src, proxy);
       } finally {
         await fs.rm(tmp, {force: true});
       }

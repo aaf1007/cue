@@ -341,8 +341,8 @@ function fingerprint(kind: Kind, orig: FileId, from: FileId): string {
 
 // A copy the frames can come from: not out of date,
 // a picture, the same length within a frame or so, and the same shape.
-function sameTimings(orig: FileId, op: Probe, copy: FileId, cp: Probe): boolean {
-  if (!isCurrent(copy, orig) || !cp.video || !op.video) return false;
+async function sameTimings(orig: FileId, op: Probe, copy: FileId, cp: Probe): Promise<boolean> {
+  if (!cp.video || !op.video || !await isCurrent(copy.abs, copy, orig)) return false;
   if (Math.abs(cp.duration - op.duration) > Math.max(0.15, op.duration * 0.01)) return false;
   const shape = (p: Probe) => p.video!.width / p.video!.height;
   return Math.abs(shape(cp) - shape(op)) / shape(op) < 0.03;
@@ -354,7 +354,7 @@ async function resolve(orig: FileId, op: Probe, proxy: FileId | null, mezz: File
     for (const [from, id] of [['proxy', proxy], ['mezz', mezz]] as const) {
       if (!id) continue;
       const p = await probe(id).catch(() => null);
-      if (p && sameTimings(orig, op, id, p)) {
+      if (p && await sameTimings(orig, op, id, p)) {
         film = {id, from, probe: p};
         break;
       }
