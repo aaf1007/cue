@@ -142,6 +142,21 @@ for (const format of ['srt', 'vtt'] as const) {
   }
 }
 
+test('SRT keeps words in angle brackets that are not formatting', () => {
+  const words = 'if a<b and c>d\nvector<int> <3';
+  const back = parseSubtitles(formatSubtitles([{from: 0, to: 30, text: words}], 30, 'srt'));
+  assert.deepEqual([back.cues[0].text, back.warnings], [words, []]);
+  assert.equal(parseSubtitles(cue(1, '<I>one</I> <font color="red">two</font>')).cues[0].text, 'one two');
+});
+
+test('captions in one file that overlap each other are counted', () => {
+  const file = (times: string[]): string => times.map((time, i) => `${i + 1}\n${time}\nword ${i}`).join('\n\n');
+  const place = (times: string[]): string[] => placeSubtitles(parseSubtitles(file(times)), withTexts([])).warnings;
+  assert.deepEqual(place(['00:00:00,000 --> 00:00:01,000', '00:00:01,000 --> 00:00:02,000']), []);
+  assert.deepEqual(place(['00:00:02,000 --> 00:00:02,500', '00:00:00,000 --> 00:00:03,000', '00:00:01,000 --> 00:00:01,500', '00:00:03,000 --> 00:00:04,000']),
+    ['3 captions in this file overlap each other and will cover each other’s words.']);
+});
+
 test('only a change to the timing makes a checked import out of date', () => {
   const [a, b] = edit.clips;
   const key = timelineKey('trip', edit);

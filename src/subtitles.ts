@@ -68,8 +68,10 @@ export function formatSubtitles(cues: CaptionCue[], fps: number, format: Subtitl
 // ---------- in ----------
 const TIME = String.raw`(?:(\d{1,3}):)?([0-5]\d):([0-5]\d)[.,](\d{3})`;
 const TIMING = new RegExp(String.raw`^\s*${TIME}\s*-->\s*${TIME}(?:\s.*)?$`);
-// HTML and WebVTT tags, WebVTT's word times, and SRT's {\an8} positions.
-const TAGS = /<\/?[a-z][^<>]*>|<\d[\d:]*\.\d{3}>|\{\\[^{}]*\}/gi;
+// WebVTT escapes a < that is a word, so anything in brackets is a tag or a word's time.
+const VTT_TAGS = /<\/?[a-z][^<>]*>|<\d[\d:]*\.\d{3}>|\{\\[^{}]*\}/gi;
+// SRT has no escapes, so only the tags players know and {\an8} positions: "a<b and c>d" are words.
+const SRT_TAGS = /<\/?(?:b|i|u|s|em|strong|font|span|br|script)\s*\/?>|<(?:font|span|script)\s[^<>]*=[^<>]*>|\{\\[^{}]*\}/gi;
 const CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f]/g;
 const ENTITIES: Record<string, string> = {amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: '\u00a0', lrm: '\u200e', rlm: '\u200f'};
 
@@ -111,7 +113,7 @@ export function parseSubtitles(source: string): ParsedSubtitles {
     const end = milliseconds(timing.slice(5, 9));
     if (end < start) throw new SubtitleError(`${line}: this caption ends before it starts.`);
     const raw = block.slice(arrows[0] + 1).join('\n');
-    const bare = raw.replace(TAGS, '');
+    const bare = raw.replace(vtt ? VTT_TAGS : SRT_TAGS, '');
     const text = plainWords(bare, vtt);
     if (!text) {
       empty++;
@@ -162,12 +164,14 @@ export function placeSubtitles(parsed: ParsedSubtitles, edit: EditDoc): CaptionP
   }
   const current = captionCues(edit);
   const overlapping = cues.filter((cue) => current.some((c) => cue.from < c.to && c.from < cue.to)).length;
+  const crossing = cues.filter((cue) => cues.some((c) => c !== cue && cue.from < c.to && c.from < cue.to)).length;
   const starred = cues.filter((cue) => /\*[^*]+\*/.test(cue.text)).length;
   const warnings = [...parsed.warnings];
   if (late) warnings.push(`Left out ${plural(late, 'caption')} after the video ends.`);
   if (brief) warnings.push(`Left out ${plural(brief, 'caption')} shorter than one frame.`);
   if (trimmed) warnings.push(`Trimmed ${plural(trimmed, 'caption')} to the video’s end.`);
   if (starred) warnings.push(`*Starred* words in ${plural(starred, 'caption')} will be highlighted.`);
+  if (crossing) warnings.push(`${plural(crossing, 'caption')} in this file overlap each other and will cover each other’s words.`);
   if (overlapping) warnings.push(`Your current captions stay. ${plural(overlapping, 'caption')} will overlap them.`);
   return {cues, warnings};
 }
