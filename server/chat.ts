@@ -11,6 +11,7 @@ import {IDEAS, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
 import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
+import {suggestionPosters} from './privacy.ts';
 
 export const CHAT_STUB = process.env.STUDIO_CHAT_STUB === '1';
 if (CHAT_STUB) checkStub();
@@ -171,13 +172,11 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   const seconds = (edit: EditDoc) => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
   const length = seconds(plan.after) - seconds(data.edit);
   const timeline = length === 0 ? 'Same length' : (length > 0 ? '+' : '−') + Math.abs(length).toFixed(2) + ' s';
-  const protectedSources = new Set([...data.edit.clips, ...plan.after.clips].filter(c => c.blur?.length).map(c => c.src));
   reply.suggestion = {
     turn: req.turn, project: req.project, title: typeof answer.title === 'string' ? answer.title.slice(0, 96) : 'Suggested edit',
     changes: plan.changes, automatic: plan.automatic, target: reply.target,
     summary: (changed.length ? changed.length + (changed.length === 1 ? ' shot' : ' shots') + ' · ' : '') + timeline,
-    posters: changed.filter(c => !protectedSources.has(c.src)).slice(0, 2)
-      .map(c => ({src: c.src, at: (c.in + c.out) / 2})),
+    posters: suggestionPosters(changed, data.edit, plan.after, data.media),
   };
   return reply;
 }

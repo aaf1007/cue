@@ -148,7 +148,8 @@ export type ProjectSummary = {
   clips: number;
   seconds: number;
   raw: number; // raw clips in raw/
-  cover: string | null; // "thumbs/IMG_1416.jpg": the first clip's thumbnail
+  cover: string | null; // "thumbs/IMG_1416.jpg": the first clip's thumbnail, never a masked recording's
+  coverRevision?: string; // tells the cover's file from an earlier one at the same path
   coverFrame?: {src: string; at: number}; // fallback for a library without thumbnails
   render: {file: string; at: number} | null; // newest mp4 in out/ ("out/x.mp4", ms)
   updated: number; // ms: newest of edit.json and the render
