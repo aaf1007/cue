@@ -5,12 +5,13 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
 import {MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type IdeaSuggestion} from '../shared/assistant.ts';
-import {FONT_NAMES, STYLE_NAMES, emptyEdit, totalFrames, type EditDoc, type IdeasDoc, type MediaInfo} from '../shared/types.ts';
+import {FONT_NAMES, STYLE_NAMES, emptyEdit, totalFrames, type Clip, type EditDoc, type IdeasDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {IDEAS, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
 import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
+import {protectedSources} from './privacy.ts';
 
 export const CHAT_STUB = process.env.STUDIO_CHAT_STUB === '1';
 if (CHAT_STUB) checkStub();
@@ -143,6 +144,12 @@ function stubReply(req: Request, role: AgentRole, data: Snapshot): Record<string
   return {text: 'Sandbox reply from ' + role, title: 'Example cut', focus, operations, ideas: [{title: 'A day in the rain', hook: 'Rain on the commute'}]};
 }
 
+// Posters are drawn without masks, so a recording masked before or after the change supplies none.
+export function suggestionPosters(changed: Clip[], before: EditDoc, after: EditDoc, media: MediaInfo[]): {src: string; at: number}[] {
+  const isProtected = protectedSources([...before.clips, ...after.clips], media);
+  return changed.filter(c => !isProtected(c.src)).slice(0, 2).map(c => ({src: c.src, at: (c.in + c.out) / 2}));
+}
+
 async function propose(req: Request, role: AgentRole, data: Snapshot, samples: Sample[], signal: AbortSignal): Promise<AgentReply> {
   const model = MODELS.find(m => m.id === req.model);
   if (!model) throw new Error('Choose a supported model.');
@@ -171,13 +178,11 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   const seconds = (edit: EditDoc) => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
   const length = seconds(plan.after) - seconds(data.edit);
   const timeline = length === 0 ? 'Same length' : (length > 0 ? '+' : '−') + Math.abs(length).toFixed(2) + ' s';
-  const protectedSources = new Set([...data.edit.clips, ...plan.after.clips].filter(c => c.blur?.length).map(c => c.src));
   reply.suggestion = {
     turn: req.turn, project: req.project, title: typeof answer.title === 'string' ? answer.title.slice(0, 96) : 'Suggested edit',
     changes: plan.changes, automatic: plan.automatic, target: reply.target,
     summary: (changed.length ? changed.length + (changed.length === 1 ? ' shot' : ' shots') + ' · ' : '') + timeline,
-    posters: changed.filter(c => !protectedSources.has(c.src)).slice(0, 2)
-      .map(c => ({src: c.src, at: (c.in + c.out) / 2})),
+    posters: suggestionPosters(changed, data.edit, plan.after, data.media),
   };
   return reply;
 }
