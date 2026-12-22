@@ -381,6 +381,54 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Drop import, collision handling, I/O marks, insert, replacement and undo');
 
+  // The bin's search and Used/Unused filter narrow the visible footage, and quick-add undoes in one step.
+  const binNames = () => evaluate('Array.from(document.querySelectorAll(".bin-grid .name")).map(e => e.textContent)');
+  const binCount = () => evaluate('document.querySelector(".bin-count").textContent');
+  const searchBox = 'input[aria-label="Search footage by filename"]';
+  const filter = index => '.bin-tools .seg button:nth-child(' + index + ')';
+  await seen(searchBox);
+  assert.equal(await binCount(), '3 clips');
+  const noMatch = () => evaluate('document.querySelector(".bin-no-match p")?.textContent ?? null');
+  const retype = async text => {
+    await click(searchBox);
+    await page.key('a', 4, ['selectAll']);
+    await page.type(text);
+  };
+  await click(searchBox);
+  await page.type('COFFEE');
+  await wait('document.querySelector(".bin-count").textContent === "2 of 3 clips"', 'search narrows the bin');
+  assert.deepEqual(await binNames(), ['coffee-2', 'coffee']);
+  await retype('COFFEE zzz');
+  await wait('document.querySelector(".bin-no-match p")?.textContent === "No clips match “COFFEE zzz”."', 'search empty state');
+  await click('.bin-no-match button');
+  assert.equal(await evaluate(`document.querySelector(${json(searchBox)}).value`), '');
+  assert.equal(await noMatch(), null);
+  assert.equal(await binCount(), '3 clips');
+  await click(filter(3));
+  assert.deepEqual(await binNames(), ['coffee-2']);
+  assert.equal(await binCount(), '1 of 3 clips');
+  await click(filter(2));
+  assert.deepEqual(await binNames(), ['coffee', 'rain']);
+  await retype('rain');
+  assert.deepEqual(await binNames(), ['rain']);
+  await click(filter(3));
+  assert.equal(await noMatch(), 'No unused clips match “rain”.');
+  await click(filter(1));
+  await click(searchBox);
+  await page.key('Escape');
+  await wait(`document.querySelector(${json(searchBox)}).value === "" && document.querySelector(".bin-count").textContent === "3 clips"`, 'Escape clears the search');
+  await click(filter(3));
+  await click('button[aria-label="Quick add raw/coffee-2.MOV"]');
+  await wait('__studio.edit.clips.length === 3', 'quick add');
+  const added = await saved();
+  assert.equal(added.clips.filter(clip => clip.src === 'raw/coffee-2.MOV').length, 1);
+  assert.equal(await noMatch(), 'Every clip is already used in this cut.');
+  await click('.bin-no-match button');
+  assert.equal(await binCount(), '3 clips');
+  assert.deepEqual(await undo(), doc);
+  assert.equal(await noMatch(), null);
+  report('Search, Used and Unused filters, quick-add with undo, and empty states');
+
   await click(input);
   await page.type('Remember this draft');
   const messages = await evaluate('document.querySelectorAll(".msg").length');
@@ -466,6 +514,15 @@ try {
   assert.deepEqual(await saved(), external);
   assert.deepEqual(await undo(), doc);
   report('Compare and restore after a reload, undo in one step, preserve an edit from another window');
+  // Last, so the panel state left by earlier checks does not matter: at 390 px the bin's controls must fit.
+  await page.send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 1, mobile: false});
+  await sleep(300);
+  const mediaTab = '[...document.querySelectorAll("button.ws-tab")].find(el => el.textContent.trim() === "Media" && el.getBoundingClientRect().width > 0)';
+  await wait(`(() => {const b=${mediaTab}; if (!b) return false; if (b.getAttribute("aria-pressed") !== "true") b.click(); return true;})()`, 'narrow Media tab');
+  await seen('.bin-tools');
+  assert.ok(await evaluate('(() => {const el=document.querySelector(".bin-tools"); return el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth;})()'), 'bin controls fit at 390 px');
+  await shot('bin-narrow-390');
+  await page.send('Emulation.clearDeviceMetricsOverride');
   assert.deepEqual(page.errors, []);
   console.log('Workspace checks passed. Screenshots in ' + output);
 } catch (err) {
