@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {InvalidSourceRange, insertSource, replaceSource, slippedIn, slipSource} from '../src/mediaEdit.ts';
+import {InvalidSourceRange, insertSource, maskedFrames, replaceSource, slippedIn, slipSource} from '../src/mediaEdit.ts';
 import {boxOn, clipFrames, clipSpeed, emptyEdit, totalFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 
 const recording = (src: string, duration: number): MediaInfo => ({
@@ -131,6 +131,52 @@ test('a masked shot at the very end of its recording stays inside it', () => {
   const replaced = replacedShot(shot, 5.49, short);
   assert.ok(replaced.out <= short.duration + 0.00001);
   assert.equal(clipFrames(replaced, edit.fps), clipFrames(shot, edit.fps));
+});
+
+test('a shot a hair too long for the chosen range is refused, never moved before the start', () => {
+  const trimmed: Clip = {id: 'shot', src: walk.src, in: 0, out: 1.000016, blur: [{x: 0, y: 0, w: 0.5, h: 0.5, from: 0.1, to: 0.4}]};
+  const range = {start: 0.000001, end: 1.000009, replace: trimmed};
+  for (const src of [walk.src, coffee.src]) {
+    assert.throws(() => insertSource({edit: cut(trimmed), media: recording(src, 1), range}), refusal(/leave room for the selected shot/), src);
+  }
+  assert.equal(replacedShot({...trimmed, out: 1.000005}, 0, recording(coffee.src, 1)).in, 0);
+});
+
+test('a masked shot may end exactly where its recording does', () => {
+  for (const span of [1 / 3, 0.7, 1, 2.25, 8.4, 8.5]) {
+    const clip: Clip = {id: 'shot', src: coffee.src, in: 0, out: span, blur: [{...place, from: 0.1, to: 0.4}]};
+    for (const media of [coffee, walk]) {
+      const replaced = replacedShot(clip, 8.5 - span, media);
+      assert.ok(replaced.in >= 0 && replaced.out <= 8.5 + 0.00001, `${span} s of ${media.src}`);
+      assert.equal(clipFrames(replaced, edit.fps), clipFrames(clip, edit.fps));
+    }
+  }
+});
+
+test('the first and last masked frames are the ones the composition masks', () => {
+  const clips: Clip[] = [
+    {id: 'shot', src: coffee.src, in: 1, out: 4},
+    {id: 'shot', src: coffee.src, in: 0.37, out: 2.62, speed: 1.7},
+    {id: 'shot', src: coffee.src, in: 2, out: 2.001},
+  ];
+  for (const clip of clips) {
+    const lastFrame = clipFrames(clip, edit.fps) - 1;
+    const onFrames = [0, 1, 20, lastFrame].map(frame => clip.in + (frame / edit.fps) * clipSpeed(clip));
+    const edges = [undefined, NaN, -1, 0, ...onFrames, ...onFrames.map(time => time + 0.001), clip.out, 99];
+    for (const from of edges) {
+      for (const to of edges) { // also empty and backwards windows
+        const box: Box = {...place, from, to};
+        const frames = masksByFrame({...clip, blur: [box]}).flatMap(([on], frame) => on ? [frame] : []);
+        const expected = frames.length ? [frames[0], frames[frames.length - 1]] : null;
+        assert.deepEqual(maskedFrames(box, clip, edit.fps), expected, `${from} to ${to} from In ${clip.in}`);
+      }
+    }
+  }
+});
+
+test('finding the masked frames does not list every frame of the shot', () => {
+  const endless: Clip = {id: 'shot', src: coffee.src, in: 0, out: 200_000_000}; // more frames than an array can hold
+  assert.deepEqual(maskedFrames({...place, from: 50_000_000, to: 50_000_001}, endless, 30), [1_500_000_000, 1_500_000_029]);
 });
 
 test('a mask that would end before the recording starts is left out', () => {

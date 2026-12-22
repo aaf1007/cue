@@ -34,10 +34,27 @@ const maskTime = (clip: Clip, frame: number, fps: number): number => clip.in + (
 const maskLead = (clip: Clip, fps: number): number => clip.in - Math.round(clip.in * fps) / fps;
 const hasTimedMask = (clip: Clip): boolean => !!clip.blur?.some(box => box.from != null || box.to != null);
 
-// The first and last of a shot's frames a mask is on, or null when it never shows.
-function maskedFrames(box: Box, clip: Clip, fps: number): [number, number] | null {
-  const frames = Array.from({length: clipFrames(clip, fps)}, (_, frame) => frame).filter(frame => boxOn(box, maskTime(clip, frame, fps)));
-  return frames.length ? [frames[0], frames[frames.length - 1]] : null;
+// The first of `count` frames that passes a test every later one passes too, or `count` when none does.
+function firstFrame(count: number, passes: (frame: number) => boolean): number {
+  let low = 0;
+  let high = count;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (passes(middle)) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+// The first and last of a shot's frames a mask is on, or null when it never shows. Mask time only moves
+// forward, so each end of the window is searched for on its own, by the same rule the composition uses.
+export function maskedFrames(box: Box, clip: Clip, fps: number): [number, number] | null {
+  const count = clipFrames(clip, fps);
+  const opening: Box = {...box, to: undefined};
+  const closing: Box = {...box, from: undefined};
+  const first = firstFrame(count, frame => boxOn(opening, maskTime(clip, frame, fps)));
+  const end = firstFrame(count, frame => !boxOn(closing, maskTime(clip, frame, fps)));
+  return first < end ? [first, end - 1] : null;
 }
 
 // Widens a timed mask only as far as it must to be on from one moment through another. Half a HAIR
@@ -88,6 +105,7 @@ function moveWithin(clip: Clip, start: number, fps: number): Clip {
 }
 
 // The In for the frame a chosen In plays from, or for the one before when rounding up would run past the end.
+// The shot must fit from the chosen In: frame 0 then always fits, so this never goes below it.
 function wholeFrameIn(clip: Clip, start: number, media: MediaInfo, fps: number): number {
   const frame = Math.round(start * fps);
   const whole = frameIn(frame, fps);
@@ -109,7 +127,8 @@ export function insertSource({edit, media, afterId, range}: InsertOptions): Inse
     if (index === -1 || canon(clips[index]) !== canon(replace)) {
       throw new InvalidSourceRange('That shot changed while the preview was open. Select it again to replace it.');
     }
-    if (Math.abs((replace.out - replace.in) - (end - start)) > 0.00001) {
+    // The shot keeps its own length, which may be a hair longer than the chosen range, so that must fit too.
+    if (Math.abs((replace.out - replace.in) - (end - start)) > 0.00001 || !fits(replace, start, media)) {
       throw new InvalidSourceRange('Move the In point earlier to leave room for the selected shot.');
     }
     if (media.src !== replace.src) {
