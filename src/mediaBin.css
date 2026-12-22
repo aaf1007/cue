@@ -1,0 +1,10 @@
+/* The Media bin's search, filter and sort. In a narrow panel the sort wraps under the filter.
+   This loads before styles.css, so its rules are scoped to win over the shared .seg and field styles. */
+.bin-head .bin-count { white-space: nowrap; }
+.bin-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.bin-tools input { flex: 1 0 100%; height: 30px; font-size: 12px; appearance: none; }
+.bin-tools .seg { flex: 1 1 auto; }
+.bin-tools .seg button { flex: 1 1 auto; padding: 0 5px; }
+.bin-tools select { flex: 1 1 92px; height: 30px; font-size: 11px; }
+.bin-no-match { display: grid; justify-items: center; gap: 8px; padding: 14px 8px; color: var(--muted); font-size: 12px; text-align: center; overflow-wrap: anywhere; }
+.bin-no-match p { margin: 0; }
