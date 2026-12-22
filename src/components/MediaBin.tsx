@@ -4,6 +4,8 @@ import {SourcePoster} from './TimelineMedia.tsx';
 import {inView, isNarrowed, revealImport, sortSources, type BinOrder, type BinView} from '../binView.ts';
 import type {SourceRange} from '../mediaEdit.ts';
 import type {Clip, MediaInfo} from '../../shared/types.ts';
+import type {BatchRequest} from '../batchEdit.ts';
+import {AddMultiple} from './AddMultiple.tsx';
 import {mediaUrl} from '../api.ts';
 import {IconFolder, IconPlus, IconRefresh} from './icons.tsx';
 import '../mediaBin.css';
@@ -17,7 +19,7 @@ type Props = {
   selected?: Clip;
   used: Set<string>;
   onPreview?: () => void;
-  onAdd: (m: MediaInfo, range?: SourceRange) => void;
+  onAdd: (m: MediaInfo | BatchRequest, range?: SourceRange) => void;
   onProxies: () => void;
   onRefresh: () => void;
 };
@@ -89,6 +91,7 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
         title="Copy videos into this project's raw folder and prepare preview copies">
         <IconFolder size={14}/>{progress || 'Import or drop videos'}
       </button>
+      <AddMultiple project={project} media={media} selected={selected} used={used} onOpen={onPreview} onInsert={onAdd}/>
       {errors.map((msg, index) => <div role="alert" className="bin-error" key={index}>{msg}</div>)}
       {unreadable.map(file => <div key={file} className="bin-error bin-unreadable" role="status">
         <b>{file.replace(/^raw\//, '')}</b>

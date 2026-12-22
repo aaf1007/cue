@@ -348,6 +348,24 @@ try {
   assert.deepEqual(await undo(), doc);
   report('A late result cannot overwrite a manual change, even with Apply');
 
+  // Add multiple: pick coffee then rain, move rain earlier, insert after the selected coffee shot, undo once.
+  await click('[data-clip-id="coffee"]');
+  await click('.batch-open');
+  await seen('dialog.batch');
+  await click('.batch-grid [aria-label^="coffee,"]');
+  await click('.batch-grid [aria-label^="rain,"]');
+  await click('.batch-order [aria-label="Move rain earlier"]');
+  await wait('Array.from(document.querySelectorAll(".batch-order li .name")).map(n => n.textContent).join()==="rain,coffee"', 'picked order rain, coffee');
+  await click('dialog.batch button[type=submit]');
+  await wait('__studio.edit.clips.length===4', 'batch inserted');
+  const batched = await saved();
+  assert.deepEqual(batched.clips.map(c => c.src), ['raw/coffee.mp4', 'raw/rain.mp4', 'raw/coffee.mp4', 'raw/rain.mp4']);
+  assert.deepEqual(batched.clips.map(c => [c.in, c.out]), [[0.5, 2.5], [0, 2.5], [0, 2.5], [0, 2]]);
+  assert.deepEqual(batched.clips[0], doc.clips[0]);
+  assert.deepEqual(batched.clips[3], doc.clips[1]);
+  assert.deepEqual(await undo(), doc);
+  report('Add multiple inserts two picked recordings in play order after the selected shot, one undo');
+
   await click('[data-clip-id="coffee"]');
   fs.writeFileSync(path.join(dir,'raw','unreadable.mov'), 'invalid');
   await click('.bin-head button');
