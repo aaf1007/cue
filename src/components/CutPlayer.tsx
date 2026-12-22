@@ -29,7 +29,7 @@ export function CutPlayer({project, edit, media, start, player}: Props): React.R
       <Player ref={player} component={Vlog} inputProps={input} durationInFrames={duration}
         initialFrame={Math.max(0, Math.min(start, duration - 1))}
         compositionWidth={edit.width} compositionHeight={edit.height} fps={edit.fps} controls
-        style={{height: '100%', maxWidth: '100%', aspectRatio: edit.width + '/' + edit.height}}
+        style={{width: '100%', height: '100%'}}
         errorFallback={({error}) => <div className="msg error">{error.message}</div>}
         acknowledgeRemotionLicense />
       <SoundtrackAlert project={project} edit={edit} />
