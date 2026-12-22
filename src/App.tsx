@@ -68,10 +68,18 @@ export const App: React.FC = () => {
     context.current = c;
   }, []);
 
+  // Only the newest request fills the list: an older answer may still hold a cover that a save has masked.
+  const listRequest = useRef(0);
+  const loadProjects = useCallback(async (): Promise<ProjectSummary[]> => {
+    const request = ++listRequest.current;
+    const list = await api.projects();
+    if (request === listRequest.current) setProjects(list);
+    return list;
+  }, []);
+
   const refreshProjects = useCallback(async () => {
     try {
-      const p = await api.projects();
-      setProjects(p);
+      const p = await loadProjects();
       setProjectError('');
       if (p.length) setProject(current => current || p[0].name);
     } catch (error) {
@@ -80,7 +88,7 @@ export const App: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadProjects]);
 
   // Controls the mouse used give the keyboard back (focusRelease.ts).
   useEffect(() => releaseFocusAfterMouse(), []);
@@ -90,7 +98,7 @@ export const App: React.FC = () => {
     // Keep the picker's covers, titles and render links current.
     return onEvent((e) => {
       if (e.type === 'resync' || (e.type === 'render' && e.stage === 'done') || (e.type === 'file' && /(^|\/)(edit|ideas)\.json$/.test(e.path))) {
-        api.projects().then(setProjects, () => {});
+        loadProjects().catch(() => {});
       }
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

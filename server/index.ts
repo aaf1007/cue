@@ -7,8 +7,9 @@ import type {Request, Response} from 'express';
 import {createServer as createVite} from 'vite';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
-import type {EditDoc, Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
+import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
+import {projectCover, readCut} from './covers.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {renderStatus, startRender} from './render.ts';
@@ -143,17 +144,10 @@ const mtime = (abs: string) => fs.stat(abs).then((s) => s.mtimeMs, () => 0);
 async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | null> {
   const dir = path.join(VIDEOS, name);
   const raw = (await ls(path.join(dir, 'raw'))).filter((f) => VIDEO_EXT.test(f)).length;
-  let edit: EditDoc | null = null;
-  try {
-    edit = normalizeEdit(JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8'))).edit;
-  } catch {}
+  const cut = await readCut(readDocument(path.join(dir, 'edit.json')));
+  const {edit} = cut;
   if (!edit && !(await mtime(path.join(dir, 'raw')))) return null; // not a video folder
   const thumbs = (await ls(path.join(dir, 'thumbs'))).filter((f) => f.endsWith('.jpg')).sort();
-  // (A src that isn't a string, written by hand, gets no cover rather than failing the whole list.)
-  const src: unknown = edit?.clips[0]?.src;
-  const first = typeof src === 'string' ? `${path.basename(src).replace(/\.[^.]+$/, '')}.jpg` : null;
-  const cover = first && thumbs.includes(first) ? first : (thumbs[0] ?? null);
-  const opening = edit?.clips[0];
   const renders = await Promise.all(
     (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
   );
@@ -171,9 +165,7 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
     clips,
     seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
     raw,
-    cover: cover ? `thumbs/${cover}` : null,
-    coverFrame: !cover && opening && !opening.blur?.length && typeof src === 'string'
-      ? {src, at: (opening.in + opening.out) / 2} : undefined,
+    ...projectCover(cut, thumbs),
     render,
     updated: Math.max(await mtime(path.join(dir, 'edit.json')), render?.at ?? 0),
   };
