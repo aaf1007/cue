@@ -619,6 +619,8 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Waveforms and the selected clip open audio controls, volume and fades undo across layouts');
 
+  const kept = name => evaluate('sessionStorage.getItem("studio.recovery.' + name + '") !== null');
+
   // A large cut whose save is interrupted by leaving the page comes back as a recovered cut, not lost.
   // It has a project of its own, so the saved history of the cut above, which the versions step reads, stays as it is.
   const late = 'zz-recovery-' + randomUUID().slice(0, 8);
@@ -653,9 +655,11 @@ try {
     assert.match(await evaluate('document.querySelector(".banner.recovered").textContent'), /Recovered changes/);
     assert.equal(await evaluate('__studio.edit.clips.length'), 3);
     assert.deepEqual(read(lateFile), large, 'the disk must still hold the saved cut');
+    assert.equal(await kept(late), true, 'the recovered cut must stay in the tab until the creator chooses');
     await evaluate('[...document.querySelectorAll(".banner button")].find(b => b.textContent === "Load disk version").click(); true');
     await wait('__studio.edit.clips.length===2 && !document.querySelector(".banner.recovered")', 'disk version loaded');
     assert.deepEqual(await saved(lateFile), large);
+    assert.equal(await kept(late), false, 'a cut given up must not come back');
     report('A large cut left before its save finished is offered back as recovered, and Load disk version restores the file');
   } finally {
     await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
@@ -701,14 +705,22 @@ try {
     assert.deepEqual(read(quickFile), small, 'the held save must leave the disk unchanged');
     await page.send('Fetch.failRequest', {requestId: quickPaused[0], errorReason: 'Failed'});
     await stopInterception();
+    // Studio opens on another project first: the notice names the one with work to get back.
+    await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true');
+    await open();
+    await wait('document.querySelector("[data-unsaved-notice]")?.textContent.includes(' + json(quick) + ')', 'notice naming the project with unsaved work');
+    await shot('07-unsaved-notice');
+    await evaluate('localStorage.setItem("studio.project", ' + json(quick) + '); true');
     await open();
     await wait('!!document.querySelector(".banner.recovered")', 'recovered small cut banner');
+    assert.equal(await evaluate('!!document.querySelector("[data-unsaved-notice]")'), false, 'the open project must leave the notice');
     assert.match(await evaluate('document.querySelector(".banner.recovered").textContent'), /Recovered changes/);
     assert.equal(await evaluate('__studio.edit.clips.length'), 3, 'the unsaved duplicate must be present');
     assert.deepEqual(read(quickFile), small, 'the disk must still hold the saved cut');
     await evaluate('[...document.querySelectorAll(".banner button")].find(b => b.textContent === "Keep recovered work").click(); true');
     await wait('!document.querySelector(".banner.recovered") && !__studio.holding', 'recovered work kept');
     assert.deepEqual(await saved(quickFile), candidate);
+    assert.equal(await kept(quick), false, 'a saved cut must not come back');
     report('A small cut whose autosave was in flight when the page was left is offered back as recovered, and Keep recovered work saves it');
   } finally {
     await stopInterception().catch(() => {});

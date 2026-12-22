@@ -24,7 +24,8 @@ export const leftover = new Map<string, Draft & {order: number}>();
 export const closing = new Map<string, () => Draft>();
 let closings = 0;
 
-const keyOf = (project: string): string => `studio.recovery.${project}`;
+const PREFIX = 'studio.recovery.';
+const keyOf = (project: string): string => PREFIX + project;
 const stashed = new Map<string, string>(); // what this page put in storage, by project
 
 // Measures the body api.saveEdit sends. It writes out the whole cut, so only ask while leaving.
@@ -55,16 +56,34 @@ export function stashRecovery(recovery: Recovery): void {
   } catch {} // off or full: only the save sent on leaving, or the browser's warning, is left
 }
 
-// The page is being left: keep the closed editors' cuts, a project's latest last.
+// The closed editors' unsaved cut of a project: the one known not to have been saved, else the one whose save is
+// still out.
+export function closedDraft(project: string): {base: string; edit: EditDoc} | undefined {
+  const draft = leftover.get(project) ?? closing.get(project)?.();
+  return draft && {base: draft.base, edit: draft.edit};
+}
+
+// The page is being left: keep the closed editors' cuts, a project's latest first in line.
 export function stashClosed(): void {
   for (const [project, {edit, base}] of leftover) stashRecovery({project, base, edit});
   for (const [project, draft] of closing) {
     const {edit, base} = draft();
-    stashRecovery({project, base, edit});
+    stashRecovery({project, base, edit, ...(leftover.has(project) ? {older: closedDraft(project)} : {})});
   }
 }
 
-function dropRecovery(project: string): void {
+// The projects with a cut in storage, for the app to name until they are opened.
+export function recoverable(): string[] {
+  try {
+    const keys = Array.from({length: sessionStorage.length}, (_, i) => sessionStorage.key(i));
+    return keys.flatMap((key) => (key?.startsWith(PREFIX) ? [key.slice(PREFIX.length)] : [])).sort();
+  } catch {
+    return [];
+  }
+}
+
+// The cut was saved, given up, or can't be shown: it must not come back.
+export function dropRecovery(project: string): void {
   try {
     sessionStorage.removeItem(keyOf(project));
   } catch {}
@@ -90,18 +109,16 @@ function unsavedCut(project: string, kept: Partial<Recovery> | undefined, disk: 
   return canon(edit) === canon(disk) ? null : {project, base: kept.base, edit};
 }
 
-// The cut kept for this project, handed over once: it leaves storage as it is read, so it can't come back
-// stale (the editor keeps it again if the page is left before it is saved or given up). Null when there is
-// none, or none to ask about.
-export function takeRecovery(project: string, disk: EditDoc): Recovery | null {
+// The cut kept for this project, or null when there is none to ask about. It stays in storage until the creator
+// chooses (dropRecovery): a tab that crashes or is reloaded before that asks again.
+export function readRecovery(project: string, disk: EditDoc): Recovery | null {
+  let found: Recovery | null = null;
   try {
     const stored = sessionStorage.getItem(keyOf(project));
     if (stored === null) return null;
-    dropRecovery(project);
     const kept = JSON.parse(stored) as Partial<Recovery> | null;
-    if (kept?.project !== project) return null;
-    return unsavedCut(project, kept, disk) ?? unsavedCut(project, kept.older, disk);
-  } catch {
-    return null;
-  }
+    if (kept?.project === project) found = unsavedCut(project, kept, disk) ?? unsavedCut(project, kept.older, disk);
+  } catch {} // not one this app wrote
+  if (!found) dropRecovery(project);
+  return found;
 }

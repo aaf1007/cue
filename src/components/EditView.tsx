@@ -31,7 +31,7 @@ import {canon, editChanges, newId} from '../util.ts';
 import {maskExportQuestion} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
-import {closing, dropStashed, keepUnlessSaved, leftover, outgrowsKeepalive, stashClosed, stashRecovery, takeRecovery, type Draft} from '../reloadRecovery.ts';
+import {closedDraft, closing, dropRecovery, dropStashed, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {useWorkspace} from '../workspace.ts';
@@ -310,6 +310,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
         savedHash.current = r.hash;
         recoveredBase.current = null;
+        dropRecovery(project);
         saves.set(project, savesOf(project) + 1);
         if (editRef.current === e) {
           dirty.current = false;
@@ -389,7 +390,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     // open again waits for the next time it opens, as the notice says).
     const left = before ? undefined : leftover.get(project);
     if (left) leftover.delete(project);
-    const recovered = left?.recovered ? left : before || left ? null : takeRecovery(project, d.edit);
+    const recovered = left?.recovered ? left : before || left ? null : readRecovery(project, d.edit);
     const doc = left?.edit ?? recovered?.edit ?? d.edit;
     if (quiet && before) {
       past.current.push(before);
@@ -398,6 +399,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }
     savedHash.current = d.hash;
     recoveredBase.current = recovered?.base ?? null;
+    if (before) dropRecovery(project); // the disk version was chosen, or nothing was unsaved
     dirty.current = false;
     setSaveStatus(left || recovered ? 'Unsaved' : 'Saved');
     conflict.current = false;
@@ -412,7 +414,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (quiet && before) flashChanges(before, doc);
     if (quiet && before) forgetChangedMutes(project, before, doc); // Chat's mutes aren't the track speaker's to undo
     if (!quiet) forgetUnseen(project, doc); // nor are ones made while the editor was closed
-    if (left) onRestoredRef.current?.(project);
+    if (!before) onRestoredRef.current?.(project); // back on screen, or on disk after all
     if (recovered) {
       // Never saved unasked, even when the file is still the one it was based on.
       dirty.current = true;
@@ -784,7 +786,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       if (!dirty.current || !e) return;
       // Kept whatever its size, even with its save out: leaving may cut that short, the one sent below may fail,
       // and this page won't know. The next load checks what the disk has, and asks only if it differs.
-      stashRecovery({project, base: draftOf(e).base, edit: e, older: leftover.get(project)});
+      stashRecovery({project, base: draftOf(e).base, edit: e, older: closedDraft(project)});
       if (outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
       api.saveEdit(project, e, savedHash.current, true).then((r) => {
         savedHash.current = r.hash; // the page may come back (back/forward cache)
@@ -814,7 +816,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       gesture.current = false; // nothing is held once the editor is gone
       typingRef.current = null;
       clearTimeout(saveTimer.current);
-      if (editorFailed.has(project)) return; // closed by a throw: see editorFailed
+      if (editorFailed.has(project)) return dropRecovery(project); // closed by a throw: see editorFailed
       const e = editRef.current;
       if (!dirty.current || !e) return;
       void keepUnlessSaved(project, () => draftOf(e), conflict.current ? undefined : save()).then((kept) => {

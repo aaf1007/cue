@@ -10,6 +10,7 @@ import {IconEdit, IconIdeas, IconSparkle, Logo} from './components/icons.tsx';
 import {NoticeSlot, TopbarSlot} from './components/slots.ts';
 import {ChatResizer, LayoutSwitch} from './components/WorkspaceChrome.tsx';
 import {releaseFocusAfterMouse} from './focusRelease.ts';
+import {recoverable} from './reloadRecovery.ts';
 import {WorkspaceContext, useChatSlotFallback, useWorkspaceState, workspaceClasses} from './workspace.ts';
 
 type Tab = 'ideas' | 'edit';
@@ -58,9 +59,10 @@ export const App: React.FC = () => {
     standInRef.current = h;
   }, []);
   const [assistantBusy, setAssistantBusy] = useState(false);
-  // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed: they
-  // come back when it opens again, and then its name leaves the notice.
-  const [unsaved, setUnsaved] = useState<string[]>([]);
+  // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed, or as
+  // the page was last left: they come back when it opens again, and then its name leaves the notice. The project
+  // this page starts on is about to open, so it isn't named.
+  const [unsaved, setUnsaved] = useState<string[]>(() => recoverable().filter((p) => tab !== 'edit' || p !== load('studio.project', '')));
   const onUnsaved = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u : [...u, p])), []);
   const onRestored = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u.filter((x) => x !== p) : u)), []);
   const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)
@@ -138,12 +140,13 @@ export const App: React.FC = () => {
   // never floats over the board or a panel).
   // In the top bar it is kept short, so the instruction stays in view next to the board's notes: two or more are
   // counted, and the sentence ends at "open it again." (the names and the rest are in the tooltip).
-  const names = unsaved.map((u) => (u === IDEAS ? 'the Ideas board' : u));
+  const waiting = unsaved.filter((u) => u === IDEAS || projects.some(({name}) => name === u)); // one gone from the library can't be opened
+  const names = waiting.map((u) => (u === IDEAS ? 'the Ideas board' : u));
   const say = (what: string, whole = true) => `Changes not saved in ${what}: open ${names.length < 2 ? 'it' : 'them'} again${whole ? ' to get them back' : ''}.`;
   const noticeText = names.length ? say(names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`) : '';
-  const videos = unsaved.filter((u) => u !== IDEAS).length;
+  const videos = waiting.filter((u) => u !== IDEAS).length;
   const counted = `${videos} video${videos === 1 ? '' : 's'}`;
-  const shown = noticeSlot ? noticeText : say(names.length < 2 ? names[0] : unsaved.includes(IDEAS) ? `${counted} and the Ideas board` : counted, false);
+  const shown = noticeSlot ? noticeText : say(names.length < 2 ? names[0] : waiting.includes(IDEAS) ? `${counted} and the Ideas board` : counted, false);
   const notice = names.length ? (
     <div className="app-notice" data-unsaved-notice title={`${noticeText} Reopen unsaved work before closing or reloading this tab. It stays only in this tab and can be lost.`}>
       <span>{shown}</span>
