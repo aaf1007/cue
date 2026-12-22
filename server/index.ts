@@ -9,7 +9,7 @@ import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
-import {projectCover, readCut} from './covers.ts';
+import {knownOriginals, projectCover, readCut} from './covers.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {renderStatus, startRender} from './render.ts';
@@ -143,11 +143,17 @@ const mtime = (abs: string) => fs.stat(abs).then((s) => s.mtimeMs, () => 0);
 
 async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | null> {
   const dir = path.join(VIDEOS, name);
-  const raw = (await ls(path.join(dir, 'raw'))).filter((f) => VIDEO_EXT.test(f)).length;
+  // No raw/ is an archived project; null is a raw/ that can't be read, so its originals are unknown.
+  const originals = await fs.readdir(path.join(dir, 'raw')).then(
+    (files): string[] | null => files.filter((f) => VIDEO_EXT.test(f)),
+    (error: NodeJS.ErrnoException): string[] | null => (error.code === 'ENOENT' ? [] : null),
+  );
   const cut = await readCut(readDocument(path.join(dir, 'edit.json')));
   const {edit} = cut;
   if (!edit && !(await mtime(path.join(dir, 'raw')))) return null; // not a video folder
   const thumbs = (await ls(path.join(dir, 'thumbs'))).filter((f) => f.endsWith('.jpg')).sort();
+  // Only a thumbnail needs the names of archived originals.
+  const known = originals && thumbs.length ? await knownOriginals(originals, readDocument(path.join(dir, '.studio/probe.json'))) : originals;
   const renders = await Promise.all(
     (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
   );
@@ -164,8 +170,8 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
     coverTitle: edit?.texts.find((t) => t.kind === 'title' && !t.hidden && !t.clip) ?? edit?.texts.find((t) => t.kind === 'title' && !t.hidden) ?? null,
     clips,
     seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
-    raw,
-    ...projectCover(cut, thumbs),
+    raw: originals?.length ?? 0,
+    ...projectCover(cut, thumbs, known),
     render,
     updated: Math.max(await mtime(path.join(dir, 'edit.json')), render?.at ?? 0),
   };

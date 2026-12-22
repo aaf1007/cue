@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {frameCandidates, sampleFrames} from '../server/assistantProvider.ts';
 import {suggestionPosters} from '../server/privacy.ts';
-import {projectCover, readCut, type Cut} from '../server/covers.ts';
+import {knownOriginals, projectCover, readCut, type Cut} from '../server/covers.ts';
 import {emptyEdit, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 
 const blur = [{x: 0.1, y: 0.1, w: 0.3, h: 0.2}];
@@ -41,6 +41,81 @@ test('the fallback skips masked recordings and, beside a mask, thumbnails the cu
   const mixed = cut(clip('raw/train.mov'), clip('raw/coffee.mov', {blur}));
   assert.deepEqual(projectCover(mixed, ['coffee-2.jpg', 'coffee.jpg']), {cover: null, coverFrame: {src: 'raw/train.mov', at: 2}});
   assert.deepEqual(projectCover(mixed, ['coffee.jpg', 'train.jpg']), {cover: 'thumbs/train.jpg'});
+});
+
+const twoTakes = ['take.mov', 'take.mp4'];
+const takeFrame = {cover: null, coverFrame: {src: 'raw/take.mp4', at: 2}};
+
+test('a thumbnail two originals share is skipped for another one, else the opening frame', async () => {
+  const opening = cut(clip('raw/take.mp4'), clip('raw/coffee.mov'));
+  assert.deepEqual(projectCover(opening, ['take.jpg'], twoTakes), takeFrame);
+  assert.deepEqual(projectCover(opening, ['coffee.jpg', 'take.jpg'], ['coffee.mov', ...twoTakes]), {cover: 'thumbs/coffee.jpg'});
+  // Nor does it stand in for another shot, or for footage with no cut yet.
+  assert.deepEqual(projectCover(cut(clip('raw/coffee.mov')), ['take.jpg'], ['coffee.mov', ...twoTakes]), {cover: null, coverFrame: {src: 'raw/coffee.mov', at: 2}});
+  const uncut = await readCut(Promise.resolve(null));
+  assert.deepEqual(projectCover(uncut, ['take.jpg'], twoTakes), neutral);
+  assert.deepEqual(projectCover(uncut, ['take.jpg', 'walk.jpg'], [...twoTakes, 'walk.mov']), {cover: 'thumbs/walk.jpg'});
+});
+
+test('originals share a thumbnail whatever their case, accents or extension, but not with a longer name', () => {
+  for (const originals of [['take.mov', 'TAKE.MP4'], ['Take.mov', 'take.mov'], ['take.m4v', 'take.mkv', 'take.webm']]) {
+    for (const thumb of ['take.jpg', 'Take.jpg']) assert.deepEqual(projectCover(cut(clip('raw/take.mp4')), [thumb], originals), takeFrame, `${thumb} of ${originals}`);
+  }
+  const accented = cut(clip('raw/caf\u00e9.mp4'));
+  for (const thumb of ['caf\u00e9.jpg', 'cafe\u0301.jpg']) {
+    assert.deepEqual(projectCover(accented, [thumb], ['cafe\u0301.mov', 'caf\u00e9.mp4']), {cover: null, coverFrame: {src: 'raw/caf\u00e9.mp4', at: 2}});
+  }
+  assert.deepEqual(projectCover(cut(clip('raw/take.mp4')), ['take-2.jpg', 'take.jpg'], ['take-2.mov', 'take.mp4', 'take.v2.mov']), {cover: 'thumbs/take.jpg'});
+});
+
+test('a shared thumbnail beside a mask never uncovers a protected recording', () => {
+  const masked = cut(clip('raw/take.mp4'), clip('raw/take.mov', {blur}));
+  assert.deepEqual(projectCover(masked, ['take.jpg'], twoTakes), neutral);
+  assert.deepEqual(projectCover(masked, ['take.jpg', 'walk.jpg'], [...twoTakes, 'walk.mov']), neutral);
+  const coffeeMasked = clip('raw/coffee.mov', {blur});
+  assert.deepEqual(projectCover(cut(clip('raw/take.mp4'), coffeeMasked), ['coffee.jpg', 'take.jpg'], ['coffee.mov', ...twoTakes]), takeFrame);
+  assert.deepEqual(projectCover(cut(coffeeMasked, clip('raw/take.mp4')), ['coffee.jpg', 'take.jpg'], ['coffee.mov', ...twoTakes]), neutral);
+});
+
+test('an archived project keeps its thumbnail, but an unreadable raw folder supplies none', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  assert.deepEqual(projectCover(opening, ['take.jpg'], []), {cover: 'thumbs/take.jpg'});
+  assert.deepEqual(projectCover(opening, ['take.jpg'], null), takeFrame);
+  assert.deepEqual(projectCover(cut(clip('raw/take.mp4', {blur})), ['take.jpg'], null), neutral);
+  assert.deepEqual(projectCover(await readCut(Promise.resolve(null)), ['take.jpg'], null), neutral);
+});
+
+const probed = (...paths: string[]): Promise<string> => Promise.resolve(JSON.stringify(Object.fromEntries(paths.map((p) => [p, {key: '1:1'}]))));
+
+test('a thumbnail stays shared once one of its originals is archived', async () => {
+  const opening = cut(clip('raw/take.mp4'));
+  const scanned = ['raw/take.mov', 'raw/take.mp4'];
+  assert.deepEqual(projectCover(opening, ['take.jpg'], await knownOriginals(['take.mp4'], probed(...scanned))), takeFrame);
+  assert.deepEqual(projectCover(opening, ['take.jpg'], await knownOriginals([], probed(...scanned))), takeFrame);
+  const others = await knownOriginals(['take.mp4', 'walk.mov'], probed(...scanned, 'raw/walk.mov'));
+  assert.deepEqual(projectCover(opening, ['take.jpg', 'walk.jpg'], others), {cover: 'thumbs/walk.jpg'});
+  // A name both sources list is one original.
+  assert.deepEqual(projectCover(opening, ['take.jpg'], await knownOriginals(['take.mp4'], probed('raw/take.mp4'))), {cover: 'thumbs/take.jpg'});
+});
+
+test('only videos directly in raw/ count as scanned originals', async () => {
+  const text = probed('raw/take.mp4', 'raw/TAKE.MOV', 'raw/take.txt', 'raw/take', 'raw/old/take.mkv', 'proxies/take.mp4', 'take.webm', '/raw/take.m4v');
+  assert.deepEqual(await knownOriginals(['take.mp4'], text), ['take.mp4', 'TAKE.MOV']);
+});
+
+test('a missing probe cache changes nothing, but a damaged one supplies no thumbnail', async () => {
+  assert.deepEqual(await knownOriginals(['take.mp4'], Promise.resolve(null)), ['take.mp4']);
+  assert.deepEqual(await knownOriginals(['take.mp4'], Promise.resolve('{}')), ['take.mp4']);
+  for (const text of ['', 'null', '[]', '["raw/take.mov"]', '7', '"raw/take.mov"', '{"raw/take.mov": {"key": "1']) {
+    assert.equal(await knownOriginals(['take.mp4'], Promise.resolve(text)), null, text);
+  }
+  assert.equal(await knownOriginals(['take.mp4'], Promise.reject(new Error('EACCES'))), null);
+});
+
+test('an original only the cut still names shares its thumbnail, however a listed one is spelled', () => {
+  assert.deepEqual(projectCover(cut(clip('raw/take.mp4'), clip('raw/take.mov')), ['take.jpg'], ['take.mp4']), takeFrame);
+  assert.deepEqual(projectCover(cut(clip('raw/TAKE.MP4'), clip('proxies/take.mp4')), ['take.jpg'], ['take.mp4']), {cover: 'thumbs/take.jpg'});
+  assert.deepEqual(projectCover(cut(clip('raw/caf\u00e9.mov')), ['cafe\u0301.jpg'], ['cafe\u0301.mov']), {cover: 'thumbs/cafe\u0301.jpg'});
 });
 
 test('footage with no cut keeps its thumbnail, but an unreadable edit gets a neutral cover', async () => {
