@@ -303,7 +303,7 @@ app.post('/api/chat', (req, res) => {
   const turn = typeof b.turn === 'string' && b.turn ? b.turn : undefined;
   void runChat({
     message: String(b.message || ''), context: String(b.context || ''), project, turn, selection: b.selection,
-    base: b.base, frames: b.frames === true, role: b.role, model: b.model, policy: b.policy,
+    base: b.base, frames: b.frames === true, role: b.role, model: b.model, effort: b.effort, policy: b.policy,
     history: Array.isArray(b.history) ? b.history.slice(-14) : [],
   }, res);
 });

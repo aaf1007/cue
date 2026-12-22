@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import type {StudioModel} from '../shared/assistant.ts';
+import type {Effort, StudioModel} from '../shared/assistant.ts';
 import type {Clip, MediaInfo} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
 
@@ -40,7 +40,7 @@ export async function sampleFrames(project: string, clips: Clip[], media: MediaI
   return samples;
 }
 
-type ProviderInput = {model: StudioModel; prompt: string; samples: Sample[]; signal: AbortSignal};
+type ProviderInput = {model: StudioModel; effort?: Effort; prompt: string; samples: Sample[]; signal: AbortSignal};
 
 function parseOutput(model: StudioModel, text: string): string {
   if (model.provider === 'Claude') {
@@ -56,12 +56,13 @@ function parseOutput(model: StudioModel, text: string): string {
 
 // Each turn receives explicit, project-scoped history. A provider never runs in
 // the user's video folder and has no direct edit tool on the live cut.
-export async function runProvider({model, prompt, samples, signal}: ProviderInput): Promise<string> {
+export async function runProvider({model, effort, prompt, samples, signal}: ProviderInput): Promise<string> {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-agent-'));
   try {
     const claude = model.provider === 'Claude';
     const args = claude
-      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id]
+      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id,
+          ...(effort ? ['--effort', effort] : [])]
       : ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--no-subagents',
           '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'apps', '--disable', 'memories',
           '--disable', 'plugins', '--disable', 'browser_use', '--disable', 'image_generation', '-c', 'web_search="disabled"',
