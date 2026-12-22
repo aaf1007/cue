@@ -4,6 +4,7 @@ import path from 'node:path';
 import {renderMedia, selectComposition} from '@remotion/renderer';
 import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
+import {checkMusic} from './soundtrack.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 
@@ -44,12 +45,14 @@ export function startRender(project: string, edit: EditDoc, notify: (status: Ren
 async function encode(project: string, edit: EditDoc, report: (progress: number) => void): Promise<string> {
   const serveUrl = await cachedBundle(STUDIO);
   const origin = `http://${HOST}:${PORT}`;
+  const music = await checkMusic(project, edit);
   // Use a full-resolution mezzanine copy when present, otherwise the original recording.
   const urls: Record<string, string> = {};
   for (const c of edit.clips) {
     if (Object.hasOwn(urls, c.src)) continue;
     urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
   }
+  if (music) urls[music.src] = mediaUrl(project, music.src, origin); // muted music has no URL, so it is never fetched
   const inputProps = {edit, urls};
   const composition = await selectComposition({serveUrl, id: 'Vlog', inputProps, ...browser});
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);

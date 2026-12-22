@@ -13,6 +13,7 @@ import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {renderStatus, startRender} from './render.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
+import {importMusic} from './soundtrack.ts';
 import {validate} from './validate.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
@@ -257,6 +258,11 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   res.json({src});
 }));
 
+app.post('/api/project/:name/soundtrack', wrap(async (req, res) => {
+  if (!req.is('application/octet-stream')) throw new Error('Upload a music file.');
+  res.json(await importMusic(String(req.params.name), String(req.query.name ?? ''), req));
+}));
+
 app.post('/api/project/:name/proxies', wrap(async (req, res) => {
   const name = String(req.params.name);
   makeProxies(name, (msg, done, total) => broadcast({type: 'proxy', project: name, msg, done, total}))
@@ -276,7 +282,10 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   if (base != null && hash(raw) !== base) {
     return res.status(409).json({error: 'The cut changed. Check the current edit before exporting again.'});
   }
-  const {edit} = normalizeEdit(JSON.parse(raw));
+  const source = JSON.parse(raw);
+  const {edit} = normalizeEdit(source);
+  // Reading a hand-written edit.json leaves out music it can't use. An export must not do that quietly.
+  if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Soundtrack, then export.');
   validate(edit);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
 }));

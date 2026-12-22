@@ -1,5 +1,6 @@
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts along. Shared by the composition, the editor, the server and the scripts.
+import {cleanSoundtrack} from './soundtrack.ts';
 import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
@@ -630,6 +631,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   doc = frameNumbers(doc, warnings);
   doc = clipNumbers(doc, warnings);
   doc = stringClipIds(doc, warnings);
+  doc = cleanSoundtrack(doc, warnings);
   if (Array.isArray(doc.texts)) {
     const texts = cleanTexts(doc.texts, warnings);
     if (texts !== doc.texts) doc = {...doc, texts};

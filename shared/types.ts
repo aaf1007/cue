@@ -61,6 +61,18 @@ export type TextItem = {
   note?: string; // never rendered
 };
 
+// One music track under the cut, from frame 0 to its own end or the cut's. It never loops.
+export type Soundtrack = {
+  src: string; // the project's own copy, "music/<generated id>.mp3"
+  name: string; // the imported file's name, for the editor
+  duration: number; // seconds of audio in the file, measured on import
+  start?: number; // seconds into the music to start from
+  muted?: boolean; // keep it in the edit but out of the mix
+  volume?: number; // gain, linear 0..2 (1 = as recorded, the default)
+  fadeIn?: number; // output seconds from the start of the cut
+  fadeOut?: number; // output seconds up to where the music stops
+};
+
 export type EditDoc = {
   version: 2;
   fps: number; // 30
@@ -70,6 +82,7 @@ export type EditDoc = {
   clips: Clip[]; // play in array order
   texts: TextItem[]; // later entries draw on top
   notes?: string; // brief, open corrections, decisions (not rendered)
+  soundtrack?: Soundtrack; // background music, mixed with the camera audio (shared/soundtrack.ts)
 };
 
 // Version 1, before texts[]: words were fields on clips and the doc. Only normalizeEdit() reads it.

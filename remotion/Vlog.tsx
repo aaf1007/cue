@@ -2,12 +2,13 @@ import React, {useMemo} from 'react';
 import {AbsoluteFill, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
 import {boxOn, clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc} from '../shared/types.ts';
+import {SoundtrackLayer} from './Soundtrack.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
 
 export type VlogProps = {
   edit: EditDoc; // a version 1 doc also works: it is read through normalizeEdit()
-  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering)
+  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); soundtrack.src too
   hideText?: {id: string; part: string} | null; // editor only: the line being typed into, drawn without glyphs
 };
 
@@ -80,6 +81,7 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText}) => {
           )}
         </Sequence>
       ))}
+      <SoundtrackLayer edit={edit} urls={urls} />
       <TextLayer edit={edit} look={look} hideText={hideText} />
     </AbsoluteFill>
   );

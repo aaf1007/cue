@@ -1,0 +1,7 @@
+/* Properties → Soundtrack. */
+.music-file { margin-bottom: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--inset); }
+.music-file > b { display: block; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+
+/* The missing-music alert over a version or proposal preview. The editor's sits in its column of notices. */
+.review-player:has(> .banner) { position: relative; }
+.review-player > .banner.error { top: 10px; width: max-content; max-width: calc(100% - 20px); font-size: 12px; }
