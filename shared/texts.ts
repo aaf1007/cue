@@ -1,6 +1,7 @@
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts along. Shared by the composition, the editor, the server and the scripts.
 import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
+import type {Box} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
 export const END_SECONDS = 1.5; // an end card without dur
@@ -681,6 +682,51 @@ const textsOf = (edit: EditDoc, clipId: string) => edit.texts.filter((t) => isCl
 const toClipEnd = (t: TextItem) => t.dur == null && !hasOwnLength(t.kind);
 const whole = (t: TextItem) => t.start == null && toClipEnd(t);
 
+// The blur boxes for the second half of a split. Its frames count from the cut, so a frame's source time
+// can differ from the whole clip's: by float error, or by up to a quarter of a frame where splitClip
+// moves the cut. A box starting or ending on that very time would switch a frame early or late and show
+// what it hides. Each `from` and `to` therefore keeps the frame it switches on: it moves only when that
+// frame would change, and only as far as it must. Boxes (and the list) that need no change are reused.
+function blurAfterCut(boxes: Box[], clip: Clip, offset: number, cut: number, fps: number): Box[] {
+  const speed = clipSpeed(clip);
+  const len = clipFrames({...clip, in: cut}, fps);
+  if (!Number.isSafeInteger(len)) return boxes; // a mistyped out or speed: too many frames to tell apart
+  // Source seconds of the half's frames before and after the split, summed as remotion/Vlog.tsx does.
+  const was = (frame: number): number => clip.in + ((offset + frame) / fps) * speed;
+  const now = (frame: number): number => cut + (frame / fps) * speed;
+  const keepFrame = (time: number | undefined): number | undefined => {
+    if (typeof time !== 'number') return time;
+    // The first frame at or past `time` (len: none), where boxOn switches. Times only grow with the
+    // frame, so a binary search finds it in a few steps however long the clip is.
+    let frame = 0;
+    let end = len;
+    while (frame < end) {
+      const mid = frame + Math.floor((end - frame) / 2);
+      if (was(mid) >= time) end = mid;
+      else frame = mid + 1;
+    }
+    if (frame < len && now(frame) < time) return now(frame);
+    // The frame before must stay short of it: one or two floats up (times after a cut are above 0).
+    if (frame > 0 && now(frame - 1) >= time) return now(frame - 1) * (1 + Number.EPSILON);
+    return time;
+  };
+  const kept = boxes.map((box: Box): Box => {
+    if (!box) return box; // null in a hand-edited file
+    let from = keepFrame(box.from);
+    let to = keepFrame(box.to);
+    if (from === box.from && to === box.to) return box;
+    // A box that fits between two frames (never on) can have both ends land on one time. It keeps its
+    // length there, on the side away from the frame, so it stays off.
+    const length = box.to! - box.from!; // NaN with an open end
+    if (length > 0 && from! >= to!) {
+      if (to! < box.to!) from = to! - length;
+      else to = from! + length;
+    }
+    return {...box, ...(from != null ? {from} : {}), ...(to != null ? {to} : {})};
+  });
+  return kept.some((box, i) => box !== boxes[i]) ? kept : boxes;
+}
+
 // Split a clip `offset` frames in. Texts covering the whole clip go on both halves (the copy on the
 // second half gets a new id). A text with a start but no length (it ran to the clip's end) stays on the
 // first half, now ending at the cut, and the second half gets a whole-clip copy, so its words still
@@ -691,7 +737,8 @@ const whole = (t: TextItem) => t.start == null && toClipEnd(t);
 // cut goes with the second half, where a trim would keep it. A caption copied across the cut is held
 // there (heldTexts), so it doesn't pop again. Both halves keep the volume; the fade-in stays on the first
 // half and the fade-out on the second, so the audio still fades in and out where it did (a fade longer
-// than its half now ends at the cut).
+// than its half now ends at the cut). Both halves keep the blur boxes, on the same frames of the video:
+// the first half's frame times don't change, and blurAfterCut() sees to the second's.
 export function splitClip(edit: EditDoc, clipId: string, offset: number, newClipId: string, newTextId: (t: TextItem) => string): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;
@@ -712,7 +759,8 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
   const clips = [...edit.clips];
   const {fadeOut: _fo, ...first} = c;
   const {fadeIn: _fi, ...second} = c;
-  clips.splice(i, 1, {...first, out: cut}, {...second, id: newClipId, in: cut});
+  const blur = Array.isArray(c.blur) ? {blur: blurAfterCut(c.blur, c, offset, cut, fps)} : {};
+  clips.splice(i, 1, {...first, out: cut}, {...second, ...blur, id: newClipId, in: cut});
   const texts: TextItem[] = [];
   for (const t of edit.texts) {
     if (!isClipText(t) || t.clip !== clipId) {
