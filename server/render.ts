@@ -5,6 +5,7 @@ import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
+import {explainRenderFailure} from './renderFailure.ts';
 import {renderStatus, runRender, untilAborted, type RenderTask} from './renderJobs.ts';
 import {withStartupRetry, type RenderAttempt} from './renderRecovery.ts';
 
@@ -19,8 +20,9 @@ export function startRender(project: string, edit: EditDoc, notify: (status: Ren
 } {
   if (!isRendering(renderStatus(project)) && !edit.clips.length) throw new Error('Add a clip before exporting.');
   return runRender(project, task => encode(project, edit, task).catch((error: unknown) => {
-    if (!task.signal.aborted) console.error(`[render ${project}]`, error);
-    throw error;
+    if (task.signal.aborted) throw error;
+    console.error(`[render ${project}]`, error);
+    throw new Error(explainRenderFailure(error, edit), {cause: error});
   }), notify);
 }
 
