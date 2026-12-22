@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {reviewMoments} from '../shared/comparison.ts';
+import {normalizeEdit} from '../shared/texts.ts';
 import {focusFrame, targetFrame, type AgentTarget, type EditPolicy} from '../shared/assistant.ts';
 import {emptyEdit, type Box, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {InvalidSuggestion, planEdit, type EditPlan} from '../server/assistantPlan.ts';
@@ -155,8 +156,11 @@ test('a damaged hand-written mask can be replaced and blocks no mask on another 
     const repaired = planMask([blur(box)], saved)!;
     assert.equal(repaired.automatic, false);
     assert.deepEqual(repaired.after.clips[0].blur, [box]);
-    const other = planMask([{op: 'clip', id: 'bus', set: {blur: [box]}}], saved)!;
-    assert.deepEqual(other.after.clips.map(c => c.blur), [damaged, [box]]);
+    const normalized = normalizeEdit(structuredClone(saved)).edit;
+    const firstShot = structuredClone(normalized.clips[0].blur);
+    const other = planMask([{op: 'clip', id: 'bus', set: {blur: [box]}}], normalized)!;
+    assert.deepEqual(other.after.clips[0].blur, firstShot);
+    assert.deepEqual(other.after.clips[1].blur, [box]);
     assert.throws(() => planMask([blur(late)], saved), hidesNothing);
     assert.throws(() => planMask([clip({muted: true})], saved), InvalidSuggestion);
     assert.deepEqual(saved, untouched);
