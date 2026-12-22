@@ -90,8 +90,8 @@ try {
   await wait('document.querySelector(".title-input").value==="preferred"');
   assert.equal(written().ideas[0].title,'preferred');
   console.log('ok    Recovered work waits for a choice, a changed board gets a conflict, Load disk version returns to the baseline');
-  // Back returns to a board as it was left, while a later page in the tab may have kept a change of its own, or dealt
-  // with the one this board left unsaved.
+  // Back shows a board as it was left, while a later page in the tab may have kept a change of its own, or dealt with
+  // the one this board left unsaved. So the page loads again.
   const title = 'document.querySelector(".title-input")?.value';
   const board = async query => {
     await page.goto(origin + '/' + query);
@@ -101,18 +101,18 @@ try {
   };
   const start = async () => {
     await board('');
-    await page.evaluate('window.cached = null; addEventListener("pageshow", ev => { window.cached = ev.persisted; }); true');
+    await page.evaluate('window.stale = true; sessionStorage.removeItem("cached"); addEventListener("pageshow", ev => { if (ev.persisted) sessionStorage.setItem("cached", "yes"); }); true');
   };
   const back = async () => {
     await page.evaluate('history.back(); true').catch(() => {});
-    await sleep(300);
-    await wait('window.cached===true');
+    await wait('location.search==="" && !window.stale && !!document.querySelector(".card")');
+    assert.equal(await page.evaluate('sessionStorage.getItem("cached")'),'yes','Back did not return to the page as it was left');
   };
   await start();
   await board('?later');
   await input('kept by the later page');
   await back();
-  await wait('!!document.querySelector(".ideas-conflict") && ' + title + '==="kept by the later page"');
+  await wait('!!document.querySelector(".ideas-conflict") && document.querySelector(".card-title").textContent==="kept by the later page"');
   assert.equal(written().ideas[0].title,'preferred');
   await click('.ideas-conflict button:last-of-type');
   await wait('!document.querySelector(".ideas-conflict")');
@@ -124,11 +124,9 @@ try {
   await click('.ideas-conflict button:first-of-type');
   await wait('!document.querySelector(".ideas-conflict")');
   await back();
-  await wait('!!document.querySelector(".ideas-conflict") && ' + title + '==="given up"');
   await sleep(900); // past the autosave
-  assert.equal(written().ideas[0].title,'kept by the later page','a change given up on a later page is not saved unasked');
-  await click('.ideas-conflict button:first-of-type');
-  await wait('!document.querySelector(".ideas-conflict") && ' + title + '==="kept by the later page"');
+  assert.equal(await page.evaluate('!document.querySelector(".ideas-conflict") && document.querySelector(".card-title").textContent'),'kept by the later page','a change given up on a later page is not asked about');
+  assert.equal(written().ideas[0].title,'kept by the later page','nor saved');
   await start();
   await input('saved later');
   await board('?later');
@@ -136,11 +134,11 @@ try {
   await click('.ideas-conflict button:last-of-type');
   await wait('!document.querySelector(".ideas-conflict")');
   await back();
-  await wait('!document.querySelector(".ideas-conflict") && ' + title + '==="saved later"');
-  await sleep(600); // past the look at what the later page did
-  assert.equal(await page.evaluate('!!document.querySelector(".ideas-conflict")'),false,'the later page saved it: nothing to ask');
+  await wait('!document.querySelector(".ideas-conflict") && document.querySelector(".card-title").textContent==="saved later"');
   assert.equal(written().ideas[0].title,'saved later');
-  console.log('ok    Back to an earlier board offers a change the later page kept, and never saves one it gave up');
+  console.log('ok    Back to an earlier board loads it again: a change the later page kept is offered, one it gave up is never saved');
+  await click('.card');
+  await wait('!!document.querySelector(".title-input")');
   await input('new brief');
   await click('.ideas-bar button:nth-of-type(2)');
   await wait('!!document.querySelector(".idea-suggestion")');

@@ -2,14 +2,18 @@ import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
+import {startingOver} from './startOver.ts';
 
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
+    this.status = status;
   }
 }
 
 async function req<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}, keepalive = false): Promise<T> {
+  if (method !== 'GET' && startingOver()) throw new Error('This page is opening again.');
   const r = await fetch(url, {
     method,
     headers: body === undefined ? headers : {'Content-Type': 'application/json', ...headers},
@@ -86,6 +90,9 @@ let source: EventSource | null = null;
 export function onEvent(fn: Listener): () => void {
   if (!source) {
     source = new EventSource('/api/events');
+    // Chrome keeps a page that is left for Back, with this stream open, and allows six connections to one server: a few
+    // such pages, and the next one never gets an answer. (A page that comes back loads again: startOver.ts.)
+    window.addEventListener('pagehide', () => source?.close());
     let opened = false;
     source.onopen = () => {
       if (opened) listeners.forEach((l) => l({type: 'resync'}));

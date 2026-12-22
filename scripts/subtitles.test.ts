@@ -147,19 +147,24 @@ test('SRT keeps words in angle brackets that are not formatting', () => {
   const back = parseSubtitles(formatSubtitles([{from: 0, to: 30, text: words}], 30, 'srt'));
   assert.deepEqual([back.cues[0].text, back.warnings], [words, []]);
   assert.equal(parseSubtitles(cue(1, '<I>one</I> <font color="red">two</font>')).cues[0].text, 'one two');
+  for (const typed of ['if a <b and c=d> e', 'x <v and y> z', 'x<v and y>z', 'press <c> then <v>', 'for <i in x=y>', '<3 and </3', 'a <br and more']) {
+    assert.deepEqual([parseSubtitles(cue(1, typed))].map(({cues, warnings}) => [cues[0].text, warnings]), [[typed, []]]);
+  }
 });
 
 test('SRT drops the formatting that players and converters write', () => {
   for (const [words, plain] of [
     ['<v Bob>hello</v>', 'hello'], ['<c.yellow>now</c>', 'now'], ['<00:00:00.500>word <00:01,500>by', 'word by'],
     ['<strike>old</strike> new', 'old new'], ['<ruby>x<rt>y</rt></ruby>', 'xy'], ['<p>hi</p>', 'hi'], ['<div class="x">hi</div>', 'hi'],
-    ['one<br>two<BR />three', 'one\ntwo\nthree'], ['x<v and y>z', 'x<v and y>z'],
+    ['one<br>two<BR />three<br clear="all">four', 'one\ntwo\nthree\nfour'], ['<p>one</p><p>two</p>', 'one\ntwo'], ['<v Ann>hello', 'hello'],
   ]) assert.equal(parseSubtitles(cue(1, words)).cues[0].text, plain);
 });
 
 test('a caption full of unclosed tags is read without delay', () => {
   const started = performance.now();
-  assert.throws(() => parseSubtitles(cue(1, `<font ${'='.repeat(200_000)}`)), /too long/);
+  for (const words of [`<font ${'='.repeat(200_000)}`, '<font '.repeat(40_000), '<v '.repeat(70_000), `${'<v x'.repeat(50_000)}</v>`, `<font a${' '.repeat(200_000)}x`]) {
+    assert.throws(() => parseSubtitles(cue(1, words)), /too long|No captions/, words.slice(0, 12));
+  }
   assert.ok(performance.now() - started < 1000);
 });
 

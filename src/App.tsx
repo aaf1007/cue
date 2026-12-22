@@ -11,7 +11,7 @@ import {NoticeSlot, TopbarSlot} from './components/slots.ts';
 import {ChatResizer, LayoutSwitch} from './components/WorkspaceChrome.tsx';
 import {releaseFocusAfterMouse} from './focusRelease.ts';
 import {readDraft, sameIdeas} from './ideaRecovery.ts';
-import {onReturn, recoverable, stillUnsaved} from './reloadRecovery.ts';
+import {recoverable, stillUnsaved} from './reloadRecovery.ts';
 import {WorkspaceContext, useChatSlotFallback, useWorkspaceState, workspaceClasses} from './workspace.ts';
 
 type Tab = 'ideas' | 'edit';
@@ -74,15 +74,11 @@ export const App: React.FC = () => {
     const name = async (what: string, unsavedStill: () => Promise<boolean>): Promise<void> => {
       if (what !== openNow.current && await unsavedStill() && what !== openNow.current) onUnsaved(what);
     };
-    const nameKept = (): void => {
-      for (const p of recoverable()) {
-        void name(p, () => api.project(p).then((d) => stillUnsaved(p, d.edit), () => recoverable().includes(p)));
-      }
-      const ideas = readDraft();
-      if (ideas) void name(IDEAS, () => api.ideas().then(({doc}) => !sameIdeas(ideas.doc, doc), () => true));
-    };
-    nameKept();
-    return onReturn(nameKept); // a later page in this tab may have left some
+    for (const p of recoverable()) {
+      void name(p, () => api.project(p).then((d) => stillUnsaved(p, d.edit), () => recoverable().includes(p)));
+    }
+    const ideas = readDraft();
+    if (ideas) void name(IDEAS, () => api.ideas().then(({doc}) => !sameIdeas(ideas.doc, doc), () => true));
   }, [loading, onUnsaved]);
   const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)
   // What the creator is looking at, sent with every chat message.
@@ -127,7 +123,12 @@ export const App: React.FC = () => {
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => store('studio.tab', tab), [tab]);
+  useEffect(() => {
+    const remember = (): void => store('studio.tab', tab);
+    remember();
+    window.addEventListener('pageshow', remember); // Back to this page (startOver.ts): it loads on what it had open
+    return () => window.removeEventListener('pageshow', remember);
+  }, [tab]);
   useEffect(() => {
     if (project) store('studio.project', project); // with none open, the last one stays remembered
   }, [project]);

@@ -31,7 +31,7 @@ import {canon, editChanges, newId} from '../util.ts';
 import {maskExportQuestion} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
-import {closedDraft, closing, dropRecovery, dropStashed, keepUnlessSaved, keptElsewhere, leftover, onReturn, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, wasTaken, type Draft} from '../reloadRecovery.ts';
+import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {useWorkspace} from '../workspace.ts';
@@ -107,7 +107,6 @@ window.addEventListener('beforeunload', (ev) => {
   if (leftover.size || closing.size) ev.preventDefault();
 });
 window.addEventListener('pagehide', stashClosed);
-onReturn(dropStashed); // before the open editor's own (below)
 
 // Projects whose editor threw (EditorBoundary adds one as it catches the throw, before the editor's
 // cleanup runs): that editor's doc is neither saved nor kept as it closes, since it would only throw
@@ -364,17 +363,6 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }, []);
   conflictRef.current = raiseConflict;
 
-  // A cut from before the page was left is on screen: it is never saved unasked, even when the file is still the one
-  // it was based on. If the file changed, that may have been this cut's own save, with another write after it.
-  const askRecovered = useCallback((base: string, changed: boolean): void => {
-    recoveredBase.current = base;
-    dirty.current = true;
-    setSaveStatus('Unsaved');
-    raiseConflict({recovered: true, text: changed
-      ? 'Recovered changes that may not have been saved when you left this page. edit.json changed on disk since.'
-      : 'Recovered changes that were not saved when you left this page. edit.json has not changed since.'});
-  }, [raiseConflict]);
-
   // Load edit.json. quiet: a reload from disk (Chat's write, "Load disk version"), which is one
   // undoable step and flashes what changed. If a drag or typing began while the request was out, the
   // disk version waits until it ends, as a file event would. If the doc changed meanwhile (a nudge, a
@@ -399,19 +387,18 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     // open again waits for the next time it opens, as the notice says).
     const left = before ? undefined : leftover.get(project);
     if (left) leftover.delete(project);
-    const stored = keptElsewhere(project) || (!before && !left) ? readRecovery(project, d.edit) : null;
-    const recovered = stored ?? (left?.recovered ? left : null); // one in storage by now is the later of the two
-    const doc = recovered?.edit ?? left?.edit ?? d.edit;
+    const recovered = left?.recovered ? left : before || left ? null : readRecovery(project, d.edit);
+    const doc = left?.edit ?? recovered?.edit ?? d.edit;
     if (quiet && before) {
       past.current.push(before);
       if (past.current.length > 200) past.current.shift();
       future.current = [];
     }
     savedHash.current = d.hash;
-    recoveredBase.current = null;
-    if (before && !recovered) dropRecovery(project); // the disk version was chosen, or nothing was unsaved
+    recoveredBase.current = recovered?.base ?? null;
+    if (before) dropRecovery(project); // the disk version was chosen, or nothing was unsaved
     dirty.current = false;
-    setSaveStatus(left ? 'Unsaved' : 'Saved');
+    setSaveStatus(left || recovered ? 'Unsaved' : 'Saved');
     conflict.current = false;
     lastGroup.current = null;
     clearTimeout(saveTimer.current);
@@ -425,8 +412,14 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (quiet && before) forgetChangedMutes(project, before, doc); // Chat's mutes aren't the track speaker's to undo
     if (!quiet) forgetUnseen(project, doc); // nor are ones made while the editor was closed
     if (!before) onRestoredRef.current?.(project); // back on screen, or on disk after all
-    if (recovered) askRecovered(recovered.base, d.hash !== recovered.base);
-    else if (left) {
+    if (recovered) {
+      // Never saved unasked, even when the file is still the one it was based on.
+      dirty.current = true;
+      // If the file changed, that may have been this cut's own save, with another write after it.
+      raiseConflict({recovered: true, text: d.hash === recovered.base
+        ? 'Recovered changes that were not saved when you left this page. edit.json has not changed since.'
+        : 'Recovered changes that may not have been saved when you left this page. edit.json changed on disk since.'});
+    } else if (left) {
       flash('Your changes from when you last left this project were not saved then: they are back on screen.', 6000);
       if (d.hash === left.base) scheduleSave();
       else {
@@ -436,7 +429,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     } else if (d.warnings?.length) flash(`Studio fixed edit.json as it read it (saved with your next change): ${d.warnings.join('; ')}`, 6000, true);
     else if (quiet) flash('Cut updated on disk');
     return true;
-  }, [project, flash, flashChanges, scheduleSave, raiseConflict, askRecovered]);
+  }, [project, flash, flashChanges, scheduleSave, raiseConflict]);
 
   useEffect(() => {
     load().catch((e) => setError(String(e.message || e)));
@@ -792,44 +785,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       // and this page won't know. The next load checks what the disk has, and asks only if it differs.
       stashRecovery({project, base: draftOf(e).base, edit: e, older: closedDraft(project)});
       if (outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
-      api.saveEdit(project, e, savedHash.current, true).then((r) => {
-        savedHash.current = r.hash; // the page may come back (back/forward cache)
-        if (editRef.current === e) dirty.current = false;
-      }, () => {});
-    };
-    // Back from the back/forward cache with the cut still in memory: usually there is only that to save. But a later
-    // page in this tab may have saved it, given it up or gone on from it, or have kept a cut of its own: then nothing
-    // is saved unasked, and that page's cut is offered.
-    const stopReturns = onReturn(() => {
-      const e = editRef.current;
-      const took = wasTaken(project);
-      const later = keptElsewhere(project);
-      if (!e || (!later && !took)) {
-        if (dirty.current) scheduleSave();
-        return;
-      }
-      gesture.current = false; // a drag or typing the page was left in is over: it would put the reload off
-      typingRef.current = null;
-      setTypingState(null);
-      const {base} = draftOf(e);
-      if (dirty.current) askRecovered(base, base !== savedHash.current); // until the disk answers below
-      if (later) void reloadFromDisk();
-      else if (dirty.current) void compareWithDisk(e, base);
-    });
-    const compareWithDisk = async (e: EditDoc, base: string): Promise<void> => {
-      const seq = ++loadSeq.current;
-      const d = await api.project(project).catch(() => null);
-      if (!d || !alive.current || seq !== loadSeq.current || editRef.current !== e || !conflict.current) return;
-      savedHash.current = d.hash;
-      if (canon(e) !== canon(d.edit)) return askRecovered(base, d.hash !== base);
-      // The later page saved it: nothing to ask.
-      recoveredBase.current = null;
-      dirty.current = false;
-      conflict.current = false;
-      saveFailed.current = false;
-      setBanner(null);
-      setError(null);
-      setSaveStatus('Saved');
+      api.saveEdit(project, e, savedHash.current, true).catch(() => {});
     };
     const onBeforeUnload = (ev: BeforeUnloadEvent): void => {
       const e = editRef.current;
@@ -844,7 +800,6 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('pagehide', onHide);
-      stopReturns();
       window.removeEventListener('beforeunload', onBeforeUnload);
       gesture.current = false; // nothing is held once the editor is gone
       typingRef.current = null;
@@ -1104,6 +1059,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const captureFrame = async (): Promise<FrameCut | null> => {
     const doc = editRef.current ?? edit;
     const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
+    if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
     const maskQuestion = maskExportQuestion(doc, at);
     if (maskQuestion && !window.confirm(maskQuestion)) return null;
     await flush().catch(() => {

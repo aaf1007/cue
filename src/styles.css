@@ -973,3 +973,6 @@ button.primary[aria-busy="true"], button.primary[aria-busy="true"]:hover { backg
 .detail-cols { display: flex; gap: 12px; }
 .shots { width: 360px; display: flex; flex-direction: column; gap: 4px; }
 .shot { display: flex; gap: 6px; align-items: center; }
+
+/* Over a page that Back returned to, until it has loaded again (startOver.ts). */
+.starting-over { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 40px; background: var(--bg); color: var(--muted); text-align: center; }

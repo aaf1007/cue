@@ -34,7 +34,7 @@ export function FindText(props: Props): React.ReactElement {
   useEffect(() => {
     if (open) return;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return; // Shift types it on some keyboards
       if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
       if (document.querySelector('dialog[open], [role="dialog"]')) return;
       event.preventDefault();

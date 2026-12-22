@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {beforeEach, test} from 'node:test';
-import {draftShown, draftTaken, forgetDraft, keepDraft, keptElsewhere, readDraft, sameIdeas} from '../src/ideaRecovery.ts';
+import {forgetDraft, keepDraft, readDraft, sameIdeas} from '../src/ideaRecovery.ts';
 import type {Idea, IdeasDoc} from '../shared/types.ts';
 
 const idea: Idea = {
@@ -80,44 +80,13 @@ test('storage that is off or full never throws, and full storage keeps the earli
   }}));
   keepDraft({doc, base: 'later'});
   assert.equal(readDraft()?.base, 'earlier');
-  assert.equal(draftTaken(), false);
 
   useStorage((): never => {
     throw new Error('SecurityError');
   });
   keepDraft({doc, base: 'abc'});
   assert.equal(readDraft(), null);
-  assert.equal(keptElsewhere(), false);
   forgetDraft();
-});
-
-test('a page back from the back/forward cache notices its copy was dealt with elsewhere', () => {
-  assert.equal(draftTaken(), false, 'nothing was kept');
-  keepDraft({doc, base: 'abc'});
-  assert.equal(draftTaken(), false);
-  replaceStored(JSON.stringify({doc, base: 'other'}));
-  assert.equal(draftTaken(), true);
-  assert.equal(keptElsewhere(), true);
-  values.clear();
-  assert.equal(draftTaken(), true);
-  assert.equal(keptElsewhere(), false);
-  forgetDraft();
-  assert.equal(draftTaken(), false, 'this page saved or discarded it itself');
-});
-
-test('a save or a new copy here never drops one that a later page kept', () => {
-  keepDraft({doc, base: 'abc'});
-  forgetDraft();
-  const later = JSON.stringify({doc, base: 'later'});
-  values.set('studio.ideasDraft', later);
-  forgetDraft();
-  keepDraft({doc, base: 'abc'});
-  assert.equal(values.get('studio.ideasDraft'), later);
-  assert.equal(keptElsewhere(), true);
-  draftShown();
-  assert.equal(keptElsewhere(), false);
-  forgetDraft();
-  assert.equal(values.size, 0);
 });
 
 test('a copy whose save did land matches the disk whatever the key order', () => {

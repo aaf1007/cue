@@ -547,7 +547,7 @@ try {
 
   await click('.ws-switch button:last-child');
   await focus('caption');
-  // Blur timing at the playhead: Start here and End here blur only frame 20 of coffee, an inverted start is refused.
+  // Blur timing at the playhead: Start here and End here blur frame 20 of coffee, an inverted start is refused.
   const blurDepth = await evaluate('__studio.undoDepth');
   await click('.ws-tab-props');
   await click('[data-clip-id="coffee"]');
@@ -561,9 +561,10 @@ try {
   await click('.blur-time .insp-btns button:nth-child(2)');
   const blurred = await saved();
   const box = blurred.clips[0].blur[0];
-  // At 1.25x from 0.5 s, frames 19 to 21 show source frames 38, 40 and 41. The skipped 39 is hidden too, for another trim or speed.
-  assert.deepEqual([box.from, box.to].map(seconds => Number((seconds * 30).toFixed(6))), [39, 41], 'Start and End must bracket frame 20 alone');
-  for (const [frame, state] of [[19, 'off'], [20, 'on'], [21, 'off']]) {
+  // At 1.25x from 0.5 s, frames 19 to 21 fall at source frames 38.75, 40 and 41.25. All between them is hidden too, for
+  // another trim or speed, and so are the frames next to 39 and 41.
+  assert.deepEqual([box.from, box.to].map(seconds => Number((seconds * 30).toFixed(6))), [39, 42], 'Start and End must bracket frame 20');
+  for (const [frame, state] of [[18, 'off'], [19, 'on'], [20, 'on'], [21, 'on'], [22, 'off']]) {
     await evaluate('__studio.player.seekTo(' + frame + ');true');
     await wait('__studio.frame===' + frame + ' && !!document.querySelector(".blur-time .blur-' + state + '")', 'blur ' + state + ' on frame ' + frame);
   }
@@ -727,8 +728,8 @@ try {
     fs.rmSync(quickDir, {recursive: true, force: true});
   }
 
-  // Back returns to a page as it was left, while a later page in the tab may have kept a cut of its own, or dealt
-  // with the one the first page left unsaved.
+  // Back shows a page as it was left, while a later page in the tab may have kept a cut of its own, or dealt with the
+  // one the first page left unsaved. So the page loads again, on what the disk and this tab hold now.
   const twice = 'zz-recovery-' + randomUUID().slice(0, 8);
   const twiceDir = path.join(VIDEOS, twice);
   const twiceFile = path.join(twiceDir, 'edit.json');
@@ -744,7 +745,7 @@ try {
     await saves(false);
     await openAgain();
     await wait('__studio.edit.clips.length===2 && !__studio.dirty', 'saved cut loaded');
-    await evaluate('window.cached = null; addEventListener("pageshow", ev => { window.cached = ev.persisted; }); true');
+    await evaluate('window.stale = true; sessionStorage.removeItem("cached"); addEventListener("pageshow", ev => { if (ev.persisted) sessionStorage.setItem("cached", "yes"); }); true');
   };
   const duplicate = async () => {
     const count = await evaluate('__studio.edit.clips.length');
@@ -752,10 +753,11 @@ try {
     await page.key('d', 4);
     await wait('__studio.edit.clips.length===' + (count + 1) + ' && __studio.dirty', 'duplicated shot');
   };
+  const loaded = 'location.search==="" && !window.stale && !!window.__studio?.edit';
   const back = async () => {
     await evaluate('history.back(); true').catch(() => {});
-    await sleep(300);
-    await wait('window.cached===true', 'first page back from the back/forward cache');
+    await wait(loaded, 'first page loaded again');
+    assert.equal(await evaluate('sessionStorage.getItem("cached")'), 'yes', 'Back did not return to the page as it was left');
   };
   try {
     fs.cpSync(path.join(dir, 'raw'), path.join(twiceDir, 'raw'), {recursive: true});
@@ -784,12 +786,40 @@ try {
     await wait('!!document.querySelector(".banner.recovered")', 'cut offered on the later page');
     await answer('Load disk version');
     await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2', 'cut given up');
-    await back();
-    await wait('!!document.querySelector(".banner.recovered") && __studio.edit.clips.length===3', 'cut given up elsewhere asked about');
-    await sleep(900); // past the autosave
-    assert.deepEqual(read(twiceFile), first, 'a cut given up on a later page must not be saved unasked');
+    // Something else may load the page again first, as Vite's client does once the server has restarted.
+    for (const early of [false, true]) {
+      if (early) {
+        await start();
+        await saves(true);
+        await evaluate('addEventListener("pageshow", ev => { if (ev.persisted) setTimeout(() => location.reload(), 10); }); true');
+        await duplicate();
+        await openAgain('?later');
+        await saves(false);
+        await wait('!!document.querySelector(".banner.recovered")', 'cut offered on the later page');
+        await answer('Load disk version');
+        await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2', 'cut given up');
+      }
+      await back();
+      await wait('__studio.edit.clips.length===2 && !__studio.dirty && !document.querySelector(".banner")', 'disk version, nothing to ask');
+      await sleep(900); // past the autosave
+      assert.deepEqual(read(twiceFile), first, 'a cut given up on a later page must not be saved');
+    }
+
+    // Studio stopped meanwhile: the page waits for it, and what the later page kept is offered then.
+    await start();
+    await openAgain('?later');
+    await saves(true);
+    await duplicate();
+    await page.send('Network.setBlockedURLs', {urls: [url + '/api/*']});
+    await evaluate('history.back(); true').catch(() => {});
+    await wait('/answering/.test(document.querySelector(".starting-over")?.textContent)', 'note that Studio is not answering');
+    await page.key('d', 4); // reaches nothing
+    assert.equal(await evaluate('__studio.edit.clips.length'), 2);
+    await saves(false);
+    await wait(loaded + ' && !!document.querySelector(".banner.recovered") && __studio.edit.clips.length===3', 'cut the later page kept');
     await answer('Load disk version');
     await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2 && !__studio.dirty', 'disk version loaded');
+    assert.deepEqual(read(twiceFile), first);
 
     await start();
     await saves(true);
@@ -802,7 +832,7 @@ try {
     await back();
     await wait('!__studio.dirty && !document.querySelector(".banner")', 'cut saved elsewhere, nothing to ask');
     assert.equal(read(twiceFile).clips.length, 3);
-    report('Back to an earlier page offers a cut the later page kept, and never saves one it gave up');
+    report('Back to an earlier page loads it again: a cut the later page kept is offered, one it gave up is never saved');
   } finally {
     await saves(false).catch(() => {});
     await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});

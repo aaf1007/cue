@@ -18,8 +18,26 @@ test('a well-formed board is read as it is', () => {
 test('what an idea leaves out or gets wrong is filled in, and its words are kept', () => {
   assert.deepEqual(read({id: 'i1', title: 'Bus'}), [{...blank, id: 'i1', title: 'Bus'}]);
   assert.deepEqual(read({...whole, status: 'someday', script: ['one', 'two'], shots: ['window', null, {text: 5}, {}], project: 3, title: 7}),
-    [{...whole, status: 'idea', script: 'one\ntwo', shots: [{text: 'window', done: false}, {text: '5', done: false}, {text: '', done: false}], project: '3', title: '7'}]);
-  assert.deepEqual(read({...whole, hook: {}, shots: 'window'}), [{...whole, hook: '', shots: []}]);
+    [{...whole, status: 'idea', statusWritten: 'someday', script: 'one\ntwo', shots: [{text: 'window', done: false}, {text: '5', done: false}, {text: '', done: false}], project: '3', title: '7'}]);
+  assert.deepEqual(read({...whole, hook: {}, shots: 'window\nlift'}),
+    [{...whole, hook: '', shots: [{text: 'window', done: false}, {text: 'lift', done: false}]}]);
+  // The board's own names for its columns.
+  assert.deepEqual(read({...whole, status: 'To film'}, {...whole, id: 'i2', status: 'Ideas'}).map(({status}) => status), ['shooting', 'idea']);
+});
+
+test('no words of a board written another way are lost when it is saved again', () => {
+  const written = [
+    {title: 'Lunch', hook: {line: 'POV: free lunch'}, script: [{time: '0-2s', text: 'the queue'}, {time: '2-4s', text: 'the bowl'}], shots: 'ramen close-up, elevator', status: 'Next week'},
+    {id: 'b', title: ['Two', 'lines'], pillar: {name: 'food'}, shots: {first: 'steam', second: {shot: 'chopsticks', done: true}}, project: {folder: 'ramen'}, created: ['2026']},
+    'Just a line', ['one', ['two']], {id: 'b', title: 'same id', shots: [{shot: 'tray', lens: 'wide'}]},
+  ];
+  const strings = (value: unknown): string[] => (typeof value === 'string' ? value.split('\n') : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : []);
+  const again = readIdeas(JSON.stringify(readIdeas(JSON.stringify({version: 1, ideas: written}))));
+  const saved = strings(again).join('\n');
+  for (const word of strings(written)) assert.ok(saved.includes(word), word);
+  assert.equal(again.ideas[0].script, '0-2s the queue\n2-4s the bowl');
+  assert.deepEqual(again.ideas[1].shots.map(({text, done}) => [text, done]), [['steam', false], ['chopsticks', true]]);
+  assert.deepEqual(readIdeas(JSON.stringify(again)), again, 'read again, nothing more changes');
 });
 
 test('entries that are not ideas', () => {
@@ -30,6 +48,7 @@ test('every idea has an id of its own, the same on every read', () => {
   const ids = (): string[] => read({title: 'a'}, {id: 'idea-2'}, {id: 'x'}, {id: 'x'}, {title: 'b'}).map(({id}) => id);
   assert.equal(new Set(ids()).size, 5);
   assert.deepEqual(ids(), ids());
+  assert.deepEqual(read({title: 'new'}, {id: 'idea-1', title: 'old'}).map(({id, title}) => [id, title]), [['idea-2', 'new'], ['idea-1', 'old']]);
 });
 
 test('a file without a list of ideas is refused', () => {

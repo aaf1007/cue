@@ -116,12 +116,13 @@ function rewrite(matches: TextMatch[], replacement: string): string {
     // Between two matches that touch, nothing is left of the highlight.
     if (left && left !== right) words = reopened && at === start ? words.slice(0, -1) : `${words}*`;
     reopened = !!right && left !== right;
-    words += replacement + (reopened ? '*' : '');
+    // Inside a highlight the replacement is highlighted already: stars of its own would end it.
+    words += (left && left === right ? replacement.replace(/\*([^*]+)\*/g, '$1') : replacement) + (reopened ? '*' : '');
     at = end;
   }
   words += value.slice(at);
   // A highlight with no words left would show its two stars.
-  return replacement || matches[0].starred || value.includes('**') ? words : words.replaceAll('**', '');
+  return replacement || value.includes('**') ? words : words.replaceAll('**', '');
 }
 
 // Put the replacement in place of these matches, as typed. If any of their words changed since the

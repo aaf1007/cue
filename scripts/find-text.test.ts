@@ -145,6 +145,8 @@ test('stars in the search are replaced as typed', () => {
   assert.equal(replaced('*color', '*hue'), 'the *hue* pop');
   assert.equal(replaced('*color*', 'hue'), 'the hue pop');
   assert.equal(replaced('*', ''), 'the color pop');
+  const two = cut([caption('*big* *day*')]);
+  assert.equal(replaceMatches(two, findMatches(two, 'big* *day', false), '').texts[0].text, ''); // not two stars on the video
 });
 
 test('a replacement never leaves a highlight open or empty', () => {
@@ -165,6 +167,8 @@ test('a replacement never leaves a highlight open or empty', () => {
   assert.equal(replaced('*gogogo*go', 'gogo', 'R'), '*R*R');
   assert.equal(replaced('go*gogo*go', 'gogo', ''), '');
   assert.equal(replaced('*a*b', 'b', '*c*'), '*a**c*'); // two highlights side by side
+  assert.equal(replaced('*foo*', 'foo', '*bar*'), '*bar*');
+  assert.equal(replaced('*a foo b*', 'foo', 'x *bar*'), '*a x bar b*');
   assert.equal(replaced('a ** b', 'b', ''), 'a ** '); // typed that way, so it stays
 });
 
