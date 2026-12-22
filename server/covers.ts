@@ -93,7 +93,8 @@ export function projectCover({edit, readable}: Cut, allThumbs: readonly string[]
 const isFinished = (thumb: string): boolean => !thumb.startsWith('.') && !/\.jpg\.[^.]+\.part\.jpg$/i.test(thumb);
 
 // The thumbnail's revision, null when it can't be shown. One older than its recording, or in place since
-// before that recording replaced another, shows the old one, as does one set aside with an earlier take. original: its recording's name in raw/, if known.
+// before that recording replaced another, shows the old one, as does one set aside with an earlier take.
+// original: its recording's name in raw/, if known.
 async function currentRevision(cover: string, original: string | undefined, scans: ProbeCache | null, {stat, isSetAside}: ProjectFiles): Promise<string | null> {
   const thumb = await stat(cover).catch(() => null);
   if (!thumb?.isFile() || !thumb.size) return null;
