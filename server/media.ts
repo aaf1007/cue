@@ -1,5 +1,5 @@
-import {randomUUID} from 'node:crypto';
-import {createWriteStream} from 'node:fs';
+import {createHash, randomUUID} from 'node:crypto';
+import {createWriteStream, type Stats} from 'node:fs';
 import type {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {execFile, spawn} from 'node:child_process';
@@ -12,9 +12,15 @@ import {VIDEOS, projectPath} from './paths.ts';
 const run = promisify(execFile);
 export const VIDEO_EXT = /\.(mov|mp4|m4v|mkv|webm)$/i;
 
-type ProbeCache = Record<string, {key: string; info: Omit<MediaInfo, 'proxy' | 'thumb'>}>;
+type Probed = Omit<MediaInfo, 'proxy' | 'thumb'>;
+type FileStat = Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs' | 'ino'>;
+// What the last scan saw at a path. Older caches have only `size:mtime` as the key, and no sample.
+type Scanned = {key: string; sample?: string; replacedAt?: number; info: Probed};
+export type ProbeCache = Record<string, Scanned>;
+// What a copy is held against. replacedAt: when this recording took another one's path (0: it never did).
+export type Source = {mtimeMs: number; replacedAt: number};
 
-async function probe(abs: string, src: string): Promise<Omit<MediaInfo, 'proxy' | 'thumb'>> {
+async function probe(abs: string, src: string): Promise<Probed> {
   const {stdout} = await run('ffprobe', [
     '-v', 'error', '-protocol_whitelist', 'file,pipe',
     '-show_entries', 'format=duration:stream=codec_type,width,height,color_transfer:stream_side_data=rotation',
@@ -36,20 +42,80 @@ async function probe(abs: string, src: string): Promise<Omit<MediaInfo, 'proxy' 
 }
 
 const base = (src: string) => path.basename(src).replace(/\.[^.]+$/, '');
-const fileRevision = (file: {size: number; mtimeMs: number}): string => `${file.size}:${file.mtimeMs}`;
+const fileRevision = (file: FileStat): string => `${file.size}:${file.mtimeMs}:${file.ctimeMs}:${file.ino}`;
+const SAMPLE_BYTES = 64 * 1024;
 
-async function fresh(project: string, rel: string, sourceModified: number): Promise<boolean> {
-  return fs.stat(projectPath(project, rel)).then(file =>
-    file.isFile() && file.size > 0 && file.mtimeMs >= sourceModified, () => false);
+export async function readProbes(project: string): Promise<ProbeCache> {
+  try {
+    return JSON.parse(await fs.readFile(projectPath(project, '.studio/probe.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+// A recording's size and both ends, where its container keeps the index: these differ between takes, but
+// not after a Finder tag, a chmod or a trip to an archive and back, which change its ctime or inode.
+async function contentSample(abs: string, size: number): Promise<string> {
+  const file = await fs.open(abs);
+  try {
+    const hash = createHash('sha1').update(String(size));
+    for (const position of [0, Math.max(0, size - SAMPLE_BYTES)]) {
+      const {buffer, bytesRead} = await file.read(Buffer.alloc(SAMPLE_BYTES), 0, SAMPLE_BYTES, position);
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+    return hash.digest('hex');
+  } finally {
+    await file.close();
+  }
+}
+
+// Returns `known` itself, with nothing read, while the file's size, times and inode hold. Otherwise its
+// sample tells the same recording (its probe and copies still count) from another one at the same path.
+async function identify(abs: string, file: FileStat, known?: Scanned): Promise<Omit<Scanned, 'info'> & {info?: Probed}> {
+  const key = fileRevision(file);
+  if (known?.sample && known.key === key) return known;
+  const sample = await contentSample(abs, file.size);
+  const same = known?.sample ? known.sample === sample : known?.key === `${file.size}:${file.mtimeMs}`;
+  return same ? {...known, key, sample} : {key, sample, replacedAt: known && file.ctimeMs};
+}
+
+// Also notices a replacement no scan has seen yet, for exports and filmstrips asked for before one.
+export async function replacedAt(project: string, src: string, file: FileStat, probes: ProbeCache): Promise<number> {
+  const known = probes[src];
+  if (!known) return 0;
+  return (await identify(projectPath(project, src), file, known)).replacedAt ?? 0;
+}
+
+// A copy is out of date when it is older than its recording, or was here before that recording took the
+// path: a replacement can keep a modification time from before the old copies were made.
+export const isCurrent = (copy: Pick<FileStat, 'mtimeMs' | 'ctimeMs'>, source: Source): boolean =>
+  copy.mtimeMs >= source.mtimeMs && copy.ctimeMs >= source.replacedAt;
+
+async function statCopy(project: string, rel: string): Promise<FileStat | null> {
+  const file = await fs.stat(projectPath(project, rel)).catch(() => null);
+  return file?.isFile() && file.size > 0 ? file : null;
+}
+
+async function fresh(project: string, rel: string, source: Source): Promise<boolean> {
+  const copy = await statCopy(project, rel);
+  return copy !== null && isCurrent(copy, source);
+}
+
+async function readSource(project: string, src: string): Promise<Source> {
+  const file = await fs.stat(projectPath(project, src)).catch(() => null);
+  if (!file?.isFile()) return {mtimeMs: 0, replacedAt: 0};
+  return {mtimeMs: file.mtimeMs, replacedAt: await replacedAt(project, src, file, await readProbes(project))};
 }
 
 // Ignore an old mezzanine if the camera file was replaced. For an archived
 // project with no originals, the surviving mezzanine is still usable.
-export async function renderSource(project: string, src: string, modified?: number): Promise<string> {
+// Looks for the mezzanine first: reading the source takes the whole probe cache, for every clip of an export.
+export async function renderSource(project: string, src: string, source?: Source): Promise<string> {
   if (!/^raw\/[^/]+$/i.test(src)) return src;
-  const mtime = modified ?? await fs.stat(projectPath(project, src)).then(file => file.mtimeMs, () => 0);
   const mezz = 'mezz/' + base(src) + '.mp4';
-  return await fresh(project, mezz, mtime) ? mezz : src;
+  const copy = await statCopy(project, mezz);
+  if (!copy) return src;
+  return isCurrent(copy, source ?? await readSource(project, src)) ? mezz : src;
 }
 
 export async function listMedia(project: string, onUnreadable?: (src: string) => void): Promise<MediaInfo[]> {
@@ -60,11 +126,7 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
   } catch {
     return [];
   }
-  const cachePath = projectPath(project, '.studio/probe.json');
-  let cache: ProbeCache = {};
-  try {
-    cache = JSON.parse(await fs.readFile(cachePath, 'utf8'));
-  } catch {}
+  const cache = await readProbes(project);
   let dirty = false;
   const out: MediaInfo[] = [];
   for (const f of files) {
@@ -75,31 +137,44 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
       onUnreadable?.(src);
       continue;
     }
-    const key = fileRevision(st);
-    let info = cache[src]?.key === key ? cache[src].info : null;
-    if (!info) {
-      try {
-        info = await probe(abs, src);
-      } catch {
-        onUnreadable?.(src);
-        continue;
+    let info: Probed;
+    let source: Source;
+    try {
+      const seen = await identify(abs, st, cache[src]);
+      info = seen.info ?? await probe(abs, src);
+      source = {mtimeMs: st.mtimeMs, replacedAt: seen.replacedAt ?? 0};
+      if (seen !== cache[src]) {
+        cache[src] = {...seen, info};
+        dirty = true;
       }
-      cache[src] = {key, info};
-      dirty = true;
+    } catch {
+      onUnreadable?.(src);
+      continue;
     }
     const proxy = `proxies/${base(f)}.mp4`;
     const thumb = `thumbs/${base(f)}.jpg`;
-    const preview = await fresh(project, proxy, st.mtimeMs) ? proxy : await renderSource(project, src, st.mtimeMs);
+    const preview = await fresh(project, proxy, source) ? proxy : await renderSource(project, src, source);
     // A copy made again keeps its path too, so the revision is that of the file that plays.
     const played = preview === src ? st : await fs.stat(projectPath(project, preview)).catch(() => st);
     out.push({
-      ...info, proxy: preview === src ? null : preview, thumb: await fresh(project, thumb, st.mtimeMs) ? thumb : null,
+      ...info, proxy: preview === src ? null : preview, thumb: await fresh(project, thumb, source) ? thumb : null,
       revision: fileRevision(played),
     });
   }
   if (dirty) {
-    await fs.mkdir(path.dirname(cachePath), {recursive: true});
-    await fs.writeFile(cachePath, JSON.stringify(cache, null, 2));
+    // Swapped in whole: an export reading half a cache would miss that a recording was replaced.
+    const cachePath = projectPath(project, '.studio/probe.json');
+    const temp = cachePath + '.' + randomUUID();
+    try {
+      await fs.mkdir(path.dirname(cachePath), {recursive: true});
+      await fs.writeFile(temp, JSON.stringify(cache, null, 2));
+      await fs.rename(temp, cachePath);
+    } catch (err) {
+      // A read-only project still opens when an older cache needs its samples: the next scan takes them again.
+      if (!['EACCES', 'EPERM', 'EROFS'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+    } finally {
+      await fs.rm(temp, {force: true});
+    }
   }
   return out;
 }
@@ -112,6 +187,16 @@ function ffmpeg(args: string[]): Promise<void> {
     p.on('error', reject);
     p.on('close', (c) => (c === 0 ? resolve() : reject(new Error(err.slice(-500) || `ffmpeg exit ${c}`))));
   });
+}
+
+// A copy is dated by when it is published, so one read from a recording that was replaced meanwhile would
+// pass for a copy of the new one. Resolves only if the recording is still the file it was at the start.
+async function ffmpegFrom(abs: string, src: string, args: string[]): Promise<void> {
+  const revision = (): Promise<string | null> => fs.stat(abs).then(fileRevision, () => null);
+  const before = await revision();
+  const failure = await ffmpeg(args).then(() => null, (err: Error) => err);
+  if (!before || await revision() !== before) throw new Error(`${src} changed while it was being prepared. Rescan, then prepare it again.`);
+  if (failure) throw failure;
 }
 
 const queues = new Map<string, Promise<void>>();
@@ -175,7 +260,7 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
       const thumb = projectPath(project, 'thumbs/' + base(m.src) + '.jpg');
       const temp = thumb + '.' + randomUUID() + '.part.jpg';
       try {
-        await ffmpeg(['-ss', String(Math.max(0, m.duration / 2)), '-i', abs, '-frames:v', '1', '-vf', 'scale=240:-2', temp]);
+        await ffmpegFrom(abs, m.src, ['-ss', String(Math.max(0, m.duration / 2)), '-i', abs, '-frames:v', '1', '-vf', 'scale=240:-2', temp]);
         await fs.rename(temp, thumb);
       } finally {
         await fs.rm(temp, {force: true});
@@ -185,7 +270,7 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
       const tmp = projectPath(project, 'proxies/.' + randomUUID() + '.part.mp4');
       try {
         // HDR sources: no zscale in this ffmpeg build, so preview colours are approximate; renders use the original.
-        await ffmpeg(['-i', abs, '-vf', 'scale=-2:1280:flags=bicubic,format=yuv420p',
+        await ffmpegFrom(abs, m.src, ['-i', abs, '-vf', 'scale=-2:1280:flags=bicubic,format=yuv420p',
           '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-g', '15',
           '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]);

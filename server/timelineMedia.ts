@@ -12,7 +12,7 @@
 //
 // Sources: any video file in the project (raw/, capcut/shots/, ...). Frames come from the cheapest copy
 // with the same timings: proxies/<name>.mp4 (for raw/ files), then mezz/<name>.mp4, then the original;
-// a copy is used only when it isn't older than the original and its length and shape match. Audio comes
+// a copy is used only when it is current (isCurrent in media.ts) and its length and shape match. Audio comes
 // from the file a render reads: an up-to-date mezzanine for a raw clip, else the original, first audio stream
 // (as Remotion's audioStreamIndex 0). Each cache file is named by a fingerprint of the original and the
 // copy it was made from (path, size, change time, inode), so a changed file is made again and the old
@@ -29,7 +29,7 @@ import path from 'node:path';
 import express from 'express';
 import type {Express, Request, Response} from 'express';
 import {STATE, projectPath} from './paths.ts';
-import {renderSource, VIDEO_EXT} from './media.ts';
+import {isCurrent, readProbes, renderSource, replacedAt, VIDEO_EXT, type ProbeCache} from './media.ts';
 
 const VERSION = 1; // part of every fingerprint: bump when what the files hold or how they are made changes
 const MB = 1024 * 1024;
@@ -53,7 +53,7 @@ const MAX_ITEMS = 500;
 const MAX_ENTRIES = 1000;
 
 type Kind = 'film' | 'peaks';
-type FileId = {abs: string; size: number; mtimeMs: number; ino: number};
+type FileId = {abs: string; size: number; mtimeMs: number; ctimeMs: number; ino: number; replacedAt: number}; // replacedAt: see Source in media.ts
 type Probe = {
   duration: number;
   video: {index: number; codec: string; width: number; height: number} | null; // display size (rotation applied)
@@ -93,7 +93,8 @@ const envMB = (name: string, dflt: number) => {
   return (Number.isFinite(n) && n >= 0 ? n : dflt) * MB;
 };
 const sha = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 24);
-const idKey = (f: FileId) => `${f.abs}:${f.size}:${f.mtimeMs}:${f.ino}`;
+// replacedAt only when set, so the files already cached for other sources keep their names.
+const idKey = (f: FileId): string => `${f.abs}:${f.size}:${f.mtimeMs}:${f.ino}${f.replacedAt ? `:${f.replacedAt}` : ''}`;
 const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
 const msg = (e: unknown) => String((e as Error)?.message || e);
 const ms = (n: number) => Math.round(n * 1000) / 1000;
@@ -196,7 +197,7 @@ const probes = makePool(() => 3, 2000);
 async function fileId(abs: string): Promise<FileId | null> {
   try {
     const s = await fs.stat(abs);
-    return s.isFile() ? {abs, size: s.size, mtimeMs: s.mtimeMs, ino: s.ino} : null;
+    return s.isFile() ? {abs, size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, ino: s.ino, replacedAt: 0} : null;
   } catch {
     return null;
   }
@@ -337,10 +338,10 @@ function fingerprint(kind: Kind, orig: FileId, from: FileId): string {
   return sha(JSON.stringify([VERSION, kind, params, idKey(orig), idKey(from)]));
 }
 
-// A copy the frames can come from: no older than the original,
+// A copy the frames can come from: not out of date,
 // a picture, the same length within a frame or so, and the same shape.
 function sameTimings(orig: FileId, op: Probe, copy: FileId, cp: Probe): boolean {
-  if (copy.mtimeMs < orig.mtimeMs || !cp.video || !op.video) return false;
+  if (!isCurrent(copy, orig) || !cp.video || !op.video) return false;
   if (Math.abs(cp.duration - op.duration) > Math.max(0.15, op.duration * 0.01)) return false;
   const shape = (p: Probe) => p.video!.width / p.video!.height;
   return Math.abs(shape(cp) - shape(op)) / shape(op) < 0.03;
@@ -593,7 +594,7 @@ function kindStatus(e: Entry, kind: Kind): KindStatus {
 
 type Item = {src: string; film: boolean; peaks: boolean};
 
-async function statusOf(project: string, it: Item, deadline: number): Promise<SourceStatus> {
+async function statusOf(project: string, it: Item, deadline: number, scanned: ProbeCache): Promise<SourceStatus> {
   const skipped = {status: 'skipped'} as const;
   const fail = (error: string): SourceStatus => ({src: it.src, status: 'error', error, film: skipped, peaks: skipped});
   let abs: string;
@@ -605,11 +606,12 @@ async function statusOf(project: string, it: Item, deadline: number): Promise<So
   if (!VIDEO_EXT.test(abs)) return fail('not a video file (.mov, .mp4, .m4v, .mkv or .webm)');
   const orig = await fileId(abs);
   if (!orig) return {src: it.src, status: 'missing', error: 'file not found', film: skipped, peaks: skipped};
+  orig.replacedAt = await replacedAt(project, it.src, orig, scanned);
   const rel = path.relative(projectPath(project), abs).split(path.sep);
   const base = path.basename(abs).replace(/\.[^.]+$/, '');
   const [proxy, render] = await Promise.all([
     rel[0] === 'raw' && rel.length === 2 ? fileId(projectPath(project, `proxies/${base}.mp4`)) : null,
-    renderSource(project, it.src, orig.mtimeMs),
+    renderSource(project, it.src, orig),
   ]);
   const mezz = render === it.src ? null : await fileId(projectPath(project, render));
   const e = remember([idKey(orig), proxy ? idKey(proxy) : '-', mezz ? idKey(mezz) : '-'].join('|'), abs);
@@ -664,7 +666,8 @@ export function registerTimelineMedia(app: Express): void {
       return;
     }
     const deadline = Date.now() + SETTLE_MS;
-    const out = await Promise.all(items.map((it) => statusOf(project, it, deadline).catch((e): SourceStatus => ({src: it.src, status: 'error', error: msg(e), film: {status: 'skipped'}, peaks: {status: 'skipped'}}))));
+    const scanned = await readProbes(project);
+    const out = await Promise.all(items.map((it) => statusOf(project, it, deadline, scanned).catch((e): SourceStatus => ({src: it.src, status: 'error', error: msg(e), film: {status: 'skipped'}, peaks: {status: 'skipped'}}))));
     const pending = out.some((s) => s.status === 'pending');
     res.json({sources: Object.fromEntries(out.map((s) => [s.src, s])), retryMs: pending ? (jobs.stats().queued > 4 ? 1500 : 500) : null});
   });
