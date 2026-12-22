@@ -1,0 +1,8 @@
+/* A mark that can't be used keeps the keyboard's focus and says why, so it is aria-disabled, not disabled. */
+.blur-time .insp-btns { flex-wrap: wrap; }
+.blur-time button[aria-disabled="true"] { color: var(--dim); cursor: default; border-color: var(--line2); background: var(--panel2); }
+.blur-time input[aria-invalid="true"] { border-color: var(--danger); }
+.blur-time p { color: var(--muted); }
+.blur-time .blur-on { color: var(--ok); }
+.blur-time .blur-never { color: var(--warn); }
+.blur-time .blur-problem { color: var(--danger); }
