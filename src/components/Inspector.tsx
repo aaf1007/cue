@@ -213,11 +213,6 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
                 <IconTrash size={14} />
               </button>
             </div>
-            <div className="row grid4">
-              {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <Num key={k} label={k} value={b[k]} step={0.02} min={0} max={1} onChange={(v) => setClip({blur: clip.blur!.map((x, j) => (j === i ? {...x, [k]: v} : x))}, `blur${i}${k}`)} onBlur={endGroup} />
-              ))}
-            </div>
             <BlurTiming edit={edit} clip={clip} box={b} index={i} frame={frame} onChange={(box) => setClip({blur: clip.blur!.map((x, j) => (j === i ? box : x))})} />
           </div>
         ))}

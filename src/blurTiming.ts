@@ -1,5 +1,8 @@
-import {boxOn, clipFrames, clipSpeed, type Box, type Clip} from '../shared/types.ts';
+import {boxOn, clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 
+export const BLUR_SIDES = ['x', 'y', 'w', 'h'] as const;
+export type BlurSide = (typeof BLUR_SIDES)[number];
+type Picture = Pick<EditDoc, 'width' | 'height'>;
 export type BlurEdge = 'from' | 'to';
 export type BlurStatus = 'on' | 'off' | 'outside' | 'never';
 export type BlurTimingResult = {box: Box} | {problem: string};
@@ -66,4 +69,44 @@ export function wholeShot(box: Box): Box {
   if (box.from == null && box.to == null) return box;
   const {from: _from, to: _to, ...rest} = box;
   return rest;
+}
+
+// A side as its field shows it: empty when a saved box has no number there.
+export const showSide = (box: Box, side: BlurSide): string => (Number.isFinite(box[side]) ? showSeconds(box[side]) : '');
+
+// Under one pixel of the picture, float noise aside. False for NaN: a missing number is reported as that.
+const thin = (part: number, pixels: number): boolean => part * pixels < 1 - 1e-6;
+
+// Why this side keeps the box from covering a pixel of the picture, or null. A box may cross any edge. The
+// opposite number's own fault isn't blamed on this one, so two bad numbers can be put right one at a time.
+function sideProblem(picture: Picture, box: Box, side: BlurSide): string | null {
+  if (!Number.isFinite(box[side])) return `${side} must be a number.`;
+  const across = side === 'x' || side === 'w';
+  const [start, size, pixels] = across ? [box.x, box.w, picture.width] : [box.y, box.h, picture.height];
+  const least = Math.ceil(1000 / pixels) / 1000; // one pixel, in the three decimals a field shows
+  const isSize = side === 'w' || side === 'h';
+  if (isSize && thin(size, pixels)) return `${side} must be at least ${least}, or the box covers nothing.`;
+  if (!isSize && thin(1 - start, pixels)) return `${side} must be at most ${showSeconds(1 - least)}, or the box is outside the picture.`;
+  if (!thin(size, pixels) && thin(start + size, pixels)) return `${across ? 'x + w' : 'y + h'} must be at least ${least}, or the box is outside the picture.`;
+  return null;
+}
+
+export function blurAreaProblem(picture: Picture, box: Box): string | null {
+  for (const side of BLUR_SIDES) {
+    const problem = sideProblem(picture, box, side);
+    if (problem) return problem;
+  }
+  return null;
+}
+
+export function typeBlurArea(picture: Picture, box: Box, side: BlurSide, text: string): BlurTimingResult {
+  const typed = text.trim() ? Number(text) : NaN;
+  if (!Number.isFinite(typed)) return {problem: `Type a number for ${side}.`};
+  // As with the times, the shown number typed again keeps the exact one.
+  const same = typed === box[side] || typed === Number(showSide(box, side) || NaN);
+  const next: Box = same ? box : {...box, [side]: typed};
+  // A saved box past the top or left edge can move back in steps, never further out.
+  if (next[side] < 0 && !(next[side] >= box[side])) return {problem: `${side} can't be negative.`};
+  const problem = sideProblem(picture, next, side);
+  return problem ? {problem} : {box: next};
 }
