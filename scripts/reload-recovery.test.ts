@@ -1,6 +1,6 @@
 import test, {beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
-import {closedDraft, closing, dropRecovery, dropStashed, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, recoverable, stashClosed, stashRecovery} from '../src/reloadRecovery.ts';
+import {closedDraft, closing, dropRecovery, dropStashed, keepUnlessSaved, keptElsewhere, leftover, outgrowsKeepalive, readRecovery, recoverable, stashClosed, stashRecovery, stillUnsaved, wasTaken} from '../src/reloadRecovery.ts';
 import {orderEdit} from '../shared/texts.ts';
 import {emptyEdit, type EditDoc} from '../shared/types.ts';
 
@@ -122,6 +122,71 @@ test('a page that comes back leaves what a later page kept for the same project'
   stored.set(key, JSON.stringify({project, base: 'h2', edit}));
   dropStashed();
   assert.deepEqual(readRecovery(project, disk), {project, base: 'h2', edit});
+});
+
+// What a later page in the same tab does with this page's entry, before Back returns to this one.
+const laterPage = (kept?: EditDoc): void => {
+  stored.clear();
+  if (kept) stored.set(`studio.recovery.${project}`, JSON.stringify({project, base: 'h2', edit: kept}));
+};
+
+test('a save or a load here never drops a cut that a later page kept', () => {
+  laterPage(edit);
+  assert.equal(keptElsewhere(project), true);
+  dropRecovery(project);
+  assert.deepEqual(readRecovery(project, disk), {project, base: 'h2', edit});
+  assert.equal(keptElsewhere(project), false, 'offered here by now');
+  dropRecovery(project);
+  assert.equal(stored.size, 0);
+});
+
+test('a cut that a later page dealt with is not saved unasked on the way back', async () => {
+  for (const kept of [undefined, edit]) {
+    stashRecovery({project, base: 'h1', edit: older});
+    laterPage(kept);
+    dropStashed();
+    assert.equal(wasTaken(project), true);
+    assert.equal(wasTaken(project), false, 'the editor asks once');
+    assert.equal(keptElsewhere(project), !!kept);
+  }
+  laterPage();
+  stashRecovery({project, base: 'h1', edit});
+  dropStashed();
+  assert.equal(wasTaken(project), false, 'nobody touched it');
+});
+
+test('closed editors: a cut that a later page dealt with is asked about when its project next opens', async () => {
+  const failed = closeEditor(edit);
+  failed.answer(false);
+  await failed.kept;
+  stashClosed();
+  laterPage();
+  dropStashed();
+  assert.equal(leftover.get(project)?.recovered, true);
+
+  leftover.clear();
+  const pending = closeEditor(edit);
+  stashClosed();
+  laterPage();
+  dropStashed();
+  pending.answer(false);
+  await pending.kept;
+  assert.equal(leftover.get(project)?.recovered, true, 'its save failed after the way back');
+  leftover.clear();
+  const next = closeEditor(edit);
+  next.answer(false);
+  await next.kept;
+  assert.equal(leftover.get(project)?.recovered, false, 'an editor closed since is not affected');
+});
+
+test('looking whether a cut is still unsaved changes nothing', () => {
+  laterPage(edit);
+  assert.equal(stillUnsaved(project, disk), true);
+  assert.equal(stillUnsaved(project, edit), false);
+  assert.equal(stillUnsaved('other', disk), false);
+  assert.equal(keptElsewhere(project), true);
+  plant('not json');
+  assert.equal(stillUnsaved(project, disk), false);
 });
 
 test("a closed editor's unsaved cut is offered only when the later cut got through", () => {

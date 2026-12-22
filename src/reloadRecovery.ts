@@ -26,7 +26,8 @@ let closings = 0;
 
 const PREFIX = 'studio.recovery.';
 const keyOf = (project: string): string => PREFIX + project;
-const stashed = new Map<string, string>(); // what this page put in storage, by project
+const known = new Map<string, string>(); // what this page last put in storage or read there, by project
+const taken = new Map<string, number>(); // projects whose cut a later page dealt with, and the editors closed by then
 
 // Measures the body api.saveEdit sends. It writes out the whole cut, so only ask while leaving.
 export function outgrowsKeepalive(edit: EditDoc): boolean {
@@ -44,15 +45,31 @@ export async function keepUnlessSaved(project: string, draft: () => Draft, save?
     if (saved) return false;
   } else closing.delete(project); // an older cut, even with its save still out
   if ((leftover.get(project)?.order ?? 0) > order) return false;
-  leftover.set(project, {...draft(), order});
+  const cut = draft();
+  leftover.set(project, {...cut, recovered: cut.recovered || order <= (taken.get(project) ?? 0), order});
   return true;
 }
 
+function keptText(project: string): string | null {
+  try {
+    return sessionStorage.getItem(keyOf(project));
+  } catch {
+    return null;
+  }
+}
+
+// Storage holds a cut this page doesn't know: from before a reload, or from a later page than this one.
+export function keptElsewhere(project: string): boolean {
+  const text = keptText(project);
+  return text !== null && text !== known.get(project);
+}
+
 export function stashRecovery(recovery: Recovery): void {
+  if (keptElsewhere(recovery.project)) return; // later than anything here, and not offered yet
   try {
     const text = JSON.stringify(recovery);
     sessionStorage.setItem(keyOf(recovery.project), text);
-    stashed.set(recovery.project, text);
+    known.set(recovery.project, text);
   } catch {} // off or full: only the save sent on leaving, or the browser's warning, is left
 }
 
@@ -82,22 +99,43 @@ export function recoverable(): string[] {
   }
 }
 
-// The cut was saved, given up, or can't be shown: it must not come back.
+// The cut was saved, given up, or can't be shown: it must not come back. One this page never had (a later page in
+// this tab kept it, and Back came here) stays.
 export function dropRecovery(project: string): void {
   try {
-    sessionStorage.removeItem(keyOf(project));
+    if (keptText(project) === known.get(project)) sessionStorage.removeItem(keyOf(project));
   } catch {}
+  known.delete(project);
 }
 
-// The page came back (back/forward cache) with its cuts still in memory: what it put in storage is stale.
-// One from another load (an earlier one, or one in this tab since) stays.
+// The page came back (back/forward cache) with its cuts still in memory: what it put in storage is stale. If that is
+// gone or changed, a later page in this tab saved the cut, gave it up or went on from it: it isn't saved unasked.
 export function dropStashed(): void {
-  for (const [project, text] of stashed) {
-    try {
-      if (sessionStorage.getItem(keyOf(project)) === text) dropRecovery(project);
-    } catch {}
+  for (const project of [...known.keys()]) {
+    if (keptText(project) !== known.get(project)) {
+      taken.set(project, closings);
+      const left = leftover.get(project);
+      if (left) left.recovered = true;
+    }
+    dropRecovery(project);
   }
-  stashed.clear();
+}
+
+// The open editor's cut was dealt with by a later page. True once: the editor then asks.
+export const wasTaken = (project: string): boolean => taken.delete(project);
+
+// Runs `back` when Back or Forward returns to this page as it was left. Not at once: the page being left may keep its
+// cut only after this one shows. Returns how to stop listening.
+export function onReturn(back: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onShow = (ev: PageTransitionEvent): void => {
+    if (ev.persisted) timer = setTimeout(back, 300); // before an edit made now is saved
+  };
+  window.addEventListener('pageshow', onShow);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener('pageshow', onShow);
+  };
 }
 
 // A kept cut to ask about, or null when it isn't a sound one or the disk has it already (its save got through).
@@ -109,16 +147,28 @@ function unsavedCut(project: string, kept: Partial<Recovery> | undefined, disk: 
   return canon(edit) === canon(disk) ? null : {project, base: kept.base, edit};
 }
 
+function fromText(project: string, text: string, disk: EditDoc): Recovery | null {
+  try {
+    const kept = JSON.parse(text) as Partial<Recovery> | null;
+    return kept?.project === project ? unsavedCut(project, kept, disk) ?? unsavedCut(project, kept.older, disk) : null;
+  } catch {
+    return null; // not one this app wrote
+  }
+}
+
+// Whether storage has a cut of this project that the disk doesn't, only looking.
+export function stillUnsaved(project: string, disk: EditDoc): boolean {
+  const text = keptText(project);
+  return text !== null && !!fromText(project, text, disk);
+}
+
 // The cut kept for this project, or null when there is none to ask about. It stays in storage until the creator
 // chooses (dropRecovery): a tab that crashes or is reloaded before that asks again.
 export function readRecovery(project: string, disk: EditDoc): Recovery | null {
-  let found: Recovery | null = null;
-  try {
-    const stored = sessionStorage.getItem(keyOf(project));
-    if (stored === null) return null;
-    const kept = JSON.parse(stored) as Partial<Recovery> | null;
-    if (kept?.project === project) found = unsavedCut(project, kept, disk) ?? unsavedCut(project, kept.older, disk);
-  } catch {} // not one this app wrote
+  const text = keptText(project);
+  if (text === null) return null;
+  known.set(project, text);
+  const found = fromText(project, text, disk);
   if (!found) dropRecovery(project);
   return found;
 }
