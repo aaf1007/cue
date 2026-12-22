@@ -124,14 +124,14 @@ export const App: React.FC = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const remember = (): void => store('studio.tab', tab);
+    const remember = (): void => {
+      store('studio.tab', tab);
+      if (project) store('studio.project', project); // with none open, the last one stays remembered
+    };
     remember();
     window.addEventListener('pageshow', remember); // Back to this page (startOver.ts): it loads on what it had open
     return () => window.removeEventListener('pageshow', remember);
-  }, [tab]);
-  useEffect(() => {
-    if (project) store('studio.project', project); // with none open, the last one stays remembered
-  }, [project]);
+  }, [tab, project]);
 
   // The editor may hold a choice the creator hasn't made yet (the "changed on disk" banner).
   const leave = () => editor.current?.canLeave() ?? true;

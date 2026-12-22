@@ -2,7 +2,7 @@ import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
-import {startingOver} from './startOver.ts';
+import {onStay, startingOver} from './startOver.ts';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -87,23 +87,29 @@ type Listener = (e: StudioEvent) => void;
 const listeners = new Set<Listener>();
 let source: EventSource | null = null;
 
+function connect(): void {
+  const again = source !== null;
+  source = new EventSource('/api/events');
+  let opened = again;
+  source.onopen = () => {
+    if (opened) listeners.forEach((l) => l({type: 'resync'}));
+    opened = true;
+  };
+  source.onmessage = (m) => {
+    try {
+      const e = JSON.parse(m.data) as StudioEvent;
+      listeners.forEach((l) => l(e));
+    } catch {}
+  };
+}
+
 export function onEvent(fn: Listener): () => void {
   if (!source) {
-    source = new EventSource('/api/events');
+    connect();
     // Chrome keeps a page that is left for Back, with this stream open, and allows six connections to one server: a few
-    // such pages, and the next one never gets an answer. (A page that comes back loads again: startOver.ts.)
+    // such pages, and the next one never gets an answer.
     window.addEventListener('pagehide', () => source?.close());
-    let opened = false;
-    source.onopen = () => {
-      if (opened) listeners.forEach((l) => l({type: 'resync'}));
-      opened = true;
-    };
-    source.onmessage = (m) => {
-      try {
-        const e = JSON.parse(m.data) as StudioEvent;
-        listeners.forEach((l) => l(e));
-      } catch {}
-    };
+    onStay(connect);
   }
   listeners.add(fn);
   return () => listeners.delete(fn);

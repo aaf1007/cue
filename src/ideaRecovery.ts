@@ -2,7 +2,7 @@
 // the board next loads. Best effort: storage can be off or full, and closing the tab can drop it.
 import {canon} from '../shared/comparison.ts';
 import type {IdeasDoc} from '../shared/types.ts';
-import {startingOver} from './startOver.ts';
+import {couldNotKeep, startingOver} from './startOver.ts';
 
 // `base`: the hash of the ideas.json the change started from. `recovered`: it comes from before a reload and waits
 // for a choice, so it is never saved by itself.
@@ -26,7 +26,9 @@ export const sameIdeas = (a: IdeasDoc, b: IdeasDoc): boolean => canon(a) === can
 export function keepDraft({doc, base}: IdeasDraft): void {
   try {
     sessionStorage.setItem(KEY, JSON.stringify({doc, base}));
-  } catch {} // off or full
+  } catch { // off or full
+    couldNotKeep();
+  }
 }
 
 export function readDraft(): IdeasDraft | null {

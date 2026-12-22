@@ -4,6 +4,7 @@ import type {Idea, IdeaStatus, IdeasDoc} from '../../shared/types.ts';
 import {api, HttpError, onEvent} from '../api.ts';
 import {forgetDraft, keepDraft, readDraft, sameIdeas, type IdeasDraft} from '../ideaRecovery.ts';
 import type {IdeaSuggestion} from '../../shared/assistant.ts';
+import {onStay} from '../startOver.ts';
 import {newId} from '../util.ts';
 import {ShotList} from './ShotList.tsx';
 import {TopbarSlot} from './slots.ts';
@@ -283,10 +284,14 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
       draft,
     };
     openBoard = me;
+    const stopStays = onStay(() => {
+      if (dirty.current) schedule();
+    });
     return () => {
+      stopStays();
       if (openBoard === me) openBoard = null;
     };
-  }, [save, draft]);
+  }, [save, draft, schedule]);
 
   const idea = doc?.ideas.find((i) => i.id === sel) || null;
   const startState = idea ? starts.get(idea.id) : undefined; // Start video project: starting, or refused

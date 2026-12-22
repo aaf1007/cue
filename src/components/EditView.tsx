@@ -32,6 +32,7 @@ import {maskExportQuestion} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
 import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
+import {onStay} from '../startOver.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {useWorkspace} from '../workspace.ts';
@@ -797,9 +798,13 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       if (large && !holding() && e !== inflight.current) void save();
     };
     window.addEventListener('pagehide', onHide);
+    const stopStays = onStay(() => {
+      if (dirty.current) scheduleSave();
+    });
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('pagehide', onHide);
+      stopStays();
       window.removeEventListener('beforeunload', onBeforeUnload);
       gesture.current = false; // nothing is held once the editor is gone
       typingRef.current = null;

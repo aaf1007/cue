@@ -5,7 +5,7 @@
 // clear it, so the editor still warns first when a save is unlikely to get through.
 import {normalizeEdit} from '../shared/texts.ts';
 import type {EditDoc} from '../shared/types.ts';
-import {startingOver} from './startOver.ts';
+import {couldNotKeep, startingOver} from './startOver.ts';
 import {canon} from './util.ts';
 
 const KEEPALIVE_BYTES = 64 * 1024;
@@ -51,7 +51,9 @@ export async function keepUnlessSaved(project: string, draft: () => Draft, save?
 export function stashRecovery(recovery: Recovery): void {
   try {
     sessionStorage.setItem(keyOf(recovery.project), JSON.stringify(recovery));
-  } catch {} // off or full: only the save sent on leaving, or the browser's warning, is left
+  } catch { // off or full: only the save sent on leaving, or the browser's warning, is left
+    couldNotKeep();
+  }
 }
 
 // The closed editors' unsaved cut of a project: the one known not to have been saved, else the one whose save is

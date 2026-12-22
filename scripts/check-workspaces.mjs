@@ -807,6 +807,7 @@ try {
 
     // Studio stopped meanwhile: the page waits for it, and what the later page kept is offered then.
     await start();
+    await click('[data-clip-id=coffee]'); // so that ⌘D below would add a shot
     await openAgain('?later');
     await saves(true);
     await duplicate();

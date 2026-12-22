@@ -9,6 +9,7 @@ import {IconChevron, IconCursor, IconPlus, IconSend, IconSparkle} from './icons.
 import {useActivity} from './AgentActivity.tsx';
 import {ProposalCard, ProposalPreview} from './ProposalPreview.tsx';
 import {acceptIdea, flushIdeas} from './IdeasView.tsx';
+import {startingOver} from '../startOver.ts';
 import '../effort.css';
 
 type Msg = {
@@ -51,6 +52,7 @@ function read(key: string): string {
   try {return localStorage.getItem(key) || '';} catch {return '';}
 }
 function remember(key: string, value: string): boolean {
+  if (startingOver()) return true; // a later page's conversation is there now
   try {localStorage.setItem(key, value); return true;} catch {return false;}
 }
 const asEffort = (value: string): Effort | undefined => EFFORTS.find(e => e.id === value)?.id;

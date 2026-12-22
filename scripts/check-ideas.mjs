@@ -26,6 +26,8 @@ const make = title => ({version:1, ideas:[{
 const page = await launch();
 const wait = (expression) => page.waitFor(expression, {timeout:10000});
 const click = selector => page.evaluate('document.querySelector('+JSON.stringify(selector)+').click(); true');
+// No save from this page gets through, however long it takes to leave it.
+const noSaves = () => page.evaluate('window.realFetch = fetch; window.fetch = (at, init) => init?.method === "PUT" ? Promise.reject(new TypeError("off")) : realFetch(at, init); true');
 const input = async text => {
   await page.evaluate('(() => { const field = document.querySelector(".title-input"); field.focus(); field.select(); })()');
   await page.type(text);
@@ -110,6 +112,7 @@ try {
   };
   await start();
   await board('?later');
+  await noSaves();
   await input('kept by the later page');
   await back();
   await wait('!!document.querySelector(".ideas-conflict") && document.querySelector(".card-title").textContent==="kept by the later page"');
@@ -118,6 +121,7 @@ try {
   await wait('!document.querySelector(".ideas-conflict")');
   assert.equal(written().ideas[0].title,'kept by the later page');
   await start();
+  await noSaves();
   await input('given up');
   await board('?later');
   await wait('!!document.querySelector(".ideas-conflict")');
@@ -128,6 +132,7 @@ try {
   assert.equal(await page.evaluate('!document.querySelector(".ideas-conflict") && document.querySelector(".card-title").textContent'),'kept by the later page','a change given up on a later page is not asked about');
   assert.equal(written().ideas[0].title,'kept by the later page','nor saved');
   await start();
+  await noSaves();
   await input('saved later');
   await board('?later');
   await wait('!!document.querySelector(".ideas-conflict")');
@@ -136,6 +141,18 @@ try {
   await back();
   await wait('!document.querySelector(".ideas-conflict") && document.querySelector(".card-title").textContent==="saved later"');
   assert.equal(written().ideas[0].title,'saved later');
+  // A tab that can't keep the change still has it on the page itself, which then saves it.
+  await start();
+  await page.evaluate('window.realSet = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key.startsWith("studio.")) throw new Error("off"); realSet.call(this, key, value); }; true');
+  await noSaves();
+  await input('only on the page');
+  await board('?later');
+  assert.equal(await page.evaluate('document.querySelector(".card-title").textContent'),'saved later');
+  await page.evaluate('history.back(); true').catch(() => {});
+  await wait('location.search==="" && window.stale && ' + title + '==="only on the page"');
+  await page.evaluate('window.fetch = realFetch; Storage.prototype.setItem = realSet; true');
+  for (let i = 0; i < 120 && written().ideas[0].title !== 'only on the page'; i++) await sleep(50);
+  assert.equal(written().ideas[0].title,'only on the page');
   console.log('ok    Back to an earlier board loads it again: a change the later page kept is offered, one it gave up is never saved');
   await click('.card');
   await wait('!!document.querySelector(".title-input")');

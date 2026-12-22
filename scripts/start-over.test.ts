@@ -11,7 +11,7 @@ let loads = 0;
 const cover = {className: '', textContent: '', setAttribute() {}};
 Object.assign(globalThis, {
   window: page,
-  document: {getElementById: () => ({inert: false}), createElement: () => cover, body: {appendChild: (el: unknown) => el}},
+  document: {getElementById: () => ({style: {}}), createElement: () => cover, body: {appendChild: (el: unknown) => el}},
   location: {reload: () => loads++},
   fetch: async (url: string, init?: RequestInit) => {
     sent.push(`${init?.method ?? 'GET'} ${url}`);
@@ -27,7 +27,7 @@ Object.defineProperty(globalThis, 'sessionStorage', {configurable: true, value: 
 const {api} = await import('../src/api.ts');
 const {forgetDraft, keepDraft, readDraft} = await import('../src/ideaRecovery.ts');
 const {dropRecovery, readRecovery, stashRecovery} = await import('../src/reloadRecovery.ts');
-const {startingOver} = await import('../src/startOver.ts');
+const {onStay, startingOver} = await import('../src/startOver.ts');
 
 const show = (persisted: boolean): boolean => page.dispatchEvent(Object.assign(new Event('pageshow'), {persisted}));
 const until = async (done: () => boolean): Promise<void> => {
@@ -47,6 +47,21 @@ test('a page back as it was left waits for the server, loads again and touches n
 
   const edit = {...emptyEdit(), notes: 'kept by a later page'};
   const doc = {version: 1 as const, ideas: []};
+  // A tab with no room for its changes: they are only in the page, which goes on with them.
+  let stayed = 0;
+  onStay(() => stayed++);
+  const keep = stored.set;
+  stored.set = () => {
+    throw new Error('QuotaExceededError');
+  };
+  page.addEventListener('pagehide', () => stashRecovery({project: 'coffee', base: 'h1', edit}), {once: true});
+  leave();
+  stored.set = keep;
+  show(true);
+  assert.deepEqual([startingOver(), stayed, loads], [false, 1, 0]);
+  leave(); // nothing unsaved this time
+  heard = 2;
+
   stashRecovery({project: 'coffee', base: 'h1', edit});
   keepDraft({doc, base: 'h1'});
   show(true);
