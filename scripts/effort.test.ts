@@ -1,4 +1,4 @@
-// Run with node --test scripts/check-effort.ts. PATH holds only fake CLIs that record
+// Run with node --test scripts/effort.test.ts. PATH holds only fake CLIs that record
 // their arguments, so the real chat code runs without a provider or credentials.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
