@@ -69,10 +69,11 @@ const until = async (fn, what, timeout = 4000) => {
 // The server's hash of a file's text (server/index.ts).
 const hashOf = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 // Requests the page makes, held by CDP's Fetch domain until a check lets them go.
+// urlPattern is one glob, or an array of exact globs (each held the same way).
 async function holdRequests(h, urlPattern, requestStage = 'Request') {
   const paused = [];
   const off = h.page.on('Fetch.requestPaused', (p) => paused.push(p));
-  await h.page.send('Fetch.enable', {patterns: [{urlPattern, requestStage}]});
+  await h.page.send('Fetch.enable', {patterns: [urlPattern].flat().map((p) => ({urlPattern: p, requestStage}))});
   return {
     paused,
     release: (p) => h.page.send('Fetch.continueRequest', {requestId: p.requestId}),
@@ -2726,8 +2727,13 @@ const scenarios = [
       await h.open();
       await h.clickOn('[data-lane-id="k1.label"]');
       const x0 = textOf(disk(), 'k1.label').x;
-      // Hold this project's requests (its loads and its saves), to order them.
-      const hold = await holdRequests(h, `*/api/project/${project}*`);
+      // Hold the editor's loads, its disk checks and its saves, by their exact URLs (not the renders or
+      // other requests under the project path), to order them.
+      const hold = await holdRequests(h, [
+        `${origin}/api/project/${project}`,
+        `${origin}/api/project/${project}/hash`,
+        `${origin}/api/project/${project}/edit`,
+      ]);
       const next = async (method, what) => {
         await until(() => hold.paused.some((p) => p.request.method === method), what);
         const i = hold.paused.findIndex((p) => p.request.method === method);
