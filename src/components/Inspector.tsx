@@ -188,8 +188,9 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
         ) : null}
       </Section>
       <Section panel="clip" title="Blur boxes">
+        {clip.blur?.length ? <p className="muted small">While paused, drag a box on the video to move it or a corner to resize it, or set x, y, w and h here.</p> : null}
         {(clip.blur ?? []).map((b, i) => (
-          <div key={i} className="insp-card">
+          <div key={i} className="insp-card" role="group" aria-label={`Blur box ${i + 1}`}>
             <div className="insp-card-head">
               <b>Blur {i + 1}</b>
               <span className="muted small" title="Seconds of the source footage">{(b.from ?? clip.in).toFixed(2)}–{(b.to ?? clip.out).toFixed(2)} s</span>
