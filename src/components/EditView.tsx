@@ -14,6 +14,7 @@ import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
 import {Inspector} from './Inspector.tsx';
 import {copyMuted, forgetChangedMutes, forgetUnseen, noteVersion} from './muteMemory.ts';
+import {shortRecordingWarning} from '../shortRecordings.ts';
 import {mousePicker} from '../focusRelease.ts';
 import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
 import {Timeline} from './Timeline.tsx';
@@ -1007,6 +1008,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           flash('Choose the disk version or keep your changes before exporting.', 4000, true);
           return null;
         }
+        // A held last frame can be deliberate, so this asks and changes nothing.
+        const shortWarning = editRef.current && shortRecordingWarning(editRef.current, media);
+        if (shortWarning && !window.confirm(shortWarning)) return null;
         if (!(await save()) || !alive.current || dirty.current) return null;
         if (silentExport) flash('Exporting a silent MP4. All camera audio is muted.', 6000, true);
         return savedHash.current;
