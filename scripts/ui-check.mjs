@@ -170,7 +170,7 @@ function helpers(page) {
       await sleep(250); // a change the last page still had goes out as it closes; let it land before the reset
       fs.writeFileSync(file, doc ? JSON.stringify(doc, null, 2) + '\n' : baseText);
       await sleep(150); // let the server's watcher see the write before the editor loads
-      await page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
+      await page.evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
       await page.goto(origin);
       await page.waitFor(`!!(window.__studio && window.__studio.edit${player ? ' && window.__studio.player' : ''})`, {timeout: 30000, what: 'the editor and its player'});
       await page.evaluate('document.fonts.ready.then(() => true)');
@@ -1804,6 +1804,15 @@ const scenarios = [
         await h.page.goto(origin);
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor after the reload'});
         await sleep(300);
+        // The change kept from leaving was recovered on this load: its banner asks, the screen shows the kept
+        // change, and the disk is still outside3's. "Load disk version" then loads the disk, clean.
+        await h.page.waitFor(`!!document.querySelector('.edit .banner.recovered')`, {timeout: 6000, what: 'the recovered-work banner after the reload'});
+        check((await h.page.evaluate(`document.querySelector('.edit .banner')?.textContent`)).startsWith('Recovered changes that'), 'the recovered-work banner text');
+        check(textOf(await h.edit(), 'k1.label').x === kept, `the recovered change on screen: x ${textOf(await h.edit(), 'k1.label').x}, kept ${kept}`);
+        check(canon(disk()) === canon(outside3), 'the recovery after the reload changed the disk');
+        await h.button('.edit .banner', 'Load disk version');
+        await h.page.waitFor(`!document.querySelector('.edit .banner') && __studio.dirty === false && __studio.edit.texts.find((t) => t.id === 'k3.bubble').text === 'third write'`, {timeout: 6000, what: 'the clean load of the disk version'});
+        check(canon(await h.edit()) === canon(disk()) && canon(disk()) === canon(outside3), 'the screen differs from the disk after "Load disk version"');
         // Reloading the page right after a change (before the autosave's 500 ms): it goes out as the page closes.
         await h.tab('Edit');
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor again'});
