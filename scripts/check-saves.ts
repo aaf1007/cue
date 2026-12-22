@@ -39,11 +39,11 @@ before(async () => {
   stopped = once(server, 'exit');
   // Wait for this server's own startup line before any write. Vite may log first.
   const expected = `Studio running at http://127.0.0.1:${port}`;
-  const lines = createInterface({input: server.stdout!});
+  const lines = createInterface({input: server.stdout!, signal: AbortSignal.timeout(30000)});
   for await (const line of lines) {
     if (line === expected) return;
   }
-  throw new Error('Test server exited before it started');
+  throw new Error('Test server did not report its expected port within 30 seconds');
 });
 
 after(async () => {
@@ -56,6 +56,7 @@ type Reply<T> = {status: number; body: T};
 async function call<T = unknown>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply<T>> {
   const response = await fetch(base + url, {
     method,
+    signal: AbortSignal.timeout(15000),
     headers: {...(body === undefined ? {} : {'Content-Type': 'application/json'}), ...headers},
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -65,6 +66,8 @@ async function call<T = unknown>(method: string, url: string, body?: unknown, he
 type Hash = {hash: string};
 const projectDir = (name: string): string => path.join(library, 'videos', name);
 const historyDir = (name: string): string => path.join(projectDir(name), '.studio', 'history');
+const snapshots = async (name: string): Promise<string[]> =>
+  (await readdir(historyDir(name))).filter(file => /^edit-\d{13}\.json$/.test(file));
 
 async function openProject(name: string): Promise<{edit: EditDoc; hash: string}> {
   await call('POST', '/api/projects', {name});
@@ -84,9 +87,8 @@ const onDisk = async (name: string): Promise<EditDoc> => JSON.parse(await readFi
 // Every saved version's note text, read from disk. Compared as a set: the file watcher adds its own
 // snapshots of the same texts after a debounce, so counts and order are not part of the contract.
 async function historyNotes(name: string): Promise<Set<string>> {
-  const names = await readdir(historyDir(name)).catch(() => []);
   const notes = new Set<string>();
-  for (const file of names) {
+  for (const file of await snapshots(name)) {
     const edit = JSON.parse(await readFile(path.join(historyDir(name), file), 'utf8')) as EditDoc;
     notes.add(edit.notes ?? '');
   }
@@ -106,7 +108,7 @@ test('competing writes on one base: exactly one wins, every loser gets the winne
   for (const loser of losers) assert.equal(loser.body.hash, winnerHash);
   assert.equal(await currentHash(name), winnerHash);
   const saved = (await onDisk(name)).notes;
-  assert.ok(bodies.some(body => body.notes === saved), 'disk holds one of the competing bodies, whole');
+  assert.equal(saved, bodies[replies.indexOf(winners[0])].notes, 'disk holds the winner’s edit');
   // The displaced cut is archived before the response; a loser's text never reached disk or history.
   const history = await historyNotes(name);
   assert.ok(history.has(''), 'the cut before the first edit is kept');
@@ -184,12 +186,27 @@ test('restoring a saved version is a save on the current hash and the replaced c
 });
 
 async function findStamp(name: string, note: string): Promise<string> {
-  for (const file of await readdir(historyDir(name))) {
+  for (const file of await snapshots(name)) {
     const edit = JSON.parse(await readFile(path.join(historyDir(name), file), 'utf8')) as EditDoc;
     if (edit.notes === note) return file.slice(5, -5);
   }
   throw new Error(`no saved version with notes ${note}`);
 }
+
+test('a saved version previewed before a competing edit cannot replace that edit', async () => {
+  const name = 'stale-restore';
+  const opened = await openProject(name);
+  const preview = await save(name, withNotes(opened.edit, 'previewing'), opened.hash);
+  const stamp = await findStamp(name, '');
+  const version = await call<EditDoc>('GET', `/api/project/${name}/versions/${stamp}`);
+  assert.equal(version.status, 200);
+  const other = await save(name, withNotes(opened.edit, 'finished elsewhere'), preview.body.hash);
+  assert.equal(other.status, 200);
+  const refused = await save(name, version.body, preview.body.hash);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.hash, other.body.hash);
+  assert.equal((await onDisk(name)).notes, 'finished elsewhere');
+});
 
 test('history keeps the newest 60 versions and drops the oldest on each save', async () => {
   const name = 'retention';
@@ -201,8 +218,8 @@ test('history keeps the newest 60 versions and drops the oldest on each save', a
   }
   const saved = await save(name, withNotes(opened.edit, 'new'), opened.hash);
   assert.equal(saved.status, 200);
-  const files = (await readdir(historyDir(name))).filter(file => /^edit-\d{13}\.json$/.test(file));
-  assert.ok(files.length <= 60, `expected at most 60 versions, found ${files.length}`);
+  const files = await snapshots(name);
+  assert.equal(files.length, 60);
   assert.ok(!files.includes(`edit-${seedStart}.json`), 'the oldest seed is pruned');
   assert.ok(files.includes(`edit-${seedStart + 59}.json`), 'the newest seed is kept');
   assert.ok((await historyNotes(name)).has(''), 'the cut replaced by the save is kept');
