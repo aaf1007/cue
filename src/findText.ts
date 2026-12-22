@@ -12,6 +12,7 @@ export type TextMatch = {
   start: number;
   end: number;
   hit: string;
+  starred: boolean; // the query has a star, so the stars it matches are replaced as typed too
   from: number; // the frame its text starts on
   seek: number | null; // the frame that shows it best, null when the video never reaches it
   unseen: '' | 'hidden' | 'off screen';
@@ -59,11 +60,12 @@ function placesOf(value: string, pattern: RegExp, withStars: boolean): {start: n
 }
 
 // Every place the query appears, in the order the texts start. The regex folds case without changing
-// lengths, so positions hold in any language; the query itself is taken literally, except that a space also
-// matches a line break.
+// lengths, so positions hold in any language; the query itself is taken literally, except that a single space
+// between two words also matches a line break.
 export function findMatches(edit: EditDoc, query: string, matchCase: boolean): TextMatch[] {
   if (!query) return [];
-  const literal = query.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const literal = query.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/(?<=\S) (?=\S)/g, '(?: |\\s*\\n\\s*)');
+  const starred = query.includes('*');
   const pattern = new RegExp(literal, matchCase ? 'gu' : 'giu');
   const total = edit.clips.length ? totalFrames(edit) : 0;
   const spans = new Map(clipSpans(edit).map((span) => [span.clip.id, span]));
@@ -78,9 +80,9 @@ export function findMatches(edit: EditDoc, query: string, matchCase: boolean): T
         const value = text[field] ?? '';
         // A title's sub types on, so it is most complete just before the title fades.
         const offset = field === 'sub' ? Math.max(settled, len - 5) : settled;
-        return placesOf(value, pattern, query.includes('*')).map(({start, end}): TextMatch => ({
+        return placesOf(value, pattern, starred).map(({start, end}): TextMatch => ({
           key: `${text.id}:${field}:${start}`,
-          id: text.id, kind: text.kind, field, value, start, end, hit: value.slice(start, end),
+          id: text.id, kind: text.kind, field, value, start, end, hit: value.slice(start, end), starred,
           from, seek: reached ? Math.min(total - 1, from + offset) : null, unseen,
         }));
       });
@@ -99,14 +101,27 @@ export function matchPage(matches: TextMatch[], wanted: number): MatchPage {
   return {page, last, start, rows};
 }
 
-// The replacement, with a star where it cuts a highlight short, so the rest of it stays highlighted.
-function closeHighlight(value: string, start: number, end: number, replacement: string): string {
-  const inside = (i: number) => ({open, close}: {open: number; close: number}): boolean => open < i && i <= close;
+// One field with the replacement in place of its matches, given in order. Where a match cuts a highlight short,
+// a star closes the rest of it, so it stays highlighted.
+function rewrite(matches: TextMatch[], replacement: string): string {
+  const {value} = matches[0];
   const parts = highlights(value);
-  const left = parts.find(inside(start));
-  const right = parts.find(inside(end));
-  if (left === right) return replacement;
-  return (left ? '*' : '') + replacement + (right ? '*' : '');
+  const around = (i: number) => parts.find(({open, close}) => open < i && i <= close);
+  let words = '';
+  let at = 0;
+  let reopened = false; // the last star written opens what is left of a highlight after a match
+  for (const {start, end, starred} of matches) {
+    const [left, right] = starred ? [] : [around(start), around(end)];
+    words += value.slice(at, start);
+    // Between two matches that touch, nothing is left of the highlight.
+    if (left && left !== right) words = reopened && at === start ? words.slice(0, -1) : `${words}*`;
+    reopened = !!right && left !== right;
+    words += replacement + (reopened ? '*' : '');
+    at = end;
+  }
+  words += value.slice(at);
+  // A highlight with no words left would show its two stars.
+  return replacement || matches[0].starred || value.includes('**') ? words : words.replaceAll('**', '');
 }
 
 // Put the replacement in place of these matches, as typed. If any of their words changed since the
@@ -118,14 +133,15 @@ export function replaceMatches(edit: EditDoc, matches: TextMatch[], replacement:
     return !text || text.kind !== kind || text[field] !== value;
   });
   if (stale || !matches.length) return edit;
+  const fields = new Map<string, TextMatch[]>();
+  for (const match of [...matches].sort((a, b) => a.start - b.start)) {
+    const key = `${match.id}:${match.field}`;
+    fields.set(key, [...(fields.get(key) ?? []), match]);
+  }
   const patches = new Map<string, Partial<TextItem>>();
-  // From the last match back, so the positions before it in the same field still hold.
-  for (const {id, field, value, start, end} of [...matches].sort((a, b) => b.start - a.start)) {
-    const patch = patches.get(id);
-    const words = patch?.[field] ?? value;
-    const next = words.slice(0, start) + closeHighlight(value, start, end, replacement) + words.slice(end);
-    // A highlight with no words left would show its two stars.
-    patches.set(id, {...patch, [field]: replacement || value.includes('**') ? next : next.replaceAll('**', '')});
+  for (const inField of fields.values()) {
+    const [{id, field}] = inField;
+    patches.set(id, {...patches.get(id), [field]: rewrite(inField, replacement)});
   }
   return {...edit, texts: edit.texts.map((text) => (patches.has(text.id) ? {...text, ...patches.get(text.id)} : text))};
 }

@@ -124,6 +124,27 @@ test('words are found as the video shows them, across line breaks and highlights
   assert.deepEqual(found('let the *color* pop', 'the color pop'), ['the *color* pop']);
   assert.deepEqual(found('let the *color* pop', '*color*'), ['*color*']);
   assert.deepEqual(found('2 * 3', '2 3'), []);
+  assert.deepEqual(found('day in \n my life', 'day in my life'), ['day in \n my life']);
+});
+
+test('spaces that are not between two words are found as typed', () => {
+  const found = (text: string, query: string): string[] => findMatches(cut([caption(text)]), query, false).map((match) => match.hit);
+  assert.deepEqual(found('day  in\nmy life', '  '), ['  ']);
+  assert.deepEqual(found('a b\nc', ' '), [' ']);
+  assert.deepEqual(found('the\nbest of the best', 'the '), ['the ']);
+  assert.deepEqual(found('the\nbest of the best', ' best'), [' best']);
+  assert.deepEqual(found('day  in', 'day in'), []);
+});
+
+test('stars in the search are replaced as typed', () => {
+  const replaced = (query: string, words: string): string => {
+    const edit = cut([caption('the *color* pop')]);
+    return replaceMatches(edit, findMatches(edit, query, false), words).texts[0].text;
+  };
+  assert.equal(replaced('color*', 'hue*'), 'the *hue* pop');
+  assert.equal(replaced('*color', '*hue'), 'the *hue* pop');
+  assert.equal(replaced('*color*', 'hue'), 'the hue pop');
+  assert.equal(replaced('*', ''), 'the color pop');
 });
 
 test('a replacement never leaves a highlight open or empty', () => {
@@ -139,6 +160,11 @@ test('a replacement never leaves a highlight open or empty', () => {
   assert.equal(replaced('the *color* pop', 'color pop', 'hue'), 'the hue');
   assert.equal(replaced('the *color pop* now', 'the color', 'hue'), 'hue* pop* now');
   assert.equal(replaced('*the color* pop', 'color pop', 'hue'), '*the *hue');
+  assert.equal(replaced('go*gogo*go', 'gogo', 'R'), 'RR');
+  assert.equal(replaced('go*gogogo*go', 'gogo', 'R'), 'R*R*go');
+  assert.equal(replaced('*gogogo*go', 'gogo', 'R'), '*R*R');
+  assert.equal(replaced('go*gogo*go', 'gogo', ''), '');
+  assert.equal(replaced('*a*b', 'b', '*c*'), '*a**c*'); // two highlights side by side
   assert.equal(replaced('a ** b', 'b', ''), 'a ** '); // typed that way, so it stays
 });
 
