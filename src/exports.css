@@ -1,0 +1,20 @@
+/* The Exports view, opened from Saved versions. It shares the review dialog's layout (assistant.css). */
+.review-top .exports-trigger { margin-left: auto; padding: 4px 10px; font-size: 12px; color: var(--text); background: var(--panel2); border-color: var(--line2); }
+.review-top .exports-trigger:hover:enabled { background: var(--panel3); }
+.exports-view video { width: 100%; height: 100%; object-fit: contain; }
+.exports-view .review-player p { margin: 0; padding: 14px; color: var(--muted); text-align: center; }
+.exports-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exports-view [aria-disabled="true"] { opacity: 0.45; cursor: default; }
+/* Names differ at the end, so they wrap instead of being cut short. */
+.exports-view .version-list span { white-space: normal; overflow-wrap: anywhere; }
+.exports-view .review-meta .row { justify-content: space-between; }
+.exports-download {
+  padding: 5px 10px; border: 1px solid var(--accent); border-radius: 7px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none;
+}
+.exports-download:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
+.exports-download:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 640px) {
+  .exports-view .review-player { height: 37vh; }
+  .exports-view .review-meta { max-height: 44vh; padding: 10px 12px; gap: 8px; }
+}
