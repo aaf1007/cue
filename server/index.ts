@@ -11,7 +11,8 @@ import type {EditDoc, Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
-import {renderStatus, startRender} from './render.ts';
+import {startRender} from './render.ts';
+import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {validate} from './validate.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
@@ -280,6 +281,10 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   validate(edit);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
 }));
+
+app.post('/api/project/:name/render/:id/cancel', (req, res) => {
+  res.json(cancelRender(req.params.name, req.params.id));
+});
 
 // ---------- ideas ----------
 app.get('/api/ideas', wrap(async (_req, res) => {

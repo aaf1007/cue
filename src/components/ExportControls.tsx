@@ -1,7 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {isRendering, type RenderStatus} from '../../shared/types.ts';
+import {canCancelRender, isRendering, type RenderStatus} from '../../shared/types.ts';
 import {api, mediaUrl, onEvent} from '../api.ts';
 import {IconExport} from './icons.tsx';
+
+const INTERRUPTED: RenderStatus = {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'};
+const STAGE_LABEL = {starting: 'Preparing', bundling: 'Preparing', rendering: 'Exporting', finishing: 'Finishing', cancelling: 'Cancelling'} as const;
 
 type Props = {
   project: string;
@@ -13,9 +16,14 @@ type Props = {
 export function ExportControls({project, empty, silent, saveCut}: Props): React.ReactElement {
   const [render, setRender] = useState<RenderStatus | null>(null);
   const [saving, setSaving] = useState(false);
+  const [cancelRequest, setCancelRequest] = useState<{id: string; failed: boolean} | null>(null);
   const revision = useRef(0);
   const storageKey = 'studio.dismissedExport.' + project;
   const busy = isRendering(render);
+  // A cancel sent for an earlier export says nothing about this one.
+  const sent = cancelRequest?.id === render?.id ? cancelRequest : null;
+  const cancellable = !!render && canCancelRender(render) && (!sent || sent.failed);
+  const cancelFailed = cancellable && !!sent;
 
   useEffect(() => {
     // A late status read must never replace fresher progress or reopen a dismissed result.
@@ -26,9 +34,7 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
       if (status && !isRendering(status)) {
         try {if (sessionStorage.getItem(storageKey) === status.id) return;} catch {}
       }
-      setRender(current => !status && isRendering(current)
-        ? {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'}
-        : status);
+      setRender(current => !status && isRendering(current) ? INTERRUPTED : status);
     };
     const unsubscribe = onEvent(event => {
       if (event.type === 'resync') void sync();
@@ -69,6 +75,17 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
       setSaving(false);
     }
   };
+  const cancel = async (id: string): Promise<void> => {
+    const request = ++revision.current;
+    setCancelRequest({id, failed: false});
+    try {
+      const {status} = await api.cancelRender(project, id);
+      // The server has the last word: the export may have finished, or be a newer one than this tab showed.
+      if (revision.current === request) setRender(status ?? INTERRUPTED);
+    } catch {
+      setCancelRequest({id, failed: true});
+    }
+  };
 
   return (
     <div className="export-ctl">
@@ -82,9 +99,15 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
             </>
           ) : render.stage === 'error' ? (
             <span>Render failed · {render.error}</span>
+          ) : render.stage === 'cancelled' ? (
+            <span>Export cancelled</span>
           ) : (
-            <>{render.stage === 'rendering' ? 'Exporting' : 'Preparing'} {Math.round(render.progress * 100)}%
-              <progress aria-label="MP4 export" value={render.progress} max={1} /></>
+            <>
+              <span>{cancelFailed ? 'Cancel failed ·' : STAGE_LABEL[render.stage]} {Math.round(render.progress * 100)}%</span>
+              <progress aria-label="MP4 export" value={render.progress} max={1} />
+              <button className="render-cancel" aria-label="Cancel export" disabled={!cancellable}
+                onClick={() => void cancel(render.id)}>Cancel</button>
+            </>
           )}
           {!busy && <button className="render-close" aria-label="Dismiss export status" onClick={dismiss}>×</button>}
         </div>

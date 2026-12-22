@@ -55,6 +55,24 @@ async function render() {
     await page.evaluate(`localStorage.setItem('studio.project',${JSON.stringify(project)})`);
     await page.goto(base);
     await page.waitFor('window.__studio?.edit?.clips.length === 5 && !!document.querySelector("[data-render]")');
+    // Cancel with the real button during preparation. A stale id must not stop this export, and no partial file may remain.
+    const leftovers = () => !fs.existsSync(path.join(folder, 'out')) ||
+      fs.readdirSync(path.join(folder, 'out')).every(f => !f.endsWith('.mp4') && !f.startsWith('.render-'));
+    await click('[data-render]');
+    await page.waitFor('!!document.querySelector(".render.bundling, .render.rendering")');
+    const first = await status();
+    const stale = await fetch(url + '/' + encodeURIComponent(randomUUID()) + '/cancel', {method: 'POST', signal: timeout}).then(r => r.json());
+    assert.equal(stale.accepted, false);
+    assert.equal((await status()).id, first.id);
+    await page.waitFor('!!document.querySelector(".render-cancel") && !document.querySelector(".render-cancel").disabled');
+    await click('.render-cancel');
+    await page.waitFor('!!document.querySelector(".render.cancelled")', {timeout: 180000});
+    const cancelled = await status();
+    assert.equal(cancelled.id, first.id);
+    assert.equal(cancelled.stage, 'cancelled');
+    assert.ok(leftovers(), 'a cancelled export left output behind');
+    await click('.render-close');
+    await page.waitFor('!document.querySelector(".render")');
     await click('[data-render]');
     await page.waitFor('!!document.querySelector(".render.bundling, .render.rendering")');
     const job = await status();

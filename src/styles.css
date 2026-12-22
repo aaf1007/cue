@@ -181,12 +181,15 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
 .export-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 16px; border-radius: 8px; }
 .topbar-right > :is(.export-btn,.claude-toggle), .export-ctl .export-btn { flex: none; }
 .render {
-  font-size: 12px; display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 300px; height: 30px;
+  font-size: 12px; display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 320px; height: 30px;
   padding: 0 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .render progress { width: 90px; height: 6px; accent-color: var(--accent); flex: none; }
 .render.error { color: var(--danger); border-color: #5a2626; }
-.render.error span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.render > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.render.cancelled { color: var(--muted); }
+.render-cancel { flex: none; margin-right: -7px; height: 24px; padding: 0 9px; font-size: 12px; }
+.render-cancel:focus-visible { outline-offset: -1px; }
 .render.done a { color: var(--ok); text-underline-offset: 3px; }
 .render.done a[download] { color: var(--text); }
 .render-close { flex: none; margin-right: -7px; border: none; background: transparent; padding: 0; width: 24px; height: 24px; font-size: 17px; color: var(--muted); }

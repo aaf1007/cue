@@ -129,13 +129,18 @@ export type IdeasDoc = {version: 1; ideas: Idea[]};
 export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
+// starting: the tab's own stage until the server gives the job an id. finishing: too late to cancel, the MP4
+// is moving into out/. cancelling: accepted, the work is still stopping.
 export type RenderStatus = {id: string; progress: number} & (
-  | {stage: 'starting' | 'bundling' | 'rendering'}
+  | {stage: 'starting' | 'bundling' | 'rendering' | 'finishing' | 'cancelling'}
   | {stage: 'done'; out: string}
   | {stage: 'error'; error: string}
+  | {stage: 'cancelled'}
 );
 export const isRendering = (status: RenderStatus | null): boolean =>
-  !!status && status.stage !== 'done' && status.stage !== 'error';
+  !!status && status.stage !== 'done' && status.stage !== 'error' && status.stage !== 'cancelled';
+export const canCancelRender = (status: RenderStatus): boolean =>
+  status.stage === 'bundling' || status.stage === 'rendering';
 
 // One folder under videos/, as the project picker shows it.
 export type ProjectSummary = {

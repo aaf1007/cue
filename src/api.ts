@@ -40,6 +40,9 @@ export const api = {
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
   render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
     'POST', `/api/project/${encodeURIComponent(name)}/render`, undefined, {'X-Base-Hash': base}),
+  // Only the export with this id. Not accepted: it had finished, or `status` is another one.
+  cancelRender: (name: string, id: string) => req<{accepted: boolean; status: RenderStatus | null}>(
+    'POST', `/api/project/${encodeURIComponent(name)}/render/${encodeURIComponent(id)}/cancel`),
   ideas: () => req<{doc: IdeasDoc; hash: string}>('GET', '/api/ideas'),
   saveIdeas: (doc: IdeasDoc, base: string | undefined, keepalive = false) =>
     req<{hash: string}>('PUT', '/api/ideas', doc, base != null ? {'X-Base-Hash': base} : {}, keepalive),
