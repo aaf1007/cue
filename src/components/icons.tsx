@@ -41,7 +41,8 @@ export const IconFit: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 8h11M5 5.5 
 export const IconCursor: React.FC<P> = (p) => <Svg {...p}><path d="m3.5 2.5 9 4.2-3.9 1.2-1.4 4-3.7-9.4Z" /></Svg>;
 export const IconFilm: React.FC<P> = (p) => <Svg {...p}><rect x="2" y="2.8" width="12" height="10.4" rx="1.6" /><path d="M5 2.8v10.4M11 2.8v10.4M2 6.2h3M2 9.8h3M11 6.2h3M11 9.8h3" /></Svg>;
 export const IconMedia: React.FC<P> = (p) => <Svg {...p}><rect x="2" y="3" width="12" height="10" rx="1.6" /><path d="m2.5 11 3.3-3.2 2.6 2.4 1.8-1.6 3.3 2.9" /><circle cx="10.6" cy="5.9" r="1" /></Svg>;
-export const IconStyle: React.FC<P> = (p) => <Svg {...p}><path d="m2.5 12.5 3-9h1l3 9M3.6 9.3h4.8" /><path d="M13.5 12.5V9.4c0-1.1-.8-1.9-1.9-1.9-.7 0-1.3.3-1.6.8M13.5 10.4h-1.7c-1 0-1.8.5-1.8 1.1s.6 1.1 1.4 1.1c1 0 2.1-.6 2.1-1.6" /></Svg>;
+export const IconCamera: React.FC<P> = (p) => <Svg {...p}><path d="M2 5.6c0-.7.5-1.2 1.2-1.2h1.9l1-1.6h3.8l1 1.6h1.9c.7 0 1.2.5 1.2 1.2v6c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2Z" /><circle cx="8" cy="8.4" r="2.3" /></Svg>;
+export const IconStyle: React.FC<P> =(p) => <Svg {...p}><path d="m2.5 12.5 3-9h1l3 9M3.6 9.3h4.8" /><path d="M13.5 12.5V9.4c0-1.1-.8-1.9-1.9-1.9-.7 0-1.3.3-1.6.8M13.5 10.4h-1.7c-1 0-1.8.5-1.8 1.1s.6 1.1 1.4 1.1c1 0 2.1-.6 2.1-1.6" /></Svg>;
 export const IconSparkle: React.FC<P> = (p) => <Svg {...p}><path d="M8 1.8c.4 2.9 1.6 4.1 4.6 4.6-3 .5-4.2 1.7-4.6 4.6-.4-2.9-1.6-4.1-4.6-4.6 3-.5 4.2-1.7 4.6-4.6Z" /><path d="M12.6 10.6c.2 1.2.7 1.7 1.9 1.9-1.2.2-1.7.7-1.9 1.9-.2-1.2-.7-1.7-1.9-1.9 1.2-.2 1.7-.7 1.9-1.9Z" /></Svg>;
 export const IconExport: React.FC<P> = (p) => <Svg {...p}><path d="M8 10V2.5M5 5.4 8 2.5l3 2.9" /><path d="M3 8.5v3.8c0 .7.5 1.2 1.2 1.2h7.6c.7 0 1.2-.5 1.2-1.2V8.5" /></Svg>;
 export const IconChevron: React.FC<P> = (p) => <Svg {...p}><path d="m4.5 6.2 3.5 3.6 3.5-3.6" /></Svg>;
