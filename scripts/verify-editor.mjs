@@ -60,6 +60,10 @@ try {
   const projects = (await fs.readdir(videos)).filter(name => name.startsWith('zz-workspaces-'));
   assert.equal(projects.length, 1);
   await run('layout-check.mjs', '--base', projects[0]);
+  if (process.argv.includes('--compare-frames')) {
+    await run('frame-samples.mjs');
+    await run('preview-check.mjs');
+  }
   await run('check-audio-render.mjs');
   passed = true;
   console.log('Editor verification passed.');
