@@ -13,6 +13,7 @@ import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
+import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
@@ -297,6 +298,7 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   // Reading a hand-written edit.json leaves out music it can't use. An export must not do that quietly.
   if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Soundtrack, then export.');
   validate(edit);
+  await requireRenderInputs(project, edit, renderStatus);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
 }));
 

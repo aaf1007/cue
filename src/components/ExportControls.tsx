@@ -1,7 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {canCancelRender, isRendering, type RenderStatus} from '../../shared/types.ts';
 import {api, mediaUrl, onEvent} from '../api.ts';
-import {IconExport} from './icons.tsx';
+import styles from './ExportControls.module.css';
+import {IconChevron, IconExport} from './icons.tsx';
 
 const INTERRUPTED: RenderStatus = {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'};
 const STAGE_LABEL = {starting: 'Preparing', bundling: 'Preparing', rendering: 'Exporting', finishing: 'Finishing', cancelling: 'Cancelling'} as const;
@@ -92,6 +93,7 @@ export function ExportControls({project, empty, audio, saveCut}: Props): React.R
       {render && (
         <div className={`render ${render.stage}`} role={render.stage === 'error' ? 'alert' : 'status'}
           title={render.stage === 'error' ? render.error : undefined}>
+          {render.stage === 'error' && <ErrorToggle />}
           {render.stage === 'done' ? (
             <>
               <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>Open MP4</a>
@@ -119,5 +121,23 @@ export function ExportControls({project, empty, audio, saveCut}: Props): React.R
         {audio.silent && <span className="export-silent">Silent</span>}
       </button>
     </div>
+  );
+}
+
+// Opens the line to the whole error, which touch can't read from its title (the CSS module follows
+// aria-expanded). It unmounts with the error, so the next one starts closed.
+function ErrorToggle(): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const keepKey = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    // The editor's own keys would play on Space, type on Enter and drop the selection on Escape.
+    if (event.key === 'Escape' && open) setOpen(false);
+    else if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.stopPropagation();
+  };
+  return (
+    <button type="button" className={styles.toggle} aria-label="Full export error" aria-expanded={open}
+      onKeyDown={keepKey} onClick={() => setOpen(!open)}>
+      <IconChevron size={12} />
+    </button>
   );
 }
