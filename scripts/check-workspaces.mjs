@@ -154,6 +154,24 @@ try {
   assert.deepEqual(await saved(), doc);
   report('Hybrid applies one selected edit, Undo this turn restores the file');
 
+  // A reviewed literal replacement changes only the text it matched; one Undo restores the original cut.
+  await click('.find-open');
+  await wait('document.querySelector("dialog.find-dialog")?.open', 'find dialog open');
+  await click('.find-dialog .find-fields label:first-child input');
+  await page.type('coffee');
+  await wait('document.querySelectorAll(".find-dialog .find-hit").length===1', 'one match');
+  await click('.find-dialog .find-fields label:nth-child(2) input');
+  await page.type('$& + tea');
+  await click('.find-dialog .find-foot > button');
+  await wait('document.querySelector(".find-dialog .find-foot .primary")?.textContent.startsWith("Replace 1 match")', 'review before replacing');
+  await click('.find-dialog .find-foot .primary');
+  await wait('document.querySelector(".find-dialog .find-foot [role=status]")?.textContent.includes("One Undo")', 'replacement applied');
+  assert.deepEqual(await saved(), {...doc, texts: [{...doc.texts[0], text: '$& + tea first'}]});
+  await click('.find-dialog [aria-label="Close find and replace"]');
+  await wait('!document.querySelector("dialog.find-dialog[open]")', 'find closed');
+  assert.deepEqual(await undo(), doc);
+  report('Find and replace applies a reviewed literal replacement, one Undo restores the cut');
+
   await select('Model', 'gpt-6-luna');
   await send('Put rain first');
   await finish();
