@@ -9,11 +9,12 @@ import {createServer as createVite} from 'vite';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import type {ExportFile} from '../shared/exports.ts';
+import {readIdeas} from '../shared/ideas.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
-import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
+import {VIDEO_EXT, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
 import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
@@ -161,7 +162,10 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
   const thumbs = (await ls(path.join(dir, 'thumbs'))).filter((f) => f.endsWith('.jpg')).sort();
   // Only a thumbnail needs the earlier scans: the names of archived originals, and when one was replaced.
   const scans = originals && thumbs.length ? readDocument(path.join(dir, '.studio/probe.json')) : Promise.resolve(null);
-  const cover = await currentCover(cut, thumbs, originals, scans, (file) => fs.stat(path.join(dir, file)));
+  const cover = await currentCover(cut, thumbs, originals, scans, {
+    stat: (file) => fs.stat(path.join(dir, file)),
+    isSetAside: (file, size, setAside) => isSetAside(path.join(dir, file), size, setAside),
+  });
   const renders = await Promise.all(
     (await exportFiles(path.join(dir, 'out')).catch(() => [] as ExportFile[])).map(({file, at}) => ({file, at})),
   );
@@ -347,7 +351,7 @@ app.post('/api/project/:name/render/:id/cancel', (req, res) => {
 // ---------- ideas ----------
 app.get('/api/ideas', wrap(async (_req, res) => {
   const text = await readDocument(IDEAS);
-  res.json(text == null ? {doc: {version: 1, ideas: []}, hash: ''} : {doc: JSON.parse(text), hash: hash(text)});
+  res.json(text == null ? {doc: {version: 1, ideas: []}, hash: ''} : {doc: readIdeas(text), hash: hash(text)});
 }));
 
 app.put('/api/ideas', wrap(async (req, res) => {

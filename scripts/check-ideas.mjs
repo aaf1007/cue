@@ -90,6 +90,57 @@ try {
   await wait('document.querySelector(".title-input").value==="preferred"');
   assert.equal(written().ideas[0].title,'preferred');
   console.log('ok    Recovered work waits for a choice, a changed board gets a conflict, Load disk version returns to the baseline');
+  // Back returns to a board as it was left, while a later page in the tab may have kept a change of its own, or dealt
+  // with the one this board left unsaved.
+  const title = 'document.querySelector(".title-input")?.value';
+  const board = async query => {
+    await page.goto(origin + '/' + query);
+    await wait('!!document.querySelector(".card")');
+    await click('.card');
+    await wait('!!document.querySelector(".title-input")');
+  };
+  const start = async () => {
+    await board('');
+    await page.evaluate('window.cached = null; addEventListener("pageshow", ev => { window.cached = ev.persisted; }); true');
+  };
+  const back = async () => {
+    await page.evaluate('history.back(); true').catch(() => {});
+    await sleep(300);
+    await wait('window.cached===true');
+  };
+  await start();
+  await board('?later');
+  await input('kept by the later page');
+  await back();
+  await wait('!!document.querySelector(".ideas-conflict") && ' + title + '==="kept by the later page"');
+  assert.equal(written().ideas[0].title,'preferred');
+  await click('.ideas-conflict button:last-of-type');
+  await wait('!document.querySelector(".ideas-conflict")');
+  assert.equal(written().ideas[0].title,'kept by the later page');
+  await start();
+  await input('given up');
+  await board('?later');
+  await wait('!!document.querySelector(".ideas-conflict")');
+  await click('.ideas-conflict button:first-of-type');
+  await wait('!document.querySelector(".ideas-conflict")');
+  await back();
+  await wait('!!document.querySelector(".ideas-conflict") && ' + title + '==="given up"');
+  await sleep(900); // past the autosave
+  assert.equal(written().ideas[0].title,'kept by the later page','a change given up on a later page is not saved unasked');
+  await click('.ideas-conflict button:first-of-type');
+  await wait('!document.querySelector(".ideas-conflict") && ' + title + '==="kept by the later page"');
+  await start();
+  await input('saved later');
+  await board('?later');
+  await wait('!!document.querySelector(".ideas-conflict")');
+  await click('.ideas-conflict button:last-of-type');
+  await wait('!document.querySelector(".ideas-conflict")');
+  await back();
+  await wait('!document.querySelector(".ideas-conflict") && ' + title + '==="saved later"');
+  await sleep(600); // past the look at what the later page did
+  assert.equal(await page.evaluate('!!document.querySelector(".ideas-conflict")'),false,'the later page saved it: nothing to ask');
+  assert.equal(written().ideas[0].title,'saved later');
+  console.log('ok    Back to an earlier board offers a change the later page kept, and never saves one it gave up');
   await input('new brief');
   await click('.ideas-bar button:nth-of-type(2)');
   await wait('!!document.querySelector(".idea-suggestion")');

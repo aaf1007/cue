@@ -268,8 +268,13 @@ try {
   assert.deepEqual(listed.map(p => [p.name, p.title, p.status, p.clips]).sort(), [[path.basename(broken), null, null, 0], [id, null, null, 1]].sort());
   await page.goto(origin);
   await page.waitFor('window.__studio?.edit?.clips.length === 1');
+  await page.evaluate('[...document.querySelectorAll(".tabs button")].find(b => b.textContent === "Ideas").click(); true');
+  await page.waitFor('document.querySelectorAll(".card").length === 4'); // all but the null
+  await page.evaluate('[...document.querySelectorAll(".card")].at(-1).click(); true');
+  await page.waitFor('document.querySelector(".title-input")?.value === "Fix me"');
   assert.deepEqual(page.errors, []);
-  console.log('ok    A malformed idea and a cut with a missing clip leave the library open');
+  await page.evaluate('localStorage.setItem("studio.tab", "edit"); true');
+  console.log('ok    A malformed idea and a cut with a missing clip leave the library and the Ideas board open');
 } catch (error) {
   await shot('failed').catch(() => {});
   console.error('Check evidence in ' + output, page.errors.slice(-2));

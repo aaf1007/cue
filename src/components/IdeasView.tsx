@@ -2,7 +2,8 @@ import React, {useCallback, useContext, useEffect, useReducer, useRef, useState}
 import {createPortal} from 'react-dom';
 import type {Idea, IdeaStatus, IdeasDoc} from '../../shared/types.ts';
 import {api, HttpError, onEvent} from '../api.ts';
-import {draftIntact, forgetDraft, keepDraft, readDraft, sameIdeas, type IdeasDraft} from '../ideaRecovery.ts';
+import {draftShown, draftTaken, forgetDraft, keepDraft, keptElsewhere, readDraft, sameIdeas, type IdeasDraft} from '../ideaRecovery.ts';
+import {onReturn} from '../reloadRecovery.ts';
 import type {IdeaSuggestion} from '../../shared/assistant.ts';
 import {newId} from '../util.ts';
 import {ShotList} from './ShotList.tsx';
@@ -38,16 +39,16 @@ let leftover: IdeasDraft | null = null;
 let closing: Promise<unknown> = Promise.resolve();
 let closingDraft: (() => IdeasDraft | null) | null = null; // what that save hasn't written yet
 // The open board, for a Start that finishes after the board it was clicked on closed: its ideas (null while they
-// load), and a change made through it (false while they load). For leaving the page: its unsaved change, and `hold`,
-// which asks before saving it.
+// load), and a change made through it (false while they load). For leaving the page: its unsaved change, `pause` and
+// `resume` for its autosave, and `ask`, for a change to choose about before it is saved.
 let openBoard: {
   doc: () => IdeasDoc | null; flush: () => Promise<string>; change: (fn: (d: IdeasDoc) => IdeasDoc) => boolean;
-  draft: () => IdeasDraft | null; hold: () => void;
+  draft: () => IdeasDraft | null; pause: () => void; resume: () => void; ask: (kept: IdeasDraft) => void;
 } | null = null;
 
 // Reloading or closing the page with a change not on disk: the browser asks first, and this tab keeps a copy
-// (ideaRecovery.ts). A page back from the back/forward cache still has its change and carries on, unless the copy
-// was dealt with in between: then it asks.
+// (ideaRecovery.ts). A page back from the back/forward cache still has its change and carries on, unless a later page
+// in this tab dealt with the copy in between, or kept one of its own: then it asks.
 const unsavedDraft = (): IdeasDraft | null => openBoard?.draft() ?? leftover ?? closingDraft?.() ?? null;
 window.addEventListener('beforeunload', (ev) => {
   if (unsavedDraft()) ev.preventDefault();
@@ -55,11 +56,14 @@ window.addEventListener('beforeunload', (ev) => {
 window.addEventListener('pagehide', () => {
   const draft = unsavedDraft();
   if (draft) keepDraft(draft);
+  openBoard?.pause(); // a page back from the cache first finds out what became of the copy
 });
-window.addEventListener('pageshow', (ev) => {
-  if (!ev.persisted || draftIntact()) return;
-  openBoard?.hold();
-  if (leftover) leftover = {...leftover, recovered: true};
+onReturn(() => {
+  const later = keptElsewhere();
+  if (!later && !draftTaken()) return openBoard?.resume();
+  const kept = openBoard && later ? readDraft() : openBoard?.draft();
+  if (kept) openBoard?.ask(kept);
+  if (leftover) leftover = later ? null : {...leftover, recovered: true};
 });
 // Start video project, per idea and outside any one board (a board can close, and open again, while a folder is
 // being made): busy while its create is in flight, else its refusal until `until`. Every open board shows it.
@@ -205,15 +209,17 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
   }, [save]);
   const withTopbar = (el: React.ReactElement) => (topbar ? createPortal(el, topbar) : el);
 
-  const load = useCallback(async (quiet = false, discard = false) => {
+  // asked: a change to choose about, already waiting (it is compared with the disk first).
+  const load = useCallback(async (quiet = false, discard = false, asked?: IdeasDraft) => {
     const token = ++revision.current;
     try {
       await closing;
       if (discard) await chain.current; // a choice still being saved lands first
       const latest = await api.ideas();
-      if (!alive.current || revision.current !== token || (!discard && dirty.current)) return;
+      if (!alive.current || revision.current !== token || (!discard && !asked && dirty.current)) return;
       setLoadError(null);
-      const kept = !quiet && !discard ? leftover ?? readDraft() : null;
+      const kept = asked ?? (!quiet && !discard ? leftover ?? readDraft() : null);
+      if (kept) draftShown();
       // Recovered, but its save did land: nothing to choose.
       const left = kept?.recovered && sameIdeas(kept.doc, latest.doc) ? null : kept;
       const next = left?.doc ?? latest.doc;
@@ -288,17 +294,21 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
         return true;
       },
       draft,
-      hold: () => {
-        if (!dirty.current || blocked.current) return;
+      pause: () => clearTimeout(timer.current),
+      resume: () => {
+        if (dirty.current) schedule();
+      },
+      ask: (kept: IdeasDraft) => {
         clearTimeout(timer.current);
-        showConflict('recovered');
+        if (dirty.current) showConflict('recovered'); // nothing is saved meanwhile
+        void load(false, false, {...kept, recovered: true});
       },
     };
     openBoard = me;
     return () => {
       if (openBoard === me) openBoard = null;
     };
-  }, [save, draft, showConflict]);
+  }, [save, load, draft, schedule, showConflict]);
 
   const idea = doc?.ideas.find((i) => i.id === sel) || null;
   const startState = idea ? starts.get(idea.id) : undefined; // Start video project: starting, or refused

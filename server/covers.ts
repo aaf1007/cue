@@ -3,17 +3,17 @@
 import type {Stats} from 'node:fs';
 import {normalizeEdit} from '../shared/texts.ts';
 import type {Clip, EditDoc, ProjectSummary} from '../shared/types.ts';
-import {VIDEO_EXT} from './media.ts';
+import {setAsideFor, toProbes, VIDEO_EXT, type ProbeCache} from './media.ts';
 import {isMasked, protectedSources, recording, stem} from './privacy.ts';
 
 // readable is false when edit.json exists but can't be read: what it masks is then unknown.
 export type Cut = {edit: EditDoc | null; readable: boolean};
 type Cover = Pick<ProjectSummary, 'cover' | 'coverRevision' | 'coverFrame'>;
-// The rows of .studio/probe.json, by path. key: "size:mtimeMs" when scanned. replacedAt: when the recording
-// took another's place (ms), absent from older caches.
-type Scans = Record<string, {key?: unknown; replacedAt?: unknown} | null | undefined>;
-// file: a path in the project.
-type StatFile = (file: string) => Promise<Pick<Stats, 'isFile' | 'size' | 'mtimeMs' | 'ctimeMs' | 'ino'>>;
+// file: a path in the project. isSetAside: as in media.ts.
+export type ProjectFiles = {
+  stat: (file: string) => Promise<Pick<Stats, 'isFile' | 'size' | 'mtimeMs' | 'ctimeMs' | 'ino'>>;
+  isSetAside: (file: string, size: number, setAside: readonly string[]) => Promise<boolean>;
+};
 
 // text: edit.json as read from disk, null when there is none (footage with no cut yet).
 export async function readCut(text: Promise<string | null>): Promise<Cut> {
@@ -30,10 +30,9 @@ const rawNames = (paths: readonly unknown[]): string[] =>
   paths.filter((p): p is string => typeof p === 'string' && /^raw\/[^/]+$/.test(p) && VIDEO_EXT.test(p)).map((p) => p.slice('raw/'.length));
 
 // text: probe.json as read from disk, null when there is none. The result is null when it can't be read.
-export async function readScans(text: Promise<string | null>): Promise<Scans | null> {
+export async function readScans(text: Promise<string | null>): Promise<ProbeCache | null> {
   try {
-    const cache: unknown = JSON.parse((await text) ?? '{}');
-    return cache && typeof cache === 'object' && !Array.isArray(cache) ? (cache as Scans) : null;
+    return toProbes(JSON.parse((await text) ?? '{}'));
   } catch {
     return null;
   }
@@ -41,7 +40,7 @@ export async function readScans(text: Promise<string | null>): Promise<Scans | n
 
 // The originals in raw/ and those scanned before: .studio/probe.json keeps a file's path once it is archived.
 // The result is null when probe.json can't be read: a name may then be missing.
-export const knownOriginals = (originals: readonly string[], scans: Scans | null): readonly string[] | null =>
+export const knownOriginals = (originals: readonly string[], scans: ProbeCache | null): readonly string[] | null =>
   scans && [...new Set([...originals, ...rawNames(Object.keys(scans))])];
 
 // The cut may name an original that is gone too. A src can be written by hand, so another case or accent
@@ -94,26 +93,27 @@ export function projectCover({edit, readable}: Cut, allThumbs: readonly string[]
 const isFinished = (thumb: string): boolean => !thumb.startsWith('.') && !/\.jpg\.[^.]+\.part\.jpg$/i.test(thumb);
 
 // The thumbnail's revision, null when it can't be shown. One older than its recording, or in place since
-// before that recording replaced another, shows the old one. original: its recording's name in raw/, if known.
-async function currentRevision(cover: string, original: string | undefined, scans: Scans | null, stat: StatFile): Promise<string | null> {
+// before that recording replaced another, shows the old one, as does one set aside with an earlier take. original: its recording's name in raw/, if known.
+async function currentRevision(cover: string, original: string | undefined, scans: ProbeCache | null, {stat, isSetAside}: ProjectFiles): Promise<string | null> {
   const thumb = await stat(cover).catch(() => null);
   if (!thumb?.isFile() || !thumb.size) return null;
   const revision = [thumb.ctimeMs, thumb.size, thumb.mtimeMs, thumb.ino].join(':');
   if (!original) return revision;
   const src = `raw/${original}`;
   const scan = scans?.[src];
-  if (typeof scan?.replacedAt === 'number' && thumb.ctimeMs < scan.replacedAt) return null;
+  if (thumb.ctimeMs < (scan?.replacedAt ?? 0)) return null;
+  if (scan && await isSetAside(cover, thumb.size, setAsideFor(scan)).catch(() => true)) return null;
   const modified = await stat(src).then(
     (file): number => file.mtimeMs,
     // Once archived, its last scan still tells its time.
-    (error: NodeJS.ErrnoException): number => (error.code === 'ENOENT' ? Number(String(scan?.key).split(':')[1]) || 0 : Infinity),
+    (error: NodeJS.ErrnoException): number => (error.code === 'ENOENT' ? Number(scan?.key.split(':')[1]) || 0 : Infinity),
   );
   return thumb.mtimeMs >= modified ? revision : null;
 }
 
 // The cover once its file is checked: only a thumbnail about to be chosen is looked at, with its original.
 // originals: the videos in raw/, null when it can't be read. text: as for readScans.
-export async function currentCover(cut: Cut, allThumbs: readonly string[], originals: readonly string[] | null, text: Promise<string | null>, stat: StatFile): Promise<Cover> {
+export async function currentCover(cut: Cut, allThumbs: readonly string[], originals: readonly string[] | null, text: Promise<string | null>, files: ProjectFiles): Promise<Cover> {
   const scans = await readScans(text);
   const known = originals && knownOriginals(originals, scans);
   const thumbs = allThumbs.filter(isFinished);
@@ -125,7 +125,7 @@ export async function currentCover(cut: Cut, allThumbs: readonly string[], origi
   // One original each at most: a thumbnail that two of them share is never usable.
   const originalOf = new Map((known ?? []).map((name): [string, string] => [recording(name), name]));
   for (const cover of covers) {
-    const coverRevision = await currentRevision(cover, originalOf.get(recording(cover)), scans, stat);
+    const coverRevision = await currentRevision(cover, originalOf.get(recording(cover)), scans, files);
     if (coverRevision) return {cover, coverRevision};
   }
   return opening;

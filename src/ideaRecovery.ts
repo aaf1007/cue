@@ -8,7 +8,7 @@ import type {IdeasDoc} from '../shared/types.ts';
 export type IdeasDraft = {doc: IdeasDoc; base: string; recovered?: boolean};
 
 const KEY = 'studio.ideasDraft';
-let written: string | null = null; // the copy this page made
+let known: string | null = null; // the copy this page last made or showed
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const isShot = (value: unknown): boolean => isObject(value) && typeof value.text === 'string';
@@ -23,19 +23,27 @@ const isIdeasDoc = (value: unknown): value is IdeasDoc =>
 
 export const sameIdeas = (a: IdeasDoc, b: IdeasDoc): boolean => canon(a) === canon(b);
 
-export function keepDraft({doc, base}: IdeasDraft): void {
+function storedText(): string | null {
   try {
-    const text = JSON.stringify({doc, base});
-    sessionStorage.setItem(KEY, text);
-    written = text;
+    return sessionStorage.getItem(KEY);
   } catch {
-    written = null;
+    return null;
   }
 }
 
+export function keepDraft({doc, base}: IdeasDraft): void {
+  if (keptElsewhere()) return; // later than this page's, and not offered yet
+  try {
+    const text = JSON.stringify({doc, base});
+    sessionStorage.setItem(KEY, text);
+    known = text;
+  } catch {} // off or full: an earlier copy stays
+}
+
+// Only looks.
 export function readDraft(): IdeasDraft | null {
   try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
+    const value: unknown = JSON.parse(storedText() ?? 'null');
     if (!isObject(value) || typeof value.base !== 'string' || !isIdeasDoc(value.doc)) return null;
     return {doc: value.doc, base: value.base, recovered: true};
   } catch {
@@ -43,21 +51,23 @@ export function readDraft(): IdeasDraft | null {
   }
 }
 
-// Saved or discarded: it must not come back.
-export function forgetDraft(): void {
-  written = null;
-  try {
-    sessionStorage.removeItem(KEY);
-  } catch {}
+// The board shows the copy in storage: from now on, a save or a discard here is of this one.
+export function draftShown(): void {
+  if (readDraft()) known = storedText();
 }
 
-// For a page back from the back/forward cache: false when another page in this tab has since saved, discarded or
-// changed the copy this one made.
-export function draftIntact(): boolean {
-  if (written === null) return true;
+// Saved or discarded: it must not come back. A copy this page never had (a later page in this tab made it, and Back
+// came here) stays.
+export function forgetDraft(): void {
   try {
-    return sessionStorage.getItem(KEY) === written;
-  } catch {
-    return true;
-  }
+    if (storedText() === known) sessionStorage.removeItem(KEY);
+  } catch {}
+  known = null;
 }
+
+// Storage holds a sound copy this page doesn't know: from before a reload, or from a later page than this one.
+export const keptElsewhere = (): boolean => storedText() !== known && readDraft() !== null;
+
+// For a page back from the back/forward cache: true when a later page in this tab has since saved, discarded or
+// changed the copy this one made.
+export const draftTaken = (): boolean => known !== null && storedText() !== known;

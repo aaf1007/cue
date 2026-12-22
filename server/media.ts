@@ -106,17 +106,19 @@ const readRow = (src: string, {key, sample, replacedAt, setAside, info}: Record<
   info: isProbed(info, src) ? info : undefined,
 });
 
+// probe.json as parsed, null when it isn't a cache. A damaged row still names its recording.
+export function toProbes(cache: unknown): ProbeCache | null {
+  if (!isObject(cache)) return null;
+  return Object.fromEntries(Object.entries(cache).map(([src, row]) => [src, readRow(src, isObject(row) ? row : {})]));
+}
+
 // The cache is optional: a missing or malformed one is blank, and the next scan writes it again.
 export async function readProbes(project: string): Promise<ProbeCache> {
-  const probes: ProbeCache = {};
   try {
-    const cache: unknown = JSON.parse(await fs.readFile(projectPath(project, '.studio/probe.json'), 'utf8'));
-    if (!isObject(cache)) return probes;
-    for (const [src, row] of Object.entries(cache)) {
-      if (isObject(row)) probes[src] = readRow(src, row);
-    }
-  } catch {}
-  return probes;
+    return toProbes(JSON.parse(await fs.readFile(projectPath(project, '.studio/probe.json'), 'utf8'))) ?? {};
+  } catch {
+    return {};
+  }
 }
 
 // Swapped in whole: an export reading half a cache would miss that a recording was replaced.

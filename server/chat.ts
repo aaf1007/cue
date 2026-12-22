@@ -5,6 +5,7 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
 import {EFFORTS, MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type Effort, type IdeaSuggestion, type StudioModel} from '../shared/assistant.ts';
+import {readIdeas} from '../shared/ideas.ts';
 import {FONT_NAMES, STYLE_NAMES, emptyEdit, totalFrames, type EditDoc, type IdeasDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {IDEAS, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
@@ -105,7 +106,7 @@ async function snapshot(req: Request): Promise<Snapshot> {
       throw e;
     });
     if (req.base != null && req.base !== (raw == null ? '' : editHash(raw))) throw new Error('The Ideas board changed. Check your edits and send again.');
-    return {edit: emptyEdit(), media: [], ideas: raw == null ? {version: 1, ideas: []} : JSON.parse(raw)};
+    return {edit: emptyEdit(), media: [], ideas: raw == null ? {version: 1, ideas: []} : readIdeas(raw)};
   }
   if (!req.turn) throw new Error('A project message needs a turn id.');
   turnFile(req.project, req.turn);

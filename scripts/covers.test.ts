@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {frameCandidates, sampleFrames} from '../server/assistantProvider.ts';
 import {suggestionPosters} from '../server/privacy.ts';
-import {currentCover, knownOriginals, projectCover, readCut, readScans, type Cut} from '../server/covers.ts';
+import {currentCover, knownOriginals, projectCover, readCut, readScans, type Cut, type ProjectFiles} from '../server/covers.ts';
 import {emptyEdit, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 
 const blur = [{x: 0.1, y: 0.1, w: 0.3, h: 0.2}];
@@ -159,7 +159,7 @@ const uncut: Cut = {edit: null, readable: true};
 const shown = (thumb: string, revision = '20:1:20:7'): ReturnType<typeof projectCover> => ({cover: `thumbs/${thumb}`, coverRevision: revision});
 
 // asked: the files looked at, in order. rows: probe.json.
-async function coverOf(from: Cut, disk: Disk, rows: object = {}): Promise<{cover: ReturnType<typeof projectCover>; asked: string[]}> {
+async function coverOf(from: Cut, disk: Disk, rows: object = {}, isSetAside: ProjectFiles['isSetAside'] = async () => false): Promise<{cover: ReturnType<typeof projectCover>; asked: string[]}> {
   const asked: string[] = [];
   const names = (folder: string): string[] => Object.keys(disk).filter((f) => f.startsWith(folder)).map((f) => f.slice(folder.length)).sort();
   const stat = async (file: string): Promise<{isFile: () => boolean; size: number; mtimeMs: number; ctimeMs: number; ino: number}> => {
@@ -169,7 +169,7 @@ async function coverOf(from: Cut, disk: Disk, rows: object = {}): Promise<{cover
     const {at, changed = at, size = 1, ino = 7, folder = false}: DiskFile = typeof found === 'number' ? {at: found} : found;
     return {isFile: () => !folder, size, mtimeMs: at, ctimeMs: changed, ino};
   };
-  const cover = await currentCover(from, names('thumbs/'), names('raw/'), Promise.resolve(JSON.stringify(rows)), stat);
+  const cover = await currentCover(from, names('thumbs/'), names('raw/'), Promise.resolve(JSON.stringify(rows)), {stat, isSetAside});
   return {cover, asked};
 }
 
@@ -334,4 +334,14 @@ test('suggestion posters leave out a recording masked before or after the change
   }
   const clean = [clip('raw/walk.mp4'), coffee, clip('mezz/walk.mp4')];
   assert.deepEqual(suggestionPosters(clean, doc(), doc(...clean), media), [{src: 'raw/walk.mp4', at: 2}, poster]);
+});
+
+test('a thumbnail set aside with an earlier take is not shown, whatever its times', async () => {
+  const [old, now] = ['a'.repeat(40), 'b'.repeat(40)];
+  const disk = {'raw/take.mp4': 10, 'thumbs/take.jpg': 20};
+  const cover = async (setAside: string[]): Promise<unknown> => (await coverOf(cut(clip('raw/take.mp4')), disk,
+    {'raw/take.mp4': {key: '1:10', sample: now, setAside}}, async (file, _size, samples) => file === 'thumbs/take.jpg' && samples.includes('thumb'))).cover;
+  assert.deepEqual(await cover([`${old}:thumb`]), takeFrame);
+  assert.deepEqual(await cover([`${now}:thumb`]), shown('take.jpg'), 'the take it is of came back');
+  assert.deepEqual(await cover([`${old}:proxy`]), shown('take.jpg'));
 });
