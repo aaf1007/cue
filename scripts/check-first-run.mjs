@@ -85,6 +85,38 @@ try {
   assert.equal(await page.evaluate('__studio.edit.clips[0].src'), 'raw/Sample reel.mp4');
   assert.deepEqual(page.errors, []);
   console.log('ok    Saved cut restored on reload');
+  // Subtitle files on the restored cut: a preview leaves it alone, Add places the timed captions, the SRT
+  // download says the same, and one Undo removes them all. The SRT is generated here, not a real file.
+  const srt = path.join(output, 'Captions.srt');
+  fs.writeFileSync(srt, '1\n00:00:00,500 --> 00:00:01,500\nHello there\n\n2\n00:00:02,000 --> 00:00:02,600\nSecond line\n');
+  await click('.asset-tabs button:nth-child(2)');
+  const cut = read();
+  await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
+  let subtitlePicker;
+  const detachPicker = page.on('Page.fileChooserOpened', e => {subtitlePicker = e;});
+  await click('.subtitles > .subtitles-actions button');
+  for (let i = 0; !subtitlePicker && i < 50; i++) await sleep(20);
+  detachPicker();
+  assert.ok(subtitlePicker?.backendNodeId, 'Subtitle Import did not open a file picker');
+  await page.send('DOM.setFileInputFiles', {files: [srt], backendNodeId: subtitlePicker.backendNodeId});
+  await page.waitFor('document.querySelector(".subtitles-status")?.textContent.includes("2 captions ready from Captions.srt")');
+  assert.deepEqual(read(), cut, 'previewing subtitles must leave the cut untouched');
+  await click('.subtitles-review button.primary');
+  await page.waitFor('__studio.edit.texts.length === ' + (cut.texts.length + 2) + ' && !__studio.dirty && !__studio.saving');
+  await page.waitFor('document.querySelector(".subtitles-status")?.textContent.includes("Added 2 captions")');
+  await page.send('Page.setDownloadBehavior', {behavior: 'allow', downloadPath: output});
+  await click('button[aria-label="Download SRT"]');
+  const downloaded = path.join(output, id + '.srt');
+  for (let i = 0; !fs.existsSync(downloaded) && i < 150; i++) await sleep(100);
+  const text = fs.existsSync(downloaded) ? fs.readFileSync(downloaded, 'utf8') : '';
+  assert.equal((text.match(/-->/g) || []).length, 2, 'the SRT download should hold the two added captions');
+  assert.ok(text.includes('00:00:00,500 --> 00:00:01,500\nHello there'), 'first caption timing: ' + text);
+  assert.ok(text.includes('00:00:02,000 --> 00:00:02,600\nSecond line'), 'second caption timing: ' + text);
+  await page.key('z', 4);
+  await page.waitFor('__studio.edit.texts.length === ' + cut.texts.length + ' && !__studio.dirty && !__studio.saving');
+  assert.deepEqual(read(), cut, 'one Undo must remove every subtitle added');
+  assert.deepEqual(page.errors, []);
+  console.log('ok    Subtitle files: preview leaves the cut untouched, Add places 2 timed captions, SRT download matches, one Undo restores');
 } catch (error) {
   await shot('failed').catch(() => {});
   console.error('Check evidence in ' + output, page.errors.slice(-2));

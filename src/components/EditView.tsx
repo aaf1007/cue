@@ -1052,6 +1052,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onAddCaption={addCaptionAtPlayhead}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
         onFirstCut={firstCut}
+        update={update}
       />
 
       <section className="stage">
