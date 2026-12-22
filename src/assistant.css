@@ -170,6 +170,10 @@
   .stage-head .claude-busy { max-width: 9px; height: 9px; overflow: hidden; padding: 0; font-size: 0; background: var(--warn); }
 }
 @media (max-width: 640px) {
-  .versions .review-player { height: 37vh; }
-  .versions .review-meta { max-height: 44vh; padding: 10px 12px; gap: 8px; }
+  /* Fixed heights: the centered dialog must not grow and move its buttons while the content loads.
+     On short screens only the details shrink, so the header and the actions stay in view. */
+  :is(.versions, .exports-view)[open] { display: flex; flex-direction: column; }
+  :is(.versions, .exports-view) .review-player { flex: none; height: 37vh; }
+  :is(.versions, .exports-view) .review-meta { height: 44vh; max-height: none; padding: 10px 12px; gap: 8px; }
+  :is(.versions, .exports-view) .review-meta > .row:last-child { margin-top: auto; }
 }

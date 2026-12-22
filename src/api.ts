@@ -1,4 +1,5 @@
 import type {ChatOptions} from '../shared/assistant.ts';
+import type {ExportFile} from '../shared/exports.ts';
 import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
 
 export class HttpError extends Error {
@@ -26,6 +27,7 @@ export const api = {
   projects: () => req<ProjectSummary[]>('GET', '/api/projects'),
   createProject: (name: string) => req<{name: string}>('POST', '/api/projects', {name}),
   project: (name: string) => req<ProjectData>('GET', `/api/project/${encodeURIComponent(name)}`),
+  exports: (name: string) => req<{exports: ExportFile[]}>('GET', `/api/project/${encodeURIComponent(name)}/exports`),
   versions: (name: string) => req<VersionList>('GET', `/api/project/${encodeURIComponent(name)}/versions`),
   version: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/versions/${stamp}`),
   // Only the hash of edit.json on disk.

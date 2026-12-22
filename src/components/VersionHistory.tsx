@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {PlayerRef} from '@remotion/player';
 import type {EditDoc, MediaInfo, VersionList} from '../../shared/types.ts';
+import {ExportHistory} from './ExportHistory.tsx';
 import {api} from '../api.ts';
 import type {VersionJump} from '../versionCompare.ts';
 import {CutPlayer} from './CutPlayer.tsx';
@@ -23,12 +24,14 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 
 export function VersionHistory({project, current, media, stale, onClose, onRestore}: Props): React.ReactPortal {
   const dialog = useRef<HTMLDialogElement>(null);
+  const exportsButton = useRef<HTMLButtonElement>(null);
   const player = useRef<PlayerRef>(null);
   const frame = useRef<number | null>(null);
   const [list, setList] = useState<VersionList | null>(null);
   const [stamp, setStamp] = useState<number>();
   const [candidate, setCandidate] = useState<EditDoc>();
   const [showCurrent, setShowCurrent] = useState(false);
+  const [showExports, setShowExports] = useState(false);
   const [error, setError] = useState('');
   const [restoring, setRestoring] = useState(false);
 
@@ -83,6 +86,8 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
       onCancel={e => {e.preventDefault(); if (!restoring) onClose();}} onKeyDown={e => e.stopPropagation()}>
       <div className="review-top">
         <b>Saved versions</b>
+        <button ref={exportsButton} className="exports-trigger" aria-haspopup="dialog" disabled={restoring}
+          onClick={() => {player.current?.pause(); setShowExports(true);}}>Exports</button>
         <button aria-label="Close versions" disabled={restoring} onClick={onClose}>×</button>
       </div>
       <div className="review-body">
@@ -137,6 +142,8 @@ export function VersionHistory({project, current, media, stale, onClose, onResto
           </div>
         </div>
       </div>
+      {showExports && <ExportHistory project={project}
+        onClose={() => {setShowExports(false); exportsButton.current?.focus();}}/>}
     </dialog>, document.body,
   );
 }

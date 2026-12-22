@@ -7,6 +7,7 @@ import type {Request, Response} from 'express';
 import {createServer as createVite} from 'vite';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
+import type {ExportFile} from '../shared/exports.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
@@ -18,6 +19,7 @@ import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {importMusic} from './soundtrack.ts';
 import {validate} from './validate.ts';
+import {exportFiles, listExports} from './exports.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
 checkPort();
@@ -159,9 +161,9 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
   const scans = originals && thumbs.length ? readDocument(path.join(dir, '.studio/probe.json')) : Promise.resolve(null);
   const cover = await currentCover(cut, thumbs, originals, scans, (file) => fs.stat(path.join(dir, file)));
   const renders = await Promise.all(
-    (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
+    (await exportFiles(path.join(dir, 'out')).catch(() => [] as ExportFile[])).map(({file, at}) => ({file, at})),
   );
-  const render = renders.sort((a, b) => b.at - a.at)[0] ?? null;
+  const render = renders[0] ?? null; // newest first
   const idea = ideas.find((i) => i.project?.replace(/\/+$/, '') === `videos/${name}`);
   const clips = edit?.clips.length ?? 0;
   return {
@@ -189,6 +191,11 @@ app.get('/api/projects', wrap(async (_req, res) => {
   } catch {}
   const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas)));
   res.json(out.filter(Boolean));
+}));
+
+// Every finished MP4 in the project's out/ folder. Playing and downloading one goes through /media.
+app.get('/api/project/:name/exports', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({exports: await listExports(String(req.params.name))});
 }));
 
 app.post('/api/projects', wrap(async (req, res) => {

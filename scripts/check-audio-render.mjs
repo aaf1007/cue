@@ -108,6 +108,32 @@ async function render() {
     await page.key('Escape');
     await click('.render-close');
     await page.waitFor('!document.querySelector(".render")');
+    // Saved versions → Exports: the finished MP4 is the one linked for download, with readable video metadata.
+    await page.goto(base);
+    await page.waitFor('window.__studio?.edit?.clips.length === 1 && !!document.querySelector(".version-trigger")');
+    await click('.version-trigger');
+    await page.waitFor('!!document.querySelector("dialog.versions[open]")');
+    await click('.exports-trigger');
+    await page.waitFor('!!document.querySelector(".exports-view .exports-download")');
+    await page.waitFor('(() => {const v = document.querySelector(".exports-view video"); return !!v && v.readyState >= 1 && !v.error;})()', {timeout: 60000});
+    const shown = await page.evaluate(`(() => {
+      const a = document.querySelector('.exports-view .exports-download');
+      const v = document.querySelector('.exports-view video');
+      return {href: a.href, download: a.getAttribute('download'), src: v.currentSrc, picked: document.querySelector('.exports-view [aria-pressed="true"] span')?.textContent, width: v.videoWidth, error: v.error?.code ?? null};
+    })()`);
+    assert.equal(shown.href, base + '/media/' + project + '/' + finished.out);
+    assert.equal(shown.src, shown.href);
+    assert.equal(shown.download, path.basename(finished.out));
+    assert.equal(shown.picked, path.basename(finished.out));
+    assert.equal(shown.error, null);
+    assert.ok(shown.width > 0);
+    await center('.exports-view .exports-download');
+    await page.key('Escape');
+    await page.waitFor('!document.querySelector(".exports-view") && !!document.querySelector("dialog.versions[open]")');
+    await page.key('Escape');
+    await page.waitFor('!document.querySelector("dialog.versions")');
+    assert.equal(await page.evaluate('window.__studio.edit.clips.length'), 1);
+    assert.deepEqual(fs.readdirSync(path.join(folder, 'out')), [path.basename(finished.out)]);
     assert.deepEqual(page.errors, []);
     console.log('One export survived reloads, a duplicate request and a later cut. The picker and MP4 links work at 390 px.');
     return path.join(folder, finished.out);
