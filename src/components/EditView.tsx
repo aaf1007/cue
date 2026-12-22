@@ -405,7 +405,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (recovered) {
       // Never saved unasked, even when the file is still the one it was based on.
       dirty.current = true;
-      raiseConflict({recovered: true, text: `Recovered changes that were not saved when you left this page. edit.json ${d.hash === recovered.base ? 'has not changed' : 'changed on disk'} since.`});
+      // If the file changed, that may have been this cut's own save, with another write after it.
+      raiseConflict({recovered: true, text: d.hash === recovered.base
+        ? 'Recovered changes that were not saved when you left this page. edit.json has not changed since.'
+        : 'Recovered changes that may not have been saved when you left this page. edit.json changed on disk since.'});
     } else if (left) {
       flash('Your changes from when you last left this project were not saved then: they are back on screen.', 6000);
       if (d.hash === left.base) scheduleSave();
@@ -739,7 +742,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // outlives the page. The browser asks first when that can't work: while the banner waits for an
   // answer, while an outside write waits for a drag or typing to end, while an older save is still out,
   // after a save failed, or when the cut is too large for keepalive. A large cut's usual save then starts
-  // at once, so it may be done before the page goes; if not, this tab's next load can recover the cut.
+  // at once, so it may be done before the page goes. Asked or not, the cut is also kept in this tab as the
+  // page goes (best effort), and the project's next load here offers it if the disk doesn't have it.
   const onUnsavedRef = useRef(onUnsaved);
   onUnsavedRef.current = onUnsaved;
   useEffect(() => {
@@ -751,12 +755,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       const e = editRef.current;
       clearTimeout(saveTimer.current);
       if (!dirty.current || !e) return;
-      // Even with its save out: leaving may cut that short, and the next load checks what the disk has.
-      // Recovered work not saved yet is kept again too, whatever its size by now.
-      const large = outgrowsKeepalive(e);
-      const {base, recovered} = draftOf(e);
-      if (large || recovered || atRisk(e)) stashRecovery({project, base, edit: e});
-      if (large || conflict.current || inflight.current === e) return;
+      // Kept whatever its size, even with its save out: leaving may cut that short, the one sent below may fail,
+      // and this page won't know. The next load checks what the disk has, and asks only if it differs.
+      stashRecovery({project, base: draftOf(e).base, edit: e, older: leftover.get(project)});
+      if (outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
       api.saveEdit(project, e, savedHash.current, true).then((r) => {
         savedHash.current = r.hash; // the page may come back (back/forward cache)
         if (editRef.current === e) dirty.current = false;

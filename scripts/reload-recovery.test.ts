@@ -101,6 +101,28 @@ test('a page that comes back drops what it stored, not what an earlier load left
   assert.deepEqual(takeRecovery('other', disk), {project: 'other', base: 'h1', edit});
 });
 
+test('a page that comes back leaves what a later page kept for the same project', () => {
+  stashRecovery({project, base: 'h1', edit: older});
+  const [key] = stored.keys();
+  stored.set(key, JSON.stringify({project, base: 'h2', edit}));
+  dropStashed();
+  assert.deepEqual(takeRecovery(project, disk), {project, base: 'h2', edit});
+});
+
+test("a closed editor's unsaved cut is offered only when the later cut got through", () => {
+  const both = {project, base: 'h1', edit, older: {base: 'h0', edit: older}};
+  stashRecovery(both);
+  assert.deepEqual(takeRecovery(project, disk), {project, base: 'h1', edit});
+  assert.equal(takeRecovery(project, disk), null);
+  stashRecovery(both);
+  assert.deepEqual(takeRecovery(project, edit), {project, base: 'h0', edit: older});
+  assert.equal(stored.size, 0);
+  stashRecovery({...both, older: {base: 'h0', edit}});
+  assert.equal(takeRecovery(project, edit), null);
+  plant(JSON.stringify({...both, older: {base: 3, edit: older}}));
+  assert.equal(takeRecovery(project, edit), null);
+});
+
 test('closed editors: a failed save and one still out are both stored when the page is left', async () => {
   const failed = closeEditor(edit);
   failed.answer(false);
