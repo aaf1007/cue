@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
-import fs, {chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile} from 'node:fs/promises';
+import fs, {chmod, cp, link, mkdir, mkdtemp, readdir, readFile, rename, rm, utimes, writeFile} from 'node:fs/promises';
 import type {AddressInfo} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,6 +153,56 @@ for (const [name, write, seconds] of replacements) {
     assert.deepEqual(await inUse(name), COPIES);
   });
 }
+
+// Copying or hard-linking a file gives it a new change time, so the copies set aside are remembered by themselves.
+test('copies of the earlier take stay set aside once the project is duplicated or they are linked elsewhere', async () => {
+  await put('variant', 'raw/a.mp4', 'playable one', 0);
+  await putCopies('variant', 5);
+  await onlySource('variant');
+  await delay(20); // past the tick of a coarse file clock
+  await moveIn('variant', 'raw/a.mp4', 'playable two', 2);
+  const setAside = [null, null, 'raw/a.mp4'];
+  assert.deepEqual(await inUse('variant'), setAside);
+  await cp(inProject('variant', ''), inProject('variant-2', ''), {recursive: true, preserveTimestamps: true});
+  assert.deepEqual(await inUse('variant-2'), setAside, 'in the duplicate');
+  for (const copy of COPIES) await link(inProject('variant', copy), inProject('variant', copy + '.linked'));
+  assert.deepEqual(await inUse('variant'), setAside, 'after linking');
+  for (const project of ['variant', 'variant-2']) {
+    await putCopies(project, 6);
+    assert.deepEqual(await inUse(project), COPIES, 'made again');
+  }
+});
+
+test('archiving a replaced recording does not bring back the mezzanine of the take before it', async () => {
+  await put('retired', 'raw/a.mp4', 'playable one', 0);
+  await putCopies('retired', 5);
+  await onlySource('retired');
+  await delay(20);
+  await moveIn('retired', 'raw/a.mp4', 'playable two', 2);
+  await onlySource('retired');
+  await rm(inProject('retired', 'raw/a.mp4'));
+  assert.equal(await renderSource('retired', 'raw/a.mp4'), 'raw/a.mp4');
+  await put('retired', 'mezz/a.mp4', 'copy of two', 6);
+  assert.equal(await renderSource('retired', 'raw/a.mp4'), 'mezz/a.mp4');
+});
+
+test('a renamed recording keeps its copies, and what is known of an earlier take', async () => {
+  await put('renamed', 'raw/a.MOV', 'playable one', 0);
+  await putCopies('renamed', 5);
+  await onlySource('renamed');
+  await rename(inProject('renamed', 'raw/a.MOV'), inProject('renamed', 'raw/a.mp4'));
+  const {src, proxy, thumb} = await onlySource('renamed');
+  assert.deepEqual([src, proxy, thumb], ['raw/a.mp4', 'proxies/a.mp4', 'thumbs/a.jpg']);
+  assert.deepEqual(await inUse('renamed'), COPIES);
+  assert.equal(await probesIn('renamed'), 1);
+  await delay(20);
+  await moveIn('renamed', 'raw/a.mp4', 'playable two', 2);
+  assert.deepEqual(await inUse('renamed'), [null, null, 'raw/a.mp4']);
+  await rename(inProject('renamed', 'raw/a.mp4'), inProject('renamed', 'raw/a.m4v'));
+  const again = await onlySource('renamed');
+  assert.deepEqual([again.src, again.proxy, again.thumb], ['raw/a.m4v', null, null]);
+  assert.equal(await renderSource('renamed', 'raw/a.m4v'), 'raw/a.m4v');
+});
 
 test('a chmod or a trip to an archive and back keeps the probe and every copy', async () => {
   await put('kept', 'raw/a.mp4', 'playable', 0);
@@ -342,6 +392,16 @@ for (const [name, script] of changes) {
       assert.deepEqual([proxy, thumb], ['proxies/a.mp4', 'thumbs/a.jpg']);
     });
   }
+}
+
+for (const [change, script] of [['chmod', 'chmod 600 "$1"'], ['hard link', 'ln "$1" "$1.linked"']]) {
+  test(`a ${change} while a proxy is made keeps the proxy and the queue going`, async () => {
+    const project = `touched-${change.replace(' ', '-')}`;
+    for (const name of ['a', 'b']) await put(project, `raw/${name}.mp4`, `playable ${name}`, 0);
+    await writeFile(`${whileReading}.mp4`, script);
+    await prepareCopies(project);
+    assert.deepEqual((await listMedia(project)).map(item => item.proxy), ['proxies/a.mp4', 'proxies/b.mp4']);
+  });
 }
 
 test('a copy that fails while its recording stays the same reports why', async () => {
