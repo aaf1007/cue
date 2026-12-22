@@ -80,6 +80,7 @@ try {
   assert.equal(projects.length, 1);
   await run('layout-check.mjs', '--base', projects[0]);
   await run('check-audio-render.mjs');
+  await run('check-blur-render.mjs');
   passed = true;
   console.log('Editor verification passed.');
 } finally {
