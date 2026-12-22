@@ -30,8 +30,11 @@ export async function sampleFrames(project: string, clips: Clip[], media: MediaI
   for (let i = 0; i < count; i++) {
     signal.throwIfAborted();
     const shot = candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))];
-    const src = bySrc.get(shot.src)?.proxy ?? shot.src;
-    if (!/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
+    const proxy = bySrc.get(shot.src)?.proxy;
+    const src = proxy ?? shot.src;
+    // Recordings that share a stem have hashed proxies in by-source/. Only the media list can point there, not a clip.
+    const hashedProxy = /^proxies\/by-source\/[0-9a-f]{40}\.mp4$/.test(proxy ?? '');
+    if (!hashedProxy && !/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
     try {
       const {stdout} = await run('ffmpeg', [
         '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),

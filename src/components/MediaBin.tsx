@@ -137,7 +137,7 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
           <div key={m.src} className="source-tile">
           <button className="bin-item" onClick={() => {onPreview?.(); setSource(m.src);}} title={`${m.src}\n${m.duration.toFixed(1)}s · ${m.width}×${m.height}${m.hdr ? ' · HDR' : ''}${m.proxy ? '' : ' · no proxy'}\nPreview and mark In / Out`}>
             <span className="bin-thumb">
-              {m.thumb ? <img loading="lazy" src={mediaUrl(project, m.thumb)} alt="" /> :
+              {m.thumb ? <img loading="lazy" src={mediaUrl(project, m.thumb, m.revision)} alt="" /> :
                 <SourcePoster project={project} src={m.src} at={m.duration / 2}/>}
               <span className="bin-len">{len(m.duration)}</span>
               {m.hdr || Math.max(m.width, m.height) >= 3840 ? (

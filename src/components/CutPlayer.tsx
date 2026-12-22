@@ -17,7 +17,7 @@ type Props = {
 // The editor's selection, playhead and undo stack stay untouched while reviewing.
 export function CutPlayer({project, edit, media, start, player}: Props): React.ReactElement {
   const input = useMemo(() => {
-    const proxies = new Map(media.map(m => [m.src, m.proxy]));
+    const proxies = new Map(media.map(m => [m.src, m]));
     const urls = Object.fromEntries(edit.clips.map(c => [c.src, mediaUrl(project, proxies.get(c.src) || c.src)]));
     if (edit.soundtrack) urls[edit.soundtrack.src] = mediaUrl(project, edit.soundtrack.src);
     return {edit, urls};
