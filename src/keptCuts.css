@@ -1,0 +1,11 @@
+/* Saved versions: keeping the current cut by name (src/components/KeepCut.tsx), and named cuts in the list. */
+.keep-cut { flex: none; }
+.keep-cut > button { width: 100%; }
+.keep-cut form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; margin-top: 10px; font-size: 12px; }
+.keep-cut form > :is(label, p, .msg) { grid-column: 1 / -1; }
+.keep-cut input { width: 100%; }
+.keep-cut [role=status]:not(:empty) { margin-top: 8px; color: var(--ok); overflow-wrap: anywhere; }
+.version-list b { font-size: 13px; font-weight: 590; white-space: normal; overflow-wrap: anywhere; }
+.version-list b + time { color: var(--muted); font-size: 12px; font-weight: 400; }
+.versions .msg { min-width: 0; overflow-wrap: anywhere; } /* messages quote names, which may be one long word */
+.remove-cut { flex: none; align-self: flex-end; padding: 4px 9px; font-size: 12px; }

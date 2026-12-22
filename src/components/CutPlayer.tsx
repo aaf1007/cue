@@ -11,11 +11,12 @@ type Props = {
   media: MediaInfo[];
   start: number;
   player: React.Ref<PlayerRef>;
+  spaceKeyToPlayOrPause?: boolean; // when true, the player focuses its Play button on mount and on play or pause
 };
 
 // Both comparison dialogs use the export composition with preview-quality media.
 // The editor's selection, playhead and undo stack stay untouched while reviewing.
-export function CutPlayer({project, edit, media, start, player}: Props): React.ReactElement {
+export function CutPlayer({project, edit, media, start, player, spaceKeyToPlayOrPause = true}: Props): React.ReactElement {
   const input = useMemo(() => {
     const proxies = new Map(media.map(m => [m.src, m]));
     const urls = Object.fromEntries(edit.clips.map(c => [c.src, mediaUrl(project, proxies.get(c.src) || c.src)]));
@@ -26,6 +27,7 @@ export function CutPlayer({project, edit, media, start, player}: Props): React.R
   const duration = totalFrames(edit);
   const preview = (
     <Player ref={player} component={Vlog} inputProps={input} durationInFrames={duration}
+      spaceKeyToPlayOrPause={spaceKeyToPlayOrPause}
       initialFrame={Math.max(0, Math.min(start, duration - 1))}
       compositionWidth={edit.width} compositionHeight={edit.height} fps={edit.fps} controls
       style={{width: '100%', height: '100%'}}

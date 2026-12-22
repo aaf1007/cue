@@ -1,3 +1,4 @@
+import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
@@ -30,6 +31,14 @@ export const api = {
   exports: (name: string) => req<{exports: ExportFile[]}>('GET', `/api/project/${encodeURIComponent(name)}/exports`),
   versions: (name: string) => req<VersionList>('GET', `/api/project/${encodeURIComponent(name)}/versions`),
   version: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/versions/${stamp}`),
+  // Cuts saved by name. `base`: the hash of the cut on screen; the server keeps no other one (409).
+  keptCuts: (name: string) => req<KeptCuts>('GET', `/api/project/${encodeURIComponent(name)}/kept`),
+  keptCut: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/kept/${stamp}`),
+  keepCut: (name: string, label: string, base: string) =>
+    req<KeptCut>('POST', `/api/project/${encodeURIComponent(name)}/kept`, {name: label}, {'X-Base-Hash': base}),
+  // Refused if the named cut is gone (404) or no longer as listed (409).
+  removeKeptCut: (name: string, cut: KeptCut) =>
+    req<{removed: boolean}>('DELETE', `/api/project/${encodeURIComponent(name)}/kept/${cut.stamp}`, {name: cut.name}, {'X-Base-Hash': cut.hash}),
   // Only the hash of edit.json on disk.
   projectHash: (name: string) => req<{hash: string}>('GET', `/api/project/${encodeURIComponent(name)}/hash`),
   // `base`: the hash of the edit.json this edit started from. The server refuses the save (409) when the
