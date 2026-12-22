@@ -4,6 +4,7 @@ import type {Idea, IdeaStatus, IdeasDoc} from '../../shared/types.ts';
 import {api, HttpError, onEvent} from '../api.ts';
 import type {IdeaSuggestion} from '../../shared/assistant.ts';
 import {newId} from '../util.ts';
+import {ShotList} from './ShotList.tsx';
 import {TopbarSlot} from './slots.ts';
 
 const COLUMNS: {key: IdeaStatus; label: string}[] = [
@@ -411,20 +412,10 @@ export const IdeasView: React.FC<Props> = ({setContext, ask, openProject, onUnsa
           <div className="detail-cols">
             <label className="field col grow"><span>Script / beats</span>
               <textarea rows={14} value={idea.script} onChange={(e) => setIdea(idea.id, {script: e.target.value})} /></label>
-            <div className="shots">
-              <span className="field-label">Shot list</span>
-              {idea.shots.map((s, k) => (
-                <div key={k} className="shot">
-                  <input type="checkbox" checked={s.done} onChange={(e) => setIdea(idea.id, {shots: idea.shots.map((x, j) => (j === k ? {...x, done: e.target.checked} : x))})} />
-                  <input className="grow" value={s.text} onChange={(e) => setIdea(idea.id, {shots: idea.shots.map((x, j) => (j === k ? {...x, text: e.target.value} : x))})} />
-                  <button className="link" onClick={() => setIdea(idea.id, {shots: idea.shots.filter((_, j) => j !== k)})}>×</button>
-                </div>
-              ))}
-              <button className="link" onClick={() => setIdea(idea.id, {shots: [...idea.shots, {text: '', done: false}]})}>+ shot</button>
-            </div>
+            <ShotList key={idea.id} idea={idea} onChange={(shots) => setIdea(idea.id, {shots})} />
           </div>
           {sure ? (
-            // Delete asks once more, in place of the row (one line at any drawer width).
+            // Delete asks once more, in place of the row (one line, or two in a narrow drawer: ideas.css).
             <div key="sure" className="row idea-actions idea-sure">
               <span>Delete this idea? This can't be undone.</span>
               <div className="spacer" />

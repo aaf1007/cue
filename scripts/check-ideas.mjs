@@ -71,6 +71,53 @@ try {
   assert.equal(written().ideas.length,2);
   assert.deepEqual(page.errors,[]);
   console.log('ok    Suggestions wait for review, the board saves the latest brief before chat and the accepted card after');
+  // A 360 px phone: the open idea's shot list adds, checks, filters and reorders, fits with Chat visible, and ends empty.
+  await page.evaluate('localStorage.setItem("studio.tab","ideas");true');
+  assert.equal((await save(make('shots'), (await get()).hash)).status, 200);
+  const shotTexts = () => written().ideas[0].shots.map(s => s.text);
+  const settle = async (check, what) => {
+    for (let i = 0; i < 50 && !check(); i++) await sleep(200);
+    assert.ok(check(), what);
+  };
+  await page.viewport(360, 740);
+  await page.goto(origin);
+  await wait('!!document.querySelector(".card")');
+  await click('.card');
+  await wait('!!document.querySelector(".shots-add")');
+  for (const [i, text] of ['Wide', 'Close', 'Cutaway'].entries()) {
+    await click('.shots-add');
+    await page.evaluate('document.querySelector(' + JSON.stringify('[data-shot="' + i + '"] .shot-text') + ').focus(); true');
+    await page.type(text);
+  }
+  await settle(() => shotTexts().join() === 'Wide,Close,Cutaway', 'three typed shots are saved');
+  await click('[data-shot="0"] .shot-done');
+  await wait('!!document.querySelector(".shots-filter")');
+  await click('.shots-filter');
+  await wait('document.querySelectorAll(".shot").length===2');
+  await click('.shots-filter');
+  await wait('document.querySelectorAll(".shot").length===3');
+  await click('[data-shot="2"] .shot-up');
+  await settle(() => shotTexts().join() === 'Wide,Cutaway,Close', 'reordered shots are saved');
+  const fit = await page.evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.shot')].map(r => r.getBoundingClientRect().right);
+    const chat = document.querySelector('.chat')?.getBoundingClientRect();
+    return {
+      page: document.documentElement.scrollWidth - innerWidth,
+      drawer: [...document.querySelectorAll('.ideas, .idea-detail')].map(e => e.scrollWidth - e.clientWidth),
+      rowsRight: Math.max(...rows) - innerWidth,
+      chat: chat ? [chat.width, chat.height, chat.right - innerWidth] : null,
+    };
+  })()`);
+  assert.ok(fit.page <= 0, 'no horizontal page overflow at 360 px: ' + JSON.stringify(fit));
+  assert.ok(fit.drawer.every(d => d <= 0), 'no drawer overflow: ' + JSON.stringify(fit));
+  assert.ok(fit.rowsRight <= 0, 'shot rows fit the width: ' + JSON.stringify(fit));
+  assert.ok(fit.chat && fit.chat[0] > 0 && fit.chat[1] > 0 && fit.chat[2] <= 0, 'Chat is visible at 360 px: ' + JSON.stringify(fit));
+  assert.deepEqual(page.errors, []);
+  // Restore the empty shot list and the desktop viewport for the checks after this one.
+  assert.equal((await save(make('shots'), (await get()).hash)).status, 200);
+  await settle(() => shotTexts().length === 0, 'the shot list is empty again');
+  await page.viewport(1440, 900);
+  console.log('ok    At 360 px the shot list adds, checks, filters and reorders with no overflow and Chat visible');
 } finally {
   await page.close();
   const last = await get();

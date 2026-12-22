@@ -1,0 +1,14 @@
+/* The Ideas drawer's shot list. Loaded before styles.css, so a rule that changes one of its outranks it. */
+.shots-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.shots-progress { font-size: 11px; font-variant-numeric: tabular-nums; }
+.shots-progress.complete { color: var(--ok); }
+.shots .shots-copy { display: inline-flex; align-items: center; gap: 4px; }
+.shots-bar { height: 3px; border-radius: 3px; background: var(--panel3); overflow: hidden; }
+.shots-bar span { display: block; height: 100%; background: var(--accent); }
+.shots-manual { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.shots-manual textarea { width: 100%; }
+.shot.done .shot-text { color: var(--muted); }
+.shot-moves { display: flex; flex: none; }
+.shots .icon-btn { width: 24px; height: 28px; }
+.shots .icon-btn[aria-disabled="true"] { background: none; color: var(--dim); opacity: .45; cursor: default; }
+.shots .shot-remove { min-width: 24px; }
