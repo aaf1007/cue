@@ -2,6 +2,7 @@ import {watch} from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import {getKeptCut, keepCut, KeptCutError, listKeptCuts, removeKeptCut} from './keptCuts.ts';
 import express from 'express';
 import type {Request, Response} from 'express';
 import {createServer as createVite} from 'vite';
@@ -232,6 +233,35 @@ app.get('/api/project/:name/versions', wrap(async (req, res) => {
 
 app.get('/api/project/:name/versions/:stamp', wrap(async (req, res) => {
   res.json(await getVersion(String(req.params.name), String(req.params.stamp)));
+}));
+
+// Cuts saved by name, apart from the automatic history. Only the cut the editor has on screen is kept:
+// if edit.json changed since (X-Base-Hash, as for a save), nothing is written.
+app.get('/api/project/:name/kept', wrap(async (req, res) => {
+  res.json(await listKeptCuts(String(req.params.name)));
+}));
+
+app.post('/api/project/:name/kept', wrap(async (req, res) => {
+  const cut = await keepCut(String(req.params.name), req.body?.name, req.get('X-Base-Hash'));
+  if (!cut) return res.status(409).json({error: 'The cut changed, so nothing was saved. Reopen saved versions and try again.'});
+  res.json(cut);
+}));
+
+// One named cut: gone, changed and damaged each answer with their own status.
+const keptRoute = (fn: (req: Request, res: Response) => Promise<unknown>): ReturnType<typeof wrap> =>
+  wrap((req, res) => fn(req, res).catch((error: unknown) => {
+    if (!(error instanceof KeptCutError)) throw error;
+    res.status(error.status).json({error: error.message});
+  }));
+
+app.get('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
+  res.json(await getKeptCut(String(req.params.name), String(req.params.stamp)));
+}));
+
+// X-Base-Hash: the named cut as it was listed. Removed only if its name and content are still those.
+app.delete('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
+  await removeKeptCut(String(req.params.name), String(req.params.stamp), req.body?.name, req.get('X-Base-Hash'));
+  res.json({removed: true});
 }));
 
 app.put('/api/project/:name/edit', wrap(async (req, res) => {

@@ -1185,7 +1185,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       />
       {exportSlot ? createPortal(exportCtl, exportSlot) : null}
       {versionsBase && <VersionHistory project={project} current={versionsBase} media={media}
-        stale={versionsBase !== edit || !!banner}
+        base={savedHash.current} stale={versionsBase !== edit || !!banner}
         onClose={() => setVersionsBase(null)}
         onRestore={async version => {
           await applyReviewed(versionsBase, version);
