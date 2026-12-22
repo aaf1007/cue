@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blurAreaProblem, blurStatus, markBlurTime, showSide, typeBlurArea, typeBlurTime, wholeShot, type BlurEdge, type BlurSide, type BlurTimingResult} from '../src/blurTiming.ts';
 import {clipSpans} from '../shared/texts.ts';
-import {sourceAt} from '../shared/blur.ts';
 import {clipFrames, clipSpeed, type Box, type Clip} from '../shared/types.ts';
 
 const FPS = 30;
@@ -11,12 +10,13 @@ const shot: Clip = {id: 'shot', src: 'raw/desk.mp4', in: 0.5, out: 3.5};
 const fast: Clip = {id: 'fast', src: 'raw/walk.mp4', in: 1.2345, out: 3.7, speed: 1.5};
 const thirds: Clip = {id: 'thirds', src: 'raw/train.mp4', in: 1 / 3, out: 8 / 3, speed: 4};
 
-// The source frame on screen, and the shot's frames that show a source frame any part of the box's range falls in.
-const source = (clip: Clip, frame: number, fps: number = FPS): number => Math.floor(Math.round(clip.in * fps) + frame * clipSpeed(clip) + 1e-6);
+// Where the shot's frame falls in the recording, in whole frames, and the shot's frames where a box is on: next to a
+// whole frame that any part of the box's range falls in.
+const place = (clip: Clip, frame: number, fps: number = FPS): number => Number((Math.round(clip.in * fps) + frame * clipSpeed(clip)).toFixed(6));
 const drawn = (clip: Clip, box: Box, fps: number = FPS): number[] =>
   Array.from({length: clipFrames(clip, fps)}, (_, frame) => frame).filter((frame) => {
-    const start = source(clip, frame, fps);
-    return start + 1 - (box.from ?? -Infinity) * fps > 1e-4 && (box.to ?? Infinity) * fps - start > 1e-4;
+    const at = place(clip, frame, fps);
+    return [Math.floor(at), Math.ceil(at)].some((whole) => whole + 1 - (box.from ?? -Infinity) * fps > 1e-4 && (box.to ?? Infinity) * fps - whole > 1e-4);
   });
 
 function accepted(result: BlurTimingResult): Box {
@@ -28,20 +28,23 @@ function refused(result: BlurTimingResult, reason: RegExp): void {
   assert.match(result.problem, reason);
 }
 
-test('start and end on one frame blur exactly what it shows, at any speed, trim and frame rate', () => {
+test('start and end on one frame blur that frame alone, and at another speed at most the one on either side', () => {
   for (const fps of [24, 29.97, 30, 60]) {
-    for (const clip of [shot, fast, thirds, {...shot, in: 7.003, out: 9.21, speed: 0.75}]) {
+    for (const clip of [shot, fast, thirds, {...shot, speed: 0.5}, {...shot, in: 7.003, out: 9.21, speed: 0.75}]) {
       const last = clipFrames(clip, fps) - 1;
+      const whole = [clip, thirds].every(({speed = 1}) => Number.isInteger(speed)) && clip.speed !== 0.5;
       for (let frame = 0; frame <= last; frame++) {
         const from = accepted(markBlurTime(clip, fps, area, 'from', frame));
         const box = accepted(markBlurTime(clip, fps, from, 'to', frame));
         const what = `${clip.id} at ${fps} fps, frame ${frame}`;
-        const shown = source(clip, frame, fps);
-        const alike = Array.from({length: last + 1}, (_, other) => other).filter((other) => source(clip, other, fps) === shown); // slowed down
-        assert.deepEqual(drawn(clip, box, fps), alike, what);
+        const on = drawn(clip, box, fps);
+        assert.ok(on.includes(frame), what);
+        const spare = whole ? 0 : Math.ceil(1 / clipSpeed(clip));
+        assert.ok(on[0] >= frame - spare && on.at(-1)! <= frame + spare, `${what}: ${on.join()}`);
+        assert.deepEqual([frame - 2, frame - 1, frame, frame + 1, frame + 2].filter((f) => blurStatus(clip, fps, box, f) === 'on'), on.filter((f) => Math.abs(f - frame) <= 2), what);
         // Nothing the speed skips next to it is left bare for a later trim or speed to show.
-        if (frame > 0) assert.ok(box.from! * fps <= source(clip, frame - 1, fps) + 1 + 1e-6, what);
-        if (frame < last) assert.ok(box.to! * fps >= source(clip, frame + 1, fps) - 1e-6, what);
+        if (frame > 0) assert.ok(box.from! * fps <= Math.floor(place(clip, frame - 1, fps)) + 1 + 1e-6, what);
+        if (frame < last) assert.ok(box.to! * fps >= Math.ceil(place(clip, frame + 1, fps)) - 1e-6, what);
       }
     }
   }
@@ -72,10 +75,13 @@ test('a single-frame shot can be marked on its only frame', () => {
 
 test('marks that would invert or empty the range are refused, and a repeated mark changes nothing', () => {
   const box = accepted(markBlurTime(fast, FPS, accepted(markBlurTime(fast, FPS, area, 'from', 20)), 'to', 29));
-  refused(markBlurTime(fast, FPS, box, 'from', 30), /before the end/);
-  refused(markBlurTime(fast, FPS, box, 'to', 19), /after the start/);
-  assert.deepEqual(drawn(fast, accepted(markBlurTime(fast, FPS, box, 'from', 29))), [29]);
-  assert.deepEqual(drawn(fast, accepted(markBlurTime(fast, FPS, box, 'to', 20))), [20]);
+  const on = drawn(fast, box);
+  refused(markBlurTime(fast, FPS, box, 'from', on.at(-1)! + 1), /before the end/);
+  refused(markBlurTime(fast, FPS, box, 'to', on[0] - 1), /after the start/);
+  for (const [edge, frame] of [['from', 29], ['to', 20]] as const) {
+    const one = drawn(fast, accepted(markBlurTime(fast, FPS, box, edge, frame)));
+    assert.ok(one.includes(frame) && one.length <= 3, one.join());
+  }
   assert.equal(accepted(markBlurTime(fast, FPS, box, 'from', 20)), box);
   assert.equal(accepted(markBlurTime(fast, FPS, box, 'to', 29)), box);
 });
@@ -141,11 +147,11 @@ test('a shot with more frames than 32 bits hold is still timed to the frame', ()
   const last = clipFrames(long, FPS) - 1;
   assert.equal(last, 2_999_999_999);
   for (const frame of [1, 2_500_000_000, last]) {
-    const box: Box = {...area, from: sourceAt(long, FPS, frame), to: sourceAt(long, FPS, frame + 1)};
+    const box: Box = {...area, from: place(long, frame) / FPS, to: place(long, frame + 1) / FPS};
     assert.equal(blurStatus(long, FPS, box, frame), 'on', `frame ${frame}`);
     assert.equal(blurStatus(long, FPS, box, frame - 1), 'off', `before frame ${frame}`);
   }
-  assert.equal(blurStatus(long, FPS, {...area, from: sourceAt(long, FPS, last + 1)}, last), 'never');
+  assert.equal(blurStatus(long, FPS, {...area, from: place(long, last + 1) / FPS}, last), 'never');
 });
 
 test('a damaged length never hangs the search for a blurred frame', () => {

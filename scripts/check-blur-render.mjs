@@ -1,7 +1,8 @@
 // Export a trimmed, 2x clip with a timed blur box over a high-detail checkerboard. Decode the MP4 and
 // check the box is soft only while it is on, and the area outside it stays sharp throughout.
 // Then export shots of recordings that carry their frame number, each beside trimmed, split and sped versions of
-// itself, and check that no source frame hidden in the shot shows in any of them.
+// itself, and check that no source frame hidden in the shot shows in any of them, and that the paused editor shows the
+// same source frame as the export.
 // STUDIO_REPO=<sandbox> STUDIO_PORT=4318 node scripts/check-blur-render.mjs
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -9,10 +10,11 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {HOST, PORT, VIDEOS, checkStub} from '../server/paths.ts';
-import {boxOn, drawnFrame} from '../shared/blur.ts';
+import {boxOn, firstFrame} from '../shared/blur.ts';
 import {clipSpans, splitClip} from '../shared/texts.ts';
 import {emptyEdit} from '../shared/types.ts';
 import {markBlurTime} from '../src/blurTiming.ts';
+import {launch} from './cdp.mjs';
 
 checkStub();
 assert.notEqual(PORT, 4317);
@@ -21,7 +23,7 @@ const project = 'zz-blur-' + randomUUID().slice(0, 8);
 const folder = path.join(VIDEOS, project);
 const api = base + '/api/project/' + project;
 const file = path.join(folder, 'raw', 'checker.mp4');
-const timeout = AbortSignal.timeout(180000);
+const timeout = AbortSignal.timeout(300000);
 const WIDTH = 1080;
 const HEIGHT = 1920;
 // Source 0.5 s to 4.5 s at 2x: 60 output frames. The box is on for source 1.5 s to 2.5 s, output frames 15 to 29.
@@ -72,6 +74,7 @@ const edges = {
 // 10 bars across the top spell the frame number; the rest is the checkerboard, blurred from 40% down.
 const BITS = 10;
 const RATES = {30: '30', 60: '60', 2997: '30000/1001'};
+const [FIRST, LAST] = [8, 15]; // the frames of each shot marked to be blurred
 const mark = (clip, edge, frame, box) => {
   const result = markBlurTime(clip, 30, box, edge, frame);
   assert.ok(result.box, result.problem);
@@ -85,14 +88,15 @@ function numberedShots() {
     clips.push({...clip, id});
     shots.push({id, of: shot.id});
   };
-  for (const [rate, start, speed] of [['30', 1.35, 1], ['60', 1.349, 1.25], ['2997', 2.0167, 1], ['30', 0.7833, 0.8]]) {
+  for (const [rate, start, speed] of [['30', 1.35, 1], ['60', 1.349, 1.25], ['2997', 2.0167, 1], ['30', 0.7833, 0.8], ['2997', 1.1, 1.25]]) {
     const bare = {id: `s${clips.length}`, src: `raw/numbered-${rate}.mp4`, in: start, out: start + speed * 0.8, speed};
-    const box = mark(bare, 'to', 15, mark(bare, 'from', 8, {x: 0, y: 0.4, w: 1, h: 0.6}));
+    const box = mark(bare, 'to', LAST, mark(bare, 'from', FIRST, {x: 0, y: 0.4, w: 1, h: 0.6}));
     const shot = {...bare, blur: [box]};
     add(shot, 'whole', shot);
     add(shot, 'trimmed', {...shot, in: start + 0.0171});
     add(shot, 'earlier', {...shot, in: start - 0.0171});
-    if (rate !== '2997') add(shot, 'faster', {...shot, speed: speed * 1.5});
+    add(shot, 'faster', {...shot, speed: speed * 1.5});
+    add(shot, 'slower', {...shot, speed: speed * 0.7});
     splitClip({...emptyEdit(), texts: [], clips: [shot]}, shot.id, 11, 'rest', () => 'text').clips.forEach((half, i) => add(shot, `half${i + 1}`, half));
   }
   return {clips, shots};
@@ -113,7 +117,8 @@ async function checkNumbered() {
     {maxBuffer: 256 * 1024 * 1024});
   const spans = clipSpans(edit);
   assert.equal(gray.length, W * H * spans.reduce((sum, {len}) => sum + len, 0));
-  const seen = new Map(); // shot -> piece -> source frame -> blurred?
+  const seen = new Map(); // shot -> the source frames marked in it, on show in it, and on show in its copies
+  const drawn = []; // per output frame, the source frame in the export
   for (const {clip, from, len} of spans) {
     const rate = {30: 30, 60: 60, 2997: 30000 / 1001}[/numbered-(\d+)/.exec(clip.src)[1]];
     const {of} = shots.find(({id}) => id === clip.id);
@@ -125,20 +130,65 @@ async function checkNumbered() {
       for (let y = 300; y < 420; y++) for (let x = 60; x < 209; x++) steps += Math.abs(gray[at + y * W + x + 1] - gray[at + y * W + x]);
       const blurred = steps / (120 * 149) < 6;
       const where = `${clip.id} frame ${f}`;
-      const seconds = drawnFrame(clip, 30, f) / 30;
-      assert.ok(number / rate < seconds + 1 / 30 && (number + 1) / rate > seconds, `${where}: shows source frame ${number}, expected the one at ${seconds} s`);
+      const seconds = (firstFrame(clip, 30) + f * clip.speed) / 30;
+      assert.equal(number, Math.floor(seconds * rate + 1e-6), `${where}: the source frame at ${seconds} s`);
+      drawn.push(number);
       assert.equal(blurred, boxOn(clip, 30, clip.blur[0], f), `${where}: source frame ${number} blurred`);
-      if (!seen.has(of)) seen.set(of, {hidden: new Set(), bare: new Set()});
+      if (!seen.has(of)) seen.set(of, {hidden: new Set(), before: new Set(), bare: new Set()});
       const shot = seen.get(of);
-      if (!blurred) shot.bare.add(number);
-      else if (clip.id.endsWith('-whole')) shot.hidden.add(number);
+      if (!clip.id.endsWith('-whole')) blurred || shot.bare.add(number);
+      else if (f >= FIRST && f <= LAST) shot.hidden.add(number);
+      else if (!blurred) shot.before.add(number); // a 29.97 fps recording shows one frame twice now and then
     }
   }
-  for (const [id, {hidden, bare}] of seen) {
+  for (const [id, {hidden, before, bare}] of seen) {
     assert.ok(hidden.size >= 7, `${id}: ${hidden.size} hidden frames`);
-    assert.deepEqual([...hidden].filter((number) => bare.has(number)), [], `${id}: hidden source frames on show in an edited copy`);
+    assert.deepEqual([...hidden].filter((number) => bare.has(number) && !before.has(number)), [], `${id}: hidden source frames on show in an edited copy`);
   }
   console.log(`Numbered recordings passed · ${gray.length / (W * H)} frames of ${clips.length} shots show the expected source frame, and none hidden in a shot shows after a trim, split or speed change`);
+  await checkPaused(spans.filter(({clip}) => clip.id.endsWith('-whole')), drawn);
+}
+
+// Stop the editor on each frame of these shots and read the number off the video on screen.
+async function checkPaused(spans, drawn) {
+  const page = await launch();
+  let checked = 0;
+  try {
+    await page.goto(base + '/api/projects');
+    await page.evaluate(`localStorage.setItem('studio.tab', 'edit'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); true`);
+    await page.goto(base);
+    await page.waitFor('!!window.__studio?.player && __studio.edit?.clips.length > 1', {timeout: 30000, what: 'the editor'});
+    for (const {clip, from, len} of spans) {
+      for (let frame = from; frame < from + len; frame++) {
+        const number = await page.evaluate(`(async () => {
+          const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const shown = (video) => {
+            for (let el = video; el; el = el.parentElement) {
+              const {opacity, visibility, display} = getComputedStyle(el);
+              if (opacity === '0' || visibility === 'hidden' || display === 'none') return false;
+            }
+            return true;
+          };
+          const current = () => [...document.querySelectorAll('.__remotion-player video')].filter(shown).at(-1);
+          __studio.player.seekTo(${frame});
+          await wait(60);
+          for (let i = 0; i < 300 && !(current()?.readyState >= 2 && !current().seeking); i++) await wait(10);
+          await wait(40);
+          const video = current();
+          const canvas = Object.assign(document.createElement('canvas'), {width: 270, height: 1});
+          const context = canvas.getContext('2d');
+          context.drawImage(video, 0, video.videoHeight / 16, video.videoWidth, 1, 0, 0, 270, 1);
+          const {data} = context.getImageData(0, 0, 270, 1);
+          return Array.from({length: ${BITS}}, (_, bit) => (data[(bit * 27 + 13) * 4] > 127 ? 2 ** bit : 0)).reduce((sum, value) => sum + value, 0);
+        })()`);
+        assert.equal(number, drawn[frame], `${clip.id} paused at its frame ${frame - from}`);
+        checked++;
+      }
+    }
+  } finally {
+    await page.close();
+  }
+  console.log(`Paused preview passed · ${checked} frames show the source frame the export has`);
 }
 
 fs.mkdirSync(folder);

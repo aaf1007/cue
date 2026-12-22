@@ -1,7 +1,6 @@
 // The question before an export with a blur box that hides nothing. Run: node --test scripts/blur-export.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sourceAt} from '../shared/blur.ts';
 import {splitClip} from '../shared/texts.ts';
 import {clipFrames, emptyEdit, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 import {maskExportQuestion} from '../src/blurExport.ts';
@@ -35,7 +34,7 @@ test('only the broken box is named, by its place in the cut and its recording', 
 });
 
 test('masks that blur at least one frame never ask', () => {
-  const frame = (offset: number): number => sourceAt(shot, FPS, offset);
+  const frame = (offset: number): number => (15 + offset * 1.25) / FPS;
   const effective: Partial<Record<keyof Box, unknown>>[] = [
     {}, {from: undefined, to: undefined}, {from: null, to: null}, {from: 0.5, to: 2.5}, {from: 0, to: 9},
     {from: 2}, {to: 1}, {from: 0, to: 0.51}, {from: 2.4, to: 9}, {from: frame(10), to: frame(11)}, {from: frame(47), to: 2.5},
@@ -47,10 +46,12 @@ test('masks that blur at least one frame never ask', () => {
 });
 
 test('masks trimmed out of the shot never ask, whatever their area', () => {
-  for (const times of [{from: 3, to: 4}, {from: 2.5}, {from: 2.5, to: 3}, {from: 2.47, to: 3}, {to: 0.5}, {from: 0, to: 0.2}]) {
+  for (const times of [{from: 3, to: 4}, {from: 2.5}, {from: 2.5, to: 3}, {to: 0.5}, {from: 0, to: 0.2}]) {
     silent({...area, ...times});
     silent({...area, ...times, w: 0});
   }
+  // From after the last frame drawn, although that is before `out`.
+  assert.equal(maskExportQuestion(cut({...shot, out: 2.51, speed: 1, blur: [{...area, from: 2.502, to: 3, w: 0}]})), null);
 });
 
 test('splitting a masked shot at any frame never asks about the half without the mask', () => {
@@ -68,8 +69,9 @@ test('splitting a masked shot at any frame never asks about the half without the
 test('times on the shot with no frame between them, and areas under a pixel, are reported', () => {
   reported({...area, from: 1, to: 1}, /covers no frame: its end/);
   reported({...area, from: 4, to: 3}, /covers no frame: its end/); // never valid, so not a trimmed one
-  reported({...area, from: 0.64, to: 0.66}, /no video frame falls between/); // inside a source frame this speed skips
-  reported({...area, from: 2.47, to: 2.5}, /no video frame falls between/); // after the last frame, before `out`
+  // After the last frame drawn, before `out`.
+  const long: Clip = {...shot, out: 2.51, speed: 1, blur: [{...area, from: 2.502, to: 2.508}]};
+  assert.match(maskExportQuestion(cut(long)) ?? '', /no video frame falls between/);
   for (const change of [{w: 0}, {h: 0.0001}, {w: -0.2}, {x: 1}, {y: -0.4}]) reported({...area, ...change}, /unusable area: .*(nothing|outside the picture)\./);
 });
 
@@ -109,10 +111,10 @@ test('a shot that shows footage another shot blurs is named, with the seconds an
   const at = (id: string, from: number, to: number, more: Partial<Clip> = {}): Clip => ({id, src: 'raw/desk.mp4', in: from, out: to, ...more});
   const badge = at('badge', 0, 3, {blur: [{...area, from: 1, to: 2}]});
   const asks = (...clips: Clip[]): string | null => maskExportQuestion(cut(badge, ...clips));
-  assert.match(asks(at('again', 1.5, 4)) ?? '', /Shot 2 \(desk\.mp4\) shows 1\.5–2 s of its recording with no blur box, and shot 1 blurs it there\./);
+  assert.match(asks(at('again', 1.5, 4)) ?? '', /Shot 2 \(desk\.mp4\) shows 1\.5–2 s of its recording without the blur that shot 1 has there\./);
   assert.match(asks(at('fast', 0.5, 2.5, {speed: 3})) ?? '', /Shot 2 .* shows 1–1\.93 s/); // by the frames it draws
   for (const clear of [
-    at('before', 0, 1), at('after', 2, 3), at('covered', 1.2, 1.8, {blur: [area]}), at('timed', 0.5, 2.5, {blur: [{...area, x: 0.6, from: 1, to: 2}]}),
+    at('before', 0, 1), at('after', 2, 3), at('covered', 1.2, 1.8, {blur: [area]}), at('timed', 0.5, 2.5, {blur: [{...area, x: 0.12, from: 1, to: 2}]}),
     at('other', 1, 2, {src: 'raw/walk.mp4'}), at('endless', 0, Infinity),
   ]) assert.equal(asks(clear), null, clear.id);
   // A box with no times covers what its own shot shows, no more; one that covers nothing protects nothing.
@@ -136,4 +138,30 @@ test('a zoom that crops the blurred part out of the picture is no question, one 
   const zoomed: Clip = {...close(2, 0), blur: [{x: 0, y: 0.8, w: 1, h: 0.2}]}; // 40% to 50% of the recording's height
   assert.match(maskExportQuestion(cut(zoomed, {...whole, blur: undefined})) ?? '', /Shot 2 .* shows 1–2 s/);
   assert.equal(maskExportQuestion(cut(zoomed, close(2, 1))), null); // from 50% down
+});
+
+test('a zoom around a point off the diagonal carries a box to the right place', () => {
+  const whole: Clip = {id: 'whole', src: 'raw/desk.mp4', in: 0, out: 3, blur: [{x: 0.1, y: 0.7, w: 0.2, h: 0.2}]};
+  const close = (own: Partial<Box>): Clip => ({id: 'close', src: 'raw/desk.mp4', in: 1, out: 2, zoom: {scale: 2, x: 0.2, y: 0.8}, blur: [{...area, w: 0.2, h: 0.2, ...own}]});
+  assert.equal(maskExportQuestion(cut(whole, close({x: 0.1, y: 0.7}))), null); // the zoom's own point stays where it is
+  assert.match(maskExportQuestion(cut(whole, close({x: 0.7, y: 0.1}))) ?? '', /Shot 2 .* shows 1–2 s/);
+});
+
+test('footage blurred in one shot is asked about by what its box says, and only that', () => {
+  const at = (id: string, from: number, to: number, more: Partial<Clip> = {}): Clip => ({id, src: 'raw/desk.mp4', in: from, out: to, ...more});
+  const timed: Box = {...area, from: 1, to: 2};
+  // Trimmed or split before the end of its box: the rest of those seconds are still private.
+  assert.match(maskExportQuestion(cut(at('badge', 0, 1.2, {blur: [timed]}), at('rest', 1.2, 3))) ?? '', /Shot 2 .* shows 1\.2–2 s/);
+  assert.match(maskExportQuestion(cut(at('badge', 0, 0.8, {blur: [timed]}), at('rest', 0.8, 3))) ?? '', /Shot 2 .* shows 1–2 s/);
+  // A small box somewhere else is no protection for this one.
+  assert.match(maskExportQuestion(cut(at('badge', 0, 3, {blur: [timed]}), at('corner', 0, 3, {blur: [{x: 0.9, y: 0.9, w: 0.1, h: 0.1}]}))) ?? '', /Shot 2 .* shows 1–2 s/);
+  // Two boxes far apart are two stretches, not one.
+  const two = at('two', 0, 9, {blur: [{...area, from: 1, to: 1.2}, {...area, from: 8, to: 8.2}]});
+  assert.match(maskExportQuestion(cut(two, at('long', 0, 9))) ?? '', /shows 1–1\.2 s and 8–8\.2 s of its recording without the blur that shot 1 has there\./);
+  // Sped up past everything its box covers: nothing to hide, nothing to ask.
+  assert.equal(maskExportQuestion(cut(at('sped', 0, 3, {speed: 3, blur: [{...area, from: 31 / 30, to: 32 / 30}]}))), null);
+  // The same file, spelled another way by hand.
+  for (const [one, other] of [['raw/Desk.MP4', 'raw/desk.mp4'], ['raw/caf\u00e9.mp4', 'raw/cafe\u0301.mp4']]) {
+    assert.match(maskExportQuestion(cut(at('badge', 0, 3, {src: one, blur: [timed]}), at('bare', 0, 3, {src: other}))) ?? '', /Shot 2 .* shows 1–2 s/, other);
+  }
 });

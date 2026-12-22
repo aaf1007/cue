@@ -1,9 +1,9 @@
 // The question before an MP4 or a frame leaves the editor when something meant to be hidden would show: a saved blur
 // box that hides nothing (the Inspector refuses to make one now, but an older edit.json can still hold it), or a shot
 // that shows, with no box on, footage another shot of the cut blurs.
-import {blurAreaProblem, blursAnyFrame, drawnFrame, hidesSource, showSeconds} from '../shared/blur.ts';
+import {blurAreaProblem, blursAnyFrame, boxOn, framesAround, hidesFrame, showSeconds, shownSeconds} from '../shared/blur.ts';
 import {clipAtFrame} from '../shared/texts.ts';
-import {clipFrames, type Box, type Clip, type EditDoc} from '../shared/types.ts';
+import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 
 const MOST_SHOWN = 3; // the rest are counted
 const HAIR = 1e-6; // seconds: float noise
@@ -30,26 +30,24 @@ function maskProblem(edit: EditDoc, clip: Clip, saved: unknown): string | null {
   if (start >= end) return `covers no frame: its end (${showSeconds(end)} s) is not after its start (${showSeconds(start)} s).`;
   if (blursAnyFrame(clip, edit.fps, box)) return areaProblemOf(edit, box);
   // Trimmed or split away: it ends before the shot, or starts after the last frame drawn and runs on past the
-  // shot's end. The picture starts and ends on whole frames, up to half a frame from the shot's own times.
-  const firstDrawn = drawnFrame(clip, edit.fps, 0) / edit.fps;
-  const drawnEnd = (drawnFrame(clip, edit.fps, clipFrames(clip, edit.fps) - 1) + 1) / edit.fps;
-  if (end <= Math.max(clip.in, firstDrawn) + HAIR || (start >= drawnEnd - HAIR && end > clip.out)) return null;
+  // shot's end. Or the shot's speed skips all it covers.
+  const [shownFrom, shownTo] = shownSeconds(clip, edit.fps);
+  if (end <= Math.max(clip.in, shownFrom) + HAIR || (start >= shownTo - HAIR && end > clip.out)) return null;
+  if (blursAnyFrame({...clip, speed: 1}, edit.fps, box)) return null;
   return areaProblemOf(edit, box) ?? 'covers no frame: no video frame falls between its times.';
 }
 
-// A shot's working boxes and the source frames it shows, first to last.
-type Covered = {shot: number; boxes: Box[]; first: number; last: number};
+// A src written by hand can spell the same file another way on a Mac.
+const fileOf = ({src}: Clip): string => String(src).normalize('NFC').toLowerCase();
 
-function covered(edit: EditDoc, clip: Clip, shot: number): Covered {
-  const boxes = savedBoxes(clip).filter((box): box is Box => !!box && typeof box === 'object' && !blurAreaProblem(edit, box as Box));
-  return {shot, boxes, first: drawnFrame(clip, edit.fps, 0), last: drawnFrame(clip, edit.fps, clipFrames(clip, edit.fps) - 1)};
-}
+const workingBoxes = (edit: EditDoc, clip: Clip): Box[] =>
+  savedBoxes(clip).filter((box): box is Box => !!box && typeof box === 'object' && !blurAreaProblem(edit, box as Box));
 
 // Where a box of one shot falls in the picture of another: boxes are drawn on the zoomed frame, so out through the
 // first shot's zoom and in through the second's (a scale around a point, as Vlog.tsx draws it).
 function reframed(box: Box, from: Clip, to: Clip): Box {
   const axis = (start: number, size: number, side: 'x' | 'y'): [start: number, size: number] => {
-    const [a, b] = [from, to].map(({zoom}) => (zoom && zoom.scale > 1 ? {scale: zoom.scale, around: zoom[side]} : {scale: 1, around: 0}));
+    const [a, b] = [from, to].map(({zoom}) => (zoom && zoom.scale > 1 ? {scale: Number(zoom.scale), around: Number(zoom[side])} : {scale: 1, around: 0}));
     const inRecording = a.around + (start - a.around) / a.scale;
     return [b.around + (inRecording - b.around) * b.scale, (size / a.scale) * b.scale];
   };
@@ -58,33 +56,54 @@ function reframed(box: Box, from: Clip, to: Clip): Box {
   return {...box, x, y, w, h};
 }
 
-// The footage this shot shows bare although another shot of the same recording blurs it there. at: only this frame of
-// the shot. A box of the shot's own, anywhere on the picture, counts as seen to; so does a zoom that crops it out.
-function bareFootage(edit: EditDoc, clip: Clip, shot: number, at?: number): string | null {
+// Whether a box covers the middle of what shows of another. Two shots rarely blur the same thing to the pixel, but a
+// small box in a corner hides something else.
+function coversMiddle(box: Box, other: Box): boolean {
+  const middle = (start: number, size: number): number => (Math.max(0, start) + Math.min(1, start + size)) / 2;
+  const [x, y] = [middle(other.x, other.w), middle(other.y, other.h)];
+  return box.x <= x && x <= box.x + box.w && box.y <= y && y <= box.y + box.h;
+}
+
+type Seen = {from: number; to: number}; // frames of the recording, `to` not included
+
+// The footage this shot shows bare although another shot of the same recording blurs it there, by the shot that does.
+// at: only this frame of the shot. A zoom that crops the blurred part out leaves nothing to ask.
+function bareFootage(edit: EditDoc, clip: Clip, at?: number): Map<number, Seen[]> {
+  const found = new Map<number, Seen[]>();
   const count = clipFrames(clip, edit.fps);
-  if (!(count <= MOST_FRAMES)) return null;
-  const others = edit.clips.flatMap((other, index) => {
-    if (other === clip || other.src !== clip.src) return [];
-    const theirs = covered(edit, other, index);
-    const inView = theirs.boxes.map((box) => reframed(box, other, clip)).filter((box) => !blurAreaProblem(edit, box));
-    return inView.length ? [{...theirs, boxes: inView}] : [];
+  if (!(count <= MOST_FRAMES)) return found;
+  const others = edit.clips.flatMap((other, shot) => {
+    if (other === clip || fileOf(other) !== fileOf(clip)) return [];
+    const boxes = workingBoxes(edit, other).map((box) => reframed(box, other, clip)).filter((box) => !blurAreaProblem(edit, box));
+    if (!boxes.length) return [];
+    const [first, end] = shownSeconds(other, edit.fps).map((seconds) => Math.round(seconds * edit.fps));
+    // Its own times say what a box hides. An open side only goes as far as the shot that carries it.
+    const hides = (box: Box, frame: number): boolean =>
+      hidesFrame(box, edit.fps, frame) && (box.from != null || frame >= first) && (box.to != null || frame < end);
+    return [{shot, boxes, hides}];
   });
-  if (!others.length) return null;
-  const {boxes} = covered(edit, clip, shot);
-  const bare: number[] = [];
-  let blurredIn: number | undefined; // the first shot found that blurs some of it
+  if (!others.length) return found;
+  const own = workingBoxes(edit, clip);
   for (let offset = at ?? 0; offset < (at === undefined ? count : at + 1); offset++) {
-    const frame = drawnFrame(clip, edit.fps, offset);
-    const hides = (box: Box): boolean => hidesSource(box, edit.fps, frame);
-    if (boxes.some(hides)) continue;
-    const by = others.find((other) => frame >= other.first && frame <= other.last && other.boxes.some(hides));
+    const [before, after] = framesAround(clip, edit.fps, offset);
+    const on = own.filter((box) => boxOn(clip, edit.fps, box, offset));
+    const by = others.find(({boxes, hides}) => boxes.some((box) => hides(box, before) && hides(box, after) && !on.some((mine) => coversMiddle(mine, box))));
     if (!by) continue;
-    bare.push(frame);
-    blurredIn ??= by.shot;
+    const runs = found.get(by.shot) ?? [];
+    found.set(by.shot, runs);
+    const run = runs.at(-1);
+    if (run && before <= run.to + clipSpeed(clip)) run.to = after + 1; // a speed skips frames in between
+    else runs.push({from: before, to: after + 1});
   }
-  if (blurredIn === undefined) return null;
+  return found;
+}
+
+function bareIssue(edit: EditDoc, shot: number, runs: Seen[]): string {
   const second = (frame: number): string => String(Number((frame / edit.fps).toFixed(2)));
-  return `shows ${second(bare[0])}–${second(bare[bare.length - 1] + 1)} s of its recording with no blur box, and shot ${blurredIn + 1} blurs it there.`;
+  const named = runs.slice(0, MOST_SHOWN).map(({from, to}) => `${second(from)}–${second(to)} s`);
+  if (runs.length > MOST_SHOWN) named.push(`${runs.length - MOST_SHOWN} more`);
+  const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0];
+  return `shows ${list} of its recording without the blur that shot ${shot + 1} has there.`;
 }
 
 // frame: ask about the PNG of this frame of the video, so only about its shot.
@@ -97,8 +116,8 @@ export function maskExportQuestion(edit: EditDoc, frame?: number): string | null
       const problem = maskProblem(edit, clip, box);
       return problem ? [`${name}, box ${index + 1} ${problem}`] : [];
     });
-    const bare = bareFootage(edit, clip, shot, only?.offset);
-    return bare ? [...broken, `${name} ${bare}`] : broken;
+    const bare = [...bareFootage(edit, clip, only?.offset)].map(([by, runs]) => `${name} ${bareIssue(edit, by, runs)}`);
+    return [...broken, ...bare];
   });
   if (!issues.length) return null;
   const more = issues.length - MOST_SHOWN;

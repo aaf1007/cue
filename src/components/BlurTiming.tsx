@@ -19,8 +19,8 @@ type Draft = {clip: Clip; field: Field; text: string};
 type Problem = {clip: Clip; field?: Field; text: string};
 
 const EDGES: {edge: BlurEdge; label: string; mark: string; hint: string}[] = [
-  {edge: 'from', label: 'Start (s)', mark: 'Start here', hint: 'Make this the first blurred frame'},
-  {edge: 'to', label: 'End (s)', mark: 'End here', hint: 'Make this the last blurred frame'},
+  {edge: 'from', label: 'Start (s)', mark: 'Start here', hint: 'Blur from this frame on'},
+  {edge: 'to', label: 'End (s)', mark: 'End here', hint: 'Blur up to and including this frame'},
 ];
 const STATUS: Record<BlurStatus, string> = {
   on: 'Blurred on this frame.',

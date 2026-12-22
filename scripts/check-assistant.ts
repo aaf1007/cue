@@ -112,7 +112,7 @@ const hidesNothing = (error: unknown): boolean => error instanceof InvalidSugges
 const unseen: [string, unknown[]][] = [
   ['past the right edge', [blur({...box, x: 1})]],
   ['past the bottom edge', [blur({...box, y: 1})]],
-  ['inside a source frame the speed skips', [blur({...box, from: 0.64, to: 0.66})]],
+  ['on a source frame the speed skips', [clip({speed: 3}), blur({...box, from: 0.54, to: 0.56})]],
   ['after the shot', [blur(late)]],
   ['before the shot', [blur({...box, to: 0.2})]],
   ['beside a good box', [blur(box, late)]],

@@ -1,50 +1,59 @@
 // When a blur box is on, and whether it hides anything: a pixel of the picture, on a frame of its shot. The
 // composition, the Inspector, the edits that move masks and the checks before an export all ask here.
 //
-// A box belongs to the footage it hides, not to a place in the shot. So it is timed by the source frame on
-// screen, never by the shot's exact In: the picture starts on the whole frame nearest that In, up to half a frame
-// away. Once a source frame is hidden, no trim, slip, split or speed change can show it.
+// A box belongs to the footage it hides, not to a place in the shot, so its times are seconds of the recording. At
+// normal speed the video only ever shows the recording at whole frames of its own fps: the picture starts on the one
+// nearest the shot's In, up to half a frame away. Another speed also shows it between two of them, and what is on
+// screen there is the picture of the one before or the one after, whatever the recording's own frame rate. So a box
+// is on there when it is on at either, which can blur a frame beside the ones marked. What a marked frame shows stays
+// hidden through any trim, slip, split or speed change, unless the recording is slower than the video.
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from './types.ts';
 
 export const BLUR_SIDES = ['x', 'y', 'w', 'h'] as const;
 export type BlurSide = (typeof BLUR_SIDES)[number];
 export type Picture = Pick<EditDoc, 'width' | 'height'>;
 
-export const showSeconds = (seconds: number): string => String(Number(seconds.toFixed(3)));
+export const showSeconds = (seconds: number): string => String(Number(Number(seconds).toFixed(3))); // one written as text too
 
 const HAIR = 1e-6; // float noise, in frames or seconds
 
 // Where the composition starts the picture (its trimBefore), in frames of the source at the video's fps.
 export const firstFrame = (clip: Clip, fps: number): number => Math.round(clip.in * fps);
 
-// The source frame on screen on the shot's frame `offset`, counted at the video's fps.
-export const drawnFrame = (clip: Clip, fps: number, offset: number): number =>
-  Math.floor(firstFrame(clip, fps) + offset * clipSpeed(clip) + HAIR);
+// The whole frames of the recording around what the shot's frame `offset` shows: the same one twice at normal speed.
+export function framesAround(clip: Clip, fps: number, offset: number): [before: number, after: number] {
+  const at = firstFrame(clip, fps) + offset * clipSpeed(clip);
+  return [Math.floor(at + HAIR), Math.ceil(at - HAIR)];
+}
 
-// The second that source frame starts on.
-export const sourceAt = (clip: Clip, fps: number, offset: number): number => drawnFrame(clip, fps, offset) / fps;
+// The seconds of the recording the shot shows. They can pass its In and Out by up to a frame or so.
+export function shownSeconds(clip: Clip, fps: number): [start: number, end: number] {
+  const [, last] = framesAround(clip, fps, clipFrames(clip, fps) - 1);
+  return [firstFrame(clip, fps) / fps, (last + 1) / fps];
+}
 
-// A box is on for every source frame that any part of [from, to) falls in: a time typed or written between two
-// frames hides both sides of it. (The box's number stands alone: one written as text still compares as a number.)
+// A box is on at every whole frame that any part of [from, to) falls in: a time typed or written between two frames
+// hides both sides of it. (The box's number stands alone: one written as text still compares as a number.)
 const started = (box: Box, frame: number, fps: number): boolean => box.from == null || (frame + 1) / fps - HAIR > box.from;
 const ended = (box: Box, frame: number, fps: number): boolean => box.to != null && !(frame / fps + HAIR < box.to);
 
-export const hidesSource = (box: Box, fps: number, frame: number): boolean => started(box, frame, fps) && !ended(box, frame, fps);
+export const hidesFrame = (box: Box, fps: number, frame: number): boolean => started(box, frame, fps) && !ended(box, frame, fps);
 
-export const boxOn = (clip: Clip, fps: number, box: Box, offset: number): boolean => hidesSource(box, fps, drawnFrame(clip, fps, offset));
+export const boxOn = (clip: Clip, fps: number, box: Box, offset: number): boolean =>
+  framesAround(clip, fps, offset).some((frame) => hidesFrame(box, fps, frame));
 
 export const onShot = (clip: Clip, fps: number, offset: number): boolean => offset >= 0 && offset < clipFrames(clip, fps);
 
 // The first of the shot's frames that passes a test every later one passes too, or its length when none does.
-// Source frames only rise, so halving finds it (this runs on every frame while the video plays). A hand-written
+// The recording only runs forward, so halving finds it (this runs on every frame while the video plays). A hand-written
 // length can give more frames than whole numbers can count, even Infinity, where halving would never end: the
 // search stops at the last safe one.
-function firstOffset(clip: Clip, fps: number, passes: (frame: number) => boolean): number {
+function firstOffset(clip: Clip, fps: number, passes: (around: [before: number, after: number]) => boolean): number {
   let low = 0;
   let high = Math.min(clipFrames(clip, fps), Number.MAX_SAFE_INTEGER);
   while (low < high) {
     const middle = low + Math.floor((high - low) / 2);
-    if (passes(drawnFrame(clip, fps, middle))) high = middle;
+    if (passes(framesAround(clip, fps, middle))) high = middle;
     else low = middle + 1;
   }
   return low;
@@ -52,9 +61,10 @@ function firstOffset(clip: Clip, fps: number, passes: (frame: number) => boolean
 
 // The first and last of the shot's frames a box is on, or null when it never shows.
 export function blurredFrames(clip: Clip, fps: number, box: Box): [first: number, last: number] | null {
-  const first = firstOffset(clip, fps, (frame) => started(box, frame, fps));
-  const end = firstOffset(clip, fps, (frame) => ended(box, frame, fps));
-  return first < end ? [first, end - 1] : null;
+  const first = firstOffset(clip, fps, ([, after]) => started(box, after, fps));
+  const end = firstOffset(clip, fps, ([before]) => ended(box, before, fps));
+  // Times the wrong way round hide no frame, although one can lie between them.
+  return first < end && boxOn(clip, fps, box, first) ? [first, end - 1] : null;
 }
 
 export const blursAnyFrame = (clip: Clip, fps: number, box: Box): boolean => blurredFrames(clip, fps, box) !== null;

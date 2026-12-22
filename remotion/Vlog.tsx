@@ -15,6 +15,11 @@ export type VlogProps = {
 
 const HOLD: React.CSSProperties = {opacity: 1}; // a postmounted clip stays visible (Sequence hides it by default)
 
+// Frames past the one wanted that the editor seeks to. Chrome cuts a seek to a whole microsecond, which can fall just
+// before the frame and show the one before it, not what the export has. 10 µs at 30 fps: frames of a 29.97 fps
+// recording can start as little as 33 µs after one of the video's.
+const SEEK_PAST = 0.0003;
+
 const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url, fps}) => {
   const frame = useCurrentFrame(); // output frames since the clip started
   const z = clip.zoom;
@@ -24,8 +29,8 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number}> = ({clip, url,
     objectFit: 'cover',
     ...(z && z.scale > 1 ? {transform: `scale(${z.scale})`, transformOrigin: `${z.x * 100}% ${z.y * 100}%`} : {}),
   };
-  const common = {src: url, trimBefore: firstFrame(clip, fps), playbackRate: clipSpeed(clip)};
   const rendering = getRemotionEnvironment().isRendering;
+  const common = {src: url, trimBefore: firstFrame(clip, fps) + (rendering ? 0 : SEEK_PAST), playbackRate: clipSpeed(clip)};
   // Preview and export use the waveform's gain curve. Keep one audio path throughout playback:
   // changing paths at 100% would require a fresh video element and drop a frame while adjusting gain.
   const level = clipHasGain(clip) ? {volume: clipGain(clip, fps, frame)} : {};

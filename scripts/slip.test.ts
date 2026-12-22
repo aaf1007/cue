@@ -21,10 +21,11 @@ const cut = (clip: Clip): EditDoc => ({
 });
 const edit = cut(shot);
 
-// For each output frame, which masks are on: those with any part of the source frame on screen in their range.
+// For each output frame, which masks are on: those with any part of a whole source frame next to it in their range.
 const masksByFrame = (clip: Clip): boolean[][] => Array.from({length: clipFrames(clip, edit.fps)}, (_, frame) => {
-  const source = Math.floor(Math.round(clip.in * edit.fps) + frame * clipSpeed(clip) + 1e-6);
-  return (clip.blur ?? []).map(box => source + 1 - (box.from ?? -Infinity) * edit.fps > 1e-4 && (box.to ?? Infinity) * edit.fps - source > 1e-4);
+  const at = Number((Math.round(clip.in * edit.fps) + frame * clipSpeed(clip)).toFixed(6));
+  return (clip.blur ?? []).map(box => [Math.floor(at), Math.ceil(at)].some(source =>
+    source + 1 - (box.from ?? -Infinity) * edit.fps > 1e-4 && (box.to ?? Infinity) * edit.fps - source > 1e-4));
 });
 // The source frames a normal-speed shot shows, and those of them under a mask.
 const shownFrames = (clip: Clip): number[] => Array.from({length: clipFrames(clip, edit.fps)}, (_, frame) => Math.round(clip.in * edit.fps) + frame);

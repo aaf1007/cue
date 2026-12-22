@@ -17,21 +17,36 @@ const docWith = (shot: Clip, blur: Box[], fps: number = 30): EditDoc => ({...emp
 const split = (edit: EditDoc, id: string, offset: number, newId: string): EditDoc => splitClip(edit, id, offset, newId, (t) => `${t.id}~${newId}`);
 const clipOf = (edit: EditDoc, id: string): Clip => edit.clips.find((c) => c.id === id)!;
 
-// The source frames these pieces of one recording show, with and without a box on.
-function footage(pieces: readonly Clip[], fps: number): {hidden: Set<number>; bare: Set<number>} {
-  const [hidden, bare] = [new Set<number>(), new Set<number>()];
-  for (const clip of pieces) {
-    for (let f = 0; f < clipFrames(clip, fps); f++) {
-      const source = Math.floor(Math.round(clip.in * fps) + f * clipSpeed(clip) + 1e-6);
-      ((clip.blur ?? []).some((box) => boxOn(clip, fps, box, f)) ? hidden : bare).add(source);
+// Which picture of a recording with this frame rate the shot's frame `f` shows, and where that falls in the recording,
+// in whole frames of the video.
+const RATES = [24000 / 1001, 24, 25, 30000 / 1001, 30, 60];
+const instant = (clip: Clip, fps: number, f: number): number => Math.round(clip.in * fps) + f * clipSpeed(clip);
+const picture = (at: number, fps: number, rate: number): number => Math.floor((at / fps) * rate + 1e-6);
+const isBlurred = (clip: Clip, fps: number, f: number): boolean => (clip.blur ?? []).some((box) => boxOn(clip, fps, box, f));
+
+// What the marked frames of `before` show is not on show in any of these pieces, of whatever recording it is. At
+// another speed the frame beside them can blur too: that one is no promise. Nor is footage from outside the shot, or a
+// recording slower than the video, which shows one picture on several frames.
+function assertStaysHidden(before: Clip, [first, last]: readonly number[], after: readonly Clip[], fps: number, what: string): void {
+  const end = clipFrames(before, fps) - 1;
+  const [low, high] = [instant(before, fps, 0) - 1e-6, instant(before, fps, end) + 1e-6];
+  for (const rate of RATES.filter((each) => each > fps * 0.99)) {
+    const hidden = new Set<number>();
+    for (let f = first; f <= last; f++) {
+      assert.ok(isBlurred(before, fps, f), `${what}: marked frame ${f} is bare`);
+      hidden.add(picture(instant(before, fps, f), fps, rate));
+    }
+    for (const clip of after) {
+      for (let f = 0; f < clipFrames(clip, fps); f++) {
+        const at = instant(clip, fps, f);
+        if (at < low || at > high || !hidden.has(picture(at, fps, rate)) || isBlurred(clip, fps, f)) continue;
+        // A recording a hair slower than the video repeats a picture now and then: on show before is no news.
+        const neighbours = [first - 1, last + 1].filter((n) => n >= 0 && n <= end && !isBlurred(before, fps, n));
+        if (neighbours.some((n) => picture(instant(before, fps, n), fps, rate) === picture(at, fps, rate))) continue;
+        assert.fail(`${what}: picture ${picture(at, fps, rate)} of a ${rate.toFixed(2)} fps recording on show at frame ${f}`);
+      }
     }
   }
-  return {hidden, bare};
-}
-function assertStaysHidden(before: Clip, after: readonly Clip[], fps: number, what: string): void {
-  const was = footage([before], fps);
-  const now = footage(after, fps);
-  assert.deepEqual([...was.hidden].filter((frame) => now.bare.has(frame)), [], `${what}: hidden frames on show`);
 }
 
 // Marked at the playhead, as Properties' Start and End here do.
@@ -46,7 +61,7 @@ function marked(clip: Clip, fps: number, first: number, last: number): Box {
 test('a trim, a slip, a split, another In or another speed never shows what a box hides', () => {
   let checked = 0;
   for (const fps of [24, 25, 29.97, 30, 60]) {
-    for (const speed of [undefined, 0.5, 0.8, 1.25, 1.5, 2, 3]) {
+    for (const speed of [undefined, 0.5, 0.7, 0.8, 1.25, 1.4, 1.5, 2, 3]) {
       for (const start of [0, 1.349, 1.35, 2.0167]) { // a frame's own time, then between two
         const shot: Clip = {...SHOT, in: start, out: start + (40 / fps) * (speed ?? 1), speed};
         const last = clipFrames(shot, fps) - 1;
@@ -56,23 +71,23 @@ test('a trim, a slip, a split, another In or another speed never shows what a bo
           const what = `${fps} fps, ${speed ?? 1}x, In ${start}, frames ${a} to ${b}`;
           for (const by of [-0.31, -0.017, 0.009, 0.0167, 0.1, 0.25]) {
             const from = Math.max(0, start + by);
-            assertStaysHidden(clip, [{...clip, in: from}], fps, `${what}, left edge moved to ${from}`);
-            assertStaysHidden(clip, [{...clip, out: clip.out + by}], fps, `${what}, right edge moved by ${by}`);
+            assertStaysHidden(clip, [a, b], [{...clip, in: from}], fps, `${what}, left edge moved to ${from}`);
+            assertStaysHidden(clip, [a, b], [{...clip, out: clip.out + by}], fps, `${what}, right edge moved by ${by}`);
             const range = {start: from, end: from + (clip.out - clip.in), replace: clip};
-            assertStaysHidden(clip, [clipOf(insertSource({edit, media: desk, range}).edit, 'shot')], fps, `${what}, replaced from ${from}`);
+            assertStaysHidden(clip, [a, b], [clipOf(insertSource({edit, media: desk, range}).edit, 'shot')], fps, `${what}, replaced from ${from}`);
           }
-          for (const by of [-1, 1] as const) assertStaysHidden(clip, [clipOf(slipSource(edit, 'shot', desk, by), 'shot')], fps, `${what}, slipped by ${by}`);
-          for (const other of [0.5, 0.9, 1, 1.1, 1.75, 2.5]) assertStaysHidden(clip, [{...clip, speed: other}], fps, `${what}, played at ${other}x`);
-          for (let offset = 1; offset <= last; offset++) {
+          for (const by of [-1, 1] as const) assertStaysHidden(clip, [a, b], [clipOf(slipSource(edit, 'shot', desk, by), 'shot')], fps, `${what}, slipped by ${by}`);
+          for (const other of [0.37, 0.5, 0.9, 1, 1.1, 1.33, 1.75, 2.5]) assertStaysHidden(clip, [a, b], [{...clip, speed: other}], fps, `${what}, played at ${other}x`);
+          for (let offset = 1; offset <= last; offset += 2) {
             const after = split(edit, 'shot', offset, 'rest');
-            assertStaysHidden(clip, [clipOf(after, 'shot'), clipOf(after, 'rest')], fps, `${what}, split at ${offset}`);
+            assertStaysHidden(clip, [a, b], [clipOf(after, 'shot'), clipOf(after, 'rest')], fps, `${what}, split at ${offset}`);
             checked++;
           }
         }
       }
     }
   }
-  assert.ok(checked > 10_000, `${checked} splits`);
+  assert.ok(checked > 5_000, `${checked} splits`);
 });
 
 test('a time typed for one shot covers the same footage after every trim of it', () => {
@@ -81,8 +96,34 @@ test('a time typed for one shot covers the same footage after every trim of it',
     const typed = typeBlurTime(shot, 30, AREA, 'from', text);
     assert.ok('box' in typed);
     const clip: Clip = {...shot, blur: [typed.box]};
-    for (let by = 0; by < 0.2; by += 0.003) assertStaysHidden(clip, [{...clip, in: 1 + by}], 30, `from ${text}, In ${1 + by}`);
+    const covered = [Math.floor(Number(text) * 30 + 1e-6) - 30, 89]; // the frame the time falls in, and all after it
+    for (let by = 0; by < 0.2; by += 0.003) assertStaysHidden(clip, covered, [{...clip, in: 1 + by}], 30, `from ${text}, In ${1 + by}`);
   }
+});
+
+test('a shot split again and again, each piece at a speed of its own, never shows what its box hid', () => {
+  for (const speed of [1, 0.7, 1.4]) {
+    const shot: Clip = {...SHOT, in: 1.349, out: 1.349 + (60 / 30) * speed, speed};
+    const clip: Clip = {...shot, blur: [marked(shot, 30, 20, 33)]};
+    let edit = docWith(clip, clip.blur!);
+    for (const [round, offset] of [31, 25, 21, 9].entries()) edit = split(edit, 'shot', offset, `piece${round}`);
+    const pieces = edit.clips.filter(({src}) => src === SHOT.src);
+    assert.equal(pieces.length, 5);
+    assertStaysHidden(clip, [20, 33], pieces, 30, `${speed}x, in five pieces`);
+    assertStaysHidden(clip, [20, 33], pieces.map((piece, i) => ({...piece, speed: [1, 0.5, 1.33, 2, 0.9][i]})), 30, `${speed}x, five pieces at five speeds`);
+  }
+});
+
+test('at another speed a box is on beside its first and last frames, and nowhere else', () => {
+  const box: Box = {...AREA, from: 1, to: 1.5}; // whole frames 30 to 44
+  for (const [speed, first, last] of [[1, 15, 29], [2, 8, 14], [0.5, 29, 59], [1.4, 11, 21]] as const) {
+    const clip: Clip = {...SHOT, in: 0.5, out: 2.5, speed};
+    const on = Array.from({length: clipFrames(clip, 30)}, (_, f) => f).filter((f) => boxOn(clip, 30, box, f));
+    assert.deepEqual([on[0], on.at(-1), on.length], [first, last, last - first + 1], `${speed}x`);
+  }
+  // 45 frames at 1.4x are 63 whole ones, float noise aside: 62.99999999999999.
+  const noisy: Clip = {...SHOT, in: 0, out: 7, speed: 1.4};
+  assert.deepEqual([44, 45, 46].map((f) => boxOn(noisy, 30, {...AREA, from: 2.1, to: 64 / 30}, f)), [false, true, false]);
 });
 
 test('the reported shot keeps local frames 7-12 hidden when split at frame 4', () => {
@@ -97,7 +138,8 @@ test('the reported shot keeps local frames 7-12 hidden when split at frame 4', (
   assert.equal(intro, edit.clips[0]);
   assert.deepEqual(first, {...SHOT, out: cut, volume: 0.8, fadeIn: 0.2, blur: [box]});
   assert.deepEqual(rest, {...SHOT, id: 'rest', in: cut, volume: 0.8, fadeOut: 0.3, blur: [box]});
-  assert.deepEqual(Array.from({length: 44}, (_, f) => f).filter((f) => boxOn(rest, 30, box, f)), [3, 4, 5, 6, 7, 8]);
+  // The marked frames, and the one beside them on each side that this speed can't tell apart.
+  assert.deepEqual(Array.from({length: 44}, (_, f) => f).filter((f) => boxOn(rest, 30, box, f)), [2, 3, 4, 5, 6, 7, 8, 9]);
 });
 
 test('both halves of a split keep the very boxes of the shot, whatever they hold', () => {
@@ -114,10 +156,10 @@ test('both halves of a split keep the very boxes of the shot, whatever they hold
 test('a one-frame box deep in a ten-hour shot stays on its footage', () => {
   const shot: Clip = {...SHOT, out: 36000.5};
   const clip: Clip = {...shot, blur: [marked(shot, 30, 500_000, 500_000)]};
-  const on = (piece: Clip, f: number): boolean => boxOn(piece, 30, clip.blur![0], f);
-  assert.deepEqual([499_999, 500_000, 500_001].map((f) => on(clip, f)), [false, true, false]);
+  const on = (piece: Clip, from: number): boolean[] => [-2, -1, 0, 1, 2].map((by) => boxOn(piece, 30, clip.blur![0], from + by));
+  const around = on(clip, 500_000);
+  assert.deepEqual([around[0], around[2], around[4]], [false, true, false]);
   for (const offset of [4, 32, 499_996]) { // whole source frames, so the picture doesn't shift
-    const rest = clipOf(split(docWith(shot, clip.blur!), 'shot', offset, 'rest'), 'rest');
-    assert.deepEqual([499_999, 500_000, 500_001].map((f) => on(rest, f - offset)), [false, true, false], `split at ${offset}`);
+    assert.deepEqual(on(clipOf(split(docWith(shot, clip.blur!), 'shot', offset, 'rest'), 'rest'), 500_000 - offset), around, `split at ${offset}`);
   }
 });

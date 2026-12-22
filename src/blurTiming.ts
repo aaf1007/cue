@@ -1,4 +1,4 @@
-import {blursAnyFrame, boxOn, drawnFrame, onShot, showSeconds, sideProblem, type BlurSide, type Picture} from '../shared/blur.ts';
+import {blursAnyFrame, boxOn, framesAround, onShot, showSeconds, shownSeconds, sideProblem, type BlurSide, type Picture} from '../shared/blur.ts';
 import {clipFrames, type Box, type Clip} from '../shared/types.ts';
 
 export {BLUR_SIDES, blurAreaProblem, showSeconds, type BlurSide} from '../shared/blur.ts';
@@ -31,24 +31,25 @@ export function typeBlurTime(clip: Clip, fps: number, box: Box, edge: BlurEdge, 
   if (!Number.isFinite(typed)) return {problem: 'Type a time in seconds.'};
   // The field rounds what it shows: the shown time typed again keeps the exact one.
   if (typed === Number(showSeconds(blurSeconds(clip, box, edge)))) return {box};
-  if (typed >= clip.in && typed <= clip.out) return setBlurTime(clip, fps, box, edge, typed);
+  const [start, end] = shownSeconds(clip, fps);
+  if (typed >= Math.min(clip.in, start) && typed <= Math.max(clip.out, end)) return setBlurTime(clip, fps, box, edge, typed);
   // The shot's own start or end, typed as shown, can round to just outside it.
   const bound = [clip.in, clip.out].find((seconds) => typed === Number(showSeconds(seconds)));
   if (bound == null) return {problem: `This shot uses ${showSeconds(clip.in)}–${showSeconds(clip.out)} s of its source.`};
   return setBlurTime(clip, fps, box, edge, bound);
 }
 
-// Make the shot's frame `offset` the first or the last blurred one. Source frames the shot's speed skips on that
-// side are hidden too: another speed or trim may show them. `to` is exclusive.
+// Blur from the shot's frame `offset` on, or up to and including it. What the shot's speed skips on that side is hidden
+// too, up to the frame next to it: another speed or trim may show it. `to` is exclusive.
 export function markBlurTime(clip: Clip, fps: number, box: Box, edge: BlurEdge, offset: number): BlurTimingResult {
   if (!onShot(clip, fps, offset)) return {problem: 'Move the playhead onto this shot first.'};
-  const drawn = drawnFrame(clip, fps, offset);
+  const [before, after] = framesAround(clip, fps, offset);
   let seconds: number;
   if (edge === 'from') {
-    seconds = offset === 0 ? Math.min(clip.in, drawn / fps) : Math.min(drawn, drawnFrame(clip, fps, offset - 1) + 1) / fps;
+    seconds = offset === 0 ? Math.min(clip.in, before / fps) : Math.min(before, framesAround(clip, fps, offset - 1)[0] + 1) / fps;
   } else {
     const last = offset === clipFrames(clip, fps) - 1;
-    seconds = last ? Math.max(clip.out, (drawn + 1) / fps) : Math.max(drawn + 1, drawnFrame(clip, fps, offset + 1)) / fps;
+    seconds = last ? Math.max(clip.out, (after + 1) / fps) : Math.max(after + 1, framesAround(clip, fps, offset + 1)[1]) / fps;
   }
   if (!boxOn(clip, fps, {...box, [edge]: seconds}, offset)) return wrongOrder(box, edge);
   return setBlurTime(clip, fps, box, edge, seconds);

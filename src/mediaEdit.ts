@@ -1,4 +1,4 @@
-import {blurredFrames, drawnFrame, firstFrame} from '../shared/blur.ts';
+import {blurredFrames, firstFrame, shownSeconds} from '../shared/blur.ts';
 import {clipSpans} from '../shared/texts.ts';
 import {clipFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {canon, newId} from './util.ts';
@@ -36,8 +36,8 @@ function moveMasks(clip: Clip, next: Clip, fps: number): Box[] {
   if (!by) return boxes;
   return boxes.map(box => ({
     ...box,
-    ...(box.from != null ? {from: Math.max(0, box.from + by)} : {}),
-    ...(box.to != null ? {to: box.to + by} : {}),
+    ...(box.from != null ? {from: Math.max(0, Number(box.from) + by)} : {}),
+    ...(box.to != null ? {to: Number(box.to) + by} : {}),
   })).filter(box => box.to == null || box.to > 0);
 }
 
@@ -45,10 +45,11 @@ function moveMasks(clip: Clip, next: Clip, fps: number): Box[] {
 // the shot's first or last frame stretches to cover what the new range brings in there.
 function keepMasks(clip: Clip, next: Clip, fps: number): Box[] {
   const last = clipFrames(clip, fps) - 1;
+  const [start, end] = shownSeconds(next, fps);
   return (clip.blur ?? []).map(box => {
     const on = blurredFrames(clip, fps, box);
-    const from = on?.[0] === 0 && box.from != null ? Math.min(box.from, drawnFrame(next, fps, 0) / fps) : box.from;
-    const to = on?.[1] === last && box.to != null ? Math.max(box.to, (drawnFrame(next, fps, last) + 1) / fps) : box.to;
+    const from = on?.[0] === 0 && box.from != null ? Math.min(box.from, start) : box.from;
+    const to = on?.[1] === last && box.to != null ? Math.max(box.to, end) : box.to;
     return from === box.from && to === box.to ? box : {...box, ...(from != null ? {from} : {}), ...(to != null ? {to} : {})};
   });
 }
