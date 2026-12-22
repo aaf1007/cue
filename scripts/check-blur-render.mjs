@@ -73,29 +73,24 @@ try {
   assert.deepEqual([stream.width, stream.height, Number(stream.nb_read_frames)], [WIDTH, HEIGHT, 60]);
   const gray = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', out, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
     {maxBuffer: 256 * 1024 * 1024});
-  const ratio = frame => detail(gray, frame, inside) / detail(gray, frame, outside);
-  const windows = {
-    before: [4, 5, 6, 7, 8, 9, 10],
-    during: [18, 19, 20, 21, 22, 23, 24, 25, 26],
-    after: [34, 35, 36, 37, 38, 39, 40, 45, 50, 55],
-  };
-  const measured = {};
-  for (const [name, frames] of Object.entries(windows)) {
-    measured[name] = frames.map(frame => ({frame, outside: +detail(gray, frame, outside).toFixed(2), ratio: +ratio(frame).toFixed(3)}));
-  }
-  console.log('Outside detail and inside/outside ratio by window', JSON.stringify(measured));
-  // Sharp frames keep the box's ratio near the outside; the blur flattens it. Outside stays sharp in every frame.
-  for (const name of ['before', 'after']) {
-    for (const {frame, outside: sharp, ratio: r} of measured[name]) {
-      assert.ok(r > 0.7, `${name} frame ${frame}: box should be sharp, ratio ${r}`);
-      assert.ok(sharp > 2, `${name} frame ${frame}: outside should be sharp, detail ${sharp}`);
+  assert.equal(gray.length, WIDTH * HEIGHT * 60);
+  const sharp = [];
+  const masked = [];
+  for (let frame = 0; frame < 60; frame++) {
+    const reference = detail(gray, frame, outside);
+    assert.ok(reference > 2, `frame ${frame}: outside should be sharp, detail ${reference}`);
+    const ratio = detail(gray, frame, inside) / reference;
+    // The first active frame and the first clear frame catch one-frame timing errors.
+    if (frame >= 15 && frame < 30) {
+      assert.ok(ratio < 0.2, `frame ${frame}: box should be blurred, ratio ${ratio}`);
+      masked.push(ratio);
+    } else {
+      assert.ok(ratio > 0.7, `frame ${frame}: box should be sharp, ratio ${ratio}`);
+      sharp.push(ratio);
     }
   }
-  for (const {frame, outside: sharp, ratio: r} of measured.during) {
-    assert.ok(r < 0.2, `during frame ${frame}: box should be blurred, ratio ${r}`);
-    assert.ok(sharp > 2, `during frame ${frame}: outside should stay sharp, detail ${sharp}`);
-  }
-  console.log('Blur passed · box soft only on output frames 15–29 (source 1.5–2.5 s at 2x); outside sharp in all sampled frames');
+  console.log('Blur passed · all 60 frames, masked only on frames 15–29. Maximum masked detail ratio',
+    Math.max(...masked).toFixed(3), 'and minimum clear ratio', Math.min(...sharp).toFixed(3));
 } finally {
   fs.rmSync(folder, {recursive: true, force: true});
 }
