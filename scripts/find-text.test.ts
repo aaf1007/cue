@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {findMatches, matchSummary, matchTime, replaceMatches} from '../src/findText.ts';
+import {findMatches, matchPage, matchSummary, matchTime, pageOf, replaceMatches} from '../src/findText.ts';
 import {emptyEdit, type EditDoc, type TextItem} from '../shared/types.ts';
 
 // Two shots: frames 0 to 60 and 60 to 150.
@@ -117,8 +117,27 @@ test('nothing is replaced once any matched words have changed', () => {
   assert.equal(replaceMatches(edit, [], 'stop'), edit);
 });
 
+test('pages of 50 cover every result once, in order', () => {
+  const edit = cut([caption('e'.repeat(70)), {id: 'end', kind: 'end', text: 'e'.repeat(50)}]);
+  const matches = findMatches(edit, 'e', false);
+  const pages = [0, 1, 2].map((wanted) => matchPage(matches, wanted));
+  assert.deepEqual(pages.map(({page, last, start, rows}) => [page, last, start, rows.length]), [[0, 2, 0, 50], [1, 2, 50, 50], [2, 2, 100, 20]]);
+  assert.deepEqual(pages.flatMap(({rows}) => rows.map((row) => row.key)), matches.map((match) => match.key));
+  assert.deepEqual([0, 49, 50, 99, 100].map((index) => pageOf(index)), [0, 0, 1, 1, 2]);
+  assert.deepEqual(wordsOf(replaceMatches(edit, matches, 'a')), ['a'.repeat(70), 'a'.repeat(50)]);
+});
+
+test('a page out of range gives the nearest one', () => {
+  const matches = findMatches(cut([caption('e'.repeat(51))]), 'e', false);
+  assert.equal(matchPage(matches, 5).page, 1);
+  assert.equal(matchPage(matches, -1).page, 0);
+  const {page, last, rows} = matchPage(matches.slice(1), 1); // the last page's only result is gone
+  assert.deepEqual([page, last, rows.length], [0, 0, 50]);
+  assert.deepEqual(matchPage([], 1), {page: 0, last: -1, start: 0, rows: []});
+});
+
 test('context is cut around the hit and times read in tenths', () => {
-  const [match] = findMatches(cut([caption(`${'a'.repeat(40)}\nhit ${'👋'.repeat(40)}`)]), 'hit', false);
+  const [match] = matchPage(findMatches(cut([caption(`${'a'.repeat(40)}\nhit ${'👋'.repeat(40)}`)]), 'hit', false), 0).rows;
   assert.equal(match.before, `…${'a'.repeat(31)} `);
   assert.equal(match.after, ` ${'👋'.repeat(31)}…`);
   assert.deepEqual([0, 135, 1799, 1800].map((frame) => matchTime(frame, 30)), ['0:00.0', '0:04.5', '0:59.9', '1:00.0']);

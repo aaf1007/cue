@@ -11,13 +11,13 @@ export type TextMatch = {
   value: string; // the whole field as searched: a replacement only goes into these exact words
   start: number;
   end: number;
-  before: string; // a little of the field on each side of the hit
   hit: string;
-  after: string;
   from: number; // the frame its text starts on
   seek: number | null; // the frame that shows it best, null when the video never reaches it
   unseen: '' | 'hidden' | 'off screen';
 };
+export type MatchRow = TextMatch & {before: string; after: string}; // with a little of the field on each side of the hit
+export type MatchPage = {page: number; last: number; start: number; rows: MatchRow[]};
 
 // The lines each kind draws, top to bottom. Words a kind doesn't draw (a caption's leftover sub, notes) and
 // a popup's default words aren't searched.
@@ -26,6 +26,7 @@ const FIELDS: Record<TextKind, TextPart[]> = {
   bubble: ['text'], popup: ['bar', 'text', 'button'], end: ['text'],
 };
 const CONTEXT = 32; // characters shown on each side of a hit
+export const PAGE_SIZE = 50; // results listed at once: a long cut can have thousands
 
 function context(value: string, start: number, end: number): {before: string; after: string} {
   const line = value.replace(/\s/g, ' ');
@@ -58,11 +59,22 @@ export function findMatches(edit: EditDoc, query: string, matchCase: boolean): T
         return [...value.matchAll(pattern)].map(({0: hit, index: start}): TextMatch => ({
           key: `${text.id}:${field}:${start}`,
           id: text.id, kind: text.kind, field, value, start, end: start + hit.length, hit,
-          ...context(value, start, start + hit.length),
           from, seek: reached ? Math.min(total - 1, from + offset) : null, unseen,
         }));
       });
     });
+}
+
+export const pageOf = (index: number): number => Math.floor(index / PAGE_SIZE);
+
+// One page of the results, the nearest there is to the one asked for: a replacement can empty the last page.
+// Only these rows get their context, so the rest of a long list stays cheap.
+export function matchPage(matches: TextMatch[], wanted: number): MatchPage {
+  const last = pageOf(matches.length - 1);
+  const page = Math.max(0, Math.min(wanted, last));
+  const start = page * PAGE_SIZE;
+  const rows = matches.slice(start, start + PAGE_SIZE).map((match): MatchRow => ({...match, ...context(match.value, match.start, match.end)}));
+  return {page, last, start, rows};
 }
 
 // Put the replacement in place of these matches, as typed. If any of their words changed since the

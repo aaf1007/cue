@@ -1,10 +1,10 @@
 // Find and replace for the words of the cut: the Text track's button (and the / key) and its dialog. The
 // dialog sits beside the video, so a result picked in it shows in the preview while it stays open.
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
+import {createPortal, flushSync} from 'react-dom';
 import type {PlayerRef} from '@remotion/player';
 import type {EditDoc} from '../../shared/types.ts';
-import {findMatches, matchCount, matchSummary, matchTime, replaceMatches, type TextMatch} from '../findText.ts';
+import {findMatches, matchCount, matchPage, matchSummary, matchTime, PAGE_SIZE, pageOf, replaceMatches, type TextMatch} from '../findText.ts';
 import type {TextPart} from './canvasUI.ts';
 import type {Sel, Update} from './EditView.tsx';
 import '../findText.css';
@@ -66,11 +66,15 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
   const [active, setActive] = useState(''); // the match last shown in the preview
   const [review, setReview] = useState<EditDoc | null>(null); // the cut "Replace all" is being reviewed on
   const [notice, setNotice] = useState('');
+  const [wantedPage, setPage] = useState(0); // matchPage keeps it in range
   const {query, replacement, matchCase} = terms;
   const matches = useMemo(() => findMatches(edit, query, matchCase), [edit, query, matchCase]);
+  const matchesRef = useRef(matches); // the newest, for replaceOne once its edit is in
+  matchesRef.current = matches;
   const changes = matches.filter((match) => match.hit !== replacement); // the rest already read that way
   const reviewing = review === edit;
   const shown = reviewing ? changes : matches;
+  const {page, last, start, rows} = matchPage(shown, wantedPage);
 
   // A layout effect, so it closes while still in the page and the browser gives the focus back.
   useLayoutEffect(() => {
@@ -90,12 +94,18 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
     };
   }, []);
 
+  // A layout effect, so a new page starts at its top before the match shown on it is scrolled to.
+  useLayoutEffect(() => {
+    list.current?.scrollTo(0, 0);
+  }, [page, query, matchCase]);
+
   useEffect(() => {
     list.current?.querySelector('[aria-current]')?.scrollIntoView({block: 'nearest'});
   }, [active]);
 
   const change = (patch: Partial<Terms>): void => {
     setTerms({...terms, ...patch});
+    if (patch.replacement === undefined) setPage(0); // other results; a new replacement keeps the place
     setReview(null);
     setNotice('');
   };
@@ -109,12 +119,14 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
     setActive(match.key);
     setNotice('');
   };
-  // Enter in the Find field shows the next match, Shift+Enter the one before.
+  // Enter in the Find field shows the next match, Shift+Enter the one before, on whichever page it is.
   const step = (event: React.KeyboardEvent): void => {
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || !shown.length) return;
     event.preventDefault();
     const index = shown.findIndex((match) => match.key === active);
-    show(shown[event.shiftKey ? (index > 0 ? index : shown.length) - 1 : (index + 1) % shown.length]);
+    const next = event.shiftKey ? (index > 0 ? index : shown.length) - 1 : (index + 1) % shown.length;
+    setPage(pageOf(next));
+    show(shown[next]);
   };
   // One update, so one undo step. It is checked against the newest cut, not the one on screen.
   const apply = (targets: TextMatch[]): boolean => {
@@ -131,10 +143,15 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
   const replaceOne = (match: TextMatch, index: number): void => {
     if (!apply([match])) return;
     show(match);
-    // On to the next result, past any new match inside the replacement itself.
+    // On to the next result, past any new match inside the replacement itself, turning the page if it is there.
     requestAnimationFrame(() => {
-      const hits = [...(list.current?.querySelectorAll<HTMLButtonElement>('.find-hit') ?? [])];
-      (hits[index + hits.length - matches.length + 1] ?? summary.current)?.focus();
+      const next = index + matchesRef.current.length - matches.length + 1;
+      if (next >= matchesRef.current.length) {
+        summary.current?.focus();
+        return;
+      }
+      flushSync(() => setPage(pageOf(next)));
+      list.current?.querySelectorAll<HTMLButtonElement>('.find-hit')[next % PAGE_SIZE]?.focus();
     });
   };
   const startReview = (): void => {
@@ -181,9 +198,17 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
         </label>
         <p id="find-scope" className="muted small">Searches every text in the cut, including hidden and off-screen ones. Notes and a popup’s default words are left out.</p>
       </div>
+      {/* aria-disabled at either end, not disabled: the button keeps focus. Before the list, so Tab goes on to its first result. */}
+      {last > 0 ? (
+        <div className="find-pages" role="group" aria-label="Pages of results">
+          <button type="button" aria-label="Previous page" aria-disabled={page === 0 || undefined} onClick={() => setPage(page - 1)}>Previous</button>
+          <span aria-live="polite">{`${start + 1} – ${start + rows.length} of ${shown.length}`}</span>
+          <button type="button" aria-label="Next page" aria-disabled={page === last || undefined} onClick={() => setPage(page + 1)}>Next</button>
+        </div>
+      ) : null}
       {shown.length ? (
         <ul ref={list} className="find-results" aria-label={reviewing ? 'Replacements to review' : 'Matches'}>
-          {shown.map((match, index) => (
+          {rows.map((match, index) => (
             <li key={match.key}>
               <button type="button" className="find-hit" aria-current={match.key === active ? 'true' : undefined} title="Show in the preview" onClick={() => show(match)}>
                 <span className="find-source">
@@ -198,7 +223,7 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
               </button>
               {reviewing ? null : (
                 <button type="button" disabled={match.hit === replacement} title={match.hit === replacement ? 'Already reads this way' : undefined}
-                  aria-label={`Replace “${match.hit}” in the ${match.kind} at ${matchTime(match.from, edit.fps)}`} onClick={() => replaceOne(match, index)}>Replace</button>
+                  aria-label={`Replace “${match.hit}” in the ${match.kind} at ${matchTime(match.from, edit.fps)}`} onClick={() => replaceOne(match, start + index)}>Replace</button>
               )}
             </li>
           ))}

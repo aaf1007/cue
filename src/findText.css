@@ -19,6 +19,12 @@
 .find-dialog .review-top button { min-width: 28px; min-height: 28px; }
 .find-fields { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
 .find-fields p { margin: 0; }
+.find-pages {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 0;
+  color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.find-pages button { min-height: 28px; padding: 4px 10px; }
+.find-pages button[aria-disabled] { opacity: 0.45; cursor: default; background: var(--panel2); border-color: var(--line2); }
 .find-dialog > .find-results { flex: 0 1 auto; min-height: 96px; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
 .find-results li { display: flex; align-items: center; gap: 6px; }
 .find-results li > button:not(.find-hit) { flex: none; padding: 4px 8px; font-size: 12px; }
@@ -42,6 +48,7 @@
   .find-dialog {
     width: calc(100vw - 12px); height: 60vh; height: 60dvh; margin: auto auto max(6px, env(safe-area-inset-bottom));
   }
+  .find-dialog:has(.find-pages) #find-scope { display: none; } /* its room goes to the page buttons; still read out */
   .find-dialog .find-foot { margin-top: auto; }
   .find-dialog .field.col { flex-direction: row; align-items: center; }
   .find-dialog .field.col > span { flex: 0 0 74px; }
