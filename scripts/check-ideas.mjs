@@ -68,9 +68,15 @@ try {
   const base = await get();
   assert.equal(base.doc.ideas[0].title,'preferred');
   assert.equal((await save(make('disk edit'), base.hash)).status,200);
+  // Studio opens on the Edit tab first: the notice names the board until it is opened.
+  await page.evaluate('localStorage.setItem("studio.tab","edit");true');
+  await page.goto(origin);
+  await wait('document.querySelector("[data-unsaved-notice]")?.textContent.includes("the Ideas board")');
+  await page.evaluate('localStorage.setItem("studio.tab","ideas");true');
   await page.goto(origin);
   await wait('!!document.querySelector(".ideas-conflict")');
   assert.equal(written().ideas[0].title,'disk edit','recovered work is not saved before a choice');
+  assert.equal(await page.evaluate('!!document.querySelector("[data-unsaved-notice]")'),false,'the open board leaves the notice');
   await click('.card');
   await wait('!!document.querySelector(".title-input")');
   assert.equal(await page.evaluate('document.querySelector(".title-input").value'),'lost draft');
