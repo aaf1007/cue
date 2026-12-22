@@ -171,8 +171,8 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
   return {
     name,
     hasEdit: !!edit,
-    title: idea?.title ?? null,
-    status: idea?.status ?? null,
+    title: typeof idea?.title === 'string' ? idea.title : null,
+    status: typeof idea?.status === 'string' ? idea.status : null,
     style: edit?.style ?? null,
     // The opening title (not a clip's own one further in), else the first title shown.
     coverTitle: edit?.texts.find((t) => t.kind === 'title' && !t.hidden && !t.clip) ?? edit?.texts.find((t) => t.kind === 'title' && !t.hidden) ?? null,
@@ -185,13 +185,21 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
   };
 }
 
+// A project whose edit.json holds something that can't be summed up (a clip that is null) stays in the list, bare,
+// so it can be opened and repaired, and the others still show.
+const bareSummary = (name: string): ProjectSummary => ({
+  name, hasEdit: true, title: null, status: null, style: null, coverTitle: null, clips: 0, seconds: 0, raw: 0, cover: null, render: null, updated: 0,
+});
+
 app.get('/api/projects', wrap(async (_req, res) => {
   const dirs = (await fs.readdir(VIDEOS, {withFileTypes: true})).filter((d) => d.isDirectory() && !d.name.startsWith('.'));
   let ideas: Idea[] = [];
   try {
-    ideas = (JSON.parse(await fs.readFile(IDEAS, 'utf8')) as IdeasDoc).ideas ?? [];
+    const listed: unknown = JSON.parse(await fs.readFile(IDEAS, 'utf8'))?.ideas;
+    // Written by hand, an idea may be anything: only one that names its project is looked up.
+    if (Array.isArray(listed)) ideas = listed.filter((i) => typeof i?.project === 'string');
   } catch {}
-  const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas)));
+  const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas).catch(() => bareSummary(d.name))));
   res.json(out.filter(Boolean));
 }));
 

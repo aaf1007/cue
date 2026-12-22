@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {HOST, PORT, VIDEOS, checkStub} from '../server/paths.ts';
+import {HOST, IDEAS, PORT, VIDEOS, checkStub} from '../server/paths.ts';
 import {launch, sleep} from './cdp.mjs';
 
 checkStub();
@@ -36,6 +36,8 @@ const click = async selector => {
 };
 const shot = name => page.screenshot().then(bytes => fs.writeFileSync(path.join(output, name + '.png'), bytes));
 const missing = 'gone-' + randomUUID().slice(0, 8);
+const broken = path.join(VIDEOS, 'broken-' + randomUUID().slice(0, 8));
+const ideasBefore = fs.existsSync(IDEAS) ? fs.readFileSync(IDEAS) : null;
 try {
   // Remember a project that is not in the library, as an old session might.
   await page.goto(origin + '/api/chat/stub');
@@ -223,7 +225,6 @@ try {
   await page.goto(origin);
   await page.waitFor('window.__studio?.edit?.clips.length === 1');
   assert.equal(await page.evaluate('__studio.edit.clips[0].src'), 'raw/Sample reel.mp4');
-  assert.deepEqual(page.errors, []);
   console.log('ok    Saved cut restored on reload');
   // Subtitle files on the restored cut: a preview leaves it alone, Add places the timed captions, the SRT
   // download says the same, and one Undo removes them all. The SRT is generated here, not a real file.
@@ -257,6 +258,18 @@ try {
   assert.deepEqual(read(), cut, 'one Undo must remove every subtitle added');
   assert.deepEqual(page.errors, []);
   console.log('ok    Subtitle files: preview leaves the cut untouched, Add places 2 timed captions, SRT download matches, one Undo restores');
+  // One bad entry written by hand must not hide the library.
+  fs.mkdirSync(broken);
+  fs.writeFileSync(path.join(broken, 'edit.json'), JSON.stringify({...empty, clips: [null]}));
+  fs.writeFileSync(IDEAS, JSON.stringify({version: 1, ideas: [
+    null, 'idea', {project: 3}, {project: 'videos/' + id, title: {}, status: []}, {project: 'videos/' + path.basename(broken), title: 'Fix me', status: 'idea'},
+  ]}));
+  const listed = await fetch(origin + '/api/projects').then(r => r.json());
+  assert.deepEqual(listed.map(p => [p.name, p.title, p.status, p.clips]).sort(), [[path.basename(broken), null, null, 0], [id, null, null, 1]].sort());
+  await page.goto(origin);
+  await page.waitFor('window.__studio?.edit?.clips.length === 1');
+  assert.deepEqual(page.errors, []);
+  console.log('ok    A malformed idea and a cut with a missing clip leave the library open');
 } catch (error) {
   await shot('failed').catch(() => {});
   console.error('Check evidence in ' + output, page.errors.slice(-2));
@@ -264,5 +277,8 @@ try {
 } finally {
   await page.close();
   fs.rmSync(dir, {force: true, recursive: true, maxRetries: 4});
+  fs.rmSync(broken, {force: true, recursive: true});
+  if (ideasBefore) fs.writeFileSync(IDEAS, ideasBefore);
+  else fs.rmSync(IDEAS, {force: true});
   fs.rmSync(sample, {force: true});
 }
