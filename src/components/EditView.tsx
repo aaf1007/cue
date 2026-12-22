@@ -14,6 +14,7 @@ import {ExportControls} from './ExportControls.tsx';
 import {SoundtrackAlert} from './SoundtrackPanel.tsx';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
+import {FrameExport, type FrameCut} from './FrameExport.tsx';
 import {Inspector} from './Inspector.tsx';
 import {copyMuted, forgetChangedMutes, forgetUnseen, noteVersion} from './muteMemory.ts';
 import {mousePicker} from '../focusRelease.ts';
@@ -1000,6 +1001,17 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (!canLeave() || !(await save()) || dirty.current || !alive.current) return;
     setVersionsBase(editRef.current);
   };
+  // A frame export draws the playhead and the cut as they were at the click, once that cut is saved.
+  const captureFrame = async (): Promise<FrameCut> => {
+    const doc = editRef.current ?? edit;
+    const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
+    await flush().catch(() => {
+      throw new Error('The cut is not saved yet. Finish the current edit, then try again.');
+    });
+    if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
+    if (editRef.current !== doc || dirty.current) throw new Error('The cut changed while it was being saved. Try again.');
+    return {frame: at, base: savedHash.current};
+  };
 
   const addClip = (media: MediaInfo, range?: SourceRange) => {
     const doc = editRef.current;
@@ -1110,6 +1122,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           >
             <IconSafe size={15} />
           </button>
+          <FrameExport project={project} empty={!edit.clips.length} capture={captureFrame} notify={flash} />
           <span className="muted small stage-count">{edit.clips.length} {edit.clips.length === 1 ? 'clip' : 'clips'}</span>
         </div>
         <div className="player-wrap">

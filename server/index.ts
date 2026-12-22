@@ -5,6 +5,7 @@ import path from 'node:path';
 import express from 'express';
 import type {Request, Response} from 'express';
 import {createServer as createVite} from 'vite';
+import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
@@ -223,6 +224,8 @@ app.get('/api/project/:name/hash', wrap(async (req, res) => {
   const text = await fs.readFile(projectPath(String(req.params.name), 'edit.json'), 'utf8').catch(() => null);
   res.json({hash: text == null ? '' : hash(text)});
 }));
+
+registerFrameExport(app);
 
 app.get('/api/project/:name/versions', wrap(async (req, res) => {
   const project = String(req.params.name);
