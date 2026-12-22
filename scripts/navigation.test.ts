@@ -45,6 +45,34 @@ test('a whole second at a fractional rate shows as that second, however it is ty
   assert.equal(parseTimecode('20.5', 29.97, 3000), 614);
 });
 
+test('a frame missing from just that second is refused, and its neighbors are not', () => {
+  const cases: {fps: number; missing: string; valid: [string, number][]}[] = [
+    {fps: 29.97, missing: '00:00:33:29', valid: [['00:00:32:29', 989], ['00:00:33:28', 1018], ['00:00:34:00', 1019], ['00:00:34:29', 1048]]},
+    {fps: 30000 / 1001, missing: '00:00:33:29', valid: [['00:00:32:29', 989], ['00:00:33:28', 1018], ['00:00:34:00', 1019], ['00:00:34:29', 1048]]},
+    {fps: 23.976, missing: '00:00:41:23', valid: [['00:00:40:23', 983], ['00:00:41:22', 1006], ['00:00:42:00', 1007], ['00:00:42:23', 1030]]},
+    {fps: 59.94, missing: '00:00:16:59', valid: [['00:00:15:59', 959], ['00:00:16:58', 1018], ['00:00:17:00', 1019], ['00:00:17:59', 1078]]},
+  ];
+  for (const {fps, missing, valid} of cases) {
+    const total = Math.ceil(fps * 45);
+    assert.equal(parseTimecode(missing, fps, total), null, `${missing} at ${fps} fps`);
+    for (const [typed, frame] of valid) assert.equal(parseTimecode(typed, fps, total), frame, `${typed} at ${fps} fps`);
+  }
+});
+
+test('at 30 fps every second has all its frames', () => {
+  for (let second = 0; second < 45; second++) {
+    assert.equal(parseTimecode(`0:0:${second}:29`, 30, 1350), second * 30 + 29);
+    assert.equal(parseTimecode(`0:0:${second}:30`, 30, 1350), null);
+  }
+});
+
+test('past the end of a fractional-rate video, a missing frame is refused and the rest stops on the last frame', () => {
+  assert.equal(parseTimecode('00:00:33:29', 29.97, 300), null);
+  for (const typed of ['00:00:33:28', '99:00:00:00', `${'9'.repeat(20)}:00:00:29`, `${'9'.repeat(400)}:00:00:29`]) {
+    assert.equal(parseTimecode(typed, 29.97, 300), 299, typed);
+  }
+});
+
 test('next and previous follow each clip\'s length at its own speed', () => {
   assert.equal(totalFrames(cut), 186);
   const forward: number[] = [];

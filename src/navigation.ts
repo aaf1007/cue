@@ -32,7 +32,13 @@ export function parseTimecode(value: string, fps: number, total: number): number
   const full = groups.length === 4;
   const [hours, minutes, seconds, frames] = full ? groups : [0, ...groups, 0];
   if (seconds > 59 || frames >= fps || (full && minutes > 59)) return null;
-  return inside(secondStart((hours * 60 + minutes) * 60 + seconds, fps) + frames);
+  const second = (hours * 60 + minutes) * 60 + seconds;
+  const frame = secondStart(second, fps) + frames;
+  const nextSecond = secondStart(second + 1, fps);
+  // A fractional rate leaves some seconds a frame short: that frame is refused, not read as the next second.
+  // Numbers too large to compare exactly are only ever past the end.
+  if (frame >= nextSecond && Number.isSafeInteger(nextSecond)) return null;
+  return inside(frame);
 }
 
 // The nearest clip start before or after a frame, or the first or last frame when there is none.

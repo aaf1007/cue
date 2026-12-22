@@ -23,6 +23,7 @@ const TimeJump: React.FC<{frame: number; duration: number; fps: number; disabled
   const [draft, setDraft] = useState<string | null>(null); // null: not being typed in
   const [invalid, setInvalid] = useState(false);
   const now = timecode(frame, fps).join(':');
+  const shortSeconds = Number.isInteger(fps) ? '' : ` (${Math.floor(fps) - 1} in some seconds)`;
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') return e.currentTarget.blur();
@@ -75,7 +76,7 @@ const TimeJump: React.FC<{frame: number; duration: number; fps: number; disabled
         <span className="tp-total"> / <Timecode frame={duration} fps={fps} /></span>
       </span>
       <span id={hintId} className="tp-hint">
-        <span className="tp-error" role="alert">{invalid ? `Not a valid time. In a timecode, seconds go up to 59 and frames up to ${Math.ceil(fps) - 1}.` : ''}</span>
+        <span className="tp-error" role="alert">{invalid ? `Not a valid time. In a timecode, seconds go up to 59 and frames up to ${Math.ceil(fps) - 1}${shortSeconds}.` : ''}</span>
         <span>Type HH:MM:SS:FF, MM:SS or seconds (12.5), then press Enter.</span>
         <span>Outside this field: ↑ ↓ previous / next edit, Home / End first / last frame.</span>
       </span>
