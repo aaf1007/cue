@@ -14,7 +14,3 @@
 }
 .exports-download:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
 .exports-download:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-@media (max-width: 640px) {
-  .exports-view .review-player { height: 37vh; }
-  .exports-view .review-meta { max-height: 44vh; padding: 10px 12px; gap: 8px; }
-}
