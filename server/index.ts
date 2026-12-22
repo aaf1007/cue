@@ -10,6 +10,7 @@ import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {EditDoc, Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
+import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {renderStatus, startRender} from './render.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
@@ -278,6 +279,7 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   }
   const {edit} = normalizeEdit(JSON.parse(raw));
   validate(edit);
+  await requireRenderInputs(project, edit, renderStatus);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
 }));
 
