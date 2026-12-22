@@ -320,6 +320,55 @@ try {
   assert.equal(inserted.in, 0.5);
   assert.equal(inserted.out, 2);
   assert.deepEqual(await undo(), doc);
+
+  // Typed In/Out times are exact, each commit is one local undo step, Escape drops typing, and Reset range is undone
+  // locally. None of it touches the project's undo history, and closing without Insert leaves the cut unchanged.
+  const depthBefore = await evaluate('__studio.undoDepth');
+  await click('[data-clip-id="coffee"]');
+  await click('.source-tile .bin-item[title^="raw/rain.mp4"]');
+  await wait('document.querySelector("dialog video")?.readyState>=2', 'source decoded');
+  const timeIn = '.source-range > label:nth-child(1) input';
+  const timeOut = '.source-range > label:nth-child(2) input';
+  const fieldValue = selector => evaluate('document.querySelector(' + json(selector) + ').value');
+  const rangeIs = (inValue, outValue, what) => wait('document.querySelector(' + json(timeIn) + ').value===' + json(inValue) +
+    '&& document.querySelector(' + json(timeOut) + ').value===' + json(outValue), what);
+  const typeTime = async (selector, text) => {
+    await click(selector);
+    await page.key('a', 4, ['selectAll']);
+    await page.type(text);
+    await page.key('Enter');
+  };
+  const fullOut = await fieldValue(timeOut);
+  assert.equal(await fieldValue(timeIn), '0');
+  await typeTime(timeIn, '0.875');
+  await rangeIs('0.875', fullOut, 'typed In');
+  await typeTime(timeOut, '1.3');
+  await rangeIs('0.875', '1.3', 'typed Out');
+  assert.equal(await evaluate('document.querySelector(".source-points button:nth-child(4)").textContent.includes("1.30 s")'), true);
+  assert.equal(await evaluate('__studio.undoDepth'), depthBefore);
+  await page.key('z', 4);
+  await rangeIs('0.875', fullOut, 'local undo of typed Out');
+  await page.key('z', 4);
+  await rangeIs('0', fullOut, 'local undo of typed In');
+  await page.key('z', 12);
+  await rangeIs('0.875', fullOut, 'local redo');
+  await click(timeIn);
+  await page.key('a', 4, ['selectAll']);
+  await page.type('2');
+  await page.key('Escape');
+  await rangeIs('0.875', fullOut, 'Escape drops typed In');
+  assert.equal(await evaluate('document.querySelector("dialog.source-monitor").open'), true);
+  await click('.source-range > button');
+  await rangeIs('0', fullOut, 'Reset range');
+  await page.key('z', 4);
+  await rangeIs('0.875', fullOut, 'local undo of Reset range');
+  assert.equal(await evaluate('__studio.undoDepth'), depthBefore);
+  await click('[aria-label="Close source"]');
+  await wait('!document.querySelector("dialog.source-monitor")', 'monitor closed');
+  assert.equal(await evaluate('__studio.undoDepth'), depthBefore);
+  assert.deepEqual(await saved(), doc);
+  report('Typed In/Out values, Escape, Reset range and local undo leave the project untouched');
+
   await click('[data-clip-id="coffee"]');
   await click('.source-tile .bin-item[title^="raw/rain.mp4"]');
   await wait('document.querySelector("dialog video")?.readyState>=2');
