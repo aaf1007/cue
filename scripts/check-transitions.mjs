@@ -104,7 +104,7 @@ async function checkEditor(made) {
     assert.deepEqual(await marks(), [], 'plain cuts have no marker until the transitions are open');
 
     // The cut at the playhead is the one they are for.
-    await click('.asset-tab:nth-child(5)');
+    await click('.asset-tab:nth-child(6)');
     assert.deepEqual(await marks(), ['shot2 plain true', 'shot3 plain false']);
     assert.equal(await heading(), 'Shot 1 → 2');
     await click('[data-clip-id="shot3"]');

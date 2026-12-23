@@ -2,6 +2,7 @@
 // carry texts and sounds along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
 import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, splitSounds} from './sounds.ts';
+import {readEffects} from './effects.ts';
 import {readFollow, readMotion} from './motion.ts';
 import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
@@ -585,8 +586,8 @@ function cleanMasks(blur: unknown, name: string, warnings: string[]): unknown {
 // number becomes `in` + 2 s; a speed that is 0, negative or not a number is left out
 // (normal speed); an entry of clips[] that isn't an object is left out. A volume or fade written as a
 // string reads as its number; a volume outside 0..2 is clamped to it, a negative fade reads as 0 (no
-// fade), and one that isn't a number is left out (full volume, no fade). A transition that names none of
-// the types is left out. Each with a warning. (A string
+// fade), and one that isn't a number is left out (full volume, no fade). A transition or an effect that
+// names none of the types is left out. Each with a warning. (A string
 // `in` made the clip's time a string, so its timed blur boxes never turned on, and the timeline called
 // toFixed on it; a null clip broke the length.)
 const NEW_CLIP_SECONDS = 2;
@@ -663,6 +664,12 @@ function clipNumbers(doc: Record<string, unknown>, warnings: string[]): Record<s
       }
       const blur = cleanMasks(raw.blur, name, warnings);
       if (blur !== raw.blur) c = {...c, blur};
+      const effects = raw.effects == null ? raw.effects : readEffects(raw.effects);
+      if (effects !== raw.effects) {
+        const {effects: _, ...rest} = c;
+        c = effects ? {...rest, effects} : rest;
+        warnings.push(`${name}: "effects" was ${show(raw.effects)}; ${effects ? `read as ${show(effects)}` : 'left out'}`);
+      }
       const transition = raw.transition == null ? raw.transition : readTransition(raw.transition);
       if (transition !== raw.transition) {
         const {transition: _, ...rest} = c;

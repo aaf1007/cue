@@ -1,0 +1,5 @@
+/* The library's effects (components/EffectsPanel.tsx). The tiles and the header are the transitions' (transitions.css). */
+.cut-face .tm-poster { position: absolute; inset: 0; }
+.row.fx-on { margin-bottom: 10px; }
+.row.fx-on > .field { margin-bottom: 0; }
+.row.fx-on > .icon-btn { flex: none; }

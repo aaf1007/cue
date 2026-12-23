@@ -1,11 +1,12 @@
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
+import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
+import {FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type ClipEffects, type EditDoc, type MediaInfo, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -89,6 +90,20 @@ function checkTransition(value: unknown): void {
   if (dur !== undefined) number(dur, SHORTEST_TRANSITION, LONGEST_TRANSITION, 'transition length');
 }
 
+// Whole each time: what is left out goes. undefined for none.
+function checkEffects(value: unknown): ClipEffects | undefined {
+  const {look, move, over = []} = object(value);
+  allowedKeys(object(value), ['look', 'move', 'over']);
+  if (!Array.isArray(over)) throw new InvalidSuggestion('Effects on top are a list.');
+  for (const [one, types] of [[look, LOOK_TYPES], [move, MOVE_TYPES], ...over.map((top) => [top ?? {}, OVER_TYPES])] as [unknown, readonly string[]][]) {
+    if (one == null) continue;
+    allowedKeys(object(one), ['type', 'amount']);
+    choice(object(one).type, types, 'effect');
+    if (object(one).amount !== undefined) number(object(one).amount, 0, 1, 'effect amount');
+  }
+  return readEffects(value);
+}
+
 // A new box that hides nothing would pass for a privacy edit. Judged on the finished cut: a later step can
 // trim the shot or drop the box, and after a split it only has to show on one half.
 function checkNewBlur(edit: EditDoc, boxes: Set<Box>): void {
@@ -144,7 +159,7 @@ function offMargin(text: TextItem): TextItem {
   return text.x <= 0.12 ? {...text, align: 'left'} : text.x >= 0.88 ? {...text, align: 'right'} : text;
 }
 
-const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition'];
+const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition', 'effects'];
 const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden', ...MOTION_KEYS];
 const SOUND_KEYS = ['src', 'clip', 'start', 'dur', 'in', 'volume', 'fadeIn', 'fadeOut', 'muted'];
 
@@ -206,6 +221,10 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
           if (!Object.keys(fields).length) break;
         }
         const next: Clip = {...old, ...fields};
+        if ('effects' in fields) {
+          next.effects = fields.effects === null ? undefined : checkEffects(fields.effects);
+          if (!next.effects) delete next.effects;
+        }
         const changed = next.transition ? next : withoutTransition(next);
         checkClip(changed, Math.max(old.out, durations.get(old.src) ?? 0));
         // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
@@ -367,6 +386,7 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
       const {type, dur} = (value ?? {}) as Partial<Transition>;
       return type ? transitionName(type).toLowerCase() + ' transition' + (dur ? ' ' + seconds(dur) + ' s' : '') : 'plain cut';
     }
+    if (key === 'effects') return effectWords(readEffects(value)).toLowerCase() || 'no effects';
     if (key === 'enter' || key === 'exit') return motionWords(key, value as TextMotion | null);
     if (key === 'shake') return value ? 'shake' : 'no shake';
     if (key === 'clip') return value === null ? 'off its clip' : 'on ' + clipName(String(value));

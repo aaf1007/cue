@@ -1025,6 +1025,19 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const around = Math.round(e.fps * 0.6);
     playPart(span.from - around, span.from + transitionFrames(e, span.index) + around, span.from);
   }, [pickCut, playPart]);
+  // A whole shot, and back to where the playhead was in it.
+  const playShot = useCallback((id: string): void => {
+    const e = editRef.current;
+    const span = e && clipSpans(e).find((s) => s.clip.id === id);
+    if (!span) return;
+    const f = frameRef.current;
+    playPart(span.from, span.from + span.len - 1, f >= span.from && f < span.from + span.len ? f : span.from);
+  }, [playPart]);
+  const showShot = useCallback((id: string): void => {
+    const e = editRef.current;
+    const span = e && clipSpans(e).find((s) => s.clip.id === id);
+    if (span && (frameRef.current < span.from || frameRef.current >= span.from + span.len)) jumpTo(span.from);
+  }, [jumpTo]);
   // A text on its way in or out, or as it shakes, and back to where it rests.
   const playText = useCallback((id: string, part: MotionSide | 'shake'): void => {
     const e = editRef.current;
@@ -1307,6 +1320,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         frame={frame}
         cut={cut}
         onPlayCut={playCut}
+        onPlayShot={playShot}
+        onShowShot={showShot}
         media={media}
         preparing={preparing}
         unreadable={unreadable}

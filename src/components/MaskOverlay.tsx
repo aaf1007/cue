@@ -3,6 +3,8 @@
 // divided by the Player's scale, as in TextOverlay. The panel's x, y, w and h do the same by keyboard.
 import React, {useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, useCurrentFrame, useCurrentScale} from 'remotion';
+import {effectLook} from '../../remotion/effectLook.ts';
+import {clipSpans} from '../../shared/timing.ts';
 import type {Box as Mask, EditDoc} from '../../shared/types.ts';
 import {dragMask, grabAreas, maskArea, masksAt, replaceMask, type ActiveMask, type MaskHandle} from '../maskGeometry.ts';
 import {canon, releaseFocus} from '../util.ts';
@@ -29,7 +31,7 @@ type Drag = {
   moved: boolean;
 };
 
-const ClipMasks: React.FC<{edit: EditDoc; clipId: string; frame: number; scale: number; masks: ActiveMask[]}> = ({edit, clipId, frame, scale, masks}) => {
+const ClipMasks: React.FC<{edit: EditDoc; clipId: string; frame: number; scale: number; masks: ActiveMask[]; moved?: string}> = ({edit, clipId, frame, scale, masks, moved}) => {
   const {update, endGroup, onGesture} = useCanvasUI();
   const root = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -103,7 +105,7 @@ const ClipMasks: React.FC<{edit: EditDoc; clipId: string; frame: number; scale: 
       ref={root}
       data-mask-overlay=""
       aria-hidden="true"
-      style={{pointerEvents: 'none', userSelect: 'none', cursor: held ? CURSORS[held] : undefined}}
+      style={{pointerEvents: 'none', userSelect: 'none', cursor: held ? CURSORS[held] : undefined, transform: moved}}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerEnd}
       onPointerCancel={onPointerEnd}
@@ -156,5 +158,9 @@ export const MaskOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
   if (!active || playing || typing || selection?.kind !== 'clip' || !scale) return null;
   const masks = masksAt(edit, selection.id, frame);
   if (!masks.length) return null;
-  return <ClipMasks edit={edit} clipId={selection.id} frame={frame} scale={scale} masks={masks} />;
+  // The boxes are on the picture, wherever the shot's effects have moved it.
+  const at = clipSpans(edit).find(({clip}) => clip.id === selection.id)!;
+  const {effects, id} = at.clip;
+  const moved = effects && effectLook(effects, frame - at.from, at.len, edit.fps, id).picture.transform;
+  return <ClipMasks edit={edit} clipId={selection.id} frame={frame} scale={scale} masks={masks} moved={moved} />;
 };

@@ -5,6 +5,7 @@ import {boxOn, firstFrame} from '../shared/blur.ts';
 import {transitionAt, transitionFrames} from '../shared/transitions.ts';
 import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc, type TransitionType} from '../shared/types.ts';
 import {SoundLayer, SoundtrackLayer} from './Soundtrack.tsx';
+import {EffectLayer} from './effects.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
 import {transitionLook} from './transitionLook.ts';
@@ -81,10 +82,15 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
   );
 };
 
+// The shot's effects over its picture, blur boxes included: they stay on what they hide.
+const Effects: React.FC<{clip: Clip; fps: number; len: number; width: number; height: number; children: React.ReactNode}> = ({clip, len, children, ...size}) => (
+  <EffectLayer effects={clip.effects} seed={clip.id} frame={useCurrentFrame()} frames={len} {...size}>{children}</EffectLayer>
+);
+
 type Move = {type: TransitionType; frames: number};
 
 // A shot in its place in the cut: under the transition into it on its first frames, and on its last frame under the next.
-const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean}> = ({clip, url, fps, width, len, enter, leave, paused}) => {
+const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; height: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean}> = ({clip, url, fps, width, height, len, enter, leave, paused}) => {
   const frame = useCurrentFrame();
   const held = frame >= len;
   const move = held ? leave : enter && frame < enter.frames ? enter : null;
@@ -94,7 +100,7 @@ const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; len:
       <TransitionLayer layer={look && (held ? look.before : look.after)} width={width}>
         <Freeze frame={len - 1} active={held}>
           {url ? (
-            <ClipVideo clip={clip} url={url} fps={fps} paused={paused} held={held} />
+            <Effects clip={clip} fps={fps} len={len} width={width} height={height}><ClipVideo clip={clip} url={url} fps={fps} paused={paused} held={held} /></Effects>
           ) : (
             <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontSize: 40, fontFamily: SYSTEM_FONT}}>
               missing: {clip.src}
@@ -128,7 +134,7 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
         // frame in the mp4 too, so the clip itself lasts until it is over.
         return (
           <Sequence key={c.id} from={from} durationInFrames={len + (leave?.frames ?? 0)} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
-            <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} len={len} enter={enter} leave={leave} paused={paused} />
+            <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused} />
           </Sequence>
         );
       })}

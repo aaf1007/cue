@@ -1,5 +1,5 @@
-// The library, left: footage, sounds and music, captions, text presets, transitions and the video's text style, one tab each
-// on a rail.
+// The library, left: footage, sounds and music, captions, text presets, effects, transitions and the video's text style,
+// one tab each on a rail.
 import React from 'react';
 import type {SoundFile} from '../../shared/sounds.ts';
 import {withMusic} from '../../shared/soundtrack.ts';
@@ -10,6 +10,7 @@ import type {SourceRange} from '../mediaEdit.ts';
 import type {LibraryTab, Workspace} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
 import {AutoCaptions, useAutoCaptions} from './AutoCaptions.tsx';
+import {EffectsPanel} from './EffectsPanel.tsx';
 import {MediaBin} from './MediaBin.tsx';
 import {SoundsPanel} from './SoundsPanel.tsx';
 import {SoundtrackPanel, useAudioImport} from './SoundtrackPanel.tsx';
@@ -17,13 +18,14 @@ import {SubtitleFiles} from './SubtitleFiles.tsx';
 import {TransitionsPanel} from './TransitionsPanel.tsx';
 import {mini} from './tileText.ts';
 import type {PlayUnder} from './VoiceRecorder.tsx';
-import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
+import {IconCaptions, IconCheck, IconEffects, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
 
 const TABS: [id: LibraryTab, name: string, icon: React.ReactNode][] = [
   ['media', 'Media', <IconMedia size={20}/>],
   ['sounds', 'Sounds', <IconSounds size={20}/>],
   ['captions', 'Captions', <IconCaptions size={20}/>],
   ['text', 'Text', <IconText size={20}/>],
+  ['effects', 'Effects', <IconEffects size={20}/>],
   ['transitions', 'Transitions', <IconTransition size={20}/>],
   ['styles', 'Styles', <IconStyle size={20}/>],
 ];
@@ -36,6 +38,8 @@ type Props = {
   frame: number;
   cut: number; // the cut the transitions are for (TransitionsPanel)
   onPlayCut: (id: string) => void;
+  onPlayShot: (id: string) => void;
+  onShowShot: (id: string) => void;
   media: MediaInfo[];
   unreadable?: string[];
   preparing: boolean;
@@ -90,7 +94,7 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, under, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, under, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
@@ -100,6 +104,8 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
   const auto = useAutoCaptions(project, edit, update);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
+  const picked = edit.clips.findIndex((c) => c.id === selectedId);
+  const shot = picked >= 0 ? picked : edit.clips.findIndex((c) => c.id === at?.clip.id); // the one the effects are for
   const atClip = at ? `on clip ${edit.clips.findIndex((c) => c.id === at.clip.id) + 1}` : '';
   const onClip = (kind: TextKind, name: string, hint: string): Tile =>
     ({kind, name, hint: `${hint}, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText(kind, at.clip.id)});
@@ -166,6 +172,8 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
             <h3>Whole video</h3>
             {tiles(titles)}
           </div>
+        ) : tab === 'effects' ? (
+          <EffectsPanel project={project} edit={edit} media={media} at={shot} update={update} endGroup={endGroup} onPlay={onPlayShot} onShow={onShowShot} />
         ) : tab === 'transitions' ? (
           <TransitionsPanel edit={edit} cut={cut} update={update} endGroup={endGroup} onPlay={onPlayCut} />
         ) : tab === 'styles' ? (

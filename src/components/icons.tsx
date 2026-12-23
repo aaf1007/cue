@@ -78,6 +78,7 @@ export const IconSpeech: React.FC<P> = (p) => <Svg {...p}><path d="M2.2 12.6 5.4
 export const IconCaptions: React.FC<P> = (p) => <Solid {...p} d="M4 3h8a2.5 2.5 0 0 1 2.5 2.5v5A2.5 2.5 0 0 1 12 13H4a2.5 2.5 0 0 1-2.5-2.5v-5A2.5 2.5 0 0 1 4 3Zm.4 3.5v1.3h3.5V6.5Zm4.9 0v1.3h2.3V6.5ZM4.4 9.1v1.3h2V9.1Zm3.4 0v1.3h3.8V9.1Z" />;
 // Two pictures, the second coming in over the first.
 export const IconTransition: React.FC<P> = (p) => <Svg {...p} fill><path d="M3.6 3h3.6v10H3.6a2.1 2.1 0 0 1-2.1-2.1V5.1A2.1 2.1 0 0 1 3.6 3Z" /><path d="M9.6 3.75h2.8c.75 0 1.35.6 1.35 1.35v5.8c0 .75-.6 1.35-1.35 1.35H9.6" fill="none" stroke="currentColor" /></Svg>;
+export const IconEffects: React.FC<P> = (p) => <Svg {...p}><circle cx="8" cy="5.7" r="3.6" /><circle cx="5.5" cy="10" r="3.6" /><circle cx="10.5" cy="10" r="3.6" /></Svg>;
 export const IconNone: React.FC<P> = (p) => <Svg {...p}><circle cx="8" cy="8" r="5.4" /><path d="m4.3 4.3 7.4 7.4" /></Svg>;
 export const IconStyle: React.FC<P> = (p) => <Solid {...p} d="M4.3 2h7.4A2.3 2.3 0 0 1 14 4.3v7.4a2.3 2.3 0 0 1-2.3 2.3H4.3A2.3 2.3 0 0 1 2 11.7V4.3A2.3 2.3 0 0 1 4.3 2Zm2.9 2.7-2.7 6.6h1.5l.5-1.4h3l.5 1.4h1.5L8.8 4.7ZM7 8.7l1-2.7 1 2.7Z" />;
 export const IconChat: React.FC<P> = (p) => <Solid {...p} d="M4 2.6h8a2.3 2.3 0 0 1 2.3 2.3v4.3a2.3 2.3 0 0 1-2.3 2.3H8.2l-2.9 2.3c-.4.3-1 0-1-.5v-1.8H4a2.3 2.3 0 0 1-2.3-2.3V4.9A2.3 2.3 0 0 1 4 2.6ZM4.9 5.3v1.2h6.2V5.3Zm0 2.4v1.2h3.8V7.7Z" />;

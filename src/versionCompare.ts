@@ -2,6 +2,7 @@
 // written from now to after the restore.
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
 import {canon} from '../shared/comparison.ts';
+import {effectWords} from '../shared/effects.ts';
 import {MOTION_NAMES} from '../shared/motion.ts';
 import {soundName, soundSpan} from '../shared/sounds.ts';
 import {textName, textSpan, type Span} from '../shared/texts.ts';
@@ -80,6 +81,7 @@ const SHOTS: Lane<Clip> = {
     {name: 'speed', keys: ['speed'], show: clip => clipSpeed(clip) + '×'},
     ...LEVELS,
     {name: 'transition', keys: ['transition'], show: ({transition}) => transition ? transitionName(transition.type).toLowerCase() + ', ' + seconds(transitionSeconds(transition)) : 'none'},
+    {name: 'effects', keys: ['effects'], show: clip => effectWords(clip.effects).toLowerCase() || 'none'},
     {name: 'framing', keys: ['zoom'], show: clip => (clip.zoom?.scale ?? 1) + '× zoom'},
     {name: 'blur', keys: ['blur'], show: clip => clip.blur?.length ? count(clip.blur.length, 'area') : 'none'},
   ],
@@ -104,6 +106,7 @@ const TEXTS: Lane<TextItem> = {
     {name: 'way in', keys: ['enter'], show: text => motionName(text.enter)},
     {name: 'way out', keys: ['exit'], show: text => motionName(text.exit)},
     {name: 'shake', keys: ['shake'], show: text => text.shake ? 'on' : 'off'},
+    {name: 'spoken words', keys: ['follow', 'auto']},
   ],
 };
 

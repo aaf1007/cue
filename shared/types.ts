@@ -23,6 +23,17 @@ export const TRANSITION_TYPES = [
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
 export type Transition = {type: TransitionType; dur?: number}; // dur: seconds, 0.4 when left out
 
+// What is done to a shot's picture: its colours, the way the camera seems to move, and what lies on top. Their names are in
+// effects.ts and how each one looks is in remotion/effectLook.ts.
+export const LOOK_TYPES = ['warm', 'golden', 'cool', 'night', 'vivid', 'faded', 'film', 'retro', 'mono', 'noir'] as const;
+export const MOVE_TYPES = ['push-in', 'pull-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down', 'handheld', 'shake', 'pulse', 'zoom-hit', 'jump-in'] as const;
+export const OVER_TYPES = ['grain', 'dust', 'light-leak', 'vignette', 'scanlines', 'camcorder', 'bars', 'round'] as const;
+export type LookType = (typeof LOOK_TYPES)[number];
+export type MoveType = (typeof MOVE_TYPES)[number];
+export type OverType = (typeof OVER_TYPES)[number];
+export type Effect<Type> = {type: Type; amount?: number}; // amount: how strong, 0 to 1 (1 when left out)
+export type ClipEffects = {look?: Effect<LookType>; move?: Effect<MoveType>; over?: Effect<OverType>[]};
+
 export type Clip = {
   id: string; // stable id, e.g. "c7"
   src: string; // path relative to the project folder, e.g. "raw/IMG_0412.MOV"
@@ -31,6 +42,7 @@ export type Clip = {
   speed?: number; // playback rate, 1 = normal, 2 = twice as fast (output length = (out - in) / speed)
   zoom?: {scale: number; x: number; y: number} | null; // reframe: scale >= 1 around focus point x,y (0..1)
   blur?: Box[]; // boxes to blur, in output-frame fractions (hide screens, logos, badges)
+  effects?: ClipEffects; // over the whole picture, with its blur boxes
   transition?: Transition; // from the clip before into this one, over this clip's first moments (the first clip has none)
   muted?: boolean; // drop this clip's camera audio
   volume?: number; // camera audio gain, linear 0..2 (1 = as recorded, the default; 2 = +6 dB)

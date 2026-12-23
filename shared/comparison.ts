@@ -1,4 +1,5 @@
 import {focusFrame} from './assistant.ts';
+import {effectWords} from './effects.ts';
 import {motionWords, movingFrame} from './motion.ts';
 import {soundName} from './sounds.ts';
 import {clipSpans, textName, textSpan} from './texts.ts';
@@ -22,6 +23,7 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (clipFadeIn(from) !== clipFadeIn(to)) details.push('fade in ' + clipFadeIn(to) + ' s');
   if (clipFadeOut(from) !== clipFadeOut(to)) details.push('fade out ' + clipFadeOut(to) + ' s');
   if (canon(from.transition) !== canon(to.transition)) details.push(to.transition ? transitionName(to.transition.type).toLowerCase() + ' transition' : 'plain cut');
+  if (canon(from.effects) !== canon(to.effects)) details.push(effectWords(to.effects).toLowerCase() || 'no effects');
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
   return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
