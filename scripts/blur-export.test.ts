@@ -142,9 +142,9 @@ test('a zoom that crops the blurred part out of the picture is no question, one 
 
 test('a zoom around a point off the diagonal carries a box to the right place', () => {
   const whole: Clip = {id: 'whole', src: 'raw/desk.mp4', in: 0, out: 3, blur: [{x: 0.1, y: 0.7, w: 0.2, h: 0.2}]};
-  const close = (own: Partial<Box>): Clip => ({id: 'close', src: 'raw/desk.mp4', in: 1, out: 2, zoom: {scale: 2, x: 0.2, y: 0.8}, blur: [{...area, w: 0.2, h: 0.2, ...own}]});
-  assert.equal(maskExportQuestion(cut(whole, close({x: 0.1, y: 0.7}))), null); // the zoom's own point stays where it is
-  assert.match(maskExportQuestion(cut(whole, close({x: 0.7, y: 0.1}))) ?? '', /Shot 2 .* shows 1–2 s/);
+  const close = (own: Partial<Box>): Clip => ({id: 'close', src: 'raw/desk.mp4', in: 1, out: 2, zoom: {scale: 2, x: 0.2, y: 0.8}, blur: [{...area, w: 0.4, h: 0.4, ...own}]});
+  assert.equal(maskExportQuestion(cut(whole, close({x: 0, y: 0.6}))), null); // twice as big, around the zoom's own point
+  assert.match(maskExportQuestion(cut(whole, close({x: 0.6, y: 0}))) ?? '', /Shot 2 .* shows 1–2 s/);
 });
 
 test('footage blurred in one shot is asked about by what its box says, and only that', () => {
@@ -155,6 +155,15 @@ test('footage blurred in one shot is asked about by what its box says, and only 
   assert.match(maskExportQuestion(cut(at('badge', 0, 0.8, {blur: [timed]}), at('rest', 0.8, 3))) ?? '', /Shot 2 .* shows 1–2 s/);
   // A small box somewhere else is no protection for this one.
   assert.match(maskExportQuestion(cut(at('badge', 0, 3, {blur: [timed]}), at('corner', 0, 3, {blur: [{x: 0.9, y: 0.9, w: 0.1, h: 0.1}]}))) ?? '', /Shot 2 .* shows 1–2 s/);
+  // Nor is a sliver on the middle of it, or a box over less than half of it, there or not. Several can add up.
+  const over = (...blur: Partial<Box>[]): string | null =>
+    maskExportQuestion(cut(at('badge', 0, 3, {blur: [timed]}), at('mine', 0, 3, {blur: blur.map((box) => ({...timed, ...box}))})));
+  for (const bare of [[{x: 0.249, w: 0.002}], [{x: 0.249, y: 0.399, w: 0.002, h: 0.002}], [{w: 0.14}], [{h: 0.19}], [{w: 0.16, h: 0.3}], [{w: 0.1}, {w: 0.12}]]) {
+    assert.match(over(...bare) ?? '', /Shot 2 .* shows 1–2 s/, JSON.stringify(bare));
+  }
+  for (const enough of [[{}], [{w: 0.16}], [{w: 0.1495}, {x: 0.2505, w: 0.1495}], [{h: 0.2}, {y: 0.4, h: 0.2}]]) {
+    assert.equal(over(...enough), null, JSON.stringify(enough));
+  }
   // Two boxes far apart are two stretches, not one.
   const two = at('two', 0, 9, {blur: [{...area, from: 1, to: 1.2}, {...area, from: 8, to: 8.2}]});
   assert.match(maskExportQuestion(cut(two, at('long', 0, 9))) ?? '', /shows 1–1\.2 s and 8–8\.2 s of its recording without the blur that shot 1 has there\./);

@@ -56,12 +56,24 @@ function reframed(box: Box, from: Clip, to: Clip): Box {
   return {...box, x, y, w, h};
 }
 
-// Whether a box covers the middle of what shows of another. Two shots rarely blur the same thing to the pixel, but a
-// small box in a corner hides something else.
-function coversMiddle(box: Box, other: Box): boolean {
-  const middle = (start: number, size: number): number => (Math.max(0, start) + Math.min(1, start + size)) / 2;
-  const [x, y] = [middle(other.x, other.w), middle(other.y, other.h)];
-  return box.x <= x && x <= box.x + box.w && box.y <= y && y <= box.y + box.h;
+// Whether boxes together cover at least half of what shows of another. Two shots rarely blur the same thing to the
+// pixel, one may be loose and one tight, but a small box or one in a corner hides something else.
+function coverHalf(boxes: Box[], other: Box): boolean {
+  const cuts = (start: 'x' | 'y', size: 'w' | 'h'): number[] => {
+    const [low, high] = [Math.max(0, other[start]), Math.min(1, other[start] + other[size])];
+    const edges = boxes.flatMap((box) => [box[start], box[start] + box[size]]).filter((edge) => edge > low && edge < high);
+    return [low, ...edges.sort((a, b) => a - b), high];
+  };
+  const [xs, ys] = [cuts('x', 'w'), cuts('y', 'h')];
+  let covered = 0;
+  for (let i = 1; i < xs.length; i++) {
+    for (let j = 1; j < ys.length; j++) {
+      const [x, y] = [(xs[i - 1] + xs[i]) / 2, (ys[j - 1] + ys[j]) / 2];
+      const hidden = boxes.some((box) => box.x <= x && x <= box.x + box.w && box.y <= y && y <= box.y + box.h);
+      if (hidden) covered += (xs[i] - xs[i - 1]) * (ys[j] - ys[j - 1]);
+    }
+  }
+  return covered >= 0.5 * (xs[xs.length - 1] - xs[0]) * (ys[ys.length - 1] - ys[0]);
 }
 
 type Seen = {from: number; to: number}; // frames of the recording, `to` not included
@@ -84,11 +96,16 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number): Map<number, Seen[]
   });
   if (!others.length) return found;
   const own = workingBoxes(edit, clip);
+  let lastOn: string | null = null;
+  let uncovered = new Set<Box>(); // the others' boxes that the ones on now don't cover
   for (let offset = at ?? 0; offset < (at === undefined ? count : at + 1); offset++) {
     const [before, after] = framesAround(clip, edit.fps, offset);
     const on = own.filter((box) => boxOn(clip, edit.fps, box, offset));
+    const nowOn = on.map((box) => own.indexOf(box)).join();
+    if (nowOn !== lastOn) uncovered = new Set(others.flatMap(({boxes}) => boxes.filter((box) => !coverHalf(on, box))));
+    lastOn = nowOn;
     // An instant between two frames shows one of them, and the first may be the last one a box hides.
-    const by = others.find(({boxes, hides}) => boxes.some((box) => hides(box, before) && !on.some((mine) => coversMiddle(mine, box))));
+    const by = others.find(({boxes, hides}) => boxes.some((box) => uncovered.has(box) && hides(box, before)));
     if (!by) continue;
     const runs = found.get(by.shot) ?? [];
     found.set(by.shot, runs);
