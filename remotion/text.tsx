@@ -2,7 +2,7 @@
 // the version 1 composition used, so migrated videos stay pixel-identical.
 import React, {useMemo} from 'react';
 import {AbsoluteFill, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import {countUnits, graphemes, hasMotion, pieces, settledFrame, unitsOf, visibleLength} from '../shared/motion.ts';
+import {countUnits, graphemes, hasMotion, pieces, settledFrame, unitsOf, visibleLength, wordsSaid} from '../shared/motion.ts';
 import {clipSpans, heldPairs, textName, textWindow} from '../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, withFont, type Look} from './styles.ts';
@@ -16,6 +16,7 @@ export type TextAnim = {
   typed?: {chars: number; cursor: boolean}; // title: how much of the sub has typed on
   popup?: PopupAnim; // popup: opening, the cursor's glide and click, closing
   motion?: Motion; // the text's own way in or out, over the ones above
+  said?: number; // a caption that follows speech: how many of its words have been said
 };
 type Place = {opacity: number; transform: string};
 export type PopupAnim = {open: number; gone: number; pressed: boolean; cursor: {x: number; y: number; opacity: number}};
@@ -74,6 +75,23 @@ const Revealed: React.FC<{text: string; style: React.CSSProperties; reveal: Reve
   );
 };
 
+// The same words, with the one being said in the highlight's colour.
+const Followed: React.FC<{text: string; style: React.CSSProperties; said: number}> = ({text, style, said}) => {
+  let left = said;
+  return (
+    <>
+      {pieces(text).map(({words, starred}, i) => {
+        const units = unitsOf(words, 'words');
+        return (
+          <span key={i} style={starred ? style : undefined}>
+            {units.length ? units.map((word, j) => <span key={j} style={--left === 0 ? {color: style.color} : undefined}>{word}</span>) : words}
+          </span>
+        );
+      })}
+    </>
+  );
+};
+
 // A text's own way in or out, over what its kind gives it. The mark is for the editor's overlay, which measures a text
 // where it comes to rest.
 const moving = (own: Place | undefined, motion: Motion | undefined): React.CSSProperties => {
@@ -105,7 +123,9 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
   // A line that comes on by its characters or words: `before` is the line above it, which goes first.
   const reveal = anim?.motion?.reveal;
   const line = (text: string, before = '', name = 'text') =>
-    reveal ? <Revealed text={text} style={hl} reveal={{...reveal, shown: reveal.shown - countUnits(before, reveal.by)}} /> : rich(text, name);
+    anim?.said != null && !reveal ? (
+      item.follow?.type === 'build' ? <Revealed text={text} style={hl} reveal={{by: 'words', shown: anim.said}} /> : <Followed text={text} style={hl} said={anim.said} />
+    ) : reveal ? <Revealed text={text} style={hl} reveal={{...reveal, shown: reveal.shown - countUnits(before, reveal.by)}} /> : rich(text, name);
   // The positioned frame: the look's default, or moved so the anchor lands on x and the top on y.
   const frame = (dflt: React.CSSProperties): React.CSSProperties =>
     placed
@@ -241,7 +261,8 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
   if (item.kind === 'caption' || item.kind === 'bubble') {
     const still = (held && item.kind === 'caption') || !!item.enter;
     const s = still ? 1 : spring({frame: f, fps, config: {damping: 14, stiffness: 220}, durationInFrames: 8});
-    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion}} />;
+    const said = item.follow && item.kind === 'caption' ? wordsSaid(item.follow, f, fps, countUnits(item.text, 'words')) : undefined;
+    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion, said}} />;
   }
   if (item.kind === 'label') {
     const frames = look.labelFade && !held && !item.enter ? look.labelFade : 0;

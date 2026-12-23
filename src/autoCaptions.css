@@ -1,0 +1,8 @@
+/* The library's auto captions (components/AutoCaptions.tsx). This loads before styles.css, so a rule over one of the shared
+   button styles carries a second class. */
+.auto-ways .preset-face.none { background: var(--field); color: var(--glyph); }
+.auto-ways .preset.on .preset-face { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.auto-ways .preset.on .preset-name { color: var(--text); font-weight: 500; }
+.auto-ways .preset:disabled.on { opacity: 1; }
+.presets > .auto-note.small { margin: 12px 0 0; }
+.presets > .auto-note + .bin-error { margin: 6px 0 0; }

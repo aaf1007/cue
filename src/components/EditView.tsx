@@ -27,6 +27,7 @@ import {mousePicker} from '../focusRelease.ts';
 import {opensGuide, pressesControl} from '../keyboard.ts';
 import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
 import {Timeline} from './Timeline.tsx';
+import type {PlayUnder} from './VoiceRecorder.tsx';
 import {refreshTimelineMedia} from './TimelineMedia.tsx';
 import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
@@ -936,12 +937,33 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }, [update, pick]);
 
   // From the library: at the playhead, stuck to the clip there.
-  const addSoundHere = useCallback((file: SoundFile) => {
+  const addSoundHere = useCallback((file: SoundFile, frame = frameRef.current) => {
     if (!editRef.current?.clips.length) return;
     const id = newId('s');
-    update((e) => addSound(e, id, file, Math.min(frameRef.current, totalFrames(e) - 1)));
+    update((e) => addSound(e, id, file, Math.min(frame, totalFrames(e) - 1)));
     pick({kind: 'sound', id});
   }, [update, pick]);
+
+  // What plays under a voiceover as it is recorded: the cut without its sound, which the microphone would hear.
+  const under = useMemo<PlayUnder>(() => {
+    let silenced = false;
+    return {
+      start: () => {
+        const p = player.current;
+        if (!p) return frameRef.current;
+        if (p.getCurrentFrame() >= totalFrames(editRef.current!) - 1) p.seekTo(0);
+        silenced = !p.isMuted();
+        p.mute();
+        p.play();
+        return p.getCurrentFrame();
+      },
+      stop: () => {
+        pausePlayback();
+        if (silenced) player.current?.unmute();
+        silenced = false;
+      },
+    };
+  }, [pausePlayback]);
 
   // ⌥ + arrows: nudge the selected text 1 px (10 with Shift), as one undo step per run of nudges.
   const nudge = useCallback((dx: number, dy: number) => {
@@ -1302,6 +1324,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
         onAddSound={addSoundHere}
+        under={under}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
         update={update}
         endGroup={endGroup}

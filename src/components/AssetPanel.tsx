@@ -9,11 +9,14 @@ import {lookFor, type Look} from '../../remotion/styles.ts';
 import type {SourceRange} from '../mediaEdit.ts';
 import type {LibraryTab, Workspace} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
+import {AutoCaptions, useAutoCaptions} from './AutoCaptions.tsx';
 import {MediaBin} from './MediaBin.tsx';
 import {SoundsPanel} from './SoundsPanel.tsx';
 import {SoundtrackPanel, useAudioImport} from './SoundtrackPanel.tsx';
 import {SubtitleFiles} from './SubtitleFiles.tsx';
 import {TransitionsPanel} from './TransitionsPanel.tsx';
+import {mini} from './tileText.ts';
+import type {PlayUnder} from './VoiceRecorder.tsx';
 import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
 
 const TABS: [id: LibraryTab, name: string, icon: React.ReactNode][] = [
@@ -43,21 +46,11 @@ type Props = {
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onAddCaption: () => void; // a caption at the playhead, typing open (the T key)
-  onAddSound: (file: SoundFile) => void; // at the playhead
+  onAddSound: (file: SoundFile, frame?: number) => void; // at the playhead, unless a frame is given
+  under: PlayUnder; // what a voiceover is recorded over
   onStyle: (s: StyleName) => void;
   update: Update; // a subtitle file's captions, added in one step
   endGroup: () => void;
-};
-
-// A look's part shrunk to a tile: its family, weight and case at `size` px, letter spacing scaled with it.
-const mini = (s: React.CSSProperties, size: number, extra?: React.CSSProperties): React.CSSProperties => {
-  const f = typeof s.fontSize === 'number' ? s.fontSize : 40;
-  const k = size / f;
-  return {
-    fontFamily: s.fontFamily, fontWeight: s.fontWeight, fontStyle: s.fontStyle, textTransform: s.textTransform,
-    fontSize: size, lineHeight: typeof s.lineHeight === 'number' ? Math.max(0.9, s.lineHeight) : 1.12,
-    letterSpacing: typeof s.letterSpacing === 'number' ? s.letterSpacing * k : undefined, color: '#fff', ...extra,
-  };
 };
 
 type Tile = {kind: TextKind | 'opening'; name: string; hint: string; off?: string; add: () => void};
@@ -97,13 +90,14 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, under, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
   // Here, so another tab doesn't stop an import.
   const music = useAudioImport(project, 'soundtrack', (file) => update((doc) => withMusic(doc, file)));
-  const sounds = useAudioImport(project, 'sounds', onAddSound);
+  const sounds = useAudioImport(project, 'sounds', (file) => onAddSound(file));
+  const auto = useAutoCaptions(project, edit, update);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
   const atClip = at ? `on clip ${edit.clips.findIndex((c) => c.id === at.clip.id) + 1}` : '';
@@ -153,11 +147,12 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
               <button type="button" aria-pressed={ws.sounds === 'music'} onClick={() => ws.showSounds('music')}>Music</button>
             </div>
             {ws.sounds === 'music' ? <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={music} />
-              : <SoundsPanel project={project} edit={edit} imports={sounds} onAdd={onAddSound} />}
+              : <SoundsPanel project={project} edit={edit} imports={sounds} under={under} onAdd={onAddSound} />}
           </div>
         ) : tab === 'captions' ? (
           <div className="presets">
-            <h3>{captions ? `${captions} caption${captions === 1 ? '' : 's'}` : 'No captions'}</h3>
+            <AutoCaptions edit={edit} job={auto} />
+            <h3>{captions ? `${captions} caption${captions === 1 ? '' : 's'}` : 'By hand'}</h3>
             {newCaption}
             <SubtitleFiles project={project} edit={edit} update={update} />
           </div>

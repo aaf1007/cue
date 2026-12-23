@@ -80,7 +80,15 @@ export type TextItem = {
   enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
   exit?: TextMotion; // how it goes, in its last ones
   shake?: boolean; // it trembles for as long as it shows
+  follow?: TextFollow; // caption only: it keeps up with what is said
+  auto?: boolean; // made by Auto captions, which replaces it the next time
   note?: string; // never rendered
+};
+
+// `at`: when each word of a caption is said, in seconds after the caption starts.
+export type TextFollow = {
+  type: 'highlight' | 'build'; // the word being said takes the highlight colour, or each word shows once it is said
+  at: number[];
 };
 
 // One music track under the cut, from frame 0 to its own end or the cut's. It never loops.

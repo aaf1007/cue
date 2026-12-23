@@ -51,9 +51,10 @@ export async function together(projects, parts) {
 const q = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ')';
 
 // The editor open on the project. `work` gets the page and these; what the page looked like is kept when it throws.
-// autoplay: false makes it a page that needs a click before it may play sound. script runs before the page's own.
-export async function inEditor({project}, assetTab, work, {autoplay, script} = {}) {
-  const page = await launch({width: 1319, height: 902, autoplay});
+// autoplay: false makes it a page that needs a click before it may play sound. script runs before the page's own. args: more
+// of Chrome's own flags.
+export async function inEditor({project}, assetTab, work, {autoplay, script, args} = {}) {
+  const page = await launch({width: 1319, height: 902, autoplay, args});
   if (script) await page.send('Page.addScriptToEvaluateOnNewDocument', {source: script});
   const at = async (selector) => {
     await page.waitFor(q(selector) + '?.offsetWidth > 0', {what: selector});

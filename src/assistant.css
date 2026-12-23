@@ -56,7 +56,7 @@
 
 /* The composer: what goes with the message, and the words between two round buttons. Longer words take the whole
    width, over the buttons (ChatPanel's .tall). */
-.chat-input { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; margin: 0 12px; padding: 6px; background: var(--fill); border: 1px solid var(--card-line); border-radius: 23px; }
+.chat-input { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; margin: 0 12px; padding: 6px; background: var(--fill); border: 1px solid var(--card-line); border-radius: 23px; }
 .chat-input:focus-within { border-color: var(--line-strong); }
 .chat-context { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 4px 6px; }
 .chat-item { display: flex; align-items: center; min-width: 0; max-width: 100%; padding: 4px 4px 4px 5px; background: var(--field); border: 1px solid var(--card-line); border-radius: 13px; }
@@ -82,10 +82,10 @@
 .chat-add.on, .chat-add.on:hover { background: var(--accent); color: var(--on-accent); }
 .chat-add:has(:disabled) { opacity: 0.45; }
 .chat-add:has(:focus-visible) { outline: 2px solid var(--accent-line); outline-offset: 1px; }
-.chat-send { grid-column: 3; background: var(--solid); color: var(--on-solid); }
+.chat-send { grid-column: 4; background: var(--solid); color: var(--on-solid); }
 .chat-send:hover { background: var(--solid-hover); }
 .chat-send:disabled, .chat-send:disabled:hover { background: var(--dot); color: var(--muted); opacity: 1; }
-.chat-input.tall :is(.chat-add, .chat-send) { grid-row: 3; }
+.chat-input.tall :is(.chat-add, .chat-dictate, .chat-send) { grid-row: 3; }
 /* How it edits, and who answers. */
 .composer-controls { flex: none; display: flex; align-items: center; height: 28px; margin: 4px 12px 12px; }
 .composer-controls .policy-picker { height: 28px; padding: 0 22px 0 10px; background-color: transparent; background-position: right 3px center; color: var(--muted); font-size: var(--size-s); font-weight: 500; field-sizing: content; }

@@ -2,7 +2,7 @@
 // carry texts and sounds along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
 import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, splitSounds} from './sounds.ts';
-import {readMotion} from './motion.ts';
+import {readFollow, readMotion} from './motion.ts';
 import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
 import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
@@ -100,7 +100,7 @@ export function textName(t: TextItem): string {
 
 // ---------- key order ----------
 // Text entries are written with their keys in one order, so diffs stay small and the file reads well.
-const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'enter', 'exit', 'shake', 'note'];
+const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'enter', 'exit', 'shake', 'follow', 'auto', 'note'];
 
 export function orderText(t: TextItem): TextItem {
   const src = t as Record<string, unknown>;
@@ -464,7 +464,8 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       const n = typeof v === 'string' && v.trim() ? Number(v) : NaN;
       fix(k, Number.isFinite(n) ? n : undefined, `${name}: "${k}" was not a number${Number.isFinite(n) ? '' : '; left it out'}`);
     }
-    for (const k of ['hidden', 'shake'] as const) {
+    if (t.follow != null && !readFollow(t.follow)) fix('follow', undefined, `${name}: "follow" was not a type with the time of each word; left it out`);
+    for (const k of ['hidden', 'shake', 'auto'] as const) {
       if (t[k] != null && typeof t[k] !== 'boolean') fix(k, t[k] === 'true' || t[k] === 1 ? true : undefined, `${name}: "${k}" was not true or false`);
     }
     if (out) out.push(t as TextItem);

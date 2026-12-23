@@ -20,6 +20,7 @@ import {startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {importAudio, studioSound} from './soundtrack.ts';
+import {dictated, speechIn} from './speech.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
@@ -304,12 +305,23 @@ app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
   res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
 }));
 
-for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound']] as const) {
+for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound'], ['voice', 'voice']] as const) {
   app.post(`/api/project/:name/${route}`, wrap(async (req, res) => {
     if (!req.is('application/octet-stream')) throw new Error(`Upload a ${kind} file.`);
     res.json(await importAudio(String(req.params.name), kind, String(req.query.name ?? ''), req));
   }));
 }
+
+// The words said in one recording or sound of the project.
+app.get('/api/project/:name/speech', wrap(async (req, res) => {
+  res.json({words: await speechIn(String(req.params.name), String(req.query.src ?? ''))});
+}));
+
+// What was said into the microphone, as words. Nothing of it is kept.
+app.post('/api/dictate', wrap(async (req, res) => {
+  if (!req.is('application/octet-stream')) throw new Error('Upload a recording.');
+  res.json({text: await dictated(req)});
+}));
 
 app.get('/api/sounds/:name.flac', wrap(async (req, res) => {
   const {root, file} = await studioSound(String(req.params.name));

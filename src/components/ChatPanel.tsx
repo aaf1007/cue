@@ -10,11 +10,13 @@ import {
   IconText, IconTiming, IconWords,
 } from './icons.tsx';
 import {useActivity} from './AgentActivity.tsx';
+import {Dictate} from './Dictate.tsx';
 import {Menu} from './Menu.tsx';
 import {ProposalCard, ProposalPreview} from './ProposalPreview.tsx';
 import {sendsFrames} from './SendFrames.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
 import {startingOver} from '../startOver.ts';
+import '../voice.css';
 
 type Msg = {
   role: 'user' | 'assistant' | 'error' | 'info' | 'turn';
@@ -124,6 +126,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
   const [sentFrames, setSentFrames] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [listening, setListening] = useState(false);
   const [preview, setPreview] = useState<Suggestion | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -466,12 +469,14 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
           <IconPlus/>
         </label>
         <textarea ref={inputBox} value={input} rows={1} maxLength={16000} aria-label="Message the assistant"
-          placeholder={busy ? 'Draft your next request…' : currentItem ? 'Ask about this ' + currentItem.target.kind + '…' : 'Ask about this cut…'}
+          placeholder={listening ? 'Listening…' : busy ? 'Draft your next request…' : currentItem ? 'Ask about this ' + currentItem.target.kind + '…' : 'Ask about this cut…'}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); submit();}
             e.stopPropagation();
           }}/>
+        <Dictate disabled={saving} onListening={setListening} onError={text => push({role: 'error', text})}
+          onWords={words => {setInput(before => (before && !/\s$/.test(before) ? before + ' ' : before) + words); inputBox.current?.focus();}}/>
         {busy ? <button type="button" className="chat-send chat-stop" title="Stop" aria-label="Stop" onClick={() => abort.current?.abort()}><IconStop/></button>
           : <button type="submit" className="chat-send" disabled={disabled || !input.trim()} title="Send (Enter)" aria-label="Send"><IconSend/></button>}
       </form>

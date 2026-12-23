@@ -1,0 +1,16 @@
+/* Talking to Studio: a voiceover in the library's Sounds (components/VoiceRecorder.tsx) and the chat's dictation
+   (components/Dictate.tsx). This loads before styles.css and after assistant.css's, so a rule carries a second class. */
+.presets > .voice-take { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; margin-top: 8px; padding: 0 5px 0 14px; border-radius: 13px; background: var(--field); }
+.voice-take > b { flex: none; min-width: 34px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.voice-take > button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; min-height: 0; padding: 0 12px; }
+.voice-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.voice-take[data-voice="recording"] > .voice-dot { background: var(--danger-dot); animation: voice-on 1.2s ease-in-out infinite; }
+@keyframes voice-on { 50% { opacity: 0.35; } }
+.voice-meter { flex: 1; min-width: 0; height: 4px; border-radius: 2px; background: linear-gradient(var(--field-mark), var(--field-mark)) left / calc(var(--level, 0) * 100%) 100% no-repeat var(--field-on); }
+.big-add > .icon { margin-right: 8px; vertical-align: -3px; }
+
+.chat-input > .chat-dictate { grid-column: 3; justify-self: end; margin-right: 4px; width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-content: center; border-radius: 50%; background: none; color: var(--muted); }
+.chat-input > .chat-dictate:hover:enabled { background: var(--fill-hover); color: var(--text); }
+.chat-input > .chat-dictate.on, .chat-input > .chat-dictate.on:hover:enabled { background: var(--danger-dot); color: var(--of-ink); box-shadow: 0 0 0 calc(var(--level, 0) * 6px) var(--danger-soft); }
+.chat-input > .chat-dictate.reading { animation: voice-on 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .voice-dot, .chat-dictate.reading { animation: none !important; } }

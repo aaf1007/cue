@@ -1,6 +1,6 @@
 // How a text comes on and goes. Each kind has a way of its own (a caption pops, a title fades out), which it keeps on
 // the side where it sets none. The pictures of it are drawn in remotion/textMotion.ts.
-import {TEXT_MOTIONS, type TextItem, type TextMotion} from './types.ts';
+import {TEXT_MOTIONS, type TextFollow, type TextItem, type TextMotion} from './types.ts';
 
 export const MOTION_NAMES: Record<TextMotion, string> = {
   none: 'None', fade: 'Fade', slide: 'Slide', scale: 'Scale', pop: 'Pop', fall: 'Fall', blur: 'Blur', zoom: 'Zoom', rise: 'Rise', spin: 'Spin', type: 'Typewriter', words: 'Word by word',
@@ -68,4 +68,20 @@ export function movingFrame(text: TextItem, side: MotionSide, len: number, fps: 
 export function readMotion(value: unknown): TextMotion | undefined {
   const name = String(value).trim().toLowerCase();
   return TEXT_MOTIONS.find((motion) => motion === name || MOTION_NAMES[motion].toLowerCase() === name.replace(/[-_\s]+/g, ' '));
+}
+
+// How many words of a caption that follows speech have been said by frame `f` of it. A caption with more words than times
+// has the last ones said together.
+export const wordsSaid = ({at}: TextFollow, f: number, fps: number, words: number): number => {
+  const said = at.filter((seconds) => Math.round(seconds * fps) <= f).length;
+  return said >= at.length ? words : Math.min(words, said);
+};
+
+// One written by hand: the same when it is fine as it is, corrected, or undefined.
+export function readFollow(value: unknown): TextFollow | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const {type, at} = value as {type?: unknown; at?: unknown};
+  if ((type !== 'highlight' && type !== 'build') || !Array.isArray(at) || !at.length) return undefined;
+  const fine = at.every((one) => typeof one === 'number' && Number.isFinite(one) && one >= 0);
+  return fine ? (value as TextFollow) : undefined;
 }

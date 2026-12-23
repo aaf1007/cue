@@ -1,5 +1,6 @@
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
+import type {SpokenWord} from '../shared/captions.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import {isStudioSound} from '../shared/sounds.ts';
 import type {EditDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
@@ -55,6 +56,9 @@ export const api = {
   // When each frame of a recording starts, in seconds. null: not known.
   frameTimes: (name: string, src: string) =>
     req<{times: number[] | null}>('GET', `/api/project/${encodeURIComponent(name)}/frame-times?src=${encodeURIComponent(src)}`).then((r) => r.times),
+  // The words said in one of its recordings or sounds. The first time takes a moment.
+  speech: (name: string, src: string) =>
+    req<{words: SpokenWord[]}>('GET', `/api/project/${encodeURIComponent(name)}/speech?src=${encodeURIComponent(src)}`).then((r) => r.words),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
   render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
@@ -66,6 +70,14 @@ export const api = {
   // The project as it was just before and just after a chat turn (after is null while it runs).
   turn: (name: string, turn: string) => req<{before: EditDoc; after: EditDoc | null}>('GET', `/api/project/${encodeURIComponent(name)}/turn/${encodeURIComponent(turn)}`),
 };
+
+// Sends a file or a recording, as it is, and gives back the answer.
+export async function sendFile<T>(url: string, body: Blob, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, {method: 'POST', body, headers: {'Content-Type': 'application/octet-stream'}, signal});
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error || 'Import failed.');
+  return answer as T;
+}
 
 // A MediaInfo stands for the file its preview plays: the proxy, else the recording itself.
 // `revision` (MediaInfo.revision) gives a file replaced at the same path a new URL, so the browser loads it again.

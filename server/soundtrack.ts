@@ -18,6 +18,7 @@ const run = promisify(execFile);
 // length nor a seek index, so a trim could land in a different place in each.
 const IMPORTS = ['.mp3', '.wav', '.m4a'];
 const FORMATS: Record<string, {demuxer: string; codec: RegExp}> = {
+  '.webm': {demuxer: 'matroska,webm', codec: /^opus$/}, // only what the browser records from the microphone
   '.flac': {demuxer: 'flac', codec: /^flac$/}, // only Studio's own copies
   '.mp3': {demuxer: 'mp3', codec: /^mp3$/},
   '.wav': {demuxer: 'wav', codec: /^pcm_(?:u8|s16le|s24le|s32le|f32le)$/},
@@ -32,7 +33,8 @@ type Probe = {
 // Reads the file as what its extension says, and nothing it might point to.
 const only = (file: string): string[] => ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-format_whitelist', FORMATS[path.extname(file)].demuxer];
 
-// The seconds and channels of audio in a file whose content matches its extension. Throws for anything else.
+// The seconds and channels of audio in a file whose content matches its extension. Throws for anything else. A recording
+// from the microphone doesn't say how long it is (0): its stereo copy does.
 async function measure(file: string): Promise<{seconds: number; channels?: number}> {
   const {codec} = FORMATS[path.extname(file)];
   const {stdout} = await run('ffprobe', [
@@ -42,10 +44,11 @@ async function measure(file: string): Promise<{seconds: number; channels?: numbe
   const {streams, format} = JSON.parse(stdout) as Probe;
   const audio = streams?.[0];
   const seconds = Number(audio?.duration) || Number(format?.duration);
-  if (!audio || !codec.test(audio.codec_name ?? '') || !(Number(audio.sample_rate) > 0) || !(seconds > 0 && Number.isFinite(seconds))) {
+  const timed = seconds > 0 && Number.isFinite(seconds);
+  if (!audio || !codec.test(audio.codec_name ?? '') || !(Number(audio.sample_rate) > 0) || !(timed || path.extname(file) === '.webm')) {
     throw new Error('No supported audio track.');
   }
-  return {seconds, channels: audio.channels};
+  return {seconds: timed ? seconds : 0, channels: audio.channels};
 }
 
 // A sound is kept as stereo FLAC, which starts at once and on the same sample in Chrome and in FFmpeg. One channel goes to
@@ -60,6 +63,12 @@ async function toStereo(file: string, channels: number | undefined, out: string)
   ], {timeout: 60_000});
 }
 
+// What a microphone the Mac keeps from the browser sends: samples, all of them nothing.
+async function isSilent(file: string): Promise<boolean> {
+  const {stderr} = await run('ffmpeg', ['-nostdin', '-protocol_whitelist', 'file,pipe', '-i', file, '-af', 'volumedetect', '-f', 'null', '-'], {timeout: 60_000});
+  return Number(/max_volume: (-?[\d.]+) dB/.exec(stderr)?.[1] ?? 0) < -80;
+}
+
 // The project's real folder. The library itself can be anywhere, also behind a link. A project that is a
 // link is refused: the picker doesn't list it, and its files would land outside the library.
 async function projectRoot(project: string): Promise<string> {
@@ -71,10 +80,10 @@ async function projectRoot(project: string): Promise<string> {
 
 // Stream into a private temporary file and measure it before it gets its name in music/ or sounds/. The name is
 // generated, so an import never replaces a file that an earlier cut or an undo still needs.
-const FOLDERS = {music: 'music', sound: 'sounds'} as const;
+const FOLDERS = {music: 'music', sound: 'sounds', voice: 'sounds'} as const;
 export async function importAudio(project: string, kind: keyof typeof FOLDERS, filename: string, stream: Readable): Promise<MusicFile> {
   const extension = path.extname(filename).toLowerCase();
-  if (!IMPORTS.includes(extension)) throw new Error(`Choose an MP3, WAV or M4A ${kind} file.`);
+  if (!(kind === 'voice' ? ['.webm'] : IMPORTS).includes(extension)) throw new Error(`Choose an MP3, WAV or M4A ${kind} file.`);
   const root = await projectRoot(project);
   const folder = FOLDERS[kind];
   const dir = path.join(root, folder);
@@ -87,20 +96,25 @@ export async function importAudio(project: string, kind: keyof typeof FOLDERS, f
   const temp = path.join(dir, '.import-' + id + extension);
   const stereo = path.join(dir, '.stereo-' + id + '.flac');
   const unreadable = (): never => {
-    throw new Error(`This file has no ${kind} Studio can read. Choose an MP3, a PCM WAV or an AAC M4A.`);
+    throw new Error(kind === 'voice' ? 'The recording is empty. Check the microphone and record again.' : `This file has no ${kind} Studio can read. Choose an MP3, a PCM WAV or an AAC M4A.`);
   };
   try {
     await pipeline(stream, createWriteStream(temp, {flags: 'wx'}));
     let [ready, {seconds: duration, channels}] = [temp, await measure(temp).catch(unreadable)];
-    if (kind === 'sound') {
-      if (duration > LONGEST_SOUND) throw new Error(`This sound is longer than ${LONGEST_SOUND / 60} minutes. Import it as music, or a shorter part of it.`);
+    if (kind !== 'music') {
+      const tooLong = (): void => {
+        if (duration > LONGEST_SOUND) throw new Error(`This ${kind === 'voice' ? 'recording' : 'sound'} is longer than ${LONGEST_SOUND / 60} minutes. ${kind === 'voice' ? 'Record it in parts.' : 'Import it as music, or a shorter part of it.'}`);
+      };
+      tooLong();
       ready = stereo;
       await toStereo(temp, channels, stereo).catch(unreadable);
       ({seconds: duration} = await measure(stereo).catch(unreadable));
+      tooLong();
+      if (kind === 'voice' && await isSilent(stereo)) throw new Error('The recording is silent. In System Settings, under Privacy & Security, let your browser use the microphone, and check which one is picked.');
     }
     const src = folder + '/' + id + path.extname(ready);
     await fs.rename(ready, path.join(root, src));
-    return {src, name: path.basename(filename).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 200), duration};
+    return {src, name: path.basename(filename, kind === 'voice' ? extension : '').replace(/[\x00-\x1f\x7f]/g, '').slice(0, 200), duration};
   } finally {
     await Promise.all([temp, stereo].map(file => fs.rm(file, {force: true})));
   }
