@@ -1,5 +1,5 @@
 import {canon} from '../shared/comparison.ts';
-import type {EditDoc} from '../shared/types.ts';
+import type {EditDoc, MediaInfo} from '../shared/types.ts';
 
 // Ids for new clips (c…) and texts (t…): time, a counter and a random tail, so ids made in the same
 // millisecond (a split copying several texts) never clash.
@@ -7,6 +7,15 @@ let n = 0;
 export const newId = (prefix = 'c') => `${prefix}${Date.now().toString(36)}${(n++ % 1296).toString(36).padStart(2, '0')}${Math.random().toString(36).slice(2, 4)}`;
 
 export {canon};
+
+// The recordings' names as the media lists show them. Two that differ only in their extension (a take exported
+// again as another format) keep it, so they can be told apart.
+export function sourceNames(media: readonly Pick<MediaInfo, 'src'>[]): (src: string) => string {
+  const bare = (src: string): string => src.replace(/^raw\//, '').replace(/\.[^.]+$/, '');
+  const alike = new Map<string, number>();
+  for (const {src} of media) alike.set(bare(src).toLowerCase(), (alike.get(bare(src).toLowerCase()) ?? 0) + 1);
+  return (src) => ((alike.get(bare(src).toLowerCase()) ?? 0) > 1 ? src.replace(/^raw\//, '') : bare(src));
+}
 
 // What differs between two edits, in edit.json's words: the ids of texts and clips added, removed or
 // changed, then 'clip order', 'text order' and any other top-level field (style, notes...).

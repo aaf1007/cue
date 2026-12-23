@@ -3,7 +3,10 @@ import {lookFor} from '../../remotion/styles.ts';
 import {TextLook} from '../../remotion/text.tsx';
 import type {ProjectSummary} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
+import {mousePicker} from '../focusRelease.ts';
+import {emptyMessage, FILTERS, listProjects, loadSort, saveSort, sortFrom, type ProjectFilter, type ProjectSort} from './projectList.ts';
 import {SourcePoster} from './TimelineMedia.tsx';
+import '../projectPicker.css';
 
 const COVER_W = 124; // px; the cover is a 9:16 mini frame, the title drawn at 1080 scale and shrunk
 
@@ -17,11 +20,15 @@ const nameOf = (p: ProjectSummary) => p.title ?? p.name;
 // The folder name the server makes from what was typed (server/index.ts, POST /api/projects).
 const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
 
+// A thumbnail drawn again keeps its path: its revision makes the browser fetch the new one.
+const coverUrl = (p: ProjectSummary, cover: string): string =>
+  mediaUrl(p.name, cover) + (p.coverRevision ? `?v=${encodeURIComponent(p.coverRevision)}` : '');
+
 // The video's first shot with its title in its own font: what the reel opens on.
 const Cover: React.FC<{p: ProjectSummary}> = ({p}) => {
   const look = lookFor(p.style ?? undefined);
   return (
-    <div className="pp-cover" style={p.cover ? {backgroundImage: `url("${mediaUrl(p.name, p.cover)}")`} : undefined}>
+    <div className="pp-cover" style={p.cover ? {backgroundImage: `url("${coverUrl(p, p.cover)}")`} : undefined}>
       {p.coverFrame && <SourcePoster project={p.name} {...p.coverFrame}/>}
       {p.coverTitle ? (
         // The title as frame 0 draws it (the sub hasn't typed on yet), with its own look fields.
@@ -45,11 +52,15 @@ export const ProjectPicker: React.FC<{
 }> = ({startNew, projects, current, onPick, onNew, onOpen}) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
+  const [filter, setFilter] = useState<ProjectFilter>('all');
+  const [sort, setSort] = useState<ProjectSort>(loadSort);
   const [naming, setNaming] = useState<string | null>(null); // "+ New video": the name being typed
   const [failed, setFailed] = useState<string | null>(null);
   const [creating, setCreating] = useState(false); // Create is at work: a click or Enter meanwhile does nothing
   const busy = useRef(false);
   const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null); // the search box, or the new video's name
+  const list = useRef<HTMLDivElement>(null);
   const cur = projects.find((p) => p.name === current);
   React.useImperativeHandle(startNew, () => () => {
     setOpen(true);
@@ -60,6 +71,7 @@ export const ProjectPicker: React.FC<{
     if (!open) {
       setNaming(null);
       setFailed(null);
+      setFilter('all');
       return;
     }
     onOpen();
@@ -67,7 +79,9 @@ export const ProjectPicker: React.FC<{
       if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); // handled: the editor's own Escape would drop the selection
+      setOpen(false);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -77,12 +91,23 @@ export const ProjectPicker: React.FC<{
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const {videos, footage} = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const hit = (p: ProjectSummary) => !s || p.name.toLowerCase().includes(s) || (p.title ?? '').toLowerCase().includes(s);
-    const list = projects.filter(hit).sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
-    return {videos: list.filter((p) => p.hasEdit), footage: list.filter((p) => !p.hasEdit)};
-  }, [projects, q]);
+  const {videos, footage} = useMemo(() => listProjects(projects, q, filter, sort), [projects, q, filter, sort]);
+  useEffect(() => {
+    list.current?.scrollTo(0, 0);
+  }, [filter, sort]);
+
+  // A control the mouse used gives up the keyboard (focusRelease.ts). Here it goes back to the field, so typing
+  // and Enter carry on; a control reached with Tab keeps it.
+  const show = (next: ProjectFilter, refocus: boolean): void => {
+    setFilter(next);
+    if (refocus) field.current?.focus();
+  };
+  const sortBy = (e: React.ChangeEvent<HTMLSelectElement>): void => {
+    const next = sortFrom(e.target.value);
+    setSort(next);
+    saveSort(next);
+    if (mousePicker() === e.target) field.current?.focus();
+  };
 
   const folder = naming == null ? '' : slug(naming);
   const folderOk = /^[a-z0-9]/.test(folder);
@@ -111,7 +136,7 @@ export const ProjectPicker: React.FC<{
   return (
     <div className="pp" ref={root}>
       <button className={`pp-trigger ${open ? 'on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {cur?.cover ? <img src={mediaUrl(cur.name, cur.cover)} alt="" /> :
+        {cur?.cover ? <img src={coverUrl(cur, cur.cover)} alt="" /> :
           cur?.coverFrame ? <SourcePoster project={cur.name} {...cur.coverFrame}/> : <span className="pp-noimg" />}
         <span className="pp-trigger-text">
           <span className="pp-trigger-title">{cur ? nameOf(cur) : 'choose a video'}</span>
@@ -121,11 +146,20 @@ export const ProjectPicker: React.FC<{
       </button>
 
       {open ? (
-        <div className="pp-panel" role="dialog" aria-label="Choose a video">
+        <div
+          className="pp-panel"
+          role="dialog"
+          aria-label="Choose a video"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') e.stopPropagation(); // Space or Enter presses the focused button, not the editor's shortcut
+          }}
+        >
           {naming == null ? (
             <div key="search" className="pp-head">
               <input
+                ref={field}
                 autoFocus
+                aria-label="Search videos"
                 placeholder="Search videos"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -140,6 +174,7 @@ export const ProjectPicker: React.FC<{
             // Its own key: a fresh field that takes the focus (not the search box reused).
             <div key="new" className="pp-head pp-new">
               <input
+                ref={field}
                 autoFocus
                 aria-label="The new video's name"
                 placeholder="Name, e.g. intern-ep-1"
@@ -173,7 +208,26 @@ export const ProjectPicker: React.FC<{
             </div>
           )}
 
-          <div className="pp-scroll">
+          {projects.length ? (
+            <div className="pp-tools">
+              <div className="pp-filters" role="group" aria-label="Show">
+                {(Object.keys(FILTERS) as ProjectFilter[]).map((id) => (
+                  <button key={id} type="button" className={id === filter ? 'on' : ''} aria-pressed={id === filter} onClick={(e) => show(id, e.detail > 0)}>
+                    {FILTERS[id].label}
+                  </button>
+                ))}
+              </div>
+              <label className="pp-sort">
+                Sort
+                <select value={sort} onChange={sortBy}>
+                  <option value="name">Name</option>
+                  <option value="updated">Recently updated</option>
+                </select>
+              </label>
+            </div>
+          ) : null}
+
+          <div className="pp-scroll" ref={list}>
             {videos.length ? <h4>Videos · {videos.length}</h4> : null}
             <div className="pp-grid">
               {videos.map((p) => (
@@ -200,7 +254,7 @@ export const ProjectPicker: React.FC<{
                 <div className="pp-footage">
                   {footage.map((p) => (
                     <button key={p.name} className={`pp-row ${p.name === current ? 'on' : ''}`} onClick={() => pick(p.name)}>
-                      {p.cover ? <img src={mediaUrl(p.name, p.cover)} alt="" /> : <span className="pp-noimg" />}
+                      {p.cover ? <img src={coverUrl(p, p.cover)} alt="" /> : <span className="pp-noimg" />}
                       <span>
                         <span className="pp-name">{p.name}</span>
                         <span className="pp-meta">{p.raw ? `${p.raw} source clips` : 'Ready to import'}</span>
@@ -211,7 +265,23 @@ export const ProjectPicker: React.FC<{
               </>
             ) : null}
 
-            {!videos.length && !footage.length ? <p className="muted">{q.trim() ? `No videos match “${q.trim()}”.` : 'No videos yet. Make one with + New video.'}</p> : null}
+            {!videos.length && !footage.length ? (
+              <div className="pp-none">
+                <p className="muted" role="status">{emptyMessage(q, filter)}</p>
+                {q.trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQ('');
+                      field.current?.focus();
+                    }}
+                  >
+                    Clear search
+                  </button>
+                ) : null}
+                {filter !== 'all' ? <button type="button" onClick={() => show('all', true)}>Show all videos</button> : null}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}

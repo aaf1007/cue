@@ -4,13 +4,15 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
-import {MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type IdeaSuggestion} from '../shared/assistant.ts';
+import {EFFORTS, MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type Effort, type IdeaSuggestion, type StudioModel} from '../shared/assistant.ts';
+import {readIdeas} from '../shared/ideas.ts';
 import {FONT_NAMES, STYLE_NAMES, emptyEdit, totalFrames, type EditDoc, type IdeasDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {IDEAS, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
 import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
+import {suggestionPosters} from './privacy.ts';
 
 export const CHAT_STUB = process.env.STUDIO_CHAT_STUB === '1';
 if (CHAT_STUB) checkStub();
@@ -104,7 +106,7 @@ async function snapshot(req: Request): Promise<Snapshot> {
       throw e;
     });
     if (req.base != null && req.base !== (raw == null ? '' : editHash(raw))) throw new Error('The Ideas board changed. Check your edits and send again.');
-    return {edit: emptyEdit(), media: [], ideas: raw == null ? {version: 1, ideas: []} : JSON.parse(raw)};
+    return {edit: emptyEdit(), media: [], ideas: raw == null ? {version: 1, ideas: []} : readIdeas(raw)};
   }
   if (!req.turn) throw new Error('A project message needs a turn id.');
   turnFile(req.project, req.turn);
@@ -143,12 +145,21 @@ function stubReply(req: Request, role: AgentRole, data: Snapshot): Record<string
   return {text: 'Sandbox reply from ' + role, title: 'Example cut', focus, operations, ideas: [{title: 'A day in the rain', hook: 'Rain on the commute'}]};
 }
 
+// The value comes from the browser and ends up in a CLI argument. Other providers never get one.
+function claudeEffort(model: StudioModel, value: unknown): Effort | undefined {
+  if (model.provider !== 'Claude' || value == null) return undefined;
+  const effort = EFFORTS.find(e => e.id === value);
+  if (!effort) throw new Error('Choose a supported effort.');
+  return effort.id;
+}
+
 async function propose(req: Request, role: AgentRole, data: Snapshot, samples: Sample[], signal: AbortSignal): Promise<AgentReply> {
   const model = MODELS.find(m => m.id === req.model);
   if (!model) throw new Error('Choose a supported model.');
+  const effort = claudeEffort(model, req.effort);
   if (CHAT_STUB) await delay(req.message.includes('(slow)') ? 20000 : 400, undefined, {signal});
   const answer = CHAT_STUB ? stubReply(req, role, data)
-    : parseReply(await runProvider({model, prompt: makePrompt(req, role, data, samples), samples, signal}));
+    : parseReply(await runProvider({model, effort, prompt: makePrompt(req, role, data, samples), samples, signal}));
   const reply: AgentReply = {
     type: 'studio_reply', role, text: string(answer.text, 'answer', 30000),
     target: asTarget(answer.focus, data.edit),
@@ -171,13 +182,11 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   const seconds = (edit: EditDoc) => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
   const length = seconds(plan.after) - seconds(data.edit);
   const timeline = length === 0 ? 'Same length' : (length > 0 ? '+' : '−') + Math.abs(length).toFixed(2) + ' s';
-  const protectedSources = new Set([...data.edit.clips, ...plan.after.clips].filter(c => c.blur?.length).map(c => c.src));
   reply.suggestion = {
     turn: req.turn, project: req.project, title: typeof answer.title === 'string' ? answer.title.slice(0, 96) : 'Suggested edit',
     changes: plan.changes, automatic: plan.automatic, target: reply.target,
     summary: (changed.length ? changed.length + (changed.length === 1 ? ' shot' : ' shots') + ' · ' : '') + timeline,
-    posters: changed.filter(c => !protectedSources.has(c.src)).slice(0, 2)
-      .map(c => ({src: c.src, at: (c.in + c.out) / 2})),
+    posters: suggestionPosters(changed, data.edit, plan.after, data.media),
   };
   return reply;
 }

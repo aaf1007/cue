@@ -1,5 +1,6 @@
 // What a saved edit.json must be: a version 2 doc the composition can draw. The editor's PUT is
 // refused otherwise (a tab from before the update still holds a version 1 doc).
+import {readSoundtrack} from '../shared/soundtrack.ts';
 import {TEXT_KINDS} from '../shared/types.ts';
 import type {EditDoc} from '../shared/types.ts';
 
@@ -16,4 +17,5 @@ export function validate(e: EditDoc) {
   for (const t of e.texts) {
     if (!t || !t.id || !TEXT_KINDS.includes(t.kind) || typeof t.text !== 'string') throw new Error(`bad text ${t?.id || '?'}: needs id, kind and text`);
   }
+  if (e.soundtrack != null && readSoundtrack(e.soundtrack) !== e.soundtrack) throw new Error('bad soundtrack: needs music imported into this project, with values in range');
 }

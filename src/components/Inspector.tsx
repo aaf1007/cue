@@ -1,12 +1,14 @@
 import React from 'react';
+import {BlurTiming} from './BlurTiming.tsx';
 import {checkEdit, clipTexts, patchText, removeText, textName, anchorText, clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, VOLUME_MAX, clipFadeIn, clipFadeOut, clipFrames, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
 import type {Sel, Update} from './EditView.tsx';
+import {SlipControl, SourcePicker} from './ClipSource.tsx';
 import {TextInspector} from './TextInspector.tsx';
-import {NumInput} from './NumInput.tsx';
 import {IconTrash} from './icons.tsx';
-import {AddTextMenu, Section, type AddItem} from './InspectorParts.tsx';
+import {AddTextMenu, Num, Section, type AddItem} from './InspectorParts.tsx';
 import {forgetMuted} from './muteMemory.ts';
+import {SoundtrackPanel, useMusicImport} from './SoundtrackPanel.tsx';
 
 type Props = {
   project: string;
@@ -21,24 +23,6 @@ type Props = {
   onType: (id: string) => void;
   revealAudio: React.Ref<() => void>;
 };
-
-type Slider = {min: number; max: number; step: number};
-
-// A number field, with a slider beside it when `slider` is given (one undo step per drag: the slider's
-// release ends the group, as the field's blur does).
-const Num: React.FC<{label: string; field?: string; value: number; step?: number; min?: number; max?: number; slider?: Slider; onChange: (v: number) => void; onBlur?: () => void}> = ({label, field, value, step = 0.05, min, max, slider, onChange, onBlur}) => (
-  <label className="field">
-    <span>{label}</span>
-    {slider ? (
-      <span className="slider-row">
-        <input type="range" min={slider.min} max={slider.max} step={slider.step} value={Math.min(slider.max, Math.max(slider.min, value))} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={onBlur} onKeyUp={onBlur} onBlur={onBlur} aria-label={label} />
-        <NumInput field={field} step={step} min={min} max={max} value={value} onValue={(v) => v != null && onChange(v)} onBlur={onBlur} />
-      </span>
-    ) : (
-      <NumInput field={field} step={step} min={min} max={max} value={value} onValue={(v) => v != null && onChange(v)} onBlur={onBlur} />
-    )}
-  </label>
-);
 
 // The camera audio as the video plays it: muted, or its level in dB and its fades.
 function audioSummary(c: Clip): string {
@@ -65,6 +49,7 @@ const TextList: React.FC<{edit: EditDoc; ids: string[]; onSelect: (s: Sel) => vo
 export const Inspector: React.FC<Props> = ({project, edit, media, selection, frame, update, endGroup, onSelect, onAddText, onType, revealAudio}) => {
   // The zoom's focus point while its field is being typed in: "1.5" reads 1 (no zoom) on the way.
   const zoomFocus = React.useRef<{clip: string; x: number; y: number} | null>(null);
+  const musicImport = useMusicImport(project, update); // here, so selecting a clip doesn't stop an import
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
   if (text) return <TextInspector key={text.id} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} />;
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;
@@ -104,6 +89,9 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
             {STYLE_NAMES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </label>
+        <Section panel="video" title="Soundtrack">
+          <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={musicImport} />
+        </Section>
         <Section panel="video" title="Texts not on a clip">
           <TextList edit={edit} ids={cards.map((t) => t.id)} onSelect={onSelect} />
           {missingCards.length ? <AddTextMenu items={missingCards} /> : null}
@@ -154,18 +142,13 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
         <span className="muted small insp-sub">{clip.src.replace(/^raw\//, '')}</span>
         <span className="insp-id" title="The clip's id in edit.json">{clip.id}</span>
       </h3>
-      <label className="field col">
-        <span>Source</span>
-        <select value={clip.src} onChange={(e) => setClip({src: e.target.value})}>
-          {media.map((x) => <option key={x.src} value={x.src}>{x.src}</option>)}
-          {!m ? <option value={clip.src}>{clip.src}</option> : null}
-        </select>
-      </label>
+      <SourcePicker clip={clip} media={media} update={update} />
       <div className="row">
         <Num label="In (s)" field="in" value={clip.in} min={0} max={clip.out - 0.05} onChange={(v) => setClip({in: Math.max(0, Math.min(v, clip.out - 0.05))}, 'in')} onBlur={endGroup} />
         <Num label="Out (s)" field="out" value={clip.out} min={clip.in + 0.05} max={m?.duration} onChange={(v) => setClip({out: Math.max(clip.in + 0.05, Math.min(v, m?.duration ?? v))}, 'out')} onBlur={endGroup} />
       </div>
       <p className="muted small">{((clip.out - clip.in) / clipSpeed(clip)).toFixed(2)}s on the timeline, from {m ? `${m.duration.toFixed(1)}s` : '?'}{m?.hdr ? ' · HDR source' : ''}</p>
+      <SlipControl clip={clip} recording={m} fps={edit.fps} update={update} />
       <Section panel="clip" title="Words on this clip">
         {words.length ? <TextList edit={edit} ids={words.map((t) => t.id)} onSelect={onSelect} /> : <p className="muted small">none yet</p>}
         <AddTextMenu
@@ -202,8 +185,9 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
         ) : null}
       </Section>
       <Section panel="clip" title="Blur boxes">
+        {clip.blur?.length ? <p className="muted small">While paused, drag a box on the video to move it or a corner to resize it, or set x, y, w and h here.</p> : null}
         {(clip.blur ?? []).map((b, i) => (
-          <div key={i} className="insp-card">
+          <div key={i} className="insp-card" role="group" aria-label={`Blur box ${i + 1}`}>
             <div className="insp-card-head">
               <b>Blur {i + 1}</b>
               <span className="muted small" title="Seconds of the source footage">{(b.from ?? clip.in).toFixed(2)}–{(b.to ?? clip.out).toFixed(2)} s</span>
@@ -212,16 +196,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, fra
                 <IconTrash size={14} />
               </button>
             </div>
-            <div className="row grid4">
-              {(['x', 'y', 'w', 'h'] as const).map((k) => (
-                <Num key={k} label={k} value={b[k]} step={0.02} min={0} max={1} onChange={(v) => setClip({blur: clip.blur!.map((x, j) => (j === i ? {...x, [k]: v} : x))}, `blur${i}${k}`)} onBlur={endGroup} />
-              ))}
-            </div>
-            <div className="row">
-              {(['from', 'to'] as const).map((k) => (
-                <Num key={k} label={`${k} (s)`} value={b[k] ?? (k === 'from' ? clip.in : clip.out)} step={0.05} min={clip.in} max={clip.out} onChange={(v) => setClip({blur: clip.blur!.map((x, j) => (j === i ? {...x, [k]: v} : x))}, `blur${i}${k}`)} onBlur={endGroup} />
-              ))}
-            </div>
+            <BlurTiming edit={edit} clip={clip} box={b} index={i} frame={frame} onChange={(box) => setClip({blur: clip.blur!.map((x, j) => (j === i ? box : x))})} />
           </div>
         ))}
         <button className="add-chip wide" onClick={() => setClip({blur: [...(clip.blur ?? []), {x: 0.25, y: 0.35, w: 0.5, h: 0.2}]})}>+ blur box (hide a screen or logo)</button>

@@ -6,6 +6,7 @@ import './styles.css';
 import {ActivityProvider} from './components/AgentActivity.tsx';
 import './assistant.css';
 import './source.css';
+import './ideas.css';
 
 // The bin handles file drops. A miss elsewhere must not navigate away from an unsaved cut.
 window.addEventListener('dragover', (e) => e.preventDefault());

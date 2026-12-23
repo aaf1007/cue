@@ -10,6 +10,8 @@ import {IconEdit, IconIdeas, IconSparkle, Logo} from './components/icons.tsx';
 import {NoticeSlot, TopbarSlot} from './components/slots.ts';
 import {ChatResizer, LayoutSwitch} from './components/WorkspaceChrome.tsx';
 import {releaseFocusAfterMouse} from './focusRelease.ts';
+import {readDraft, sameIdeas} from './ideaRecovery.ts';
+import {recoverable, stillUnsaved} from './reloadRecovery.ts';
 import {WorkspaceContext, useChatSlotFallback, useWorkspaceState, workspaceClasses} from './workspace.ts';
 
 type Tab = 'ideas' | 'edit';
@@ -34,7 +36,9 @@ export const App: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [projectError, setProjectError] = useState('');
   const startNew = useRef<(() => void) | null>(null);
-  const [project, setProject] = useState<string>(() => load('studio.project', ''));
+  const [project, setProject] = useState<string>(''); // none until the library lists it, or the creator opens one
+  // The project to start on: the last one open, which may be gone from the library by now.
+  const startWith = useRef<string>(load('studio.project', ''));
   // The layout (Conversation or Timeline), Chat open or closed, and the panels around them (workspace.ts).
   const ws = useWorkspaceState();
   const {chatOpen, setChatOpen} = ws;
@@ -56,11 +60,26 @@ export const App: React.FC = () => {
     standInRef.current = h;
   }, []);
   const [assistantBusy, setAssistantBusy] = useState(false);
-  // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed: they
-  // come back when it opens again, and then its name leaves the notice.
+  // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed, or as
+  // the page was last left: they come back when it opens again, and then its name leaves the notice.
   const [unsaved, setUnsaved] = useState<string[]>([]);
   const onUnsaved = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u : [...u, p])), []);
   const onRestored = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u.filter((x) => x !== p) : u)), []);
+  // What was kept in this tab, once the disk is known not to have it (the save sent on leaving may have got through).
+  // A project that can't be read, as when its folder was renamed, is named too. The one open asks by itself.
+  const openNow = useRef('');
+  openNow.current = tab === 'ideas' ? IDEAS : project;
+  useEffect(() => {
+    if (loading) return; // until then no project is open
+    const name = async (what: string, unsavedStill: () => Promise<boolean>): Promise<void> => {
+      if (what !== openNow.current && await unsavedStill() && what !== openNow.current) onUnsaved(what);
+    };
+    for (const p of recoverable()) {
+      void name(p, () => api.project(p).then((d) => stillUnsaved(p, d.edit), () => recoverable().includes(p)));
+    }
+    const ideas = readDraft();
+    if (ideas) void name(IDEAS, () => api.ideas().then(({doc}) => !sameIdeas(ideas.doc, doc), () => true));
+  }, [loading, onUnsaved]);
   const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)
   // What the creator is looking at, sent with every chat message.
   const context = useRef<string>('');
@@ -68,19 +87,28 @@ export const App: React.FC = () => {
     context.current = c;
   }, []);
 
+  // Only the newest request fills the list: an older answer may still hold a cover that a save has masked.
+  const listRequest = useRef(0);
+  const loadProjects = useCallback(async (): Promise<ProjectSummary[]> => {
+    const request = ++listRequest.current;
+    const list = await api.projects();
+    if (request === listRequest.current) setProjects(list);
+    return list;
+  }, []);
+
   const refreshProjects = useCallback(async () => {
     try {
-      const p = await api.projects();
-      setProjects(p);
+      const p = await loadProjects();
       setProjectError('');
-      if (p.length) setProject(current => current || p[0].name);
+      const initial = p.find(({name}) => name === startWith.current) ?? p[0];
+      if (initial) setProject(current => current || initial.name);
     } catch (error) {
       setProjectError(error instanceof Error ? error.message : 'Could not load the video library.');
       throw error;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadProjects]);
 
   // Controls the mouse used give the keyboard back (focusRelease.ts).
   useEffect(() => releaseFocusAfterMouse(), []);
@@ -90,13 +118,20 @@ export const App: React.FC = () => {
     // Keep the picker's covers, titles and render links current.
     return onEvent((e) => {
       if (e.type === 'resync' || (e.type === 'render' && e.stage === 'done') || (e.type === 'file' && /(^|\/)(edit|ideas)\.json$/.test(e.path))) {
-        api.projects().then(setProjects, () => {});
+        loadProjects().catch(() => {});
       }
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => store('studio.tab', tab), [tab]);
-  useEffect(() => store('studio.project', project), [project]);
+  useEffect(() => {
+    const remember = (): void => {
+      store('studio.tab', tab);
+      if (project) store('studio.project', project); // with none open, the last one stays remembered
+    };
+    remember();
+    window.addEventListener('pageshow', remember); // Back to this page (startOver.ts): it loads on what it had open
+    return () => window.removeEventListener('pageshow', remember);
+  }, [tab, project]);
 
   // The editor may hold a choice the creator hasn't made yet (the "changed on disk" banner).
   const leave = () => editor.current?.canLeave() ?? true;
@@ -110,6 +145,7 @@ export const App: React.FC = () => {
   };
 
   const openProject = async (name: string) => {
+    startWith.current = name; // if this list fails with nothing open yet, Try again opens it
     await refreshProjects();
     setProject(name);
     setTab('edit');
@@ -124,14 +160,15 @@ export const App: React.FC = () => {
   // never floats over the board or a panel).
   // In the top bar it is kept short, so the instruction stays in view next to the board's notes: two or more are
   // counted, and the sentence ends at "open it again." (the names and the rest are in the tooltip).
-  const names = unsaved.map((u) => (u === IDEAS ? 'the Ideas board' : u));
+  const gone = (p: string): boolean => p !== IDEAS && !loading && !projectError && !projects.some(({name}) => name === p);
+  const names = unsaved.map((u) => (u === IDEAS ? 'the Ideas board' : gone(u) ? `${u} (not in the library now)` : u));
   const say = (what: string, whole = true) => `Changes not saved in ${what}: open ${names.length < 2 ? 'it' : 'them'} again${whole ? ' to get them back' : ''}.`;
   const noticeText = names.length ? say(names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`) : '';
   const videos = unsaved.filter((u) => u !== IDEAS).length;
   const counted = `${videos} video${videos === 1 ? '' : 's'}`;
   const shown = noticeSlot ? noticeText : say(names.length < 2 ? names[0] : unsaved.includes(IDEAS) ? `${counted} and the Ideas board` : counted, false);
   const notice = names.length ? (
-    <div className="app-notice" data-unsaved-notice title={`${noticeText} They couldn't be saved as you left (the file changed on disk just then, or the server didn't answer), and they live only in this page: closing or reloading it loses them.`}>
+    <div className="app-notice" data-unsaved-notice title={`${noticeText} Reopen unsaved work before closing or reloading this tab. It stays only in this tab and can be lost.`}>
       <span>{shown}</span>
       <button onClick={() => setUnsaved([])}>OK</button>
     </div>

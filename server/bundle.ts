@@ -3,10 +3,11 @@
 // is unchanged. Remotion's bundle() otherwise makes a new ~45 MB folder on every call and never
 // removes it. Used by renders, still.ts and the check scripts.
 import crypto from 'node:crypto';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {bundle} from '@remotion/bundler';
+import {Worker} from 'node:worker_threads';
 
 const sha1 = (s: string) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
 const IDLE = 60 * 60 * 1000; // an older bundle not used for this long is removed
@@ -42,6 +43,18 @@ export function bundleDir(studioDir: string): string {
   return path.join(os.tmpdir(), `studio-bundle-${sha1(real)}-${sha1(codeKey(real))}`);
 }
 
+// A cold build can hold its thread for 30 seconds. On the server's own thread that stalls saves and
+// status requests until their connections drop, so each build gets a worker that ends with it.
+async function build(entryPoint: string, outDir: string): Promise<void> {
+  const worker = new Worker(new URL('./bundleWorker.ts', import.meta.url), {workerData: {entryPoint, outDir}});
+  try {
+    const [code] = await once(worker, 'exit'); // rejects with the build's own error if it fails
+    if (code) throw new Error(`The video bundle stopped building early (exit code ${code}).`);
+  } finally {
+    await worker.terminate(); // after an error the thread may still be closing: the caller removes its folder next
+  }
+}
+
 const building = new Map<string, Promise<string>>();
 
 export function cachedBundle(studioDir: string): Promise<string> {
@@ -61,9 +74,7 @@ export function cachedBundle(studioDir: string): Promise<string> {
     const tmp = `${dir}.tmp-${process.pid}`;
     fs.rmSync(tmp, {recursive: true, force: true});
     try {
-      // We reuse the finished bundle. A second webpack cache costs hundreds
-      // of MB even when the user renders only one short video.
-      await bundle({entryPoint: path.join(real, 'remotion/index.ts'), outDir: tmp, enableCaching: false});
+      await build(path.join(real, 'remotion/index.ts'), tmp);
       try {
         fs.renameSync(tmp, dir);
       } catch (e) {

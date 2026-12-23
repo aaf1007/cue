@@ -1,10 +1,10 @@
 // A control the mouse used doesn't keep the keyboard, so the editor's keys work right after a click (Space
-// plays, ⌘Z undoes, the arrows step frames) and Enter doesn't press a button again. A checkbox, slider or
-// button gives the keyboard back once released, also when its words (its <label>) were clicked. A select or a
+// plays, ⌘Z undoes, the arrows step frames) and Enter doesn't press a button again. A checkbox, slider, button
+// or link gives the keyboard back once released, also when its words (its <label>) were clicked. A select or a
 // colour well opens a menu or a picker: it gives the keyboard back after a pick, and when the menu closed
 // without one, the editor takes the next key (`mousePicker`, read by EditView's key handler). A control
 // reached with Tab keeps the keyboard (a slider still steps with the arrow keys). App installs it.
-const CONTROL = 'button, input[type=checkbox], input[type=radio], input[type=range], input[type=color], select';
+const CONTROL = 'button, a[href], summary, input[type=checkbox], input[type=radio], input[type=range], input[type=color], select';
 
 let pressed: Element | null = null;
 let picker: HTMLElement | null = null; // a select or colour well the mouse opened

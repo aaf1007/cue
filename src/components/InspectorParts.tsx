@@ -1,8 +1,27 @@
-// Pieces of the properties panel: sections that fold (each remembered per browser, per panel) and the
-// "Add text" menu.
+// Pieces of the properties panel: number fields, sections that fold (each remembered per browser, per
+// panel) and the "Add text" menu.
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {TextKind} from '../../shared/types.ts';
+import {NumInput} from './NumInput.tsx';
 import {IconChevron, IconPlus} from './icons.tsx';
+
+type Slider = {min: number; max: number; step: number};
+
+// A number field, with a slider beside it when `slider` is given (one undo step per drag: the slider's
+// release ends the group, as the field's blur does).
+export const Num: React.FC<{label: string; field?: string; value: number; step?: number; min?: number; max?: number; slider?: Slider; onChange: (v: number) => void; onBlur?: () => void}> = ({label, field, value, step = 0.05, min, max, slider, onChange, onBlur}) => (
+  <label className="field">
+    <span>{label}</span>
+    {slider ? (
+      <span className="slider-row">
+        <input type="range" min={slider.min} max={slider.max} step={slider.step} value={Math.min(slider.max, Math.max(slider.min, value))} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={onBlur} onKeyUp={onBlur} onBlur={onBlur} aria-label={label} />
+        <NumInput field={field} step={step} min={min} max={max} value={value} onValue={(v) => v != null && onChange(v)} onBlur={onBlur} />
+      </span>
+    ) : (
+      <NumInput field={field} step={step} min={min} max={max} value={value} onValue={(v) => v != null && onChange(v)} onBlur={onBlur} />
+    )}
+  </label>
+);
 
 export const Section: React.FC<{panel: string; title: string; children: React.ReactNode; reveal?: React.Ref<() => void>}> = ({panel, title, children, reveal}) => {
   const key = `studio.section.${panel}.${title}`;

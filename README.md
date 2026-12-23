@@ -13,13 +13,30 @@ npm run studio
 
 Open [Studio on this Mac](http://127.0.0.1:4317). The terminal prints the local library path. A fresh checkout uses `~/Movies/Cue/videos` on macOS or `~/Videos/Cue/videos` on other systems. An existing installation named `studio` next to a `videos` folder continues using that folder. To use another library, set `STUDIO_REPO` to the folder containing `videos` and choose another `STUDIO_PORT`.
 
+## Try a practice project
+
+You can learn the editor without any footage. After `npm ci`, start the demo and open the address it prints.
+
+```sh
+npm run demo
+```
+
+1. Press **Space** to play the short cut.
+2. Trim a shot, double-click the title to reword it, and mute a clip. Undo each change.
+3. Open **Media** and add **ripples**, the one recording the cut leaves out.
+4. Click the clock next to **Saved**, compare the earlier cut and restore it. Undo brings yours back.
+5. Open **Ideas** to see the linked shot list, then return to **Edit** and choose **Export**.
+
+Each run makes a new project in a temporary folder and leaves your own library alone. Chat is simulated and calls no model. Your system may clear the temporary folder, so copy any export you want to keep to another folder outside this checkout. The terminal prints where to find it.
+
 ## Make a cut
 
 1. Open the project picker, choose **+ New video**, and give it a name.
 2. Use **Media** to import or drop recordings. Studio copies the files into the project. Choose a recording to preview it, mark **I** and **O**, then insert it. The **+** shortcut inserts up to 2.5 seconds. Select a timeline shot first to insert after it or to replace it while keeping its length.
 3. Drag shots to reorder them or pull the edges to trim. **Space** plays or pauses, **S** splits, and **T** adds text at the playhead. Double-click text on the preview to type. Drag it to move it. Use **Properties** to adjust the selected item.
 4. Click a waveform or the volume button above the preview to open **Properties → Audio**. Set the volume and fades there. Muting the preview affects monitoring only. Muting a clip affects export.
-5. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. The project picker also links to the last completed export. External music and mixes are separate.
+5. To add music, press **Escape** to clear the selection, then choose **Properties → Soundtrack → Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in MP4** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the MP4. **Remove** takes it out of the cut and deletes neither your file nor the copy.
+6. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. The project picker also links to the last completed export. The MP4 carries the camera audio, and the soundtrack only when **Include music in MP4** is on. If included music is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
 
 Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Saved** above the preview to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
 
@@ -46,7 +63,11 @@ npm run check:source-tree
 npm run check:history
 ```
 
+`npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
+
 `npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the first import, Ideas board, edit approvals, undo, audio controls and layouts in Chrome, then exports an MP4 and measures the sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+
+Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. The fonts need an internet connection.
 
 The source check reads the Git index and rejects unexpected files, binary data and embedded media. The repository is for editor source only. Leave recordings, project files, credentials, caches and rendered output outside Git.
 

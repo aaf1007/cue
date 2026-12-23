@@ -13,7 +13,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
-import {boxOn, clipSpeed} from '../shared/types.ts';
+import {boxOn} from '../shared/blur.ts';
 import {browserOpts, bundleOf, renderUrls, serveVideos} from './render-lib.ts';
 
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,16 +47,15 @@ const span = clipSpans(edit).find((s) => s.clip.id === clipId);
 if (!span) throw new Error(`no clip ${clipId} in ${project}`);
 const c = span.clip;
 const boxes = c.blur ?? [];
-const sourceAt = (f: number) => c.in + (f / edit.fps) * clipSpeed(c);
-const onAt = (f: number) => boxes.filter((b) => boxOn(b, sourceAt(f))).length;
+const onAt = (f: number) => boxes.filter((b) => boxOn(c, edit.fps, b, f)).length;
 const offsets = new Set<number>();
 for (let f = 0; f < span.len; f += every) offsets.add(f);
-for (let f = 1; f < span.len; f++) if (boxes.some((b) => boxOn(b, sourceAt(f)) !== boxOn(b, sourceAt(f - 1)))) [f - 1, f].forEach((x) => offsets.add(x));
+for (let f = 1; f < span.len; f++) if (boxes.some((b) => boxOn(c, edit.fps, b, f) !== boxOn(c, edit.fps, b, f - 1))) [f - 1, f].forEach((x) => offsets.add(x));
 offsets.add(span.len - 1);
 
 const media = await serveVideos(path.resolve(videos));
 const serveUrl = await bundleOf(STUDIO);
-const inputProps = {edit, urls: renderUrls(path.resolve(videos), project, edit, media.origin)};
+const inputProps = {edit, urls: await renderUrls(path.resolve(videos), project, edit, media.origin)};
 const browser = await renderer.openBrowser('chrome', {...browserOpts, chromiumOptions: {gl: 'swangle'}});
 const rows: string[] = [];
 const bad: number[] = [];

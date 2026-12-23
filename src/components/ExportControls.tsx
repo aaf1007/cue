@@ -1,21 +1,30 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {isRendering, type RenderStatus} from '../../shared/types.ts';
+import {canCancelRender, isRendering, type RenderStatus} from '../../shared/types.ts';
 import {api, mediaUrl, onEvent} from '../api.ts';
-import {IconExport} from './icons.tsx';
+import styles from './ExportControls.module.css';
+import {IconChevron, IconExport} from './icons.tsx';
+
+const INTERRUPTED: RenderStatus = {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'};
+const STAGE_LABEL = {starting: 'Preparing', bundling: 'Preparing', rendering: 'Exporting', finishing: 'Finishing', cancelling: 'Cancelling'} as const;
 
 type Props = {
   project: string;
   empty: boolean;
-  silent: boolean;
+  audio: {silent: boolean; label: string}; // what the MP4 will carry (exportAudio)
   saveCut: () => Promise<string | null>;
 };
 
-export function ExportControls({project, empty, silent, saveCut}: Props): React.ReactElement {
+export function ExportControls({project, empty, audio, saveCut}: Props): React.ReactElement {
   const [render, setRender] = useState<RenderStatus | null>(null);
   const [saving, setSaving] = useState(false);
+  const [cancelRequest, setCancelRequest] = useState<{id: string; failed: boolean} | null>(null);
   const revision = useRef(0);
   const storageKey = 'studio.dismissedExport.' + project;
   const busy = isRendering(render);
+  // A cancel sent for an earlier export says nothing about this one.
+  const sent = cancelRequest?.id === render?.id ? cancelRequest : null;
+  const cancellable = !!render && canCancelRender(render) && (!sent || sent.failed);
+  const cancelFailed = cancellable && !!sent;
 
   useEffect(() => {
     // A late status read must never replace fresher progress or reopen a dismissed result.
@@ -26,9 +35,7 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
       if (status && !isRendering(status)) {
         try {if (sessionStorage.getItem(storageKey) === status.id) return;} catch {}
       }
-      setRender(current => !status && isRendering(current)
-        ? {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'}
-        : status);
+      setRender(current => !status && isRendering(current) ? INTERRUPTED : status);
     };
     const unsubscribe = onEvent(event => {
       if (event.type === 'resync') void sync();
@@ -69,12 +76,24 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
       setSaving(false);
     }
   };
+  const cancel = async (id: string): Promise<void> => {
+    const request = ++revision.current;
+    setCancelRequest({id, failed: false});
+    try {
+      const {status} = await api.cancelRender(project, id);
+      // The server has the last word: the export may have finished, or be a newer one than this tab showed.
+      if (revision.current === request) setRender(status ?? INTERRUPTED);
+    } catch {
+      setCancelRequest({id, failed: true});
+    }
+  };
 
   return (
     <div className="export-ctl">
       {render && (
         <div className={`render ${render.stage}`} role={render.stage === 'error' ? 'alert' : 'status'}
           title={render.stage === 'error' ? render.error : undefined}>
+          {render.stage === 'error' && <ErrorToggle />}
           {render.stage === 'done' ? (
             <>
               <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>Open MP4</a>
@@ -82,21 +101,43 @@ export function ExportControls({project, empty, silent, saveCut}: Props): React.
             </>
           ) : render.stage === 'error' ? (
             <span>Render failed · {render.error}</span>
+          ) : render.stage === 'cancelled' ? (
+            <span>Export cancelled</span>
           ) : (
-            <>{render.stage === 'rendering' ? 'Exporting' : 'Preparing'} {Math.round(render.progress * 100)}%
-              <progress aria-label="MP4 export" value={render.progress} max={1} /></>
+            <>
+              <span>{cancelFailed ? 'Cancel failed ·' : STAGE_LABEL[render.stage]} {Math.round(render.progress * 100)}%</span>
+              <progress aria-label="MP4 export" value={render.progress} max={1} />
+              <button className="render-cancel" aria-label="Cancel export" disabled={!cancellable}
+                onClick={() => void cancel(render.id)}>Cancel</button>
+            </>
           )}
           {!busy && <button className="render-close" aria-label="Dismiss export status" onClick={dismiss}>×</button>}
         </div>
       )}
       <button className="primary export-btn" data-render disabled={saving || busy || empty} onClick={start}
-        title={empty ? 'Add clips first' : silent
-          ? 'All camera audio is muted. This MP4 will be silent. External mixes are separate.'
-          : 'Export MP4 with camera audio. External mixes are separate.'}>
+        title={empty ? 'Add clips first' : audio.label}>
         <IconExport />
         <span>Export</span>
-        {silent && <span className="export-silent">Silent</span>}
+        {audio.silent && <span className="export-silent">Silent</span>}
       </button>
     </div>
+  );
+}
+
+// Opens the line to the whole error, which touch can't read from its title (the CSS module follows
+// aria-expanded). It unmounts with the error, so the next one starts closed.
+function ErrorToggle(): React.ReactElement {
+  const [open, setOpen] = useState(false);
+  const keepKey = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    // The editor's own keys would play on Space, type on Enter and drop the selection on Escape.
+    if (event.key === 'Escape' && open) setOpen(false);
+    else if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.stopPropagation();
+  };
+  return (
+    <button type="button" className={styles.toggle} aria-label="Full export error" aria-expanded={open}
+      onKeyDown={keepKey} onClick={() => setOpen(!open)}>
+      <IconChevron size={12} />
+    </button>
   );
 }

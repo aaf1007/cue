@@ -3,30 +3,38 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import type {StudioModel} from '../shared/assistant.ts';
+import type {Effort, StudioModel} from '../shared/assistant.ts';
 import type {Clip, MediaInfo} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
+import {protectedSources} from './privacy.ts';
 
 const run = promisify(execFile);
 export type Sample = {description: string; jpeg: Buffer};
+type Shot = {src: string; at: number; id: string};
+
+// Another use of the same recording may overlap a privacy mask. Don't send any
+// copy of that recording, even when the other clip has no masks of its own.
+export function frameCandidates(clips: Clip[], media: MediaInfo[]): Shot[] {
+  if (!clips.length) return media.map(m => ({src: m.src, at: m.duration / 2, id: m.src}));
+  const isProtected = protectedSources(clips, media);
+  return clips.filter(c => !isProtected(c.src)).map(c => ({src: c.src, at: (c.in + c.out) / 2, id: c.id}));
+}
 
 // Frames are attached only when the creator enables them for this turn. Limit each
 // survey to representative shots so the browser never uploads the originals.
 export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal): Promise<Sample[]> {
   const bySrc = new Map(media.map(m => [m.src, m]));
-  // Another use of the same recording may overlap a privacy mask. Don't send
-  // that source, even when the other clip has no masks of its own.
-  const masked = new Set(clips.filter(c => c.blur?.length).map(c => c.src));
-  const candidates = clips.length
-    ? clips.filter(c => !masked.has(c.src)).map(c => ({src: c.src, at: (c.in + c.out) / 2, id: c.id}))
-    : media.map(m => ({src: m.src, at: m.duration / 2, id: m.src}));
+  const candidates = frameCandidates(clips, media);
   const count = Math.min(18, candidates.length);
   const samples: Sample[] = [];
   for (let i = 0; i < count; i++) {
     signal.throwIfAborted();
     const shot = candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))];
-    const src = bySrc.get(shot.src)?.proxy ?? shot.src;
-    if (!/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
+    const proxy = bySrc.get(shot.src)?.proxy;
+    const src = proxy ?? shot.src;
+    // Recordings that share a stem have hashed proxies in by-source/. Only the media list can point there, not a clip.
+    const hashedProxy = /^proxies\/by-source\/[0-9a-f]{40}\.mp4$/.test(proxy ?? '');
+    if (!hashedProxy && !/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
     try {
       const {stdout} = await run('ffmpeg', [
         '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
@@ -40,7 +48,7 @@ export async function sampleFrames(project: string, clips: Clip[], media: MediaI
   return samples;
 }
 
-type ProviderInput = {model: StudioModel; prompt: string; samples: Sample[]; signal: AbortSignal};
+type ProviderInput = {model: StudioModel; effort?: Effort; prompt: string; samples: Sample[]; signal: AbortSignal};
 
 function parseOutput(model: StudioModel, text: string): string {
   if (model.provider === 'Claude') {
@@ -56,12 +64,13 @@ function parseOutput(model: StudioModel, text: string): string {
 
 // Each turn receives explicit, project-scoped history. A provider never runs in
 // the user's video folder and has no direct edit tool on the live cut.
-export async function runProvider({model, prompt, samples, signal}: ProviderInput): Promise<string> {
+export async function runProvider({model, effort, prompt, samples, signal}: ProviderInput): Promise<string> {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-agent-'));
   try {
     const claude = model.provider === 'Claude';
     const args = claude
-      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id]
+      ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id,
+          ...(effort ? ['--effort', effort] : [])]
       : ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--no-subagents',
           '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'apps', '--disable', 'memories',
           '--disable', 'plugins', '--disable', 'browser_use', '--disable', 'image_generation', '-c', 'web_search="disabled"',

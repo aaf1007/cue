@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import {cachedBundle} from '../server/bundle.ts';
-import type {EditDoc} from '../shared/types.ts';
+import {VIDEO_EXT, renderSource} from '../server/media.ts';
+import {VIDEOS, mediaUrl, same} from '../server/paths.ts';
+import type {Clip, EditDoc} from '../shared/types.ts';
 
 // System Chrome, as in server/render.ts (the bundled headless shell hangs on this Mac).
 export const browserOpts = {
@@ -45,13 +47,33 @@ export async function serveVideos(videos: string): Promise<{origin: string; clos
   return {origin: `http://127.0.0.1:${port}`, close: () => server.close()};
 }
 
-// What a render reads for each clip: mezz/<name>.mp4 when present, else the original (as render.ts).
-export function renderUrls(videos: string, project: string, edit: Pick<EditDoc, 'clips'>, origin: string): Record<string, string> {
+const RAW = /^raw\/[^/]+$/i;
+const stem = (file: string): string => path.basename(file).replace(/\.[^.]+$/, '');
+
+// In a separate videos/ folder, use the recording whenever it exists. If it's gone, an archived
+// mezz/<name>.mp4 stands in, unless another recording (on disk or in the edit) shares that name.
+function separateSource(root: string, src: string, clips: Clip[]): string {
+  if (!RAW.test(src) || fs.statSync(path.join(root, src), {throwIfNoEntry: false})) return src;
+  const mezz = `mezz/${stem(src)}.mp4`;
+  const copy = fs.statSync(path.join(root, mezz), {throwIfNoEntry: false});
+  if (!copy?.isFile() || !copy.size) return src;
+  const rawDir = path.join(root, 'raw');
+  const onDisk = fs.existsSync(rawDir) ? fs.readdirSync(rawDir).filter((file) => VIDEO_EXT.test(file)) : [];
+  const inEdit = clips.filter((clip) => RAW.test(clip.src)).map((clip) => path.basename(clip.src));
+  const key = (file: string): string => stem(file).normalize('NFC').toLowerCase();
+  const sharing = [...onDisk, ...inEdit].filter((file) => key(file) === key(src));
+  return new Set(sharing.map((file) => file.normalize('NFC'))).size === 1 ? mezz : src;
+}
+
+// What a render reads for each clip. The configured library makes the same choice as an export
+// (server/media.ts); any other folder is judged only by its own files.
+export async function renderUrls(videos: string, project: string, edit: Pick<EditDoc, 'clips'>, origin: string): Promise<Record<string, string>> {
+  const configured = same(videos, VIDEOS);
   const urls: Record<string, string> = {};
-  for (const c of edit.clips) {
-    const mezz = `mezz/${path.basename(c.src).replace(/\.[^.]+$/, '')}.mp4`;
-    const rel = fs.existsSync(path.join(videos, project, mezz)) ? mezz : c.src;
-    urls[c.src] = `${origin}/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  for (const {src} of edit.clips) {
+    if (Object.hasOwn(urls, src)) continue;
+    const rel = configured ? await renderSource(project, src) : separateSource(path.join(videos, project), src, edit.clips);
+    urls[src] = mediaUrl(project, rel, origin);
   }
   return urls;
 }

@@ -69,10 +69,11 @@ const until = async (fn, what, timeout = 4000) => {
 // The server's hash of a file's text (server/index.ts).
 const hashOf = (text) => createHash('sha1').update(text).digest('hex').slice(0, 12);
 // Requests the page makes, held by CDP's Fetch domain until a check lets them go.
+// urlPattern is one glob, or an array of exact globs (each held the same way).
 async function holdRequests(h, urlPattern, requestStage = 'Request') {
   const paused = [];
   const off = h.page.on('Fetch.requestPaused', (p) => paused.push(p));
-  await h.page.send('Fetch.enable', {patterns: [{urlPattern, requestStage}]});
+  await h.page.send('Fetch.enable', {patterns: [urlPattern].flat().map((p) => ({urlPattern: p, requestStage}))});
   return {
     paused,
     release: (p) => h.page.send('Fetch.continueRequest', {requestId: p.requestId}),
@@ -159,6 +160,11 @@ function dropPageErrors(h, text) {
   }
   return n;
 }
+// A composition-only fault, fixed and kept in the file: a clip whose zoom focus x is an object that can't
+// become a number. The editor's reader leaves zoom alone, so the file opens as it is; the preview then
+// throws at the transform's arithmetic when it mounts that clip, and nowhere else. (JSON keeps the null.)
+const brokenZoom = () => ({scale: 2, x: {toString: null}, y: 0.5});
+const PREVIEW_FAULT = 'Cannot convert object to primitive value';
 
 // ---------- page helpers ----------
 function helpers(page) {
@@ -170,7 +176,7 @@ function helpers(page) {
       await sleep(250); // a change the last page still had goes out as it closes; let it land before the reset
       fs.writeFileSync(file, doc ? JSON.stringify(doc, null, 2) + '\n' : baseText);
       await sleep(150); // let the server's watcher see the write before the editor loads
-      await page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
+      await page.evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
       await page.goto(origin);
       await page.waitFor(`!!(window.__studio && window.__studio.edit${player ? ' && window.__studio.player' : ''})`, {timeout: 30000, what: 'the editor and its player'});
       await page.evaluate('document.fonts.ready.then(() => true)');
@@ -1030,19 +1036,19 @@ const scenarios = [
   },
   {
     name: 'player-error',
-    // A throw inside the composition (a blur box that isn't a box) stops only the video preview: it says
+    // A throw inside the composition (a zoom whose focus point isn't a number) stops only the video preview: it says
     // what failed, the timeline and panels keep working, and typing on the video is off. A change that
     // doesn't fix it (a nudge) mounts a fresh preview, which fails the same way on its first draw: that
     // is caught too. The change that fixes it (here the file fixed on disk) brings a fresh preview back,
     // at the editor's frame, with typing.
     async run(h) {
       await h.open();
-      const bad = {...structuredClone(baseDoc), notes: 'blur [null]'};
-      bad.clips[0].blur = [null];
+      const bad = {...structuredClone(baseDoc), notes: 'zoom focus [object]'};
+      bad.clips[0].zoom = brokenZoom();
       fs.writeFileSync(file, JSON.stringify(bad, null, 2) + '\n');
       await h.page.waitFor(`!!document.querySelector('[data-player-failed]')`, {what: 'the preview saying it failed'});
       const msg = await h.text('[data-player-failed]');
-      check(msg?.includes('Cannot read properties of null'), `the message: ${msg}`);
+      check(msg?.includes(PREVIEW_FAULT), `the message: ${msg}`);
       check(!(await h.rect('[data-editor-failed]')) && await h.rect('.timeline .clip'), 'the rest of the editor went');
       await h.shot(`${h.size}-player-error`);
       await previewTypingOff(h, 'the preview failed');
@@ -1061,42 +1067,42 @@ const scenarios = [
       const [shown, at] = await h.page.evaluate('[__studio.player.getCurrentFrame(), __studio.frame]');
       check(at > 0 && shown === at, `the fresh preview shows frame ${shown}, the editor is at ${at}`);
       await previewTypingOn(h, 'after the fix');
-      const expected = dropPageErrors(h, "Cannot read properties of null (reading 'from')");
+      const expected = dropPageErrors(h, PREVIEW_FAULT);
       check(expected === 2, `${expected} page errors for 2 failed previews: one failed more than once`);
-      return `a blur box of null stopped the preview with "${msg.slice(0, 70)}…", the rest stayed up, typing was off; a nudge that left the box mounted a fresh preview that failed again, caught; the fix on disk brought a fresh preview at the editor's frame ${at} and typing back (${expected} expected page errors)`;
+      return `a zoom focus that isn't a number stopped the preview with "${msg.slice(0, 70)}…", the rest stayed up, typing was off; a nudge that left the zoom mounted a fresh preview that failed again, caught; the fix on disk brought a fresh preview at the editor's frame ${at} and typing back (${expected} expected page errors)`;
     },
   },
   {
     name: 'player-error-at-open',
-    // The same throw with the bad box already in the file when the editor opens: the preview fails on
+    // The same throw with the bad zoom already in the file when the editor opens: the preview fails on
     // its first draw, which is caught the same way (typing off), and the fix brings it back.
     async run(h) {
-      const bad = {...structuredClone(baseDoc), notes: 'blur [null] at open'};
-      bad.clips[0].blur = [null];
+      const bad = {...structuredClone(baseDoc), notes: 'zoom focus [object] at open'};
+      bad.clips[0].zoom = brokenZoom();
       await h.open({doc: bad});
       await h.page.waitFor(`!!document.querySelector('[data-player-failed]')`, {what: 'the preview saying it failed'});
       await previewTypingOff(h, 'the preview failed as the editor opened');
       fs.writeFileSync(file, JSON.stringify({...structuredClone(baseDoc), notes: 'fixed at open'}, null, 2) + '\n');
       await previewBack(h, 'fixed at open');
       await previewTypingOn(h, 'after the fix');
-      const expected = dropPageErrors(h, "Cannot read properties of null (reading 'from')");
+      const expected = dropPageErrors(h, PREVIEW_FAULT);
       check(expected === 1, `${expected} page errors for 1 failed preview: it failed more than once`);
-      return `a blur box of null in the file at open stopped the preview, typing was off, and the fix on disk brought it back with typing (${expected} expected page errors)`;
+      return `a zoom focus that isn't a number in the file at open stopped the preview, typing was off, and the fix on disk brought it back with typing (${expected} expected page errors)`;
     },
   },
   {
     name: 'player-error-typing',
-    // Typing on an empty caption seeks into its window, where a blur box isn't a box: the preview fails,
-    // and typing ends, which deletes the empty caption. The preview fails once: the doc it failed on
+    // Typing on an empty caption seeks into its window, where k1's zoom focus isn't a number: the preview
+    // fails, and typing ends, which deletes the empty caption. The preview fails once: the doc it failed on
     // already lacks the caption, so no fresh preview is mounted for the deletion (one would fail again
-    // on the same box, as it is seeked back to the editor's frame).
+    // on the same clip, as it is seeked back to the editor's frame).
     async run(h) {
-      const doc = {...structuredClone(baseDoc), notes: 'an empty caption over a bad box'};
+      const doc = {...structuredClone(baseDoc), notes: 'an empty caption over a bad zoom'};
       const lens = doc.clips.slice(0, 4).map((c) => Math.round(((c.out - c.in) / (c.speed ?? 1)) * doc.fps));
       check(doc.fps === 30 && lens.join() === '72,60,60,60', `the base project changed (clip frames ${lens}): this scenario needs k1 at frames 72-131, k2 at 132-191, k3 at 192-251`);
-      // k1's box isn't a box. An empty caption at frames 66-161 (k0's end, k1, then k2). Clips are
+      // k1's zoom focus isn't a number. An empty caption at frames 66-161 (k0's end, k1, then k2). Clips are
       // mounted 30 frames early (premountFor), so k1 is drawn only at frames 42-131 (k3 from 162).
-      doc.clips[1].blur = [null];
+      doc.clips[1].zoom = brokenZoom();
       doc.texts.push({id: 'free.empty', kind: 'caption', start: 2.2, dur: 3.2, text: ''});
       await h.open({doc});
       await h.seek(150); // inside the caption's window, on k2
@@ -1111,9 +1117,9 @@ const scenarios = [
       check(!(await h.edit()).texts.some((t) => t.id === 'free.empty'), 'the empty caption was kept');
       check(await h.rect('[data-player-failed]'), 'the preview is no longer saying it failed');
       check(await h.page.evaluate('__studio.player === window.__playerBefore'), 'a fresh preview was mounted for the deletion');
-      const n = dropPageErrors(h, "Cannot read properties of null (reading 'from')");
+      const n = dropPageErrors(h, PREVIEW_FAULT);
       check(n === 1, `the preview failed ${n} times`);
-      return 'typing an empty caption into a bad box failed the preview once; typing ended, the caption went, and no fresh preview was mounted for that';
+      return 'typing an empty caption into a bad zoom failed the preview once; typing ended, the caption went, and no fresh preview was mounted for that';
     },
   },
   {
@@ -1804,6 +1810,15 @@ const scenarios = [
         await h.page.goto(origin);
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor after the reload'});
         await sleep(300);
+        // The change kept from leaving was recovered on this load: its banner asks, the screen shows the kept
+        // change, and the disk is still outside3's. "Load disk version" then loads the disk, clean.
+        await h.page.waitFor(`!!document.querySelector('.edit .banner.recovered')`, {timeout: 6000, what: 'the recovered-work banner after the reload'});
+        check((await h.page.evaluate(`document.querySelector('.edit .banner')?.textContent`)).startsWith('Recovered changes that'), 'the recovered-work banner text');
+        check(textOf(await h.edit(), 'k1.label').x === kept, `the recovered change on screen: x ${textOf(await h.edit(), 'k1.label').x}, kept ${kept}`);
+        check(canon(disk()) === canon(outside3), 'the recovery after the reload changed the disk');
+        await h.button('.edit .banner', 'Load disk version');
+        await h.page.waitFor(`!document.querySelector('.edit .banner') && __studio.dirty === false && __studio.edit.texts.find((t) => t.id === 'k3.bubble').text === 'third write'`, {timeout: 6000, what: 'the clean load of the disk version'});
+        check(canon(await h.edit()) === canon(disk()) && canon(disk()) === canon(outside3), 'the screen differs from the disk after "Load disk version"');
         // Reloading the page right after a change (before the autosave's 500 ms): it goes out as the page closes.
         await h.tab('Edit');
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor again'});
@@ -2717,8 +2732,13 @@ const scenarios = [
       await h.open();
       await h.clickOn('[data-lane-id="k1.label"]');
       const x0 = textOf(disk(), 'k1.label').x;
-      // Hold this project's requests (its loads and its saves), to order them.
-      const hold = await holdRequests(h, `*/api/project/${project}*`);
+      // Hold the editor's loads, its disk checks and its saves, by their exact URLs (not the renders or
+      // other requests under the project path), to order them.
+      const hold = await holdRequests(h, [
+        `${origin}/api/project/${project}`,
+        `${origin}/api/project/${project}/hash`,
+        `${origin}/api/project/${project}/edit`,
+      ]);
       const next = async (method, what) => {
         await until(() => hold.paused.some((p) => p.request.method === method), what);
         const i = hold.paused.findIndex((p) => p.request.method === method);

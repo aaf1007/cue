@@ -5,21 +5,69 @@
 // rows. Exits 1 on any failure.
 //
 // Usage: node scripts/check-texts.ts [--videos <dir>] [--history]
-//   --videos   the videos/ folder (default: Studio's own; a copy like studio-next needs STUDIO_REPO)
-//   --history  also check every .studio/history snapshot
+//        node scripts/check-texts.ts --synthetic        (or: npm run check:texts -- --synthetic)
+//   --videos    the videos/ folder (default: Studio's own; a copy like studio-next needs STUDIO_REPO)
+//   --history   also check every .studio/history snapshot
+//   --synthetic needs no library and touches none: it generates a small sample library in a temp folder
+//               (a version 1 project with a v1 and a v2 history snapshot, and a version 2 project with its
+//               v1 backup), checks it and the in-memory docs, then deletes it. Incompatible with --videos
+//               and --history, which name a real library.
 // A project whose edit.json is already v2 is checked against .studio/edit.v1.json (migrate-texts.ts).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {addText, anchorText, checkEdit, clipSpans, deleteClip, duplicateClip, heldTexts, laneRows, laneSpan, normalizeEdit, orderEdit, patchText, retimeText, secondsFor, splitClip, textName, textWindow, type Span} from '../shared/texts.ts';
-import {TEXT_KINDS, boxOn, clipFrames, clipSpeed, emptyEdit, totalFrames, type ClipV1, type EditDoc, type EditDocV1, type FontName, type StyleName, type TextAlign, type TextItem} from '../shared/types.ts';
+import {boxOn} from '../shared/blur.ts';
+import {TEXT_KINDS, clipFrames, clipSpeed, emptyEdit, totalFrames, type ClipV1, type EditDoc, type EditDocV1, type FontName, type StyleName, type TextAlign, type TextItem} from '../shared/types.ts';
 import {validate} from '../server/validate.ts';
 import {ANCHOR, LOOKS, defaultPlacement, lookFor, placementOf, withFont} from '../remotion/styles.ts';
 import {describeV1, v1Texts} from './v1-windows.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-const videos = opt('--videos') ? path.resolve(opt('--videos')!) : (await import('../server/paths.ts')).VIDEOS;
+const syntheticOnly = args.includes('--synthetic');
+if (syntheticOnly && (args.includes('--videos') || args.includes('--history'))) {
+  console.error('check-texts: --synthetic generates its own library and history; drop --videos and --history');
+  process.exit(2);
+}
+
+// A small generated library in a temp folder, removed when the process exits. Version 1 and version 2
+// projects come from one v1 doc, so the migration, the v1 backup and the history snapshots all run.
+function createSampleLibrary(): string {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cue-check-texts-')));
+  process.on('exit', () => fs.rmSync(root, {recursive: true, force: true}));
+  const write = (file: string, data: unknown) => {
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  };
+  const v1: EditDocV1 = {
+    version: 1,
+    fps: 30,
+    width: 1080,
+    height: 1920,
+    title: {text: 'Sample', sub: 'a tiny cut', seconds: 1.5},
+    endCard: {text: 'Thanks for watching', seconds: 1.5},
+    clips: [
+      {id: 'a', src: 'raw/sample.mp4', in: 0, out: 90, label: {time: '9:00', text: 'Morning'}, caption: 'first words'},
+      {id: 'b', src: 'raw/sample.mp4', in: 90, out: 150, caption: 'second words', popup: {text: 'Pizza time'}},
+      {id: 'c', src: 'raw/sample.mp4', in: 150, out: 240, speed: 2, label: {time: '9:00', text: 'Morning'}},
+    ],
+  };
+  const v2 = normalizeEdit(v1).edit;
+  write(path.join(root, 'sample-v1', 'edit.json'), v1);
+  write(path.join(root, 'sample-v1', '.studio/history', '1000.json'), v1);
+  write(path.join(root, 'sample-v1', '.studio/history', '2000.json'), v2);
+  write(path.join(root, 'sample-v2', 'edit.json'), v2);
+  write(path.join(root, 'sample-v2', '.studio/edit.v1.json'), v1);
+  return root;
+}
+
+const videos = syntheticOnly
+  ? createSampleLibrary()
+  : opt('--videos')
+    ? path.resolve(opt('--videos')!)
+    : (await import('../server/paths.ts')).VIDEOS;
 
 let passed = 0;
 let failed = 0;
@@ -129,7 +177,7 @@ for (const name of projects) {
   }
 }
 
-if (args.includes('--history')) {
+if (syntheticOnly || args.includes('--history')) {
   for (const name of projects) {
     const hdir = path.join(videos, name, '.studio/history');
     if (!fs.existsSync(hdir)) continue;
@@ -1086,8 +1134,7 @@ const bLen = clipFrames(opsDoc.clips[1], 30); // 90
     expect(p, !!a && isDeepStrictEqual(a.blur, (raw.clips[0] as {blur: unknown}).blur) && a.src === 'raw/a.mp4', 'other clip fields changed');
     // The timed blur box on a (from 2 s of source) turns on 15 frames in, as with numbers.
     if (a?.blur) {
-      const t = (f: number) => a.in + (f / 30) * clipSpeed(a);
-      expect(p, !boxOn(a.blur[0], t(14)) && boxOn(a.blur[0], t(15)), `the timed blur box on a: t(15) = ${JSON.stringify(t(15))}`);
+      expect(p, !boxOn(a, 30, a.blur[0], 14) && boxOn(a, 30, a.blur[0], 15), `the timed blur box on a: ${JSON.stringify(a.blur[0])}`);
     }
     if (!p.length) {
       expect(p, isDeepStrictEqual(normalizeEdit(edit).edit, edit) && normalizeEdit(edit).warnings.length === 0, `not stable: ${normalizeEdit(edit).warnings}`);

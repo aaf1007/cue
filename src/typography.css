@@ -1,0 +1,4 @@
+/* Copying one text's typography to the others of its kind, in the inspector's Look section. */
+.typo-copy .insp-btns { flex-wrap: wrap; margin-bottom: 0; }
+.typo-ask { padding: 8px; border: 1px solid #6b5419; border-radius: 8px; background: #221d10; font-size: 12px; }
+.typo-ask p { margin: 0 0 8px; }

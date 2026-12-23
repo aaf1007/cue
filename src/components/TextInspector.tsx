@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useId, useRef, useState} from 'react';
 import {LOOK_KEYS, anchorText, clipAtFrame, hasOwnLength, moveText, patchText, textName, textSpan} from '../../shared/texts.ts';
 import {FONT_NAMES, TEXT_KINDS, type EditDoc, type FontName, type TextAlign, type TextItem, type TextKind} from '../../shared/types.ts';
 import {POPUP_WORDS, lookFor, placementOf} from '../../remotion/styles.ts';
@@ -7,6 +7,8 @@ import {measureBlock} from './TextOverlay.tsx';
 import {NumInput} from './NumInput.tsx';
 import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconDown, IconUp} from './icons.tsx';
 import {Section} from './InspectorParts.tsx';
+import {applyTypography, countPeers} from '../typography.ts';
+import '../typography.css';
 
 type Props = {
   edit: EditDoc;
@@ -40,6 +42,58 @@ const ALIGNS: {value: TextAlign | undefined; label: string; icon: React.ReactNod
   {value: 'center', label: 'Center', icon: <IconAlignCenter />},
   {value: 'right', label: 'Right', icon: <IconAlignRight />},
 ];
+
+const kindName = (kind: TextKind, count: number): string => `${kind === 'end' ? 'end card' : kind}${count === 1 ? '' : 's'}`;
+
+// Copies this text's font, size and colors to the others of its kind, as one undo step. It asks first when
+// that replaces any of their own; any change to the edit takes the question back.
+const CopyTypography: React.FC<{edit: EditDoc; text: TextItem; update: Update}> = ({edit, text, update}) => {
+  const [asked, setAsked] = useState<EditDoc | null>(null); // the edit the question is about
+  const trigger = useRef<HTMLButtonElement>(null);
+  const byKeyboard = useRef(false);
+  const question = useId();
+  if (asked && asked !== edit) setAsked(null);
+  const {peers, changed, overwritten} = countPeers(edit, text);
+  if (!peers) return null;
+
+  const apply = (): void => update((e) => applyTypography(e, text.id));
+  const start = (e: React.MouseEvent): void => {
+    if (!overwritten) return apply();
+    byKeyboard.current = e.detail === 0;
+    setAsked(edit);
+  };
+  // Focus goes back to the button only if the keyboard opened the question (see focusRelease.ts).
+  const cancel = (): void => {
+    setAsked(null);
+    if (byKeyboard.current) requestAnimationFrame(() => trigger.current?.focus());
+  };
+  // Enter and Space press the focused button, not the editor's type and play; Escape closes only the question.
+  const onKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Enter' || e.key === ' ') return e.stopPropagation();
+    if (e.key !== 'Escape' || !asked) return;
+    e.stopPropagation();
+    cancel();
+  };
+
+  return (
+    <div className="field col typo-copy" role="group" aria-label="Font, size and colors" data-field="copy-typography" onKeyDown={onKeyDown}>
+      <span role="status">Font, size and colors{changed ? '' : ` match ${peers === 1 ? 'the' : `all ${peers}`} other ${kindName(text.kind, peers)}`}</span>
+      {!changed ? null : asked ? (
+        <div className="typo-ask" role="group" aria-labelledby={question}>
+          <p id={question}>This replaces custom font, size or colors on {overwritten} {kindName(text.kind, overwritten)}.</p>
+          <div className="insp-btns">
+            <button autoFocus onClick={cancel}>Cancel</button>
+            <button className="primary" onClick={apply}>Apply to {changed} {kindName(text.kind, changed)}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="insp-btns">
+          <button ref={trigger} onClick={start} title="Hidden ones too. Words, timing and position stay as they are">Apply to {changed} other {kindName(text.kind, changed)}</button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 // Every kind but the end card (which always sits at the end) may stick to a clip.
 const isClipKind = (k: TextKind) => k !== 'end';
@@ -217,6 +271,7 @@ export const TextInspector: React.FC<Props> = ({edit, text: t, frame, update, en
         {LOOK_KEYS.some((k) => t[k] != null) ? (
           <button className="link" onClick={() => update((e) => patchText(e, t.id, Object.fromEntries(LOOK_KEYS.map((k) => [k, undefined]))))}>reset look to the style</button>
         ) : null}
+        <CopyTypography edit={edit} text={t} update={update} />
       </Section>
 
       <Section panel="text" title="Layer">

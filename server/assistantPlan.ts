@@ -1,6 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
+import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
-import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, clipFrames, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
+import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -39,6 +40,13 @@ function choice(value: unknown, values: readonly string[], field: string): void 
   if (typeof value !== 'string' || !values.includes(value)) throw new InvalidSuggestion('Unknown ' + field);
 }
 
+// A box without its times on other recordings, which a list sent back may leave out.
+const shown = (box: unknown): unknown => {
+  if (!box || typeof box !== 'object') return box;
+  const {was: _was, ...rest} = box as Box;
+  return rest;
+};
+
 function checkClip(clip: Clip, max: number): void {
   number(clip.in, 0, max, 'clip start');
   number(clip.out, clip.in + 0.001, max, 'clip end');
@@ -53,18 +61,32 @@ function checkClip(clip: Clip, max: number): void {
   if (clip.blur !== undefined) {
     if (!Array.isArray(clip.blur) || clip.blur.length > 32) throw new InvalidSuggestion('Invalid blur boxes.');
     for (const b of clip.blur) {
-      allowedKeys(object(b), ['x', 'y', 'w', 'h', 'from', 'to']);
+      allowedKeys(object(b), ['x', 'y', 'w', 'h', 'from', 'to', 'was']);
       number(b.x, 0, 1, 'blur x');
       number(b.y, 0, 1, 'blur y');
       number(b.w, 0.001, 1, 'blur width');
       number(b.h, 0.001, 1, 'blur height');
-      if (b.from !== undefined) number(b.from, 0, 86400, 'blur start');
-      if (b.to !== undefined) number(b.to, (b.from ?? 0) + 0.001, 86400, 'blur end');
+      // Below 0 after a swap to a recording that starts later: off there (swapMasks in src/mediaEdit.ts).
+      if (b.from !== undefined) number(b.from, -86400, 86400, 'blur start');
+      if (b.to !== undefined) number(b.to, (b.from ?? -86400) + 0.001, 86400, 'blur end');
+      if (b.was !== undefined) object(b.was);
     }
   }
   for (const [key, value] of Object.entries(clip)) {
     if (key === 'volume') number(value, 0, 2, key);
     if (key === 'fadeIn' || key === 'fadeOut') number(value, 0, 86400, key);
+  }
+}
+
+// A new box that hides nothing would pass for a privacy edit. Judged on the finished cut: a later step can
+// trim the shot or drop the box, and after a split it only has to show on one half.
+function checkNewBlur(edit: EditDoc, boxes: Set<Box>): void {
+  for (const box of boxes) {
+    const shots = edit.clips.filter(c => Array.isArray(c.blur) && c.blur.includes(box));
+    if (!shots.length) continue;
+    const problem = blurAreaProblem(edit, box);
+    if (problem) throw new InvalidSuggestion('A new blur box hides nothing: ' + problem);
+    if (!shots.some(c => blursAnyFrame(c, edit.fps, box))) throw new InvalidSuggestion('A new blur box hides nothing: no video frame of its shot falls between its times.');
   }
 }
 
@@ -116,6 +138,13 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
     if ([...edit.clips, ...edit.texts].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
     return id;
   };
+  // Later steps carry these same objects along, so a new box is still known after a trim or a split.
+  const newBoxes = new Set<Box>();
+  const addBox = (box: Box): Box => {
+    const added = {...box};
+    newBoxes.add(added);
+    return added;
+  };
   for (const raw of operations) {
     const action = object(raw);
     const op = action.op;
@@ -129,6 +158,15 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         const old = clipById(id);
         const changed = {...old, ...fields};
         checkClip(changed, Math.max(old.out, durations.get(old.src) ?? 0));
+        // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
+        // edit can hold anything here, and sending a list repairs it.
+        const saved = Array.isArray(old.blur) ? old.blur : [];
+        // One that only changed keeps its times on other recordings: it is still in the same place of the list.
+        const was = (i: number): Box['was'] => saved.length === changed.blur?.length ? saved[i]?.was : undefined;
+        if ('blur' in fields) {
+          changed.blur = changed.blur?.map((box, i) => saved.find(b => isDeepStrictEqual(shown(b), shown(box)))
+            ?? addBox(was(i) && !box.was ? {...box, was: was(i)} : box));
+        }
         // Changing which frames a mask covers requires the creator to check it.
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
         edit = {...edit, clips: edit.clips.map(c => c === old ? changed : c)};
@@ -219,6 +257,7 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
   const existing = new Set(checkEdit(before).map(w => w.msg));
   const problems = checkEdit(edit).filter(w => !existing.has(w.msg));
   if (problems.length) throw new InvalidSuggestion(problems[0].msg);
+  checkNewBlur(edit, newBoxes);
   // Evaluate the combined effect of all steps, so a large trim or retime
   // can't become automatic by being split into several smaller operations.
   if (automatic && selection?.kind === 'clip') {

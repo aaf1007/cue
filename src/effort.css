@@ -1,0 +1,4 @@
+/* Shares the model picker's styles. In a narrow panel the effort name shortens
+   first, so the model, edit approval and Send keep their size. */
+.studio-chat .effort-picker { flex-shrink: 99; }
+.studio-chat .effort-picker select { text-overflow: ellipsis; }

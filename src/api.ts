@@ -1,13 +1,19 @@
+import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
+import type {ExportFile} from '../shared/exports.ts';
 import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
+import {onStay, startingOver} from './startOver.ts';
 
 export class HttpError extends Error {
-  constructor(message: string, readonly status: number) {
+  readonly status: number;
+  constructor(message: string, status: number) {
     super(message);
+    this.status = status;
   }
 }
 
 async function req<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}, keepalive = false): Promise<T> {
+  if (method !== 'GET' && startingOver()) throw new Error('This page is opening again.');
   const r = await fetch(url, {
     method,
     headers: body === undefined ? headers : {'Content-Type': 'application/json', ...headers},
@@ -26,8 +32,17 @@ export const api = {
   projects: () => req<ProjectSummary[]>('GET', '/api/projects'),
   createProject: (name: string) => req<{name: string}>('POST', '/api/projects', {name}),
   project: (name: string) => req<ProjectData>('GET', `/api/project/${encodeURIComponent(name)}`),
+  exports: (name: string) => req<{exports: ExportFile[]}>('GET', `/api/project/${encodeURIComponent(name)}/exports`),
   versions: (name: string) => req<VersionList>('GET', `/api/project/${encodeURIComponent(name)}/versions`),
   version: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/versions/${stamp}`),
+  // Cuts saved by name. `base`: the hash of the cut on screen; the server keeps no other one (409).
+  keptCuts: (name: string) => req<KeptCuts>('GET', `/api/project/${encodeURIComponent(name)}/kept`),
+  keptCut: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/kept/${stamp}`),
+  keepCut: (name: string, label: string, base: string) =>
+    req<KeptCut>('POST', `/api/project/${encodeURIComponent(name)}/kept`, {name: label}, {'X-Base-Hash': base}),
+  // Refused if the named cut is gone (404) or no longer as listed (409).
+  removeKeptCut: (name: string, cut: KeptCut) =>
+    req<{removed: boolean}>('DELETE', `/api/project/${encodeURIComponent(name)}/kept/${cut.stamp}`, {name: cut.name}, {'X-Base-Hash': cut.hash}),
   // Only the hash of edit.json on disk.
   projectHash: (name: string) => req<{hash: string}>('GET', `/api/project/${encodeURIComponent(name)}/hash`),
   // `base`: the hash of the edit.json this edit started from. The server refuses the save (409) when the
@@ -36,10 +51,16 @@ export const api = {
   // lock). Without a base, it overwrites ("Keep mine").
   saveEdit: (name: string, edit: EditDoc, base?: string, keepalive = false) =>
     req<{hash: string}>('PUT', `/api/project/${encodeURIComponent(name)}/edit`, edit, base != null ? {'X-Base-Hash': base} : {}, keepalive),
+  // When each frame of a recording starts, in seconds. null: not known.
+  frameTimes: (name: string, src: string) =>
+    req<{times: number[] | null}>('GET', `/api/project/${encodeURIComponent(name)}/frame-times?src=${encodeURIComponent(src)}`).then((r) => r.times),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
   render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
     'POST', `/api/project/${encodeURIComponent(name)}/render`, undefined, {'X-Base-Hash': base}),
+  // Only the export with this id. Not accepted: it had finished, or `status` is another one.
+  cancelRender: (name: string, id: string) => req<{accepted: boolean; status: RenderStatus | null}>(
+    'POST', `/api/project/${encodeURIComponent(name)}/render/${encodeURIComponent(id)}/cancel`),
   ideas: () => req<{doc: IdeasDoc; hash: string}>('GET', '/api/ideas'),
   saveIdeas: (doc: IdeasDoc, base: string | undefined, keepalive = false) =>
     req<{hash: string}>('PUT', '/api/ideas', doc, base != null ? {'X-Base-Hash': base} : {}, keepalive),
@@ -48,8 +69,13 @@ export const api = {
   turn: (name: string, turn: string) => req<{before: EditDoc; after: EditDoc | null}>('GET', `/api/project/${encodeURIComponent(name)}/turn/${encodeURIComponent(turn)}`),
 };
 
-export const mediaUrl = (project: string, rel: string) =>
-  `/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+// A MediaInfo stands for the file its preview plays: the proxy, else the recording itself.
+// `revision` (MediaInfo.revision) gives a file replaced at the same path a new URL, so the browser loads it again.
+export const mediaUrl = (project: string, rel: string | MediaInfo, revision?: string): string => {
+  if (typeof rel === 'object') return mediaUrl(project, rel.proxy || rel.src, rel.revision);
+  const url = `/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  return revision ? `${url}?v=${encodeURIComponent(revision)}` : url;
+};
 
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}
@@ -64,20 +90,29 @@ type Listener = (e: StudioEvent) => void;
 const listeners = new Set<Listener>();
 let source: EventSource | null = null;
 
+function connect(): void {
+  const again = source !== null;
+  source = new EventSource('/api/events');
+  let opened = again;
+  source.onopen = () => {
+    if (opened) listeners.forEach((l) => l({type: 'resync'}));
+    opened = true;
+  };
+  source.onmessage = (m) => {
+    try {
+      const e = JSON.parse(m.data) as StudioEvent;
+      listeners.forEach((l) => l(e));
+    } catch {}
+  };
+}
+
 export function onEvent(fn: Listener): () => void {
   if (!source) {
-    source = new EventSource('/api/events');
-    let opened = false;
-    source.onopen = () => {
-      if (opened) listeners.forEach((l) => l({type: 'resync'}));
-      opened = true;
-    };
-    source.onmessage = (m) => {
-      try {
-        const e = JSON.parse(m.data) as StudioEvent;
-        listeners.forEach((l) => l(e));
-      } catch {}
-    };
+    connect();
+    // Chrome keeps a page that is left for Back, with this stream open, and allows six connections to one server: a few
+    // such pages, and the next one never gets an answer.
+    window.addEventListener('pagehide', () => source?.close());
+    onStay(connect);
   }
   listeners.add(fn);
   return () => listeners.delete(fn);

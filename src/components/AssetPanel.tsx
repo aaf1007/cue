@@ -4,7 +4,9 @@ import {clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
 import {lookFor, type Look} from '../../remotion/styles.ts';
 import type {SourceRange} from '../mediaEdit.ts';
+import type {Update} from './EditView.tsx';
 import {MediaBin} from './MediaBin.tsx';
+import {SubtitleFiles} from './SubtitleFiles.tsx';
 import {IconMedia, IconPlus, IconSparkle, IconStyle, IconText} from './icons.tsx';
 
 type Tab = 'media' | 'text' | 'styles';
@@ -19,13 +21,14 @@ type Props = {
   proxyMsg: string | null;
   selectedId?: string;
   onPreview?: () => void;
-  onAdd: (m: MediaInfo, range?: SourceRange) => void;
+  onAdd: (m: MediaInfo | import('../batchEdit.ts').BatchRequest, range?: SourceRange) => void;
   onProxies: () => void;
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onAddCaption: () => void; // a caption at the playhead, typing open (the T key)
   onStyle: (s: StyleName) => void;
   onFirstCut: () => void;
+  update: Update; // a subtitle file's captions, added in one step
 };
 
 const loadTab = (): Tab => {
@@ -83,7 +86,7 @@ const Sample: React.FC<{kind: TextKind | 'opening'; look: Look}> = ({kind, look}
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, proxyMsg, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, onFirstCut}) => {
+export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, proxyMsg, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, onFirstCut, update}) => {
   const [tab, setTab] = useState<Tab>(() => edit.clips.length ? loadTab() : 'media');
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => {
@@ -145,6 +148,7 @@ export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame,
                 <span className="muted small">at the playhead · T</span>
               </span>
             </button>
+            <SubtitleFiles project={project} edit={edit} update={update} />
             <div className="panel-title">Kinds, in this video's style</div>
             <div className="preset-grid">
               {tiles.map((x) => (

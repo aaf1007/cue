@@ -1,8 +1,10 @@
 import type {EditDoc, Idea} from './types.ts';
 import {clipSpans, textSpan} from './texts.ts';
 
+// The first model is the default for a new browser.
 export const MODELS = [
   {id: 'claude-opus-5-5', label: 'Opus 5.5', provider: 'Claude'},
+  {id: 'claude-opus-5-6', label: 'Opus 5.6', provider: 'Claude'},
   {id: 'claude-haiku-5-5', label: 'Haiku 5.5', provider: 'Claude'},
   {id: 'gpt-6-luna', label: 'GPT-6 Luna', provider: 'Codex'},
   {id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', provider: 'Codex'},
@@ -10,12 +12,22 @@ export const MODELS = [
 export type StudioModel = (typeof MODELS)[number];
 export type ModelId = StudioModel['id'];
 
+// Values of Claude Code's --effort. Default is the absence of one.
+export const EFFORTS = [
+  {id: 'low', label: 'Low'},
+  {id: 'medium', label: 'Medium'},
+  {id: 'high', label: 'High'},
+  {id: 'xhigh', label: 'Extra high'},
+] as const;
+export type Effort = (typeof EFFORTS)[number]['id'];
+
 export const ROLES = ['Director', 'Pacing', 'Type', 'Sound', 'Team review'] as const;
 export type AgentRole = (typeof ROLES)[number];
 export type AgentTarget = {kind: 'clip' | 'text'; id: string};
 export type EditPolicy = 'Hybrid' | 'Review' | 'Ask';
 export type ChatOptions = {
   model: ModelId;
+  effort?: Effort;
   role: AgentRole;
   policy: EditPolicy;
   selection: AgentTarget | null;

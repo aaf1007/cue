@@ -1,6 +1,8 @@
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts along. Shared by the composition, the editor, the server and the scripts.
+import {cleanSoundtrack} from './soundtrack.ts';
 import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
+import type {Box} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
 export const END_SECONDS = 1.5; // an end card without dur
@@ -533,6 +535,51 @@ function frameNumbers(doc: Record<string, unknown>, warnings: string[]): Record<
   return out;
 }
 
+// Privacy masks (a clip's blur boxes) as the composition and the panels take them: a lone box reads as a
+// list of one, and a number written as a string reads as that number. What can't be read hides more,
+// never less: a box without a readable area covers the full picture (keeping its times), and one with an
+// unreadable time is on for the whole shot. A box that reads fine stays the same object, whatever its
+// numbers. A clip gets one warning for all its boxes, without the raw values.
+const FULL_PICTURE = {x: 0, y: 0, w: 1, h: 1} as const;
+const AREA_KEYS = ['x', 'y', 'w', 'h'] as const;
+const TIME_KEYS = ['from', 'to'] as const;
+const MASK_REPAIRS = {
+  area: 'an unreadable area now covers the full picture',
+  times: 'unreadable times now cover the whole shot',
+  strings: 'numbers written as text were read as numbers',
+  list: 'a single box became a list',
+} as const;
+type MaskRepair = keyof typeof MASK_REPAIRS;
+
+function cleanMask(raw: unknown, repairs: Set<MaskRepair>): unknown {
+  if (!isObj(raw)) {
+    repairs.add('area');
+    return {...FULL_PICTURE};
+  }
+  const badArea = AREA_KEYS.some((k) => finite(raw[k]) === undefined);
+  const badTimes = TIME_KEYS.some((k) => raw[k] != null && finite(raw[k]) === undefined);
+  const strings = [...(badArea ? [] : AREA_KEYS), ...(badTimes ? [] : TIME_KEYS)].filter((k) => typeof raw[k] === 'string');
+  if (!badArea && !badTimes && !strings.length) return raw;
+  const box: Record<string, unknown> = {...raw, ...(badArea ? FULL_PICTURE : {})};
+  for (const k of strings) box[k] = finite(raw[k]);
+  if (badTimes) for (const k of TIME_KEYS) delete box[k];
+  if (badArea) repairs.add('area');
+  if (badTimes) repairs.add('times');
+  if (strings.length) repairs.add('strings');
+  return box;
+}
+
+function cleanMasks(blur: unknown, name: string, warnings: string[]): unknown {
+  if (blur == null) return blur;
+  const repairs = new Set<MaskRepair>();
+  if (isObj(blur)) repairs.add('list');
+  const boxes = (Array.isArray(blur) ? blur : [blur]).map((raw: unknown) => cleanMask(raw, repairs));
+  if (!repairs.size) return blur;
+  const changes = (Object.keys(MASK_REPAIRS) as MaskRepair[]).filter((k) => repairs.has(k)).map((k) => MASK_REPAIRS[k]);
+  warnings.push(`${name}: blur boxes repaired (${changes.join(', ')}); select this clip and check its blur boxes before exporting`);
+  return boxes;
+}
+
 // Clip numbers as the Player, the timeline and the blur boxes take them. A number written as a string
 // reads as that number; a missing, null or negative `in` reads as 0; an `out` that is a number but not
 // after `in` makes the clip one frame long, as version 1 drew it; an `out` that is missing or not a
@@ -614,6 +661,8 @@ function clipNumbers(doc: Record<string, unknown>, warnings: string[]): Record<s
           warnings.push(`${name}: "${k}" was ${show(raw[k])}; ${fixed === v ? 'read as' : 'set to'} ${fixed}`);
         }
       }
+      const blur = cleanMasks(raw.blur, name, warnings);
+      if (blur !== raw.blur) c = {...c, blur};
     }
     if (c !== raw && !out) out = clips.slice(0, i);
     if (out && c) out.push(c);
@@ -630,6 +679,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   doc = frameNumbers(doc, warnings);
   doc = clipNumbers(doc, warnings);
   doc = stringClipIds(doc, warnings);
+  doc = cleanSoundtrack(doc, warnings);
   if (Array.isArray(doc.texts)) {
     const texts = cleanTexts(doc.texts, warnings);
     if (texts !== doc.texts) doc = {...doc, texts};
@@ -691,7 +741,7 @@ const whole = (t: TextItem) => t.start == null && toClipEnd(t);
 // cut goes with the second half, where a trim would keep it. A caption copied across the cut is held
 // there (heldTexts), so it doesn't pop again. Both halves keep the volume; the fade-in stays on the first
 // half and the fade-out on the second, so the audio still fades in and out where it did (a fade longer
-// than its half now ends at the cut).
+// than its half now ends at the cut). Both halves keep the same blur boxes: those are timed by the footage.
 export function splitClip(edit: EditDoc, clipId: string, offset: number, newClipId: string, newTextId: (t: TextItem) => string): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;

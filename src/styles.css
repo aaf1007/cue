@@ -181,12 +181,15 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
 .export-btn { display: inline-flex; align-items: center; gap: 7px; padding: 6px 16px; border-radius: 8px; }
 .topbar-right > :is(.export-btn,.claude-toggle), .export-ctl .export-btn { flex: none; }
 .render {
-  font-size: 12px; display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 300px; height: 30px;
+  font-size: 12px; display: flex; gap: 8px; align-items: center; min-width: 0; max-width: 320px; height: 30px;
   padding: 0 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .render progress { width: 90px; height: 6px; accent-color: var(--accent); flex: none; }
 .render.error { color: var(--danger); border-color: #5a2626; }
-.render.error span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.render > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.render.cancelled { color: var(--muted); }
+.render-cancel { flex: none; margin-right: -7px; height: 24px; padding: 0 9px; font-size: 12px; }
+.render-cancel:focus-visible { outline-offset: -1px; }
 .render.done a { color: var(--ok); text-underline-offset: 3px; }
 .render.done a[download] { color: var(--text); }
 .render-close { flex: none; margin-right: -7px; border: none; background: transparent; padding: 0; width: 24px; height: 24px; font-size: 17px; color: var(--muted); }
@@ -737,7 +740,15 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
      The transparent border, with the film clipped to the padding box, is the gap between clips. */
   position: relative; height: 66px; flex: none; border-radius: 7px; overflow: hidden; cursor: grab;
   background: #262931; background-clip: padding-box; border: 2px solid transparent; touch-action: none;
+  scroll-margin: 26px 12px 0 104px; /* scrolled to, it clears the ruler and the track names, which stay put */
 }
+.clip:focus-visible { z-index: 1; outline: 2px solid var(--accent); }
+.clip:not(.narrow):focus-visible::after {
+  content: "⇧↑↓ move"; position: absolute; right: 10px; bottom: 4px; z-index: 2; box-sizing: border-box; max-width: calc(100% - 20px); padding: 1px 5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; border-radius: 4px;
+  background: var(--accent); color: var(--accent-ink); font-size: 10px; font-weight: 600;
+}
+.clip-moved { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .clip::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 26px; z-index: 1; pointer-events: none; background: linear-gradient(rgba(0, 0, 0, 0.72), transparent); }
 .clip-body { position: absolute; left: 7px; right: 7px; top: 3px; z-index: 2; display: flex; gap: 6px; align-items: baseline; pointer-events: none; min-width: 0; }
 .clip-label { font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000; min-width: 0; }
@@ -848,6 +859,7 @@ h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: upperca
 .notices > * { pointer-events: auto; }
 .notices > .banner { position: static; transform: none; max-width: 100%; }
 .notices > .banner > button { flex: none; white-space: nowrap; }
+.notices > .banner.recovered { flex-wrap: wrap; } /* longer words: the buttons go under them in a narrow stage */
 .notice-slot { display: contents; }
 .notice-slot > .app-notice { position: static; transform: none; max-width: 100%; }
 .notices > .toast { position: static; align-self: flex-end; max-width: 100%; }
@@ -961,3 +973,6 @@ button.primary[aria-busy="true"], button.primary[aria-busy="true"]:hover { backg
 .detail-cols { display: flex; gap: 12px; }
 .shots { width: 360px; display: flex; flex-direction: column; gap: 4px; }
 .shot { display: flex; gap: 6px; align-items: center; }
+
+/* Over a page that Back returned to, until it has loaded again (startOver.ts). */
+.starting-over { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 40px; background: var(--bg); color: var(--muted); text-align: center; }

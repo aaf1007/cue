@@ -2,18 +2,27 @@ import {watch} from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import {getKeptCut, keepCut, KeptCutError, listKeptCuts, removeKeptCut} from './keptCuts.ts';
 import express from 'express';
 import type {Request, Response} from 'express';
 import {createServer as createVite} from 'vite';
+import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
+import type {ExportFile} from '../shared/exports.ts';
+import {readIdeas} from '../shared/ideas.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
-import type {EditDoc, Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
+import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
-import {VIDEO_EXT, importMedia, listMedia, makeProxies} from './media.ts';
+import {currentCover, readCut} from './covers.ts';
+import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
+import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
-import {renderStatus, startRender} from './render.ts';
+import {startRender} from './render.ts';
+import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
+import {importMusic} from './soundtrack.ts';
 import {validate} from './validate.ts';
+import {exportFiles, listExports} from './exports.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
 checkPort();
@@ -142,51 +151,65 @@ const mtime = (abs: string) => fs.stat(abs).then((s) => s.mtimeMs, () => 0);
 
 async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | null> {
   const dir = path.join(VIDEOS, name);
-  const raw = (await ls(path.join(dir, 'raw'))).filter((f) => VIDEO_EXT.test(f)).length;
-  let edit: EditDoc | null = null;
-  try {
-    edit = normalizeEdit(JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8'))).edit;
-  } catch {}
+  // No raw/ is an archived project; null is a raw/ that can't be read, so its originals are unknown.
+  const originals = await fs.readdir(path.join(dir, 'raw')).then(
+    (files): string[] | null => files.filter((f) => VIDEO_EXT.test(f)),
+    (error: NodeJS.ErrnoException): string[] | null => (error.code === 'ENOENT' ? [] : null),
+  );
+  const cut = await readCut(readDocument(path.join(dir, 'edit.json')));
+  const {edit} = cut;
   if (!edit && !(await mtime(path.join(dir, 'raw')))) return null; // not a video folder
   const thumbs = (await ls(path.join(dir, 'thumbs'))).filter((f) => f.endsWith('.jpg')).sort();
-  // (A src that isn't a string, written by hand, gets no cover rather than failing the whole list.)
-  const src: unknown = edit?.clips[0]?.src;
-  const first = typeof src === 'string' ? `${path.basename(src).replace(/\.[^.]+$/, '')}.jpg` : null;
-  const cover = first && thumbs.includes(first) ? first : (thumbs[0] ?? null);
-  const opening = edit?.clips[0];
+  // Only a thumbnail needs the earlier scans: the names of archived originals, and when one was replaced.
+  const scans = originals && thumbs.length ? readDocument(path.join(dir, '.studio/probe.json')) : Promise.resolve(null);
+  const cover = await currentCover(cut, thumbs, originals, scans, {
+    stat: (file) => fs.stat(path.join(dir, file)),
+    isSetAside: (file, size, setAside) => isSetAside(path.join(dir, file), size, setAside),
+  });
   const renders = await Promise.all(
-    (await ls(path.join(dir, 'out'))).filter((f) => f.endsWith('.mp4')).map(async (f) => ({file: `out/${f}`, at: await mtime(path.join(dir, 'out', f))})),
+    (await exportFiles(path.join(dir, 'out')).catch(() => [] as ExportFile[])).map(({file, at}) => ({file, at})),
   );
-  const render = renders.sort((a, b) => b.at - a.at)[0] ?? null;
+  const render = renders[0] ?? null; // newest first
   const idea = ideas.find((i) => i.project?.replace(/\/+$/, '') === `videos/${name}`);
   const clips = edit?.clips.length ?? 0;
   return {
     name,
     hasEdit: !!edit,
-    title: idea?.title ?? null,
-    status: idea?.status ?? null,
+    title: typeof idea?.title === 'string' ? idea.title : null,
+    status: typeof idea?.status === 'string' ? idea.status : null,
     style: edit?.style ?? null,
     // The opening title (not a clip's own one further in), else the first title shown.
     coverTitle: edit?.texts.find((t) => t.kind === 'title' && !t.hidden && !t.clip) ?? edit?.texts.find((t) => t.kind === 'title' && !t.hidden) ?? null,
     clips,
     seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
-    raw,
-    cover: cover ? `thumbs/${cover}` : null,
-    coverFrame: !cover && opening && !opening.blur?.length && typeof src === 'string'
-      ? {src, at: (opening.in + opening.out) / 2} : undefined,
+    raw: originals?.length ?? 0,
+    ...cover,
     render,
     updated: Math.max(await mtime(path.join(dir, 'edit.json')), render?.at ?? 0),
   };
 }
 
+// A project whose edit.json holds something that can't be summed up (a clip that is null) stays in the list, bare,
+// so it can be opened and repaired, and the others still show.
+const bareSummary = (name: string): ProjectSummary => ({
+  name, hasEdit: true, title: null, status: null, style: null, coverTitle: null, clips: 0, seconds: 0, raw: 0, cover: null, render: null, updated: 0,
+});
+
 app.get('/api/projects', wrap(async (_req, res) => {
   const dirs = (await fs.readdir(VIDEOS, {withFileTypes: true})).filter((d) => d.isDirectory() && !d.name.startsWith('.'));
   let ideas: Idea[] = [];
   try {
-    ideas = (JSON.parse(await fs.readFile(IDEAS, 'utf8')) as IdeasDoc).ideas ?? [];
+    const listed: unknown = JSON.parse(await fs.readFile(IDEAS, 'utf8'))?.ideas;
+    // Written by hand, an idea may be anything: only one that names its project is looked up.
+    if (Array.isArray(listed)) ideas = listed.filter((i) => typeof i?.project === 'string');
   } catch {}
-  const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas)));
+  const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas).catch(() => bareSummary(d.name))));
   res.json(out.filter(Boolean));
+}));
+
+// Every finished MP4 in the project's out/ folder. Playing and downloading one goes through /media.
+app.get('/api/project/:name/exports', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({exports: await listExports(String(req.params.name))});
 }));
 
 app.post('/api/projects', wrap(async (req, res) => {
@@ -223,6 +246,8 @@ app.get('/api/project/:name/hash', wrap(async (req, res) => {
   res.json({hash: text == null ? '' : hash(text)});
 }));
 
+registerFrameExport(app);
+
 app.get('/api/project/:name/versions', wrap(async (req, res) => {
   const project = String(req.params.name);
   const raw = await readDocument(projectPath(project, 'edit.json'));
@@ -232,6 +257,35 @@ app.get('/api/project/:name/versions', wrap(async (req, res) => {
 
 app.get('/api/project/:name/versions/:stamp', wrap(async (req, res) => {
   res.json(await getVersion(String(req.params.name), String(req.params.stamp)));
+}));
+
+// Cuts saved by name, apart from the automatic history. Only the cut the editor has on screen is kept:
+// if edit.json changed since (X-Base-Hash, as for a save), nothing is written.
+app.get('/api/project/:name/kept', wrap(async (req, res) => {
+  res.json(await listKeptCuts(String(req.params.name)));
+}));
+
+app.post('/api/project/:name/kept', wrap(async (req, res) => {
+  const cut = await keepCut(String(req.params.name), req.body?.name, req.get('X-Base-Hash'));
+  if (!cut) return res.status(409).json({error: 'The cut changed, so nothing was saved. Reopen saved versions and try again.'});
+  res.json(cut);
+}));
+
+// One named cut: gone, changed and damaged each answer with their own status.
+const keptRoute = (fn: (req: Request, res: Response) => Promise<unknown>): ReturnType<typeof wrap> =>
+  wrap((req, res) => fn(req, res).catch((error: unknown) => {
+    if (!(error instanceof KeptCutError)) throw error;
+    res.status(error.status).json({error: error.message});
+  }));
+
+app.get('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
+  res.json(await getKeptCut(String(req.params.name), String(req.params.stamp)));
+}));
+
+// X-Base-Hash: the named cut as it was listed. Removed only if its name and content are still those.
+app.delete('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
+  await removeKeptCut(String(req.params.name), String(req.params.stamp), req.body?.name, req.get('X-Base-Hash'));
+  res.json({removed: true});
 }));
 
 app.put('/api/project/:name/edit', wrap(async (req, res) => {
@@ -257,6 +311,15 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   res.json({src});
 }));
 
+app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
+  res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
+}));
+
+app.post('/api/project/:name/soundtrack', wrap(async (req, res) => {
+  if (!req.is('application/octet-stream')) throw new Error('Upload a music file.');
+  res.json(await importMusic(String(req.params.name), String(req.query.name ?? ''), req));
+}));
+
 app.post('/api/project/:name/proxies', wrap(async (req, res) => {
   const name = String(req.params.name);
   makeProxies(name, (msg, done, total) => broadcast({type: 'proxy', project: name, msg, done, total}))
@@ -276,15 +339,23 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   if (base != null && hash(raw) !== base) {
     return res.status(409).json({error: 'The cut changed. Check the current edit before exporting again.'});
   }
-  const {edit} = normalizeEdit(JSON.parse(raw));
+  const source = JSON.parse(raw);
+  const {edit} = normalizeEdit(source);
+  // Reading a hand-written edit.json leaves out music it can't use. An export must not do that quietly.
+  if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Soundtrack, then export.');
   validate(edit);
+  await requireRenderInputs(project, edit, renderStatus);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
 }));
+
+app.post('/api/project/:name/render/:id/cancel', (req, res) => {
+  res.json(cancelRender(req.params.name, req.params.id));
+});
 
 // ---------- ideas ----------
 app.get('/api/ideas', wrap(async (_req, res) => {
   const text = await readDocument(IDEAS);
-  res.json(text == null ? {doc: {version: 1, ideas: []}, hash: ''} : {doc: JSON.parse(text), hash: hash(text)});
+  res.json(text == null ? {doc: {version: 1, ideas: []}, hash: ''} : {doc: readIdeas(text), hash: hash(text)});
 }));
 
 app.put('/api/ideas', wrap(async (req, res) => {
@@ -303,7 +374,7 @@ app.post('/api/chat', (req, res) => {
   const turn = typeof b.turn === 'string' && b.turn ? b.turn : undefined;
   void runChat({
     message: String(b.message || ''), context: String(b.context || ''), project, turn, selection: b.selection,
-    base: b.base, frames: b.frames === true, role: b.role, model: b.model, policy: b.policy,
+    base: b.base, frames: b.frames === true, role: b.role, model: b.model, effort: b.effort, policy: b.policy,
     history: Array.isArray(b.history) ? b.history.slice(-14) : [],
   }, res);
 });

@@ -44,23 +44,48 @@ async function run(script, ...args) {
   check = undefined;
   if (code !== 0) throw new Error(script + ' failed with ' + (signal ?? code));
 }
+// Accept only this server's exact startup line; Vite may print unrelated lines first.
+async function waitForReady(child, expected, timeoutMs = 30000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const lines = createInterface({input: child.stdout, signal: timeout});
+  const exited = once(child, 'exit').then(([code, signal]) => {
+    throw new Error('Test server exited before reporting its port: ' + (signal ?? code));
+  });
+  try {
+    const ready = (async () => {
+      for await (const line of lines) {
+        if (line === expected) return;
+      }
+      throw new Error('Test server closed its output before reporting its port');
+    })();
+    await Promise.race([ready, exited]);
+  } catch (error) {
+    // Readline ends quietly on abort, so check the timer rather than the error name.
+    if (timeout.aborted) throw new Error('Test server did not report its expected port within ' + timeoutMs / 1000 + ' seconds');
+    throw error;
+  } finally {
+    lines.close();
+  }
+}
 
 let passed = false;
 try {
   // Wait for our own server to bind. An existing server on a reused port must never receive a test write.
-  const output = createInterface({input: server.stdout});
-  const started = once(output, 'line', {signal: AbortSignal.timeout(30000)});
-  const expected = 'Studio running at http://127.0.0.1:' + port;
-  const [line] = await Promise.race([started, stopped]);
-  assert.equal(line, expected, 'Test server failed to start');
+  await waitForReady(server, 'Studio running at http://127.0.0.1:' + port);
   console.log('Using an isolated library with generated footage and local chat fixtures.');
   await run('check-first-run.mjs');
   await run('check-ideas.mjs');
   await run('check-workspaces.mjs', '--keep');
   const projects = (await fs.readdir(videos)).filter(name => name.startsWith('zz-workspaces-'));
   assert.equal(projects.length, 1);
+  await run('check-soundtrack-render.mjs');
   await run('layout-check.mjs', '--base', projects[0]);
+  if (process.argv.includes('--compare-frames')) {
+    await run('frame-samples.mjs');
+    await run('preview-check.mjs');
+  }
   await run('check-audio-render.mjs');
+  await run('check-blur-render.mjs');
   passed = true;
   console.log('Editor verification passed.');
 } finally {

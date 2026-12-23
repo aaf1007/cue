@@ -1,0 +1,32 @@
+/* The Ideas board where room runs out. Loaded after styles.css, which has its full-size layout. Nothing here
+   reaches the Edit tab: .topbar-title is only in the bar on the Ideas tab (also while the board loads). */
+.ideas { container: ideas / inline-size; }
+
+/* Phone widths: Chat goes under the board. In a short window both keep a usable height, and the page scrolls down. */
+@media (max-width: 619px) {
+  .app.with-chat:has(.topbar-title) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: calc(var(--bar-height) + var(--render-extra)) minmax(220px, 1.3fr) minmax(200px, 1fr);
+    overflow: hidden auto;
+  }
+  .app.with-chat:has(.topbar-title) > .chat { grid-row: 3; grid-column: 1; margin: 0 var(--g) var(--g); }
+  .app.with-chat:has(.topbar-title) > .chat-resize { display: none; }
+}
+
+/* Too narrow for the drawer's 528 px (and its 4 px margins), by the board's own width, so also beside a wide Chat:
+   the statuses stack in one list, and an open idea takes their place, under any conflict notice. */
+@container ideas (width < 536px) {
+  .ideas-bar { flex-wrap: wrap; }
+  .board { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; overflow: hidden auto; }
+  /* Hidden, not display: none, and no shorter to scroll: the list is where it was when the idea closes. */
+  .ideas:has(> .idea-detail) > :is(.ideas-bar, .board) { position: absolute; inset-inline: var(--g); height: 0; visibility: hidden; }
+  .idea-detail { position: static; flex: 1; width: auto; min-height: 0; box-shadow: none; }
+  .idea-detail > .row { flex-wrap: wrap; }
+  .title-input { flex-basis: 100%; }
+  .title-input + select { flex: 1; }
+  .idea-actions { position: static; } /* on two or three lines here: it scrolls with the fields, never over them */
+}
+@media (max-height: 499px) {
+  .ideas-bar > .small { display: none; }
+  .idea-actions { position: static; }
+}

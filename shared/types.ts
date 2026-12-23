@@ -6,9 +6,11 @@ export const STYLE_NAMES = ['bold', 'clean', 'serif', 'typewriter', 'pixel', 'ha
 export type StyleName = (typeof STYLE_NAMES)[number];
 
 // x/y/w/h: fractions 0..1 of the frame. from/to: source seconds the box is on (unset = the whole clip);
-// several timed boxes follow something that moves, like a badge.
-export type Box = {x: number; y: number; w: number; h: number; from?: number; to?: number};
-export const boxOn = (b: Box, t: number) => (b.from == null || t >= b.from) && (b.to == null || t < b.to);
+// several timed boxes follow something that moves, like a badge. blur.ts says which frames that is.
+type BoxTimes = {from?: number; to?: number}; // seconds of the recording: on from its start and to its end when left out
+export type Box = {x: number; y: number; w: number; h: number} & BoxTimes & {
+  was?: Record<string, BoxTimes>; // its times on the recordings the shot played before, by src: a swap back brings them back
+};
 
 export type Clip = {
   id: string; // stable id, e.g. "c7"
@@ -61,6 +63,19 @@ export type TextItem = {
   note?: string; // never rendered
 };
 
+// One music track under the cut, from frame 0 to its own end or the cut's. It never loops.
+export type Soundtrack = {
+  src: string; // the project's own copy, "music/<generated id>.mp3"
+  name: string; // the imported file's name, for the editor
+  duration: number; // seconds of audio in the file, measured on import
+  start?: number; // seconds into the music to start from
+  muted?: boolean; // keep it in the edit but out of the preview and the MP4
+  includeInExport?: boolean; // true: mix it into the MP4 too. Otherwise it only plays in previews
+  volume?: number; // gain, linear 0..2 (1 = as recorded, the default)
+  fadeIn?: number; // output seconds from the start of the cut
+  fadeOut?: number; // output seconds up to where the music stops
+};
+
 export type EditDoc = {
   version: 2;
   fps: number; // 30
@@ -70,6 +85,7 @@ export type EditDoc = {
   clips: Clip[]; // play in array order
   texts: TextItem[]; // later entries draw on top
   notes?: string; // brief, open corrections, decisions (not rendered)
+  soundtrack?: Soundtrack; // music to time the cut to, in the MP4 only when included (shared/soundtrack.ts)
 };
 
 // Version 1, before texts[]: words were fields on clips and the doc. Only normalizeEdit() reads it.
@@ -107,6 +123,7 @@ export type MediaInfo = {
   hdr: boolean;
   proxy: string | null; // "proxies/IMG_0412.mp4" when generated
   thumb: string | null; // "thumbs/IMG_0412.jpg"
+  revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 
 export type IdeaStatus = 'idea' | 'scripted' | 'shooting' | 'editing' | 'posted';
@@ -129,13 +146,18 @@ export type IdeasDoc = {version: 1; ideas: Idea[]};
 export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
+// starting: the tab's own stage until the server gives the job an id. finishing: too late to cancel, the MP4
+// is moving into out/. cancelling: accepted, the work is still stopping.
 export type RenderStatus = {id: string; progress: number} & (
-  | {stage: 'starting' | 'bundling' | 'rendering'}
+  | {stage: 'starting' | 'bundling' | 'rendering' | 'finishing' | 'cancelling'}
   | {stage: 'done'; out: string}
   | {stage: 'error'; error: string}
+  | {stage: 'cancelled'}
 );
 export const isRendering = (status: RenderStatus | null): boolean =>
-  !!status && status.stage !== 'done' && status.stage !== 'error';
+  !!status && status.stage !== 'done' && status.stage !== 'error' && status.stage !== 'cancelled';
+export const canCancelRender = (status: RenderStatus): boolean =>
+  status.stage === 'bundling' || status.stage === 'rendering';
 
 // One folder under videos/, as the project picker shows it.
 export type ProjectSummary = {
@@ -148,7 +170,8 @@ export type ProjectSummary = {
   clips: number;
   seconds: number;
   raw: number; // raw clips in raw/
-  cover: string | null; // "thumbs/IMG_1416.jpg": the first clip's thumbnail
+  cover: string | null; // "thumbs/IMG_1416.jpg": the first clip's thumbnail, never a masked recording's
+  coverRevision?: string; // tells the cover's file from an earlier one at the same path
   coverFrame?: {src: string; at: number}; // fallback for a library without thumbnails
   render: {file: string; at: number} | null; // newest mp4 in out/ ("out/x.mp4", ms)
   updated: number; // ms: newest of edit.json and the render

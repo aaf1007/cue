@@ -52,7 +52,9 @@ export async function listVersions(project: string, current: EditDoc): Promise<V
       const change = before && reviewMoments(before, edit)[0];
       const first = edit.texts.find(t => !t.hidden && t.text.trim());
       const initial = first ? first.kind + ' · ' + textName(first) : edit.clips[0]?.src.split('/').at(-1) ?? 'Empty sequence';
-      const details = before?.style !== edit.style ? (edit.style ?? 'clean') + ' style' : 'Project details';
+      const music = JSON.stringify(before?.soundtrack) !== JSON.stringify(edit.soundtrack);
+      const details = before?.style !== edit.style ? (edit.style ?? 'clean') + ' style'
+        : music ? 'Soundtrack · ' + (edit.soundtrack?.name ?? 'removed') : 'Project details';
       const start = !before && first ? focusFrame(edit, {kind: 'text', id: first.id}) : undefined;
       versions.push({
         stamp: Number(name.slice(5, -5)),

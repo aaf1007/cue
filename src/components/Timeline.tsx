@@ -1,18 +1,23 @@
 import {AgentPointers} from './AgentActivity.tsx';
+import {KeyboardButton} from './KeyboardGuide.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type PointerSensorOptions} from '@dnd-kit/core';
-import {SortableContext, arrayMove, horizontalListSortingStrategy, useSortable} from '@dnd-kit/sortable';
+import {SortableContext, horizontalListSortingStrategy, useSortable} from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
-import {clipTexts, textName} from '../../shared/texts.ts';
+import {dropShot, stepShot} from '../shotOrder.ts';
+import {clipSpans, clipTexts, textName} from '../../shared/texts.ts';
 import {clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import type {PlayerRef} from '@remotion/player';
 import {AudioLane, ClipFilm, usePlayerMuted} from './TimelineMedia.tsx';
 import type {Sel, Update} from './EditView.tsx';
+import {FindText} from './FindText.tsx';
 import {TextLane} from './TextLane.tsx';
 import {TimelineSplitter} from './Splitter.tsx';
 import {mutedHere, rememberMuted} from './muteMemory.ts';
+import {loadTextSnap, saveTextSnap} from './textSnap.ts';
 import {releaseFocus} from '../util.ts';
-import {IconCopy, IconFilm, IconFit, IconPlus, IconRedo, IconSpeaker, IconMute, IconSplit, IconText, IconTrash, IconUndo, IconZoomIn, IconZoomOut} from './icons.tsx';
+import '../snapping.css';
+import {IconCopy, IconFilm, IconFit, IconMagnet, IconPlus, IconRedo, IconSpeaker, IconMute, IconSplit, IconText, IconTrash, IconUndo, IconZoomIn, IconZoomOut} from './icons.tsx';
 import {IconChevronUp} from './WorkspaceChrome.tsx';
 
 // dnd-kit's pointer sensor for reordering clips, but not on a ctrl-click (the Mac's right click): its
@@ -63,26 +68,32 @@ const PAD = 12; // px before the first clip
 const HEAD_W = 92; // px: the track names on the left, which stay put as the tracks scroll
 const ZOOM_MIN = 15;
 const ZOOM_MAX = 200;
+// Read out with a focused shot, in place of dnd-kit's own (its keyboard sensor isn't used).
+const SHOT_KEYS = {draggable: 'Press Enter or Space to select this shot. Press Shift and Up Arrow to move it one place earlier, or Shift and Down Arrow to move it one place later.'};
 const two = (n: number) => String(n).padStart(2, '0');
 const rulerLabel = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(Math.floor(s % 60))}` : `${two(Math.floor(s / 60))}:${two(Math.floor(s % 60))}`);
 
 const ClipBlock: React.FC<{
   clip: Clip;
   words: string; // the clip's first text, as its name
+  place: string; // "2 of 5"
   fps: number;
   pps: number;
   media?: MediaInfo;
   project: string;
   selected: boolean;
   flash: boolean;
-  onSelect: () => void;
+  onSelect: (keepFocus?: boolean) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void;
   update: Update;
   endGroup: () => void;
   onGesture: (active: boolean) => void;
-}> = ({clip, words, fps, pps, media, project, selected, flash, onSelect, update, endGroup, onGesture}) => {
+}> = ({clip, words, place, fps, pps, media, project, selected, flash, onSelect, onKeyDown, update, endGroup, onGesture}) => {
   const {attributes, listeners, setNodeRef, transform, transition, isDragging} = useSortable({id: clip.id});
   const width = (clipFrames(clip, fps) / fps) * pps;
   const srcDur = media?.duration || Infinity;
+  const name = words || clip.src.replace(/^raw\//, '');
+  const seconds = ((clip.out - clip.in) / clipSpeed(clip)).toFixed(1);
 
   // Drag an edge to trim. One undo step per drag.
   // Left button only (a right- or ctrl-click opens the context menu, which can swallow the pointerup),
@@ -136,22 +147,31 @@ const ClipBlock: React.FC<{
         transform: CSS.Transform.toString(transform),
         transition,
       }}
+      // The mouse doesn't leave the keyboard on a shot (as in focusRelease.ts), so Space plays after a click or a
+      // reorder. Released once the browser has focused it. A screen reader's press (no click count) keeps it.
+      onMouseDown={(e) => {
+        const shot = e.currentTarget;
+        if (e.detail) setTimeout(() => shot.blur());
+      }}
       onClick={(e) => {
         e.stopPropagation();
-        onSelect();
+        onSelect(!e.detail);
       }}
+      onKeyDown={onKeyDown}
       title={`${clip.src}  ${clip.in.toFixed(2)}–${clip.out.toFixed(2)}s${clip.note ? `\n${clip.note}` : ''}`}
       {...attributes}
       {...listeners}
+      aria-label={`Shot ${place}: ${name}, ${seconds} seconds${clip.muted ? ', camera audio muted' : ''}`}
+      aria-pressed={selected}
     >
       <ClipFilm project={project} clip={clip} fps={fps} pps={pps} media={media} selected={selected} />
       <div className="handle l" onPointerDown={startTrim('in')} />
       <div className="clip-body">
         <div className="clip-label">
-          {words || clip.src.replace(/^raw\//, '')}
+          {name}
         </div>
         <div className="clip-dur">
-          {((clip.out - clip.in) / clipSpeed(clip)).toFixed(1)}s{clipSpeed(clip) !== 1 ? ` · ${clipSpeed(clip)}x` : ''}
+          {seconds}s{clipSpeed(clip) !== 1 ? ` · ${clipSpeed(clip)}x` : ''}
         </div>
       </div>
       {clip.muted && <span className="clip-muted" title="Camera audio muted"><IconMute size={11}/></span>}
@@ -163,6 +183,16 @@ const ClipBlock: React.FC<{
 export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, frame, onSelect, onAudio, onSeek, update, endGroup, onType, onAddCaption, onGesture, flash, onUndo, onRedo, canUndo, canRedo, onSplit, onDelete, onDuplicate, compact = false, onToggleCompact}) => {
   const playerMuted = usePlayerMuted(player);
   const [zoom, setZoom] = useState(70); // pixels per second
+  const [snap, setSnap] = useState(loadTextSnap);
+  const [guide, setGuide] = useState<number | null>(null); // the frame a dragged text is snapped to
+  const toggleSnap = (): void => {
+    setSnap(!snap);
+    saveTextSnap(!snap);
+  };
+  // Enter and Space press the switch when it has the keyboard: the editor would type in the text or play.
+  const keepPressKeys = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
+  };
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   // The visible width, so the ruler and the tracks reach the panel's right edge on a short video.
@@ -205,11 +235,53 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
+    const id = String(e.active.id);
+    const overId = String(e.over.id);
+    update((ed) => dropShot(ed, id, overId));
+  };
+
+  // A shot reached with Tab keeps the keyboard until something else is selected: a press on the video, a text or
+  // a trim handle doesn't move the focus itself, and Enter and Space are the editor's again after it.
+  const keptSelection = useRef<Sel>(null);
+  const selectShot = (id: string, keepFocus = false): void => {
+    const next: Sel = {kind: 'clip', id};
+    if (keepFocus) keptSelection.current = next;
+    onSelect(next);
+  };
+  useEffect(() => {
+    if (!selection || selection === keptSelection.current) return;
+    document.activeElement?.closest<HTMLElement>('.clip')?.blur();
+  }, [selection]);
+
+  // One place earlier or later, as one undo step. React keeps the focus on the shot as it moves.
+  const [moved, setMoved] = useState(''); // read out after a move
+  const moveShot = (shot: HTMLElement, id: string, by: -1 | 1): void => {
+    let index = -1;
+    let start = 0;
     update((ed) => {
-      const from = ed.clips.findIndex((c) => c.id === e.active.id);
-      const to = ed.clips.findIndex((c) => c.id === e.over!.id);
-      return {...ed, clips: arrayMove(ed.clips, from, to)};
+      const next = stepShot(ed, id, by);
+      const span = next === ed ? undefined : clipSpans(next).find((s) => s.clip.id === id);
+      if (span) ({index, from: start} = span);
+      return next;
     });
+    if (index < 0) return;
+    selectShot(id, true);
+    onSeek(start); // selecting went to where the shot was
+    setMoved(`Moved to ${index + 1} of ${edit.clips.length}`);
+    requestAnimationFrame(() => shot.scrollIntoView({block: 'nearest', inline: 'nearest'}));
+  };
+
+  // The focused shot's own keys stop here; every other key goes on to the editor. A held key acts once.
+  const onShotKey = (id: string) => (e: React.KeyboardEvent<HTMLElement>): void => {
+    if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    const selects = e.key === 'Enter' || e.key === ' ';
+    if (e.shiftKey ? !by : !selects) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (by) moveShot(e.currentTarget, id, by);
+    else selectShot(id, true);
   };
 
   // Click or drag on the ruler to move the playhead.
@@ -295,9 +367,23 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
           <button className="icon-btn" onClick={onDelete} disabled={!selection} title="Delete the selection (⌫); a clip takes its texts with it" aria-label="Delete"><IconTrash /></button>
           <span className="tl-sep" />
           <button className="icon-btn" onClick={onAddCaption} disabled={!edit.clips.length} title="New caption at the playhead (T)" aria-label="Add text"><IconText /></button>
+          {/* The compact strip has no text track to drag on. */}
+          {!compact ? (
+            <button
+              className={`icon-btn tl-snap ${snap ? 'on' : ''}`}
+              onClick={toggleSnap}
+              onKeyDown={keepPressKeys}
+              aria-pressed={snap}
+              title="Snap dragged text to cuts, the playhead and other texts (hold ⌥ or Alt to move freely)"
+              aria-label="Snap text"
+            >
+              <IconMagnet /><span>Snap</span>
+            </button>
+          ) : null}
         </div>
         <div className="spacer" />
-        <span className="tl-hint muted small">drag to reorder · edges to trim · S split · T text · ⌫ delete</span>
+        <span className="tl-hint muted small">drag to reorder · edges to trim</span>
+        <KeyboardButton />
         <div className="tl-zoom">
           <button className="icon-btn" onClick={() => zoomTo(pps / 1.25)} title="Zoom out" aria-label="Zoom out"><IconZoomOut /></button>
           <input type="range" min={ZOOM_MIN} max={ZOOM_MAX} value={pps} onChange={(e) => setZoom(Number(e.target.value))} title="Zoom" aria-label="Zoom" />
@@ -328,8 +414,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             ))}
           </div>
           <div className="tl-head tl-head-text">
-            <IconText size={14} />
-            <span>Text</span>
+            <FindText player={player} edit={edit} onSelect={onSelect} onSeek={onSeek} update={update} />
             <button className="icon-btn tl-head-add" onClick={(e) => { e.stopPropagation(); onAddCaption(); }} disabled={!edit.clips.length} title="New caption at the playhead (T)" aria-label="New caption"><IconPlus size={12} /></button>
           </div>
           <TextLane
@@ -344,6 +429,8 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             endGroup={endGroup}
             onType={onType}
             onGesture={gesture}
+            snap={snap}
+            onGuide={setGuide}
             flash={flash}
           />
           <div className="tl-head tl-head-main" title={`${edit.clips.length} clip${edit.clips.length === 1 ? '' : 's'}`}>
@@ -353,13 +440,14 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
               {allMuted ? <IconMute size={12} /> : <IconSpeaker size={12} />}
             </button>
           </div>
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{screenReaderInstructions: SHOT_KEYS}}>
             <SortableContext items={edit.clips.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
               <div className="track" style={{paddingLeft: PAD}}>
-                {edit.clips.map((c) => (
+                {edit.clips.map((c, i) => (
                   <ClipBlock
                     key={c.id}
                     clip={c}
+                    place={`${i + 1} of ${edit.clips.length}`}
                     words={(() => {
                       const t = clipTexts(edit, c.id);
                       const first = t.find((x) => x.kind === 'label') ?? t[0];
@@ -371,7 +459,8 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
                     project={project}
                     selected={selection?.kind === 'clip' && selection.id === c.id}
                     flash={flash.has(c.id)}
-                    onSelect={() => onSelect({kind: 'clip', id: c.id})}
+                    onSelect={(keepFocus) => selectShot(c.id, keepFocus)}
+                    onKeyDown={onShotKey(c.id)}
                     update={update}
                     endGroup={endGroup}
                     onGesture={gesture}
@@ -396,9 +485,11 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             <AgentPointers project={project} edit={edit} pad={PAD} pps={pps}
               onFocus={(target, frame) => {onSelect(target); onSeek(frame);}} />
             <div className="playhead" style={{left: PAD + (frame / fps) * pps}} />
+            {guide != null ? <div className="snap-guide" style={{left: PAD + (guide / fps) * pps}} /> : null}
           </div>
         </div>
       </div>
+      <div className="clip-moved" role="status">{moved}</div>
     </section>
   );
 };

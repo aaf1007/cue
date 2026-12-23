@@ -2,26 +2,38 @@ import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {exportAudio} from '../../shared/soundtrack.ts';
 import {addText, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
 import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
+import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
 import {IconExport, IconHistory, IconSparkle} from './icons.tsx';
 import {ExportControls} from './ExportControls.tsx';
+import {SoundtrackAlert} from './SoundtrackPanel.tsx';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlot} from './slots.ts';
+import {FrameExport, type FrameCut} from './FrameExport.tsx';
 import {Inspector} from './Inspector.tsx';
+import {KeyboardGuide, KeyboardGuideContext} from './KeyboardGuide.tsx';
 import {copyMuted, forgetChangedMutes, forgetUnseen, noteVersion} from './muteMemory.ts';
+import {shortRecordingWarning} from '../shortRecordings.ts';
 import {mousePicker} from '../focusRelease.ts';
+import {opensGuide, pressesControl} from '../keyboard.ts';
 import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
 import {Timeline} from './Timeline.tsx';
 import {refreshTimelineMedia} from './TimelineMedia.tsx';
 import {Transport} from './Transport.tsx';
+import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
+import {maskExportQuestion, sharedFootage} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
+import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
+import {onStay} from '../startOver.ts';
+import {keepSteps, takeSteps} from '../undoMemory.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {useWorkspace} from '../workspace.ts';
@@ -52,7 +64,7 @@ const PlayerFailed: React.FC<{message: string; onShow: () => void}> = ({message,
   useLayoutEffect(() => onShow(), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="player-failed" data-player-failed>
-      The preview stopped: {message}. It comes back with the next change to the edit (fix edit.json, ask the assistant, or undo).
+      The preview stopped: {message}. It comes back with the next change to the edit (fix edit.json, ask the assistant, or undo) or a rescan in Media.
     </div>
   );
 };
@@ -84,14 +96,19 @@ type Props = {
   onRestored?: (project: string) => void; // those changes are back on screen
 };
 
-// Changes that couldn't be saved as their editor closed (edit.json changed on disk just then, or the
-// server didn't answer), by project, with the hash they were based on. They come back on screen when
-// the project next opens: saved as usual if the file hasn't changed since, otherwise with the banner.
-const leftover = new Map<string, {edit: EditDoc; base: string}>();
-// They live only in this page: reloading or closing it while one waits, the browser asks first.
+// What the banner asks about: the disk version, or the one on screen. recovered: the one on screen is a cut
+// that wasn't saved when the page was last left (reloadRecovery.ts).
+type Banner = {text: string; recovered?: boolean};
+const DISK_CHANGED: Banner = {text: 'edit.json changed on disk while you had unsaved changes.'};
+
+// Changes of closed editors, unsaved or with their save still out (reloadRecovery.ts), live only in this page:
+// reloading or closing it while one waits, the browser asks first. If it goes anyway, this tab's next load of
+// their project can recover them. (Added before any editor's own listeners, so an open editor's cut of the same
+// project, the later one, is kept over these.)
 window.addEventListener('beforeunload', (ev) => {
-  if (leftover.size) ev.preventDefault();
+  if (leftover.size || closing.size) ev.preventDefault();
 });
+window.addEventListener('pagehide', stashClosed);
 
 // Projects whose editor threw (EditorBoundary adds one as it catches the throw, before the editor's
 // cleanup runs): that editor's doc is neither saved nor kept as it closes, since it would only throw
@@ -126,6 +143,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     requestAnimationFrame(() => revealAudio.current?.());
   };
   const [guides, setGuides] = useState(loadGuides);
+  const [keyboardOpen, setKeyboardOpen] = useState(false); // the keyboard guide
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
   const [edit, setEdit] = useState<EditDoc | null>(null);
@@ -138,7 +156,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const [selection, setSelection] = useState<Sel>(null);
   useAssistantSelection(project, edit, selection, media.length);
   const [frame, setFrame] = useState(0);
-  const [banner, setBanner] = useState<string | null>(null);
+  const [banner, setBanner] = useState<Banner | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastWarn, setToastWarn] = useState(false); // a refusal or a heads-up: amber, not the green of "done"
   const [proxyMsg, setProxyMsg] = useState<string | null>(null);
@@ -189,9 +207,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // The preview failed (the Player caught a throw while drawing the composition, such as a blur box that
   // isn't a box; a clip whose file won't load is not one). The Player says what failed until it is
   // mounted afresh, which happens with the next change to the doc (the file fixed by hand or by Chat,
-  // a clip deleted, an undo). Its overlay is gone meanwhile, so typing on the video is off.
+  // a clip deleted, an undo) or a rescan. Its overlay is gone meanwhile, so typing on the video is off.
   // playerFailedOn: the doc it failed on.
   const [playerKey, setPlayerKey] = useState(0);
+  const [rescans, setRescans] = useState(0); // rescans of raw/ that have been answered
   const playerFailedOn = useRef<EditDoc | null | undefined>(undefined);
   const onPlayerError = useRef<() => void>(() => {});
   const [playing, setPlaying] = useState(false);
@@ -223,6 +242,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const gesture = useRef(false);
   const typingRef = useRef<Typing | null>(null);
   const conflict = useRef(false); // the "changed on disk" banner is up: nothing saves until it's answered
+  const recoveredBase = useRef<string | null>(null); // what a recovered cut was based on, until it's saved or the disk version loads
   const pendingDisk = useRef(false); // edit.json changed on disk during a gesture
   const overlayBroken = useRef(false); // the canvas overlay threw: no typing box, so no typing
   // False once this editor has closed: a load or a disk check still on its way then changes nothing
@@ -288,6 +308,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       try {
         const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
         savedHash.current = r.hash;
+        recoveredBase.current = null;
+        dropRecovery(project);
         saves.set(project, savesOf(project) + 1);
         if (editRef.current === e) {
           dirty.current = false;
@@ -335,11 +357,11 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     saveTimer.current = setTimeout(() => void save(), ms);
   }, [save]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // edit.json changed on disk while there were unsaved changes: stop saving and ask.
-  const raiseConflict = useCallback(() => {
+  // edit.json changed on disk while there were unsaved changes (or a cut was recovered): stop saving and ask.
+  const raiseConflict = useCallback((ask: Banner = DISK_CHANGED): void => {
     conflict.current = true;
     clearTimeout(saveTimer.current);
-    setBanner('edit.json changed on disk while you had unsaved changes.');
+    setBanner(ask);
   }, []);
   conflictRef.current = raiseConflict;
 
@@ -367,15 +389,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     // open again waits for the next time it opens, as the notice says).
     const left = before ? undefined : leftover.get(project);
     if (left) leftover.delete(project);
-    const doc = left?.edit ?? d.edit;
+    const recovered = left?.recovered ? left : before || left ? null : readRecovery(project, d.edit);
+    const doc = left?.edit ?? recovered?.edit ?? d.edit;
     if (quiet && before) {
       past.current.push(before);
       if (past.current.length > 200) past.current.shift();
       future.current = [];
     }
+    const steps = before ? null : takeSteps(project, doc);
+    if (steps) [past.current, future.current] = [steps.past, steps.future];
     savedHash.current = d.hash;
+    recoveredBase.current = recovered?.base ?? null;
+    if (before) dropRecovery(project); // the disk version was chosen, or nothing was unsaved
     dirty.current = false;
-    setSaveStatus(left ? 'Unsaved' : 'Saved');
+    setSaveStatus(left || recovered ? 'Unsaved' : 'Saved');
     conflict.current = false;
     lastGroup.current = null;
     clearTimeout(saveTimer.current);
@@ -388,9 +415,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (quiet && before) flashChanges(before, doc);
     if (quiet && before) forgetChangedMutes(project, before, doc); // Chat's mutes aren't the track speaker's to undo
     if (!quiet) forgetUnseen(project, doc); // nor are ones made while the editor was closed
-    if (left) {
+    if (!before) onRestoredRef.current?.(project); // back on screen, or on disk after all
+    if (recovered) {
+      // Never saved unasked, even when the file is still the one it was based on.
+      dirty.current = true;
+      // If the file changed, that may have been this cut's own save, with another write after it.
+      raiseConflict({recovered: true, text: d.hash === recovered.base
+        ? 'Recovered changes that were not saved when you left this page. edit.json has not changed since.'
+        : 'Recovered changes that may not have been saved when you left this page. edit.json changed on disk since.'});
+    } else if (left) {
       flash('Your changes from when you last left this project were not saved then: they are back on screen.', 6000);
-      onRestoredRef.current?.(project);
       if (d.hash === left.base) scheduleSave();
       else {
         dirty.current = true;
@@ -554,27 +588,43 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
   }, [playerObj]);
 
-  // A failed Player comes back, mounted afresh, with the next change to the doc.
-  useEffect(() => {
-    if (playerFailedOn.current === undefined || edit === playerFailedOn.current) return;
+  // A failed Player comes back, mounted afresh, with the next change to the doc or a rescan.
+  const revivePlayer = useCallback((): void => {
+    if (playerFailedOn.current === undefined) return;
     playerFailedOn.current = undefined;
     overlayBroken.current = false;
     setPlayerKey((k) => k + 1);
-  }, [edit]);
+  }, []);
+  // A rescan also reloads a video that is still in error: its file can come back exactly as it was (a drive
+  // reconnected), which leaves its URL the same. A replaced file has a new URL, and a working video is left alone.
+  useEffect(() => {
+    if (!rescans) return;
+    revivePlayer();
+    for (const video of player.current?.getContainerNode()?.querySelectorAll('video') ?? []) {
+      if (!video.error) continue;
+      const at = video.currentTime;
+      video.load();
+      video.currentTime = at;
+    }
+  }, [rescans, revivePlayer]);
+  useEffect(() => {
+    if (edit !== playerFailedOn.current) revivePlayer();
+  }, [edit, revivePlayer]);
 
   const mediaBySrc = useMemo(() => Object.fromEntries(media.map((m) => [m.src, m])), [media]);
+  const music = edit?.soundtrack?.src;
   const urls = useMemo(() => {
     const u: Record<string, string> = {};
     for (const c of edit?.clips || []) {
-      const m = mediaBySrc[c.src];
-      u[c.src] = mediaUrl(project, m?.proxy || c.src);
+      u[c.src] = mediaUrl(project, mediaBySrc[c.src] || c.src);
     }
+    if (music) u[music] = mediaUrl(project, music);
     return u;
-  }, [edit?.clips, mediaBySrc, project]);
+  }, [edit?.clips, music, mediaBySrc, project]);
   // Same object until the edit, the media or the typed-into line changes: a new selection or a new
   // playhead position re-renders the editor, not the video.
   const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
-  const inputProps = useMemo(() => (edit ? {edit, urls, hideText} : null), [edit, urls, hideText]);
+  const inputProps = useMemo(() => (edit ? {edit, urls, hideText, paused: !playing} : null), [edit, urls, hideText, playing]);
 
   const seekTo = useCallback((f: number) => {
     const e = editRef.current;
@@ -721,42 +771,54 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // Reloading or closing the page: no time to wait, so it goes out now, with keepalive so the request
   // outlives the page. The browser asks first when that can't work: while the banner waits for an
   // answer, while an outside write waits for a drag or typing to end, while an older save is still out,
-  // or after a save failed.
+  // after a save failed, or when the cut is too large for keepalive. A large cut's usual save then starts
+  // at once, so it may be done before the page goes. Asked or not, the cut is also kept in this tab as the
+  // page goes (best effort), and the project's next load here offers it if the disk doesn't have it.
   const onUnsavedRef = useRef(onUnsaved);
   onUnsavedRef.current = onUnsaved;
   useEffect(() => {
-    const onHide = () => {
+    const draftOf = (e: EditDoc): Draft => ({edit: e, base: recoveredBase.current ?? savedHash.current, recovered: recoveredBase.current !== null});
+    // A save sent now may not get through: the last one failed, or an older one is still out (this editor's,
+    // or that of the one open on this project before it).
+    const atRisk = (e: EditDoc): boolean => saveFailed.current || closing.has(project) || (saving.current && e !== inflight.current);
+    const onHide = (): void => {
       const e = editRef.current;
       clearTimeout(saveTimer.current);
-      if (!dirty.current || conflict.current || !e || inflight.current === e) return;
-      api.saveEdit(project, e, savedHash.current, true).then((r) => {
-        savedHash.current = r.hash; // the page may come back (back/forward cache)
-        if (editRef.current === e) dirty.current = false;
-      }, () => {});
+      if (!e) return;
+      // Kept whatever its size, even with its save out: leaving may cut that short, the one sent below may fail,
+      // and this page won't know. The next load checks what the disk has, and asks only if it differs.
+      if (dirty.current) stashRecovery({project, base: draftOf(e).base, edit: e, older: closedDraft(project)});
+      keepSteps(project, e, {past: past.current, future: future.current}); // second: the unsaved cut goes first for room
+      if (!dirty.current || outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
+      api.saveEdit(project, e, savedHash.current, true).catch(() => {});
     };
-    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+    const onBeforeUnload = (ev: BeforeUnloadEvent): void => {
+      const e = editRef.current;
+      if (!dirty.current || !e) return;
+      const large = outgrowsKeepalive(e);
       // pendingDisk: an outside write is waiting for a drag or typing to end, so a save now would be
       // refused (it goes out on the version before that write).
-      const unsafe = dirty.current && (conflict.current || pendingDisk.current || saveFailed.current || (saving.current && editRef.current !== inflight.current));
-      if (unsafe) ev.preventDefault();
+      if (large || conflict.current || pendingDisk.current || atRisk(e)) ev.preventDefault();
+      if (large && !holding() && e !== inflight.current) void save();
     };
     window.addEventListener('pagehide', onHide);
+    const stopStays = onStay(() => {
+      if (dirty.current) scheduleSave();
+    });
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       window.removeEventListener('pagehide', onHide);
+      stopStays();
       window.removeEventListener('beforeunload', onBeforeUnload);
       gesture.current = false; // nothing is held once the editor is gone
       typingRef.current = null;
       clearTimeout(saveTimer.current);
-      if (editorFailed.has(project)) return; // closed by a throw: see editorFailed
-      const keep = () => {
-        const e = editRef.current;
-        if (!e) return;
-        leftover.set(project, {edit: e, base: savedHash.current});
-        onUnsavedRef.current?.(project);
-      };
-      if (conflict.current && dirty.current) keep();
-      else if (dirty.current) void save().then((ok) => ok || keep());
+      if (editorFailed.has(project)) return dropRecovery(project); // closed by a throw: see editorFailed
+      const e = editRef.current;
+      if (!dirty.current || !e) return;
+      void keepUnlessSaved(project, () => draftOf(e), conflict.current ? undefined : save()).then((kept) => {
+        if (kept) onUnsavedRef.current?.(project);
+      });
     };
   }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -870,9 +932,18 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (side === 'end' && f >= w.from) update((ed) => retimeText(ed, t.id, w.from, f - w.from + 1));
   }, [update]);
 
+  // A jump (↑ ↓ Home End, or a time typed in the transport) pauses there. Only the playhead moves.
+  const jumpTo = useCallback((f: number): void => {
+    pausePlayback();
+    seekTo(f);
+  }, [pausePlayback, seekTo]);
+
   // Keyboard. Nothing here while focus is in a field or the typing box.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Nor for a key already handled or part of a composition, nor behind an open dialog (after a click in one the
+      // focus is on the page, so its keys come here).
+      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [role="dialog"]')) return;
       const t = e.target as HTMLElement;
       const field = t.closest('input, textarea, select, [contenteditable]');
       if (field && !(field === mousePicker() && e.key !== 'Tab')) return;
@@ -882,6 +953,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         (field as HTMLElement).blur();
         if (!e.metaKey && !e.ctrlKey) e.preventDefault();
       }
+      if (pressesControl(t.tagName, e.key)) return; // the browser presses the button or link Tab reached
       const cmd = e.metaKey || e.ctrlKey;
       const sel = selRef.current;
       if (e.key === ' ') {
@@ -895,6 +967,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         duplicateSelected();
       } else if (cmd) {
         return; // leave the browser's own shortcuts alone
+      } else if (opensGuide(e) && editRef.current) {
+        e.preventDefault();
+        setKeyboardOpen(true);
       } else if (e.key === 'Escape') {
         if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
         else setSelection(null);
@@ -917,11 +992,21 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         const p = player.current;
         if (p) p.seekTo(Math.max(0, p.getCurrentFrame() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)));
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
+        const p = player.current;
+        const doc = editRef.current;
+        if (!p || !doc || e.shiftKey || e.altKey) return;
+        // An open dialog, a menu and the conversation (which these keys scroll) keep them.
+        if (document.querySelector('dialog[open], [role="dialog"]') || t.closest('[role="menu"], [role="log"]')) return;
+        e.preventDefault();
+        if (e.key === 'Home') jumpTo(0);
+        else if (e.key === 'End') jumpTo(totalFrames(doc) - 1);
+        else jumpTo(adjacentEdit(doc, p.getCurrentFrame(), e.key === 'ArrowUp' ? -1 : 1));
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay]);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay, jumpTo]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -979,12 +1064,33 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (!canLeave() || !(await save()) || dirty.current || !alive.current) return;
     setVersionsBase(editRef.current);
   };
+  const maskQuestionFor = async (doc: EditDoc, at?: number): Promise<string | null> => {
+    const known = await Promise.all(sharedFootage(doc).map(async (src) => [src, await api.frameTimes(project, src).catch(() => null)] as const));
+    return maskExportQuestion(doc, at, new Map(known.flatMap(([src, times]) => (times ? [[src, times]] : []))));
+  };
+  // A frame export draws the playhead and the cut as they were at the click, once that cut is saved.
+  const captureFrame = async (): Promise<FrameCut | null> => {
+    const doc = editRef.current ?? edit;
+    const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
+    if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
+    const maskQuestion = await maskQuestionFor(doc, at);
+    if (!alive.current) return null;
+    if (maskQuestion && !window.confirm(maskQuestion)) return null;
+    await flush().catch(() => {
+      throw new Error('The cut is not saved yet. Finish the current edit, then try again.');
+    });
+    if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
+    if (editRef.current !== doc || dirty.current) throw new Error('The cut changed while it was being saved. Try again.');
+    return {frame: at, base: savedHash.current};
+  };
 
-  const addClip = (media: MediaInfo, range?: SourceRange) => {
+  const addClip = (item: MediaInfo | BatchRequest, range?: SourceRange): void => {
     const doc = editRef.current;
     if (!doc) return;
     try {
-      const cut = insertSource({edit: doc, media, range, afterId: selection?.kind === 'clip' ? selection.id : undefined});
+      const cut = 'sources' in item
+        ? insertBatch({edit: doc, library: media, request: item})
+        : insertSource({edit: doc, media: item, range, afterId: selection?.kind === 'clip' ? selection.id : undefined});
       pausePlayback();
       update(() => cut.edit);
       setSelection({kind: 'clip', id: cut.id});
@@ -999,16 +1105,27 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   };
 
   const firstCut = () => ask('Propose a first cut for this vertical reel using the available clips and the brief in my project notes. Start with a strong hook, keep the camera sound and attach any labels to their shots.');
-  const silentExport = edit.clips.length > 0 && edit.clips.every(c => c.muted || c.volume === 0);
+  const audio = exportAudio(edit);
   const exportCtl = (
-    <ExportControls project={project} empty={!edit.clips.length} silent={silentExport}
+    <ExportControls project={project} empty={!edit.clips.length} audio={audio}
       saveCut={async () => {
+        const asked = editRef.current ?? edit;
+        const maskQuestion = !conflict.current ? await maskQuestionFor(asked) : null;
+        if (!alive.current) return null;
+        if (maskQuestion && !window.confirm(maskQuestion)) return null;
         if (conflict.current) {
           flash('Choose the disk version or keep your changes before exporting.', 4000, true);
           return null;
         }
+        // A held last frame can be deliberate, so this asks and changes nothing.
+        const shortWarning = editRef.current && shortRecordingWarning(editRef.current, media);
+        if (shortWarning && !window.confirm(shortWarning)) return null;
         if (!(await save()) || !alive.current || dirty.current) return null;
-        if (silentExport) flash('Exporting a silent MP4. All camera audio is muted.', 6000, true);
+        if (editRef.current !== asked) { // the questions above were about another cut
+          flash('The cut changed while it was being saved. Export again.', 4000, true);
+          return null;
+        }
+        if (audio.silent) flash(audio.label, 6000, true);
         return savedHash.current;
       }} />
   );
@@ -1018,13 +1135,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       <div className="notices">
         <div className="notice-slot" ref={noticeSlot ?? undefined} />
         {banner ? (
-          <div className="banner">
-            {banner}
+          <div className={banner.recovered ? 'banner recovered' : 'banner'} role="alert">
+            {banner.text}
             <button onClick={() => void reloadFromDisk()}>Load disk version</button>
-            <button onClick={() => { loadSeq.current++; conflict.current = false; setBanner(null); void save({force: true}); }}>Keep mine</button>
+            <button onClick={() => {
+              loadSeq.current++;
+              conflict.current = false;
+              setBanner(null);
+              // Recovered work only replaces the version the banner spoke of: over a newer one, it asks again.
+              void save({force: !banner.recovered});
+            }}>{banner.recovered ? 'Keep recovered work' : 'Keep mine'}</button>
           </div>
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
+        <SoundtrackAlert project={project} edit={edit} onOpen={() => { setSelection(null); ws?.revealProps(true); }} />
         {toast ? <div className={toastWarn ? 'toast warn' : 'toast'}>{toast}</div> : null}
       </div>
       {/* The chat's place in this layout: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}
@@ -1046,12 +1170,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onProxies={() => api.proxies(project).catch((e) => setError(e.message))}
         onRefresh={() => {
           refreshTimelineMedia(project);
-          void api.project(project).then(showMedia).catch(e => setError(e.message));
+          void api.project(project).then((response) => {
+            showMedia(response);
+            setRescans((n) => n + 1);
+          }).catch(e => setError(e.message));
         }}
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
         onFirstCut={firstCut}
+        update={update}
       />
 
       <section className="stage">
@@ -1087,6 +1215,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           >
             <IconSafe size={15} />
           </button>
+          <FrameExport project={project} empty={!edit.clips.length} capture={captureFrame} notify={flash} />
           <span className="muted small stage-count">{edit.clips.length} {edit.clips.length === 1 ? 'clip' : 'clips'}</span>
         </div>
         <div className="player-wrap">
@@ -1137,7 +1266,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
             </div>
           )}
         </div>
-        <Transport player={playerObj} onToggle={togglePlay} frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps} playing={playing || waiting} width={edit.width} height={edit.height} />
+        <Transport player={playerObj} onToggle={togglePlay} onSeek={jumpTo} frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps} playing={playing || waiting} width={edit.width} height={edit.height} />
       </section>
 
       <Inspector
@@ -1154,6 +1283,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onType={(id) => startTyping(id)}
       />
 
+      <KeyboardGuideContext.Provider value={setKeyboardOpen}>
       <Timeline
         onAudio={showAudio}
         player={playerObj}
@@ -1183,9 +1313,11 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         compact={ws?.compact}
         onToggleCompact={ws?.toggleCompact}
       />
+      </KeyboardGuideContext.Provider>
+      {keyboardOpen ? <KeyboardGuide onClose={() => setKeyboardOpen(false)} /> : null}
       {exportSlot ? createPortal(exportCtl, exportSlot) : null}
       {versionsBase && <VersionHistory project={project} current={versionsBase} media={media}
-        stale={versionsBase !== edit || !!banner}
+        base={savedHash.current} stale={versionsBase !== edit || !!banner}
         onClose={() => setVersionsBase(null)}
         onRestore={async version => {
           await applyReviewed(versionsBase, version);

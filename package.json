@@ -6,13 +6,14 @@
   "scripts": {
     "studio": "node server/index.ts",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts scripts/check-versions.ts scripts/check-publish.mjs",
+    "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts scripts/check-versions.ts scripts/check-publish.mjs \"scripts/*.test.ts\"",
     "check:texts": "node scripts/check-texts.ts",
     "check:source-tree": "node scripts/check-source-tree.mjs",
     "check:history": "node scripts/check-source-tree.mjs --history",
     "verify:editor": "node scripts/verify-editor.mjs",
     "check:timeline": "node scripts/check-timeline-media.ts",
     "check:layouts": "node scripts/layout-check.mjs",
+    "demo": "node scripts/demo.ts",
     "check:workspaces": "node scripts/check-workspaces.mjs",
     "check:first-run": "node scripts/check-first-run.mjs"
   },

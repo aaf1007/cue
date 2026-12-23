@@ -1,8 +1,9 @@
-import React, {useMemo, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import {clipSpans, laneRows, laneSpan, retimeText, textName} from '../../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
 import {releaseFocus} from '../util.ts';
 import type {Sel, Update} from './EditView.tsx';
+import {snapReach, snapTargets, snapTo} from './textSnap.ts';
 
 type Props = {
   edit: EditDoc;
@@ -16,6 +17,8 @@ type Props = {
   endGroup: () => void;
   onType: (id: string) => void;
   onGesture: (active: boolean) => void;
+  snap: boolean; // drags snap to cuts, the playhead and other texts (not while ⌥ is held)
+  onGuide: (frame: number | null) => void; // the frame a drag is snapped to, null when it isn't
   flash: ReadonlySet<string>;
 };
 
@@ -32,9 +35,11 @@ type Mode = 'move' | 'start' | 'end';
 
 // Every text as a block on the clips' time scale, in packed rows. Drag the body to move a text in
 // time (it re-anchors to the clip under its new start), an edge to change its start or length.
-export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onSelect, onSeek, update, endGroup, onType, onGesture, flash}) => {
+export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onSelect, onSeek, update, endGroup, onType, onGesture, snap, onGuide, flash}) => {
   const fps = edit.fps;
   const total = totalFrames(edit);
+  const playhead = useRef(frame); // where it is now, for a drag under way while the video plays
+  playhead.current = frame;
   const items = useMemo(() => {
     const spans = new Map(clipSpans(edit).map((s) => [s.clip.id, s]));
     return edit.texts.map((t) => ({id: t.id, t, ...laneSpan(edit, t, spans)}));
@@ -54,23 +59,33 @@ export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onS
     const end0 = from0 + Math.max(1, len0);
     const group = `lane:${t.id}:${mode}:${Date.now()}`;
     const canMove = mode !== 'move' || t.kind !== 'end'; // the end card stays at the end
+    // The frame that follows the pointer (the dragged edge, or a move's start) and how far it may go.
+    const at0 = mode === 'end' ? end0 : from0;
+    const min = mode === 'end' ? from0 + 1 : 0;
+    const max = mode === 'move' ? total - 1 : mode === 'start' ? end0 - 1 : Math.max(total, end0); // an end: not past the video's end (unless it already was)
+    const clamp = (f: number): number => Math.max(min, Math.min(max, f));
+    const edges = mode === 'move' ? [0, end0 - from0] : [0];
+    // (An end card with no length yet lands a frame off its dragged edge: a guide there would be wrong.)
+    // The playhead comes last, brought up to date each frame.
+    const targets = snap && (t.kind !== 'end' || len0 > 0) ? [...snapTargets(edit, t.id), frame] : null;
     let dragging = false;
     let lastX = x0;
+    let bypass = false; // ⌥ held as the pointer last moved
     let raf = 0;
     const apply = () => {
       raf = 0;
-      const df = Math.round(((lastX - x0) / pps) * fps);
-      let from = from0;
-      let len = Math.max(1, len0);
-      if (mode === 'move') from = Math.max(0, Math.min(total - 1, from0 + df));
-      else if (mode === 'start') {
-        from = Math.max(0, Math.min(end0 - 1, from0 + df));
-        len = end0 - from;
-      } else len = Math.max(1, Math.min(Math.max(total - from0, end0 - from0), end0 - from0 + df)); // not past the video's end (unless it already was)
+      const shift = ((lastX - x0) / pps) * fps;
+      if (targets) targets[targets.length - 1] = playhead.current;
+      const snapped = targets && !bypass ? snapTo(clamp(at0 + shift), {edges, targets, reach: snapReach(pps, fps), min, max}) : null;
+      const at = snapped?.at ?? clamp(at0 + Math.round(shift));
+      const from = mode === 'end' ? from0 : at;
+      const len = mode === 'end' ? at - from0 : mode === 'start' ? end0 - at : end0 - from0;
+      onGuide(snapped?.guide ?? null);
       update((ed) => retimeText(ed, t.id, from, len), {group});
     };
     const move = (ev: PointerEvent) => {
       lastX = ev.clientX;
+      bypass = ev.altKey;
       if (!dragging) {
         if (Math.abs(lastX - x0) < 3 || !canMove) return; // a click, not a drag
         dragging = true;
@@ -85,8 +100,12 @@ export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onS
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
       if (dragging) {
-        if (raf) cancelAnimationFrame(raf);
-        apply();
+        // Only a move not drawn yet: the text stays where it was last seen, even if the playhead has moved on.
+        if (raf) {
+          cancelAnimationFrame(raf);
+          apply();
+        }
+        onGuide(null);
         endGroup();
         setPinned(null);
         onGesture(false);
