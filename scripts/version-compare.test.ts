@@ -51,6 +51,13 @@ test('changed text reads from the current words to the saved ones', () => {
   ]]);
 });
 
+test('text animations read by their names', () => {
+  const now = cut([clip('a')], [caption('line', 'Coffee', {enter: 'words', shake: true})]);
+  const saved = cut([clip('a')], [caption('line', 'Coffee', {exit: 'none', shake: false})]);
+  assert.deepEqual(rows(compareVersions(now, saved)), [['Caption · “Coffee”', 'way in from word by word to default · way out from default to none · shake from on to off']]);
+  assert.deepEqual(compareVersions(saved, cut([clip('a')], [caption('line', 'Coffee', {exit: 'none'})])), [], 'a shake turned on and off again');
+});
+
 test('shot adjustments are named, with exact differences that print the same', () => {
   const now = clip('a', {speed: 2, blur: [{x: 0, y: 0, w: 0.1, h: 0.1}], note: 'Too dark'});
   const saved = clip('a', {in: 0.5, out: 3, muted: true, zoom: {scale: 1.2, x: 0.5, y: 0.5}, blur: [{x: 0.5, y: 0, w: 0.1, h: 0.1}]});

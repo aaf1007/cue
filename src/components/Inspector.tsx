@@ -24,6 +24,7 @@ type Props = {
   onSelect: (s: Sel) => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onType: (id: string) => void;
+  onPlay: React.ComponentProps<typeof TextInspector>['onPlay'];
   revealAudio: React.Ref<() => void>;
 };
 
@@ -49,11 +50,11 @@ const TextList: React.FC<{edit: EditDoc; ids: string[]; onSelect: (s: Sel) => vo
   </div>
 );
 
-export const Inspector: React.FC<Props> = ({project, edit, media, selection, clipTab, textTab, frame, update, endGroup, onSelect, onAddText, onType, revealAudio}) => {
+export const Inspector: React.FC<Props> = ({project, edit, media, selection, clipTab, textTab, frame, update, endGroup, onSelect, onAddText, onType, onPlay, revealAudio}) => {
   // The zoom's focus point while its field is being typed in: "1.5" reads 1 (no zoom) on the way.
   const zoomFocus = React.useRef<{clip: string; x: number; y: number} | null>(null);
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
-  if (text) return <TextInspector key={text.id} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} />;
+  if (text) return <TextInspector key={text.id} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} onPlay={onPlay} />;
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;
 
   const setClip = (patch: Partial<Clip>, group?: string) =>

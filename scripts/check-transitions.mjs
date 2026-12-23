@@ -5,22 +5,13 @@
 // STUDIO_REPO=<sandbox> STUDIO_PORT=4318 node scripts/check-transitions.mjs
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
-import {openBrowser, renderStill, selectComposition} from '@remotion/renderer';
-import {cachedBundle} from '../server/bundle.ts';
-import {HOST, PORT, STUDIO, VIDEOS, checkStub} from '../server/paths.ts';
 import {clipSpans} from '../shared/texts.ts';
 import {transitionFrames} from '../shared/transitions.ts';
-import {TRANSITION_TYPES, emptyEdit, totalFrames} from '../shared/types.ts';
-import {CHROME, launch, sleep} from './cdp.mjs';
-import {diffShare, readRgb} from './img.mjs';
+import {TRANSITION_TYPES, totalFrames} from '../shared/types.ts';
+import {sleep} from './cdp.mjs';
+import {inEditor, makeProject, previewLikeExport, together} from './editor-page.mjs';
 
-checkStub();
-assert.notEqual(PORT, 4317);
-const base = 'http://' + HOST + ':' + PORT;
-const run = randomUUID().slice(0, 8);
 const timeout = AbortSignal.timeout(300000);
 const [W, H] = [270, 480]; // the recordings' size, and the size the export is read at
 const BITS = 10; // the frame number, in bars down the left fifth. The rest is a checkerboard
@@ -34,22 +25,9 @@ function record(folder, name, cb, cr, tone) {
     '-c:a', 'aac', path.join(folder, 'raw', name)]);
 }
 
-// Each of the three has a project of its own, so they can run at the same time.
-async function makeProject(name) {
-  const project = `zz-transitions-${name}-${run}`;
-  const folder = path.join(VIDEOS, project);
-  const api = base + '/api/project/' + project;
-  fs.mkdirSync(path.join(folder, 'raw'), {recursive: true});
+function footage(folder) {
   record(folder, 'tone.mp4', 100, 165, true);
   record(folder, 'silent.mp4', 165, 100, false);
-  const save = (clips) => {
-    const edit = {...emptyEdit(), notes: project, texts: [], clips};
-    fs.writeFileSync(path.join(folder, 'edit.json'), JSON.stringify(edit));
-    return edit;
-  };
-  save([]);
-  assert.equal((await fetch(api, {signal: timeout}).then(r => r.json())).edit.notes, project, 'Sandbox mismatch');
-  return {project, folder, api, save};
 }
 
 async function render({api, folder}) {
@@ -65,10 +43,10 @@ async function render({api, folder}) {
 
 async function checkExport(made) {
   // Shot 2 wipes in from the right, so the bars at the left stay the first shot's for its first half.
-  const edit = made.save([
+  const edit = made.save({clips: [
     {id: 'before', src: 'raw/tone.mp4', in: 0.5, out: 2, speed: 1.5, blur: [{...BOX, from: 1.9}]},
     {id: 'after', src: 'raw/silent.mp4', in: 1, out: 2, transition: {type: 'wipe-left'}},
-  ]);
+  ]});
   const [before, after] = clipSpans(edit);
   const frames = transitionFrames(edit, 1);
   assert.equal(frames, 12);
@@ -104,88 +82,25 @@ async function checkExport(made) {
   console.log(`Export passed · ${totalFrames(edit)} frames, the first shot held on frame ${last} for ${frames} of them, blurred and silent`);
 }
 
-async function checkLooks({project, folder, save}) {
+async function checkLooks(made) {
   const shots = ['raw/tone.mp4', 'raw/silent.mp4'];
-  const edit = save([
+  const edit = made.save({clips: [
     {id: 'first', src: shots[1], in: 0.5, out: 1},
     ...TRANSITION_TYPES.map((type, i) => ({id: type, src: shots[i % 2], in: 0.1 + i * 0.05, out: 0.6 + i * 0.05, transition: {type}, ...(i % 3 ? {} : {blur: [BOX], zoom: {scale: 1.3, x: 0.4, y: 0.6}})})),
-  ]);
-  const inputProps = {edit, urls: Object.fromEntries(shots.map((src) => [src, `${base}/media/${project}/${src}`]))};
-  const serveUrl = await cachedBundle(STUDIO);
-  const browserOpts = {browserExecutable: CHROME, chromeMode: 'chrome-for-testing'};
-  const chrome = await openBrowser('chrome', browserOpts);
-  const page = await launch({width: 1080, height: 1920});
-  const pictures = path.join(folder, 'pictures');
-  fs.mkdirSync(pictures);
-  const wrong = [];
-  const shares = [];
-  try {
-    const common = {serveUrl, inputProps, puppeteerInstance: chrome, logLevel: 'error', ...browserOpts};
-    const composition = await selectComposition({...common, id: 'Vlog'});
-    await page.goto(`${base}/__test/preview?project=${project}&frame=0`);
-    await page.waitFor('window.__previewReady === true', {timeout: 30000, what: 'the preview page'});
-    const moments = clipSpans(edit).filter(({clip}) => clip.transition).flatMap(({clip, from, index}) =>
-      [2, 5, transitionFrames(edit, index) - 2].map((at) => ({frame: from + at, name: `${clip.id} at its frame ${at}`, file: path.join(pictures, `${clip.id}-${at}`)})));
-    // Two export pages at a time, beside the preview's one.
-    const left = [...moments];
-    const exportStills = async () => {
-      for (let one = left.shift(); one; one = left.shift()) await renderStill({...common, composition, frame: one.frame, output: `${one.file}-export.png`, imageFormat: 'png'});
-    };
-    const previews = async () => {
-      for (const {frame, file} of moments) {
-        await page.evaluate(`__previewSeek(${frame})`);
-        fs.writeFileSync(`${file}-preview.png`, await page.screenshot({x: 0, y: 0, width: 1080, height: 1920}));
-      }
-    };
-    await Promise.all([exportStills(), exportStills(), previews()]);
-    for (const {name, file} of moments) {
-      const share = diffShare(readRgb(`${file}-preview.png`), readRgb(`${file}-export.png`));
-      shares.push(share);
-      if (share > 0.002) wrong.push(`${name}: ${(share * 100).toFixed(2)}% of the picture`);
-    }
-  } finally {
-    await page.close();
-    await chrome.close({silent: true}).catch(() => {});
-  }
-  assert.deepEqual(wrong, [], 'the preview differs from the export');
-  console.log(`Preview passed · ${shares.length} moments of ${TRANSITION_TYPES.length} transitions, at most ${(Math.max(...shares) * 100).toFixed(3)}% of a picture differs from the export`);
+  ]});
+  const moments = clipSpans(edit).filter(({clip}) => clip.transition).flatMap(({clip, from, index}) =>
+    [2, 5, transitionFrames(edit, index) - 2].map((at) => ({frame: from + at, name: `${clip.id} at its frame ${at}`})));
+  console.log(`Preview passed · ${TRANSITION_TYPES.length} transitions, ${await previewLikeExport(made, edit, moments, 0.002)}`);
 }
 
-async function checkEditor({project, save}) {
-  const edit = save(['raw/tone.mp4', 'raw/silent.mp4', 'raw/tone.mp4'].map((src, i) => ({id: 'shot' + (i + 1), src, in: 0.5, out: 2.5, muted: true})));
-  const page = await launch({width: 1319, height: 902});
-  const q = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ')';
-  const at = async (selector) => {
-    await page.waitFor(q(selector) + '?.offsetWidth > 0', {what: selector});
-    return page.evaluate(`(() => {
-      const el = ${q(selector)};
-      el.scrollIntoView({block: 'nearest'});
-      const r = el.getBoundingClientRect(), [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
-      return {x, y, left: r.left, top: r.top, right: r.right, bottom: r.bottom, covered: !el.contains(document.elementFromPoint(x, y))};
-    })()`);
-  };
-  const click = async (selector) => {
-    const {x, y, covered} = await at(selector);
-    assert.ok(!covered, selector + ' is covered');
-    await page.click(x, y);
-    await sleep(80);
-  };
-  const tile = async (name) => click(`.cut-tile:nth-child(${await page.evaluate(`[...document.querySelectorAll('.cut-tile')].findIndex(t => t.innerText === ${JSON.stringify(name)}) + 1`)})`);
-  const into = (index) => page.evaluate(`window.__studio.edit.clips[${index}].transition ?? null`);
-  const heading = () => page.evaluate(q('.cut-head h3') + '.innerText');
-  const marks = () => page.evaluate(`[...document.querySelectorAll('.cut-mark')].map(m => [m.dataset.cutId, m.classList.contains('plain') ? 'plain' : 'set', m.classList.contains('on')].join(' '))`);
-  // `late`: seconds the page hangs while it plays, so that playback skips past where it stops.
-  const playsOnce = async (cut, late = 0) => {
-    await page.waitFor('window.__studio.player.isPlaying()', {what: 'the cut to play'});
-    await page.evaluate(`{const until = performance.now() + ${late * 1000}; while (performance.now() < until);}`);
-    await page.waitFor('!window.__studio.player.isPlaying()', {what: 'the cut to stop'});
-    await page.waitFor(`window.__studio.frame === ${cut}`, {what: 'the playhead back on the cut'});
-  };
-  try {
-    await page.goto(base + '/api/chat/stub');
-    await page.evaluate(`Object.entries(${JSON.stringify({'studio.tab': 'edit', 'studio.project': project, 'studio.assetTab': 'media'})}).forEach(([key, value]) => localStorage.setItem(key, value))`);
-    await page.goto(base);
-    await page.waitFor('!!window.__studio?.player && !!document.querySelector("[data-clip-id]")', {timeout: 30000, what: 'the editor'});
+async function checkEditor(made) {
+  const edit = made.save({clips: ['raw/tone.mp4', 'raw/silent.mp4', 'raw/tone.mp4'].map((src, i) => ({id: 'shot' + (i + 1), src, in: 0.5, out: 2.5, muted: true}))});
+  await inEditor(made, 'media', async ({page, q, at, click, playsOnce}) => {
+    const tile = async (name) => click(`.cut-tile:nth-child(${await page.evaluate(`[...document.querySelectorAll('.cut-tile')].findIndex(t => t.innerText === ${JSON.stringify(name)}) + 1`)})`);
+    const into = (index) => page.evaluate(`window.__studio.edit.clips[${index}].transition ?? null`);
+    const heading = () => page.evaluate(q('.cut-head h3') + '.innerText');
+    const marks = () => page.evaluate(`[...document.querySelectorAll('.cut-mark')].map(m => [m.dataset.cutId, m.classList.contains('plain') ? 'plain' : 'set', m.classList.contains('on')].join(' '))`);
+
     assert.deepEqual(await marks(), [], 'plain cuts have no marker until the transitions are open');
 
     // The cut at the playhead is the one they are for.
@@ -255,26 +170,11 @@ async function checkEditor({project, save}) {
     }
     assert.match(await page.evaluate(q('[data-transitions]') + '.innerText'), /add another shot first/);
     assert.equal(await page.evaluate(`[...document.querySelectorAll('.cut-tile')].every(t => t.disabled)`), true);
-    assert.deepEqual(page.errors, []);
-    console.log(`Editor passed · transitions added, turned, timed, copied to ${edit.clips.length - 1} cuts and removed`);
-  } catch (error) {
-    const shot = path.join(VIDEOS, '..', 'transitions-editor.png');
-    fs.writeFileSync(shot, await page.screenshot());
-    console.error('The editor as it failed: ' + shot);
-    throw error;
-  } finally {
-    await page.close();
-  }
+  });
+  console.log(`Editor passed · transitions added, turned, timed, copied to ${edit.clips.length - 1} cuts and removed`);
 }
 
-const projects = await Promise.all(['export', 'looks', 'editor'].map(makeProject));
+// Each has a project of its own, so they can run at the same time.
+const projects = await Promise.all(['export', 'looks', 'editor'].map((part) => makeProject('transitions-' + part, footage)));
 const [toExport, toCompare, toEdit] = projects;
-let failed = true;
-try {
-  await Promise.all([checkEditor(toEdit).then(() => checkExport(toExport)), checkLooks(toCompare)]);
-  failed = false;
-} finally {
-  if (!failed && !process.argv.includes('--keep')) for (const {folder} of projects) fs.rmSync(folder, {recursive: true, force: true});
-  else console.log(projects.map(({folder}) => folder).join('\n'));
-}
-process.exit(); // the renderer keeps its servers for half a minute
+await together(projects, [checkEditor(toEdit).then(() => checkExport(toExport)), checkLooks(toCompare)]);

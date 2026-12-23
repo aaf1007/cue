@@ -1,8 +1,9 @@
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
+import {readMotion} from './motion.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
-import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
+import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 import type {Box} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
@@ -65,8 +66,13 @@ export function textWindow(edit: EditDoc, t: TextItem, spans?: Map<string, ClipS
 // Labels and captions held from the one before: each starts on the frame another drawn text of its kind
 // ends, with the same words and look, so it doesn't rise or pop again. (Version 1 held a label or
 // caption repeated on the next clip the same way.) The ids of the held ones.
-const HOLD_KEYS = ['time', 'text', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight'] as const;
-export function heldTexts(edit: EditDoc, spans: Map<string, ClipSpan> = spanMap(edit)): Set<string> {
+const HOLD_KEYS = ['time', 'text', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'shake'] as const;
+export const heldTexts = (edit: EditDoc, spans?: Map<string, ClipSpan>): Set<string> => heldPairs(edit, spans).held;
+
+// `kept`: the ones they are held from, which don't go either. A way out set on the first, or a way in on the second,
+// plays there unless both texts have it.
+const carriesOn = (first: TextItem, second: TextItem): boolean => (first.exit ?? second.exit) === second.exit && (second.enter ?? first.enter) === first.enter;
+export function heldPairs(edit: EditDoc, spans: Map<string, ClipSpan> = spanMap(edit)): {held: Set<string>; kept: Set<string>} {
   const ends = new Map<string, TextItem[]>(); // "kind@frame it ends on" -> the texts
   const drawn: {t: TextItem; from: number}[] = [];
   for (const t of edit.texts) {
@@ -77,11 +83,16 @@ export function heldTexts(edit: EditDoc, spans: Map<string, ClipSpan> = spanMap(
     const key = `${t.kind}@${w.from + w.len}`;
     ends.set(key, [...(ends.get(key) ?? []), t]);
   }
-  const out = new Set<string>();
+  const held = new Set<string>();
+  const kept = new Set<string>();
   for (const {t, from} of drawn) {
-    if ((ends.get(`${t.kind}@${from}`) ?? []).some((p) => p !== t && HOLD_KEYS.every((k) => p[k] === t[k]))) out.add(t.id);
+    for (const p of ends.get(`${t.kind}@${from}`) ?? []) {
+      if (p === t || !HOLD_KEYS.every((k) => p[k] === t[k]) || !carriesOn(p, t)) continue;
+      held.add(t.id);
+      kept.add(p.id);
+    }
   }
-  return out;
+  return {held, kept};
 }
 
 export function textsAt(edit: EditDoc, frame: number): TextItem[] {
@@ -111,7 +122,7 @@ export function textName(t: TextItem): string {
 
 // ---------- key order ----------
 // Text entries are written with their keys in one order, so diffs stay small and the file reads well.
-const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'note'];
+const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'enter', 'exit', 'shake', 'note'];
 
 export function orderText(t: TextItem): TextItem {
   const src = t as Record<string, unknown>;
@@ -458,6 +469,11 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       const font = FONT_NAMES.find((f) => f.toLowerCase() === String(t.font).trim().toLowerCase());
       if (font) fix('font', font, `${name}: font "${String(t.font)}" is ${font}`);
     }
+    for (const k of ['enter', 'exit'] as const) {
+      if (t[k] == null || (TEXT_MOTIONS as readonly unknown[]).includes(t[k])) continue;
+      const motion = readMotion(t[k]);
+      fix(k, motion, `${name}: ${k} ${JSON.stringify(t[k])} is ${motion ?? `not one of ${TEXT_MOTIONS.join(', ')}; left it out`}`);
+    }
     if (typeof t.text !== 'string') fix('text', asWords(t.text) ?? '', `${name}: "text" was not a string`);
     for (const k of STR_KEYS) {
       if (t[k] == null || typeof t[k] === 'string') continue;
@@ -470,7 +486,9 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       const n = typeof v === 'string' && v.trim() ? Number(v) : NaN;
       fix(k, Number.isFinite(n) ? n : undefined, `${name}: "${k}" was not a number${Number.isFinite(n) ? '' : '; left it out'}`);
     }
-    if (t.hidden != null && typeof t.hidden !== 'boolean') fix('hidden', t.hidden === 'true' || t.hidden === 1 ? true : undefined, `${name}: "hidden" was not true or false`);
+    for (const k of ['hidden', 'shake'] as const) {
+      if (t[k] != null && typeof t[k] !== 'boolean') fix(k, t[k] === 'true' || t[k] === 1 ? true : undefined, `${name}: "${k}" was not true or false`);
+    }
     if (out) out.push(t as TextItem);
     else if (t !== raw) out = [...(texts as TextItem[]).slice(0, i), t as TextItem];
   });

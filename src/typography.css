@@ -1,5 +1,0 @@
-/* Copying one text's typography to the others of its kind, under its own (src/components/TextInspector.tsx). */
-.typo-copy { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
-.typo-copy .insp-btns { flex-wrap: wrap; }
-.typo-ask { padding: 12px; border-radius: var(--rm); background: var(--warn-soft); line-height: 1.5; }
-.typo-ask p { margin: 0 0 10px; }

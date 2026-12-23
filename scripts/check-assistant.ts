@@ -119,6 +119,23 @@ test('a transition is asked for by name, and never on the first shot', () => {
   }
 });
 
+test('text animations are asked for by name, taken off with null, and left alone on a popup', () => {
+  const popup = {id: 'ask', kind: 'popup' as const, text: 'Late again?'};
+  const cutWithPopup = {...before, texts: [...before.texts, popup]};
+  const ask = (from: EditDoc, ...operations: object[]) => planEdit({before: from, operations, selection: selected, policy: 'Hybrid', media});
+  const plan = ask(cutWithPopup, text({enter: 'slide', exit: 'none', shake: true}))!;
+  assert.deepEqual(plan.after.texts[1], {...before.texts[1], enter: 'slide', exit: 'none', shake: true});
+  assert.deepEqual(plan.changes, ['Change caption “running late” · slide in, out at once, shake']);
+  assert.equal(plan.automatic, true, 'a small change to the selected text');
+  const back = ask(plan.after, text({enter: null, exit: null, shake: false}))!;
+  assert.deepEqual(back.after, cutWithPopup);
+  assert.deepEqual(back.changes, ['Change caption “running late” · default way in, default way out, no shake']);
+  assert.equal(ask(before, text({shake: false})), null);
+  assert.equal(ask(cutWithPopup, {op: 'text', id: 'ask', set: {enter: 'pop', shake: true}}), null);
+  assert.deepEqual(ask(before, {op: 'addText', id: 'new', set: {kind: 'popup', text: 'Again?', enter: 'pop'}})!.after.texts.at(-1), {id: 'new', kind: 'popup', text: 'Again?'});
+  for (const set of [{enter: 'sparkle'}, {exit: 'Slide'}, {shake: 'yes'}, {enter: 1}]) assert.throws(() => ask(before, text(set)), InvalidSuggestion);
+});
+
 test('words put at a margin without an align start or end there, instead of hanging off the frame', () => {
   const placed = (set: object): unknown => {
     const plan = planEdit({before, operations: [{op: 'addText', id: 'new', set: {kind: 'label', text: '6:45 pm', ...set}}], selection: null, policy: 'Review', media});

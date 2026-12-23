@@ -5,7 +5,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
 import {
-  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconNotes, IconPanel, IconPosition, IconSafe, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
+  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconMotion, IconNotes, IconPanel, IconPosition, IconSafe, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
   IconWords, IconZoomIn, IconZoomOut,
 } from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -109,7 +109,7 @@ export const SideResizer: React.FC = () => {
 
 // What the inspector shows of a clip and of a text, one of them at a time.
 export type ClipTab = 'video' | 'transform' | 'speed' | 'audio' | 'blur' | 'words';
-export type TextTab = 'text' | 'position' | 'timing';
+export type TextTab = 'text' | 'position' | 'motion' | 'timing';
 type Tab<T> = [id: T, name: string, icon: React.ReactNode];
 const CLIP_TABS: Tab<ClipTab>[] = [
   ['video', 'Video', <IconClip size={20}/>],
@@ -122,6 +122,7 @@ const CLIP_TABS: Tab<ClipTab>[] = [
 const TEXT_TABS: Tab<TextTab>[] = [
   ['text', 'Text', <IconText size={20}/>],
   ['position', 'Position', <IconPosition size={20}/>],
+  ['motion', 'Animation', <IconMotion size={20}/>],
   ['timing', 'Timing', <IconTiming size={20}/>],
 ];
 

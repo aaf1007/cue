@@ -1,15 +1,15 @@
-import React, {useId, useRef, useState} from 'react';
+import React from 'react';
 import {LOOK_KEYS, anchorText, clipAtFrame, hasOwnLength, moveText, patchText, textSpan} from '../../shared/texts.ts';
 import {FONT_NAMES, TEXT_KINDS, type EditDoc, type FontName, type TextAlign, type TextItem, type TextKind} from '../../shared/types.ts';
 import {POPUP_WORDS, lookFor, placementOf} from '../../remotion/styles.ts';
 import type {Sel, Update} from './EditView.tsx';
 import {measureBlock} from './TextOverlay.tsx';
 import {plainName} from '../util.ts';
+import {CopyToOthers, kindName} from './CopyToOthers.tsx';
+import {TextMotion} from './TextMotion.tsx';
 import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconCursor} from './icons.tsx';
 import {Check, OptNum, Pad, Section} from './InspectorParts.tsx';
 import type {TextTab} from './WorkspaceChrome.tsx';
-import {applyTypography, countPeers} from '../typography.ts';
-import '../typography.css';
 
 type Props = {
   tab: TextTab; // what of the text it shows (the strip beside the video picks)
@@ -20,6 +20,7 @@ type Props = {
   endGroup: () => void;
   onSelect: (s: Sel) => void;
   onType: (id: string) => void; // open typing on the canvas
+  onPlay: React.ComponentProps<typeof TextMotion>['onPlay'];
 };
 
 const ALIGNS: {value: TextAlign | undefined; label: string; icon: React.ReactNode}[] = [
@@ -29,62 +30,10 @@ const ALIGNS: {value: TextAlign | undefined; label: string; icon: React.ReactNod
   {value: 'right', label: 'Right', icon: <IconAlignRight />},
 ];
 
-const kindName = (kind: TextKind, count: number): string => `${kind === 'end' ? 'end card' : kind}${count === 1 ? '' : 's'}`;
-
-// Copies this text's font, size and colors to the others of its kind, as one undo step. It asks first when
-// that replaces any of their own; any change to the edit takes the question back.
-const CopyTypography: React.FC<{edit: EditDoc; text: TextItem; update: Update}> = ({edit, text, update}) => {
-  const [asked, setAsked] = useState<EditDoc | null>(null); // the edit the question is about
-  const trigger = useRef<HTMLButtonElement>(null);
-  const byKeyboard = useRef(false);
-  const question = useId();
-  if (asked && asked !== edit) setAsked(null);
-  const {peers, changed, overwritten} = countPeers(edit, text);
-  if (!peers) return null;
-
-  const apply = (): void => update((e) => applyTypography(e, text.id));
-  const start = (e: React.MouseEvent): void => {
-    if (!overwritten) return apply();
-    byKeyboard.current = e.detail === 0;
-    setAsked(edit);
-  };
-  // Focus goes back to the button only if the keyboard opened the question (see focusRelease.ts).
-  const cancel = (): void => {
-    setAsked(null);
-    if (byKeyboard.current) requestAnimationFrame(() => trigger.current?.focus());
-  };
-  // Enter and Space press the focused button, not the editor's type and play; Escape closes only the question.
-  const onKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Enter' || e.key === ' ') return e.stopPropagation();
-    if (e.key !== 'Escape' || !asked) return;
-    e.stopPropagation();
-    cancel();
-  };
-
-  return (
-    <div className="field col typo-copy" role="group" aria-label="Font, size and colors" data-field="copy-typography" onKeyDown={onKeyDown}>
-      <span role="status">Font, size and colors{changed ? '' : ` match ${peers === 1 ? 'the' : `all ${peers}`} other ${kindName(text.kind, peers)}`}</span>
-      {!changed ? null : asked ? (
-        <div className="typo-ask" role="group" aria-labelledby={question}>
-          <p id={question}>This replaces custom font, size or colors on {overwritten} {kindName(text.kind, overwritten)}.</p>
-          <div className="insp-btns">
-            <button autoFocus onClick={cancel}>Cancel</button>
-            <button className="primary" onClick={apply}>Apply to {changed} {kindName(text.kind, changed)}</button>
-          </div>
-        </div>
-      ) : (
-        <div className="insp-btns">
-          <button ref={trigger} onClick={start} title="Hidden ones too. Words, timing and position stay as they are">Apply to {changed} other {kindName(text.kind, changed)}</button>
-        </div>
-      )}
-    </div>
-  );
-};
-
 // Every kind but the end card (which always sits at the end) may stick to a clip.
 const isClipKind = (k: TextKind) => k !== 'end';
 
-export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, update, endGroup, onSelect, onType}) => {
+export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, update, endGroup, onSelect, onType, onPlay}) => {
   const fps = edit.fps;
   const set = (key: string, patch: Partial<TextItem>) => update((e) => patchText(e, t.id, patch), {group: `${t.id}:${key}`});
   const span = textSpan(edit, t);
@@ -190,7 +139,7 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
           {color('color')}
           {color('highlight')}
           {resetLook}
-          <CopyTypography edit={edit} text={t} update={update} />
+          <CopyToOthers what="typography" edit={edit} text={t} update={update} />
         </Section>
         <Section panel="text" title="Kind">
           <select data-field="kind" aria-label="Kind" value={t.kind} onChange={(e) => changeKind(e.target.value as TextKind)}>
@@ -226,6 +175,7 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
         </Section>
       </>
     ),
+    motion: <TextMotion edit={edit} text={t} update={update} onPlay={onPlay} />,
     timing: (
       <Section panel="text" title="Timing">
         {isClipKind(t.kind) ? (

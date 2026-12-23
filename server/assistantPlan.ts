@@ -1,9 +1,10 @@
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
+import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, TRANSITION_TYPES, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type TextItem, type Transition} from '../shared/types.ts';
+import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -113,6 +114,8 @@ function checkText(text: TextItem, edit: EditDoc): void {
   if (text.align !== undefined) choice(text.align, ['left', 'center', 'right'], 'alignment');
   if (text.font !== undefined) choice(text.font, FONT_NAMES, 'font');
   if (text.hidden !== undefined && typeof text.hidden !== 'boolean') throw new InvalidSuggestion('Invalid text visibility.');
+  for (const k of ['enter', 'exit'] as const) if (text[k] !== undefined) choice(text[k], TEXT_MOTIONS, 'text animation');
+  if (text.shake !== undefined && typeof text.shake !== 'boolean') throw new InvalidSuggestion('Invalid shake setting.');
 }
 
 // Where x is depends on align, and only a title starts at its left. Words centred on a margin would hang off the frame.
@@ -122,7 +125,7 @@ function offMargin(text: TextItem): TextItem {
 }
 
 const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition'];
-const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden'];
+const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden', ...MOTION_KEYS];
 
 type PlanInput = {
   before: EditDoc;
@@ -203,17 +206,22 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
       case 'text':
       case 'addText': {
         allowedKeys(action, ['op', 'id', 'set']);
-        const fields = object(action.set);
+        const fields = {...object(action.set)};
         allowedKeys(fields, op === 'text' ? TEXT_KEYS : [...TEXT_KEYS, 'kind']);
         const old = edit.texts.find(t => t.id === id);
         if (op === 'text' && !old) throw new InvalidSuggestion('No such text: ' + id);
         if (op === 'addText') newId(id);
+        // Asked for on every text, a popup keeps the one way it has.
+        if ((old ?? fields).kind === 'popup' && MOTION_KEYS.some(key => key in fields)) {
+          for (const key of MOTION_KEYS) delete fields[key];
+          if (!Object.keys(fields).length) break;
+        }
         const asked = {...old, ...fields, id} as TextItem;
-        if (fields.clip === null) delete asked.clip;
+        for (const key of ['clip', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
         checkText(asked, edit);
         const next = 'x' in fields ? offMargin(asked) : asked;
         if ('hidden' in fields || 'clip' in fields || !next.text.trim()) automatic = false;
-        edit = old ? patchText(edit, id, {...next, clip: next.clip}) : {...edit, texts: [...edit.texts, next]};
+        edit = old ? patchText(edit, id, {clip: undefined, enter: undefined, exit: undefined, shake: undefined, ...next}) : {...edit, texts: [...edit.texts, next]};
         target ??= {kind: 'text', id};
         const {text: _text, kind: _kind, ...rest} = fields;
         const details = describe(rest);
@@ -312,6 +320,8 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
       const {type, dur} = (value ?? {}) as Partial<Transition>;
       return type ? transitionName(type).toLowerCase() + ' transition' + (dur ? ' ' + seconds(dur) + ' s' : '') : 'plain cut';
     }
+    if (key === 'enter' || key === 'exit') return motionWords(key, value as TextMotion | null);
+    if (key === 'shake') return value ? 'shake' : 'no shake';
     if (key === 'clip') return value === null ? 'off its clip' : 'on ' + clipName(String(value));
     if (key === 'align') return value + ' aligned';
     if (typeof value !== 'number') return (LABELS[key] ?? key) + ' ' + (String(value).slice(0, 38) || 'none');

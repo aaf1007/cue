@@ -50,6 +50,10 @@ export const FONT_NAMES = ['Inter', 'Montserrat', 'Instrument Serif', 'Courier P
 export type FontName = (typeof FONT_NAMES)[number];
 export type TextAlign = 'left' | 'center' | 'right';
 
+// How a text comes on or goes ('type' and 'words': its characters or words one after another).
+export const TEXT_MOTIONS = ['none', 'fade', 'slide', 'scale', 'pop', 'fall', 'blur', 'zoom', 'rise', 'spin', 'type', 'words'] as const;
+export type TextMotion = (typeof TEXT_MOTIONS)[number];
+
 export type TextItem = {
   id: string; // stable; migrated ids look like "a05.label", "c06.caption", "f05.bubble", "d13.popup", "b01.title", "title", "end"
   kind: TextKind;
@@ -72,6 +76,10 @@ export type TextItem = {
   font?: FontName;
   color?: string; // #RRGGBB
   highlight?: string; // #RRGGBB for *starred* words
+  // How it moves (not a popup, which opens and closes by itself). Leave enter or exit unset for the kind's own way
+  enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
+  exit?: TextMotion; // how it goes, in its last ones
+  shake?: boolean; // it trembles for as long as it shows
   note?: string; // never rendered
 };
 

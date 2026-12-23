@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
 import {exportAudio} from '../../shared/soundtrack.ts';
+import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
 import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
 import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
 import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
@@ -577,7 +578,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }
   }), [project, onDisk, catchUp, flash]);
 
-  // A cut that plays once (playCut): the frame it plays up to, and the one it then goes back to.
+  // A part that plays once (playPart): the frame it plays up to, and the one it then goes back to.
   const playOnce = useRef<{to: number; back: number} | null>(null);
   useEffect(() => {
     if (!playing) playOnce.current = null; // paused on the way
@@ -664,7 +665,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const seekTo = useCallback((f: number) => {
     const e = editRef.current;
     if (!e) return;
-    if (playOnce.current) pausePlayback(); // the creator went elsewhere: a cut that plays once doesn't play on from there
+    if (playOnce.current) pausePlayback(); // the creator went elsewhere: a part that plays once doesn't play on from there
     playOnce.current = null;
     player.current?.seekTo(Math.max(0, Math.min(totalFrames(e) - 1, f)));
   }, [pausePlayback]);
@@ -681,7 +682,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const w = textWindow(e, t);
     if (!w || w.from >= totalFrames(e)) return flash('This text is not on screen (hidden, after the end, or no time left): edit it in the panel.', 2500, true);
     const f = frameRef.current;
-    if (f < w.from || f >= w.from + w.len) seekTo(w.from + Math.min(8, w.len - 1));
+    if (f < w.from || f >= w.from + w.len) seekTo(w.from + settledFrame(t, w.len, e.fps));
     clearTimeout(saveTimer.current); // T's selected placeholder must not autosave before the first input
     setTyping({id, part: linePart(t, part), selectAll});
   }, [pick, seekTo, flash, setTyping, pausePlayback]);
@@ -975,18 +976,35 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setSelection(null);
     setCutId(id);
   }, []);
-  // Plays it once, from a little before it to a little after, and stops back on it.
+  // Plays from one frame to another, once, and stops on the frame `back`.
+  const playPart = useCallback((from: number, to: number, back: number): void => {
+    const e = editRef.current;
+    if (!e || !player.current) return;
+    seekTo(from);
+    if (!player.current.isPlaying()) togglePlay();
+    playOnce.current = {to: Math.min(totalFrames(e) - 1, to), back};
+  }, [seekTo, togglePlay]);
+  // From a little before the cut to a little after its transition, and back on it.
   const playCut = useCallback((id: string): void => {
     pickCut(id);
     const e = editRef.current;
-    const p = player.current;
     const span = e && clipSpans(e).find((s) => s.clip.id === id);
-    if (!e || !p || !span?.index) return;
+    if (!e || !span?.index) return;
     const around = Math.round(e.fps * 0.6);
-    seekTo(span.from - around);
-    if (!p.isPlaying()) togglePlay();
-    playOnce.current = {to: Math.min(totalFrames(e) - 1, span.from + transitionFrames(e, span.index) + around), back: span.from};
-  }, [pickCut, seekTo, togglePlay]);
+    playPart(span.from - around, span.from + transitionFrames(e, span.index) + around, span.from);
+  }, [pickCut, playPart]);
+  // A text on its way in or out, or as it shakes, and back to where it rests.
+  const playText = useCallback((id: string, part: MotionSide | 'shake'): void => {
+    const e = editRef.current;
+    const t = e?.texts.find((x) => x.id === id);
+    const w = e && t && textWindow(e, t);
+    if (!w || w.from >= totalFrames(e)) return;
+    const rest = w.from + settledFrame(t, w.len, e.fps);
+    const around = Math.round(e.fps * 0.3);
+    if (part === 'enter') playPart(w.from - around, rest + around, rest);
+    else if (part === 'exit') playPart(w.from + lastFullFrame(t, w.len, e.fps) - around, w.from + w.len + around, rest);
+    else playPart(rest, rest + 3 * around, rest);
+  }, [playPart]);
 
   // Keyboard. Nothing here while focus is in a field or the typing box.
   const onKeysRef = useRef(onKeys);
@@ -1325,6 +1343,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         selection={ws.side === 'video' ? null : selection}
         clipTab={clipTab}
         textTab={textTab}
+        onPlay={playText}
         frame={frame}
         update={update}
         endGroup={endGroup}

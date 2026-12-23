@@ -6,7 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
 import {EFFORTS, MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type Effort, type StudioModel} from '../shared/assistant.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, TRANSITION_SECONDS} from '../shared/transitions.ts';
-import {FONT_NAMES, STYLE_NAMES, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {FONT_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
@@ -31,10 +31,11 @@ const editorInstructions = `Use JSON only. Return {"text":"short reply","title":
 Available operations, applied in order:
 {"op":"text","id":"existing text id","set":{"text":"...","scale":1.2}}
 {"op":"addText","id":"new id","set":{"kind":"caption","text":"...","clip":"existing clip id"}}
-Text kind is title, label, caption, bubble, popup or end. Set only needed keys among text, clip (null detaches), time, sub, bar, button, start, dur, x, y, w, scale, font, color, highlight, align, hidden.
+Text kind is title, label, caption, bubble, popup or end. Set only needed keys among text, clip (null detaches), time, sub, bar, button, start, dur, x, y, w, scale, font, color, highlight, align, hidden, enter, exit, shake.
 In text, *stars* highlight a word and \\n breaks the line. A label has time, its bold first line (9:57 am), and text under it (walking in). A title has sub, the line typed under it ("" for none). A popup has bar, its window's title, and button.
 Leave x, y, w, align, scale, font, color and highlight out to use the video's own look, which places every kind well. Set them only when asked to move or restyle a text. x, y and w are fractions of frame from 0 to 1. y is the top edge. x is the left edge, center or right edge of the text, whichever align (left, center, right) says. Everything but a title is centered by default, so for the left margin set align left with x 0.06, and keep clear of the top 10%, the bottom 25% and the right 15%. Scale 0.2–5 defaults to 1. Colors #RRGGBB. Fonts: ${FONT_NAMES.join(', ')}.
 start in seconds relative to attached clip or absolute if free. dur in output seconds. Without dur a label, caption or bubble lasts to the end of its clip, and a title or popup 2 seconds. An end card fills the last dur seconds. Start a shot's words after any title over it. Keep labels with their shots.
+enter and exit are how a text comes on and goes: ${TEXT_MOTIONS.join(', ')}. none is at once, type goes letter by letter and words word by word. shake true makes it tremble all the while. Each kind already has a way that suits it, so leave these out unless asked. null goes back to it. A popup only has its own.
 {"op":"clip","id":"existing clip id","set":{"in":0.2,"out":2.4}}. Fields in, out (source seconds), speed (0.25–8), zoom {scale,x,y}, muted, volume (linear 0–2), fadeIn, fadeOut (output seconds), blur (array of {x,y,w,h} fractions), transition. Preserve privacy masks.
 transition {type, dur} is how a clip comes in from the one before it, over its own first moments, so the first clip has none and nothing moves in time. null is a plain cut. dur ${SHORTEST_TRANSITION}–${LONGEST_TRANSITION} seconds, ${TRANSITION_SECONDS} when left out. Types: ${TRANSITION_TYPES.join(', ')}. Most cuts are best plain: unless asked for more, keep transitions to a few that mark a change of place or time.
 {"op":"addClip","id":"new id","src":"raw/file.mov","in":0,"out":1.5} appends media from the list. Use for first cuts.

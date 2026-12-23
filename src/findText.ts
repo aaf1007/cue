@@ -1,4 +1,5 @@
 // Find and replace over the words of a cut: what matches, where it shows, and the edit a replacement makes.
+import {lastFullFrame, settledFrame} from '../shared/motion.ts';
 import {clipSpans, laneSpan} from '../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem, type TextKind} from '../shared/types.ts';
 import type {TextPart} from './components/canvasUI.ts';
@@ -75,11 +76,11 @@ export function findMatches(edit: EditDoc, query: string, matchCase: boolean): T
     .flatMap(({text, from, len, missing}) => {
       const reached = !missing && len > 0 && from < total;
       const unseen: TextMatch['unseen'] = text.hidden ? 'hidden' : reached ? '' : 'off screen';
-      const settled = Math.min(8, len - 1); // past its pop, as the lane and the chat seek
+      const settled = settledFrame(text, len, edit.fps); // past its way in, as the lane and the chat seek
       return FIELDS[text.kind].flatMap((field) => {
         const value = text[field] ?? '';
-        // A title's sub types on, so it is most complete just before the title fades.
-        const offset = field === 'sub' ? Math.max(settled, len - 5) : settled;
+        // A title's sub types on, so it is most complete just before the title goes.
+        const offset = field === 'sub' ? Math.max(settled, lastFullFrame(text, len, edit.fps)) : settled;
         return placesOf(value, pattern, starred).map(({start, end}): TextMatch => ({
           key: `${text.id}:${field}:${start}`,
           id: text.id, kind: text.kind, field, value, start, end, hit: value.slice(start, end), starred,

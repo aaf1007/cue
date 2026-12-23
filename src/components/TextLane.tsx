@@ -1,4 +1,5 @@
 import React, {useMemo, useRef, useState} from 'react';
+import {settledFrame} from '../../shared/motion.ts';
 import {clipSpans, laneRows, laneSpan, retimeText} from '../../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
 import {plainName, releaseFocus} from '../util.ts';
@@ -132,8 +133,8 @@ export const TextLane: React.FC<Props> = ({edit, rows, selectedRow, pps, pad, se
         return;
       }
       onSelect({kind: 'text', id: t.id});
-      // Into the text's window, past its pop (8 frames), so the canvas shows it settled.
-      if (len0 > 0 && (frame < from0 || frame >= from0 + len0)) onSeek(from0 + Math.min(8, len0 - 1));
+      // Into the text's window, past its way in, so the canvas shows it settled.
+      if (len0 > 0 && (frame < from0 || frame >= from0 + len0)) onSeek(from0 + settledFrame(t, len0, fps));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

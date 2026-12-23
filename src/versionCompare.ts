@@ -2,9 +2,10 @@
 // written from now to after the restore.
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
 import {canon} from '../shared/comparison.ts';
+import {MOTION_NAMES} from '../shared/motion.ts';
 import {textName, textSpan} from '../shared/texts.ts';
 import {transitionName, transitionSeconds} from '../shared/transitions.ts';
-import {POPUP_WORDS, VOLUME_MAX, clipFadeIn, clipFadeOut, clipSpeed, clipVolume, totalFrames, type Clip, type EditDoc, type TextItem} from '../shared/types.ts';
+import {POPUP_WORDS, VOLUME_MAX, clipFadeIn, clipFadeOut, clipSpeed, clipVolume, totalFrames, type Clip, type EditDoc, type TextItem, type TextMotion} from '../shared/types.ts';
 
 type Verb = 'add' | 'remove' | 'move' | 'change';
 type Noun = 'shot' | 'text' | 'project detail';
@@ -43,7 +44,7 @@ const NOUNS: Noun[] = ['shot', 'text', 'project detail'];
 // Unset means the same as these, so a switch turned on and off again is no change.
 const DEFAULTS: Record<string, unknown> = {
   style: 'clean', speed: 1, muted: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
-  hidden: false, start: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
+  hidden: false, shake: false, start: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
 };
 
 const count = (n: number, noun: string): string => n + ' ' + noun + (n === 1 ? '' : 's');
@@ -53,6 +54,7 @@ const range = (from: number, to: number): string => from.toFixed(2) + '–' + to
 const percent = (value: number): string => Math.round(value * 100) + '%';
 const seconds = (value: number): string => Number(value.toFixed(2)) + ' s';
 const inWords = ({name, detail}: FieldChange): string => (name + ' ' + detail).trim();
+const motionName = (motion?: TextMotion): string => (motion ? MOTION_NAMES[motion] : 'Default').toLowerCase();
 const fileName = (clip: Clip): string => clip.src.split('/').at(-1) || clip.src;
 const kindName = (text: TextItem): string => text.kind === 'end' ? 'end card' : text.kind;
 const quoted = (text: TextItem): string => {
@@ -100,6 +102,9 @@ const TEXTS: Lane<TextItem> = {
     {name: 'font', keys: ['font'], show: text => text.font ?? 'default'},
     {name: 'color', keys: ['color'], show: text => text.color ?? 'default'},
     {name: 'highlight', keys: ['highlight'], show: text => text.highlight ?? 'default'},
+    {name: 'way in', keys: ['enter'], show: text => motionName(text.enter)},
+    {name: 'way out', keys: ['exit'], show: text => motionName(text.exit)},
+    {name: 'shake', keys: ['shake'], show: text => text.shake ? 'on' : 'off'},
   ],
 };
 

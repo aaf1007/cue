@@ -1,4 +1,5 @@
 import type {EditDoc} from './types.ts';
+import {settledFrame} from './motion.ts';
 import {clipSpans, textSpan} from './texts.ts';
 import {transitionFrames} from './transitions.ts';
 
@@ -73,5 +74,5 @@ export function focusFrame(edit: EditDoc, target: AgentTarget): number | undefin
   const text = edit.texts.find(t => t.id === target.id);
   const span = text && textSpan(edit, text);
   if (!span) return undefined;
-  return span.from + Math.max(0, Math.min(8, span.len - 1));
+  return span.from + settledFrame(text, span.len, edit.fps);
 }

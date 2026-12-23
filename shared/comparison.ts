@@ -1,7 +1,8 @@
 import {focusFrame} from './assistant.ts';
-import {clipSpans, textName} from './texts.ts';
+import {motionWords, movingFrame} from './motion.ts';
+import {clipSpans, textName, textSpan} from './texts.ts';
 import {transitionFrames, transitionName} from './transitions.ts';
-import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc} from './types.ts';
+import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc, type TextItem} from './types.ts';
 
 // JSON with sorted keys, so two docs compare equal whatever order their keys were written in.
 export const canon = (v: unknown): string =>
@@ -23,6 +24,19 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
   return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
+}
+
+// The words a change to a text is told by, and the frame that shows it: halfway in or out when only that changed, since
+// both look the same at rest.
+function textChange(edit: EditDoc, from: TextItem, to: TextItem): {details: string[]; frame?: number} {
+  const details: string[] = [];
+  if (from.scale !== to.scale) details.push(Math.round((to.scale ?? 1) * 100) + '%');
+  const sides = (['enter', 'exit'] as const).filter((side) => from[side] !== to[side]);
+  for (const side of sides) details.push(motionWords(side, to[side]));
+  if (!!from.shake !== !!to.shake) details.push(to.shake ? 'shake' : 'no shake');
+  const span = textSpan(edit, to);
+  if (!sides.length || !span || canon({...from, enter: to.enter, exit: to.exit, shake: to.shake}) !== canon(to)) return {details};
+  return {details, frame: span.from + movingFrame(to[sides[0]] && to[sides[0]] !== 'none' ? to : from, sides[0], span.len, edit.fps)};
 }
 
 // The same timeline frame is compared on both sides. Seeking to the moved
@@ -47,10 +61,10 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     const text = next.get(id);
     if (canon(old) === canon(text)) continue;
     const target = {kind: 'text' as const, id};
-    const frame = focusFrame(after, target) ?? focusFrame(before, target);
+    const change = old && text ? textChange(after, old, text) : {details: []};
+    const frame = change.frame ?? focusFrame(after, target) ?? focusFrame(before, target);
     if (frame == null) continue;
-    const size = text && old && text.scale !== old.scale ? Math.round((text.scale ?? 1) * 100) + '% · ' : '';
-    const label = (text ? text.kind : 'Remove ' + old!.kind) + ' · ' + size + textName(text ?? old!);
+    const label = [text ? text.kind : 'Remove ' + old!.kind, ...change.details, textName(text ?? old!)].join(' · ');
     moments.push({frame, label});
   }
   return moments.sort((a, b) => a.frame - b.frame);

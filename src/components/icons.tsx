@@ -88,6 +88,15 @@ export const IconBlur: React.FC<P> = (p) => <Svg {...p}><rect x="2.4" y="2.4" wi
 export const IconWords: React.FC<P> = (p) => <Svg {...p}><path d="M2.6 4h10.8M2.6 8h6.6M2.6 12h9" /></Svg>;
 export const IconFindText: React.FC<P> = (p) => <Svg {...p}><path d="M2.6 3.8h10.8M2.6 7.6h3.6M2.6 11.4h2.8" /><circle cx="10.2" cy="9.6" r="2.7" /><path d="m12.2 11.6 1.6 1.6" /></Svg>;
 export const IconPosition: React.FC<P> = (p) => <Svg {...p}><path d="M8 2.2v11.6M2.2 8h11.6M6.3 3.9 8 2.2l1.7 1.7M6.3 12.1 8 13.8l1.7-1.7M3.9 6.3 2.2 8l1.7 1.7M12.1 6.3 13.8 8l-1.7 1.7" /></Svg>;
+export const IconMotion: React.FC<P> = (p) => <Svg {...p}><circle cx="10.6" cy="8" r="3.2" /><path d="M2.6 5h3.6M1.8 8h3.6M2.6 11h3.6" /></Svg>;
+export const IconMotionAuto: React.FC<P> = (p) => <Svg {...p}><path d="M3.9 12.8 8 3.2l4.1 9.6M5.3 9.6h5.4" /></Svg>;
+export const IconMotionFade: React.FC<P> = (p) => <Svg {...p}><circle cx="6.3" cy="8" r="4.1" fill="currentColor" /><path d="M10.4 3.9a4.1 4.1 0 1 1 0 8.2" strokeDasharray="1.6 2.2" /></Svg>;
+export const IconMotionSide: React.FC<P> = (p) => <Svg {...p}><path d="M3 8h9.6M8.6 3.9 12.7 8l-4.1 4.1" /></Svg>;
+export const IconMotionDown: React.FC<P> = (p) => <Svg {...p}><path d="M8 3v9.6M3.9 8.6 8 12.7l4.1-4.1" /></Svg>;
+export const IconMotionUp: React.FC<P> = (p) => <Svg {...p}><path d="M8 13V3.4M3.9 7.4 8 3.3l4.1 4.1" /></Svg>;
+export const IconMotionPop: React.FC<P> = (p) => <Svg {...p} fill><path d="M7 2.8c.2-.6 1-.6 1.2 0l1 2.9c.1.2.2.3.4.4l2.9 1c.6.2.6 1 0 1.2l-2.9 1c-.2.1-.3.2-.4.4l-1 2.9c-.2.6-1 .6-1.2 0l-1-2.9a.7.7 0 0 0-.4-.4l-2.9-1c-.6-.2-.6-1 0-1.2l2.9-1c.2-.1.3-.2.4-.4Z" /><circle cx="12.6" cy="3.6" r="1.1" /><circle cx="12.9" cy="12.6" r="0.9" /></Svg>;
+export const IconMotionType: React.FC<P> = (p) => <Svg {...p}><path d="M2.4 5.4V4.2h6.8v1.2M5.8 4.2v7.6M4.6 11.8H7M12.4 2.8v10.4M11.2 2.6h2.4M11.2 13.4h2.4" /></Svg>;
+export const IconMotionWords: React.FC<P> = (p) => <Svg {...p}><path d="M2.6 5.2h4.2M9.2 5.2h4.2M2.6 8.6h6" /><path d="M11 8.6h2.4M2.6 12h3" opacity="0.4" /></Svg>;
 export const IconTiming: React.FC<P> = (p) => <Svg {...p}><circle cx="8" cy="8" r="5.6" /><path d="M8 4.9V8l2.2 1.4" /></Svg>;
 export const IconBack: React.FC<P> = (p) => <Svg {...p}><path d="M13 8H3.4M7.4 3.9 3.3 8l4.1 4.1" /></Svg>;
 // The top bar.

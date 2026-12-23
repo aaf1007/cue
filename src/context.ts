@@ -1,5 +1,6 @@
 // The [studio] line sent with every chat message: what the creator is looking at, in the words
 // edit.json uses, so Claude can resolve "this caption" or "here".
+import {MOTION_KEYS} from '../shared/motion.ts';
 import {LOOK_KEYS, checkEdit, clipAtFrame, clipTexts, hasOwnLength, textName, textSpan, textsAt} from '../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem} from '../shared/types.ts';
 import type {Sel} from './components/EditView.tsx';
@@ -15,7 +16,7 @@ export function describeText(edit: EditDoc, t: TextItem): string {
   else if (t.kind === 'title') when = `title, ${t.start ? `from ${t.start}s ` : ''}for ${t.dur ?? 2}s`;
   else when = `free, from ${t.start ?? 0}s for ${t.dur ?? 2}s`;
   const at = span && span.len > 0 ? `, ${sec(span.from, fps)}–${sec(span.from + span.len, fps)}` : span ? ', never shows' : '';
-  const look = LOOK_KEYS.filter((k) => t[k] != null).map((k) => `${k}=${t[k]}`).join(' ') || 'default';
+  const look = [...LOOK_KEYS, ...MOTION_KEYS].filter((k) => t[k] != null).map((k) => `${k}=${t[k]}`).join(' ') || 'default';
   return `${t.kind} "${textName(t)}", ${when}${at}${t.hidden ? ', hidden' : ''}, look ${look}`;
 }
 
