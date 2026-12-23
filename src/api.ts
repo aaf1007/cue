@@ -1,7 +1,7 @@
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
-import type {ExportFile} from '../shared/exports.ts';
+import type {ExportFile, Share} from '../shared/exports.ts';
 import {matteKey} from '../shared/backdrop.ts';
 import {picturesOf, type PictureFile} from '../shared/cards.ts';
 import {isStudioSound, type SoundFile} from '../shared/sounds.ts';
@@ -38,6 +38,10 @@ export const api = {
   createProject: (name: string) => req<{name: string}>('POST', '/api/projects', {name}),
   project: (name: string) => req<ProjectData>('GET', `/api/project/${encodeURIComponent(name)}`),
   exports: (name: string) => req<{exports: ExportFile[]}>('GET', `/api/project/${encodeURIComponent(name)}/exports`),
+  share: () => req<{share: Share | null}>('GET', '/api/share'),
+  startShare: (name: string, file: string) => req<{share: Share}>('POST', `/api/project/${encodeURIComponent(name)}/share`, {file}),
+  stopShare: () => req<{share: null}>('DELETE', '/api/share'),
+  showInFinder: (name: string, file: string) => req<void>('POST', `/api/project/${encodeURIComponent(name)}/show-in-finder`, {file}),
   versions: (name: string) => req<VersionList>('GET', `/api/project/${encodeURIComponent(name)}/versions`),
   version: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/versions/${stamp}`),
   // Cuts saved by name. `base`: the hash of the cut on screen; the server keeps no other one (409).

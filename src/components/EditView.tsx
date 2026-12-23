@@ -17,6 +17,7 @@ import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
 import {IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
+import {ShareMenu} from './ShareMenu.tsx';
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FindText} from './FindText.tsx';
 import {SoundAlert} from './SoundtrackPanel.tsx';
@@ -1342,6 +1343,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     <>
       <button type="button" className={`tb-btn version-trigger ${comparing ? 'on' : ''}`} aria-label="Saved versions" title="Saved versions" aria-pressed={!!comparing}
         onClick={() => (comparing ? closeVersions() : void openVersions())}><IconHistory /></button>
+      <ShareMenu project={project} />
       <ExportControls project={project} empty={!edit.clips.length} audio={audio} saveCut={saveCut} captureFrame={captureFrame} notify={flash} question={question} />
     </>
   );

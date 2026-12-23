@@ -1,0 +1,17 @@
+/* The Share card (components/ShareMenu.tsx). This loads before styles.css, so a rule over one of the shared styles carries a
+   second class. */
+.card.share-card { width: 304px; padding: 14px; }
+.share-card > .share-title { display: block; margin-bottom: 10px; font-weight: 600; }
+.share-card > select { width: 100%; }
+.share-phone { margin: 12px 0; }
+.share-phone > .primary { width: 100%; }
+.share-phone > p { margin: 8px 0 0; }
+.share-phone > input { width: 100%; margin: 10px 0 8px; font-size: var(--size-s); }
+.share-phone > .row { display: flex; gap: 8px; }
+.share-phone > .row > button { flex: 1; }
+.share-qr { display: block; width: 200px; height: 200px; margin: 0 auto; border-radius: var(--rs); fill: var(--of-ground); }
+.share-qr > .paper { fill: var(--of-ink); }
+.share-card > .card-row { margin: 0 -6px; width: calc(100% + 12px); }
+.share-card > p[role] { margin: 8px 0 0; }
+.share-btn.share-btn { position: relative; height: 36px; padding: 0 14px; border-radius: var(--rm); }
+.share-live { position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-line); }

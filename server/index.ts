@@ -1,7 +1,9 @@
+import {execFile} from 'node:child_process';
 import {watch} from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {getKeptCut, keepCut, KeptCutError, listKeptCuts, removeKeptCut} from './keptCuts.ts';
 import express from 'express';
 import type {Request, Response} from 'express';
@@ -28,6 +30,7 @@ import {dictated, speechIn} from './speech.ts';
 import {downloadVoices, readAloud, voiceModel} from './voices.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
+import {currentShare, startShare, stopShare} from './share.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
 checkPort();
@@ -205,6 +208,23 @@ app.get('/api/projects', wrap(async (_req, res) => {
 // Every finished MP4 in the project's out/ folder. Playing and downloading one goes through /media.
 app.get('/api/project/:name/exports', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json({exports: await listExports(String(req.params.name))});
+}));
+
+// One export for a phone on the same network, and where it is on this Mac.
+app.get('/api/share', (_req, res) => void res.set('Cache-Control', 'no-store').json({share: currentShare()}));
+app.delete('/api/share', (_req, res) => {
+  stopShare();
+  res.json({share: null});
+});
+app.post('/api/project/:name/share', wrap(async (req, res) => {
+  res.json({share: await queued('share', () => startShare(String(req.params.name), String(req.body?.file ?? '')))});
+}));
+app.post('/api/project/:name/show-in-finder', wrap(async (req, res) => {
+  const {name} = req.params;
+  const file = (await listExports(String(name))).find((one) => one.file === req.body?.file)?.file;
+  if (!file) throw new Error('That export is not in this project any more.');
+  await promisify(execFile)('open', ['-R', projectPath(String(name), file)]);
+  res.json({});
 }));
 
 app.post('/api/projects', wrap(async (req, res) => {
