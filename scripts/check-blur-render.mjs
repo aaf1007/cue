@@ -231,6 +231,49 @@ async function checkPaused(spans, drawn, folderName) {
   console.log(`Paused preview from ${folderName}/ passed · ${checked} frames show the source frame the export has`);
 }
 
+// Export while an autosave is out, and take a blur off before it is answered: the cut saved then is one nobody was
+// asked about, so it isn't exported.
+async function checkAsked() {
+  const blurred = (id, start) => ({id, src: 'raw/numbered-30.mp4', in: start, out: start + 0.8, blur: [{x: 0, y: 0.4, w: 1, h: 0.6}]});
+  fs.writeFileSync(path.join(folder, 'edit.json'), JSON.stringify({...emptyEdit(), texts: [], clips: [blurred('first', 1), blurred('second', 1)]}));
+  const page = await launch();
+  try {
+    await page.goto(base + '/api/projects');
+    await page.evaluate(`localStorage.setItem('studio.tab', 'edit'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); true`);
+    await page.goto(base);
+    await page.waitFor('!!window.__studio?.player && __studio.edit?.clips.length === 2', {timeout: 30000, what: 'the editor'});
+    await page.evaluate(`(() => {
+      const send = window.fetch;
+      Object.assign(window, {asked: [], exported: 0, answer: null, confirm: (question) => !window.asked.push(question)});
+      window.fetch = async (url, options) => {
+        if (options?.method === 'PUT' && !window.answer) await new Promise((resolve) => { window.answer = resolve; });
+        if (options?.method === 'POST' && String(url).endsWith('/render')) {
+          window.exported++;
+          return Response.json({error: 'stopped by the check'}, {status: 400});
+        }
+        return send(url, options);
+      };
+      return true;
+    })()`);
+    await page.evaluate('document.querySelector("[data-clip-id=second]").click(); true');
+    await page.key('d', 4);
+    await page.waitFor('!!window.answer', {what: 'the autosave'});
+    await page.evaluate('document.querySelector("[data-render]").click(); true');
+    await new Promise((resolve) => setTimeout(resolve, 500)); // past the question, which has nothing to ask
+    await page.evaluate('document.querySelector("[aria-label=\\"Remove blur box 1\\"]").click(); window.answer(); true');
+    await page.waitFor('document.body.textContent.includes("The cut changed while it was being saved")', {what: 'the export given up'});
+    assert.deepEqual(await page.evaluate('[window.asked.length, window.exported]'), [0, 0]);
+    await page.waitFor('!document.querySelector("[data-render]").disabled', {what: 'the export button'});
+    await page.evaluate('document.querySelector("[data-render]").click(); true');
+    await page.waitFor('window.asked.length === 1', {what: 'the question about the bare shot'});
+    assert.match(await page.evaluate('window.asked[0]'), /Shot 3 \(numbered-30\.mp4\) shows 1–1\.8 s/);
+    assert.equal(await page.evaluate('window.exported'), 0);
+  } finally {
+    await page.close();
+  }
+  console.log('Export question passed · a cut changed after it is not exported until it is asked about');
+}
+
 fs.mkdirSync(folder);
 try {
   fs.mkdirSync(path.dirname(file));
@@ -273,6 +316,7 @@ try {
     Math.max(...masked).toFixed(3), 'and minimum clear ratio', Math.min(...sharp).toFixed(3),
     '· frame-edge masked maximum', Math.max(...edgeMasked).toFixed(3), 'and clear minimum', Math.min(...edgeSharp).toFixed(3));
   await checkNumbered();
+  await checkAsked();
 } finally {
   fs.rmSync(folder, {recursive: true, force: true});
 }

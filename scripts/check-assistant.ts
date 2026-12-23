@@ -159,6 +159,8 @@ test('masks of a shot that was swapped to another recording block no edit and ke
   assert.deepEqual(planMask([clip({speed: 1})], saved)!.after.clips[0].blur, swapped);
   const sentBack = swapped.map(({was: _was, ...rest}) => rest);
   assert.deepEqual(planMask([blur(...sentBack, box)], saved)!.after.clips[0].blur, [...swapped, box]);
+  const moved = {...sentBack[2], x: 0.12}; // Chat sends the changed box without them
+  assert.deepEqual(planMask([blur(sentBack[0], sentBack[1], moved)], saved)!.after.clips[0].blur, [swapped[0], swapped[1], {...moved, was}]);
   assert.throws(() => planMask([blur({...box, from: -2, to: -1})]), hidesNothing);
   assert.throws(() => planMask([blur({...box, was: 'soon'} as unknown as Box)]), InvalidSuggestion);
 });

@@ -39,6 +39,12 @@ const ended = (box: Box, frame: number, fps: number): boolean => box.to != null 
 
 export const hidesFrame = (box: Box, fps: number, frame: number): boolean => started(box, frame, fps) && !ended(box, frame, fps);
 
+// The first and last whole frames a box is on, whatever shot shows them. Without a time there is no end to that side.
+export const markedFrames = (box: Box, fps: number): [first: number, last: number] => [
+  box.from == null ? -Infinity : Math.floor((Number(box.from) + HAIR) * fps),
+  box.to == null ? Infinity : Math.ceil((Number(box.to) - HAIR) * fps) - 1,
+];
+
 export const boxOn = (clip: Clip, fps: number, box: Box, offset: number): boolean =>
   framesAround(clip, fps, offset).some((frame) => hidesFrame(box, fps, frame));
 

@@ -1,7 +1,7 @@
 // The question before an MP4 or a frame leaves the editor when something meant to be hidden would show: a saved blur
 // box that hides nothing (the Inspector refuses to make one now, but an older edit.json can still hold it), or a shot
 // that shows, with no box on, footage another shot of the cut blurs.
-import {blurAreaProblem, blursAnyFrame, boxOn, firstFrame, framesAround, hidesFrame, showSeconds, shownSeconds} from '../shared/blur.ts';
+import {blurAreaProblem, blursAnyFrame, boxOn, firstFrame, framesAround, hidesFrame, markedFrames, showSeconds, shownSeconds} from '../shared/blur.ts';
 import {clipAtFrame} from '../shared/texts.ts';
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 
@@ -93,13 +93,10 @@ function pictureAt(starts: readonly number[], seconds: number): number {
   return low - 1;
 }
 
-const isOpen = (box: Box): boolean => box.from == null || box.to == null;
-
-// The recordings whose frame times maskExportQuestion needs to be sure: one shot blurs them for as long as it lasts,
-// and another shows them too.
+// The recordings whose frame times maskExportQuestion needs to be sure: one shot blurs them and another shows them too.
 export function sharedFootage(edit: EditDoc): string[] {
   const shows = (other: Clip): boolean => edit.clips.some((clip) => clip !== other && fileOf(clip) === fileOf(other));
-  return [...new Set(edit.clips.filter((clip) => workingBoxes(edit, clip).some(isOpen) && shows(clip)).map(({src}) => src))];
+  return [...new Set(edit.clips.filter((clip) => workingBoxes(edit, clip).length && shows(clip)).map(({src}) => src))];
 }
 
 // The footage this shot shows bare although another shot of the same recording blurs it there, by the shot that does.
@@ -113,15 +110,17 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number, times?: FrameTimes)
     const boxes = workingBoxes(edit, other).map((box) => reframed(box, other, clip)).filter((box) => !blurAreaProblem(edit, box));
     if (!boxes.length) return [];
     const [first, end] = shownSeconds(other, edit.fps).map((seconds) => Math.round(seconds * edit.fps));
-    // Its own times say what a box hides. An open side only goes as far as the shot that carries it: to the pictures it
-    // shows, or by whole frames when their times aren't known, which can be one more than it shows after a slow shot.
+    // Its own times say what a box hides. An open side only goes as far as the shot that carries it.
     const starts = times?.get(other.src);
-    const shown = starts && [0, clipFrames(other, edit.fps) - 1].map((offset) => pictureAt(starts, sourceSeconds(other, edit.fps, offset)));
+    const lastShown = sourceSeconds(other, edit.fps, clipFrames(other, edit.fps) - 1);
     const hides = (box: Box, frame: number, offset: number): boolean => {
-      if (!hidesFrame(box, edit.fps, frame)) return false;
-      if (!isOpen(box) || !starts || !shown) return (box.from != null || frame >= first) && (box.to != null || frame < end);
+      const byFrame = hidesFrame(box, edit.fps, frame);
+      if (!starts) return byFrame && (box.from != null || frame >= first) && (box.to != null || frame < end);
+      // The same picture can also be on screen just before or after the marked frames.
+      const [from, to] = markedFrames(box, edit.fps);
       const picture = pictureAt(starts, sourceSeconds(clip, edit.fps, offset));
-      return (box.from != null || picture >= shown[0]) && (box.to != null || picture <= shown[1]);
+      return picture >= pictureAt(starts, box.from == null ? first / edit.fps : from / edit.fps)
+        && (picture <= pictureAt(starts, box.to == null ? lastShown : to / edit.fps) || (box.to != null && frame <= to));
     };
     return [{shot, boxes, hides}];
   });
@@ -156,7 +155,8 @@ function bareIssue(edit: EditDoc, shot: number, runs: Seen[]): string {
 }
 
 // frame: ask about the PNG of this frame of the video, so only about its shot.
-// times: those of sharedFootage(edit), as far as they are known. Without them it also asks when unsure.
+// times: those of sharedFootage(edit), as far as they are known. A recording without them is judged by whole frames of
+// the video: it can ask about one frame too many after a slowed shot, or miss a picture that stays on longer than one.
 export function maskExportQuestion(edit: EditDoc, frame?: number, times?: FrameTimes): string | null {
   const only = frame === undefined ? null : clipAtFrame(edit, frame);
   const issues = edit.clips.flatMap((clip, shot) => {

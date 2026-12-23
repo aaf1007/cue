@@ -1074,6 +1074,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
     if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
     const maskQuestion = await maskQuestionFor(doc, at);
+    if (!alive.current) return null;
     if (maskQuestion && !window.confirm(maskQuestion)) return null;
     await flush().catch(() => {
       throw new Error('The cut is not saved yet. Finish the current edit, then try again.');
@@ -1108,12 +1109,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const exportCtl = (
     <ExportControls project={project} empty={!edit.clips.length} audio={audio}
       saveCut={async () => {
-        let asked: EditDoc;
-        let maskQuestion: string | null;
-        do { // again if the cut changed meanwhile: the one saved below is the one asked about
-          asked = editRef.current ?? edit;
-          maskQuestion = !conflict.current ? await maskQuestionFor(asked) : null;
-        } while (alive.current && asked !== (editRef.current ?? edit));
+        const asked = editRef.current ?? edit;
+        const maskQuestion = !conflict.current ? await maskQuestionFor(asked) : null;
         if (!alive.current) return null;
         if (maskQuestion && !window.confirm(maskQuestion)) return null;
         if (conflict.current) {
@@ -1124,6 +1121,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         const shortWarning = editRef.current && shortRecordingWarning(editRef.current, media);
         if (shortWarning && !window.confirm(shortWarning)) return null;
         if (!(await save()) || !alive.current || dirty.current) return null;
+        if (editRef.current !== asked) { // the questions above were about another cut
+          flash('The cut changed while it was being saved. Export again.', 4000, true);
+          return null;
+        }
         if (audio.silent) flash(audio.label, 6000, true);
         return savedHash.current;
       }} />

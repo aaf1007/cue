@@ -161,7 +161,12 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
         // edit can hold anything here, and sending a list repairs it.
         const saved = Array.isArray(old.blur) ? old.blur : [];
-        if ('blur' in fields) changed.blur = changed.blur?.map(box => saved.find(b => isDeepStrictEqual(shown(b), shown(box))) ?? addBox(box));
+        // One that only changed keeps its times on other recordings: it is still in the same place of the list.
+        const was = (i: number): Box['was'] => saved.length === changed.blur?.length ? saved[i]?.was : undefined;
+        if ('blur' in fields) {
+          changed.blur = changed.blur?.map((box, i) => saved.find(b => isDeepStrictEqual(shown(b), shown(box)))
+            ?? addBox(was(i) && !box.was ? {...box, was: was(i)} : box));
+        }
         // Changing which frames a mask covers requires the creator to check it.
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
         edit = {...edit, clips: edit.clips.map(c => c === old ? changed : c)};

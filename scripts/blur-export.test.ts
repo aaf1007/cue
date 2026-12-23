@@ -191,31 +191,48 @@ test('after a slowed shot, footage right behind its last picture is a question o
   const asks = (starts?: number[]): boolean => maskExportQuestion(edit, undefined, starts && new Map([['raw/desk.mp4', starts]])) !== null;
   assert.deepEqual([undefined, steady(30), steady(60), steady(30000 / 1001), phone].map(asks), [true, false, false, true, true]);
   assert.deepEqual(sharedFootage(cut(slow, {...slow, id: 'walk', src: 'raw/walk.mp4'})), []);
-  assert.deepEqual(sharedFootage(cut({...slow, blur: [{...area, from: 1, to: 2}]}, {...slow, blur: []})), []);
 });
 
-test('with the frame times, a box without times is asked about exactly when another shot shows a picture it hides', () => {
+test('a picture that stays on past the marked frames is a question there too', () => {
+  const asks = (starts: number[] | undefined, ...clips: Clip[]): boolean =>
+    maskExportQuestion(cut(...clips), undefined, starts && new Map([['raw/desk.mp4', starts]])) !== null;
+  const at = (id: string, from: number, to: number, more: Partial<Clip> = {}): Clip => ({id, src: 'raw/desk.mp4', in: from / FPS, out: to / FPS, ...more});
+  const marked = (from: number, to: number): Partial<Clip> => ({blur: [{...area, from: from / FPS, to: to / FPS}]});
+  const next = [at('hidden', 28, 31, marked(28, 31)), at('bare', 31, 34)];
+  assert.deepEqual([steady(24), steady(25), steady(30), steady(60)].map((starts) => asks(starts, ...next)), [true, true, false, false]);
+  const quick = [at('hidden', 30, 60, marked(46, 50)), at('bare', 38, 38 + 1.25 * 7, {speed: 1.25})]; // up to 45.5: picture 45, also on frame 46
+  assert.deepEqual([steady(30000 / 1001), steady(30)].map((starts) => asks(starts, ...quick)), [true, false]);
+});
+
+test('with the frame times, it is a question exactly when another shot shows a picture or a moment a box hides', () => {
   let seed = 7;
   const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
-  const pictures = (clip: Clip, starts: number[]): number[] => Array.from({length: clipFrames(clip, FPS)}, (_, offset) => {
-    const seconds = (Math.round(clip.in * FPS) + offset * (clip.speed ?? 1)) / FPS;
-    return starts.filter((start) => start <= seconds + 1e-6).length - 1;
-  });
+  const instants = (clip: Clip): number[] => Array.from({length: clipFrames(clip, FPS)}, (_, offset) => Math.round(clip.in * FPS) + offset * (clip.speed ?? 1));
   const answers = [0, 0];
-  for (let i = 0; i < 1500; i++) {
-    const starts = [steady(30), steady(60), steady(30000 / 1001), phone, uneven][i % 5];
+  for (let i = 0; i < 3000; i++) {
+    const starts = [steady(30), steady(60), steady(30000 / 1001), phone, uneven, steady(24)][i % 6];
+    const picture = (frame: number): number => starts.filter((start) => start <= frame / FPS + 1e-6).length - 1;
     const make = (id: string, from: number): Clip => {
       const speed = [0.25, 0.5, 0.7, 1, 1.25, 2][Math.floor(random() * 6)];
       return {id, src: 'raw/desk.mp4', in: from, out: from + speed * (0.2 + random() * 0.5), speed};
     };
-    const hidden = {...make('hidden', 2 + random()), blur: [area]};
-    const near = random() < 0.5 ? hidden.out - 0.05 + random() * 0.1 : 1.5 + random() * 2;
-    const bare = make('bare', near);
-    const under = pictures(hidden, starts);
-    const shows = pictures(bare, starts).some((picture) => picture >= under[0] && picture <= under[under.length - 1]);
-    const asked = maskExportQuestion(cut(hidden, bare), undefined, new Map([['raw/desk.mp4', starts]])) !== null;
-    assert.equal(asked, shows, JSON.stringify({hidden, bare, rate: i % 5}));
+    const hidden = make('hidden', 2 + random());
+    const from = random() < 0.5 ? undefined : hidden.in + random() * 0.2;
+    const to = random() < 0.5 ? undefined : (from ?? hidden.in) + 0.04 + random() * 0.3;
+    hidden.blur = [{...area, from, to}];
+    const bare = make('bare', random() < 0.6 ? (to ?? hidden.out) - 0.1 + random() * 0.15 : 1.5 + random() * 2);
+    // What the box hides, as instants in frames: the whole ones its times touch, and the shot's own on a side without.
+    const shown = instants(hidden);
+    const touched = (frame: number): boolean => (from === undefined ? frame >= shown[0] : frame + 1 > from * FPS + 1e-4)
+      && (to === undefined ? frame <= shown[shown.length - 1] : frame < to * FPS - 1e-4);
+    const under = [...Array.from({length: 270}, (_, frame) => frame), ...(to === undefined ? shown.slice(-1) : [])].filter(touched);
+    if (!under.length) continue;
+    const range = [picture(under[0]), picture(under[under.length - 1])];
+    const shows = instants(bare).some((frame) => (picture(frame) >= range[0] && picture(frame) <= range[1])
+      || (to !== undefined && touched(Math.floor(frame + 1e-6))));
+    const asked = maskExportQuestion(cut(hidden, bare), undefined, new Map([['raw/desk.mp4', starts]]))?.includes('Shot 2') ?? false;
+    assert.equal(asked, shows, JSON.stringify({hidden, bare, rate: i % 6}));
     answers[Number(asked)]++;
   }
-  assert.ok(answers.every((count) => count > 200), String(answers));
+  assert.ok(answers.every((count) => count > 400), String(answers));
 });
