@@ -3,6 +3,7 @@ import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import {matteKey} from '../shared/backdrop.ts';
+import {picturesOf, type PictureFile} from '../shared/cards.ts';
 import {isStudioSound, type SoundFile} from '../shared/sounds.ts';
 import type {EditDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
 import type {VoiceModel} from '../shared/voices.ts';
@@ -107,12 +108,13 @@ export const soundUrl = (project: string, src: string): string => (isStudioSound
 // Where a preview of a cut finds each of its files.
 export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Record<string, string> {
   const files = new Map(media.map((file) => [file.src, file]));
-  const {clips, soundtrack, sounds = []} = edit;
+  const {clips, soundtrack, sounds = [], texts} = edit;
   return Object.fromEntries([
     ...clips.map(({src}) => [src, mediaUrl(project, files.get(src) ?? src)]),
     ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), mediaUrl(project, files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
     ...sounds.map(({src}) => [src, soundUrl(project, src)]),
+    ...picturesOf(texts).map(({src}) => [src, mediaUrl(project, src)]),
   ]);
 }
 

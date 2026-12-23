@@ -104,7 +104,7 @@ async function checkEditor(made) {
     assert.deepEqual(await marks(), [], 'plain cuts have no marker until the transitions are open');
 
     // The cut at the playhead is the one they are for.
-    await click('.asset-tab:nth-child(6)');
+    await click('[data-tab="transitions"]');
     assert.deepEqual(await marks(), ['shot2 plain true', 'shot3 plain false']);
     assert.equal(await heading(), 'Shot 1 → 2');
     await click('[data-clip-id="shot3"]');
@@ -140,7 +140,7 @@ async function checkEditor(made) {
     assert.deepEqual([await into(0), await into(1), await into(2)], [null, {type: 'spin', dur: 0.75}, {type: 'spin', dur: 0.75}]);
     assert.equal(await page.evaluate(q('.cut-all') + '.disabled'), true);
     await click('[aria-label="Play this cut"]');
-    await click('.asset-tab:nth-child(1)');
+    await click('[data-tab="media"]');
     assert.equal(await page.evaluate('window.__studio.player.isPlaying()'), true);
     await click('[data-cut-id="shot2"]');
     assert.equal(await page.evaluate(q('.asset-tab.on') + '.innerText'), 'Transitions');

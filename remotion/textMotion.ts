@@ -1,7 +1,8 @@
 // What a text's way in or out does to it on each frame. The way out runs its way in backwards, on through the same
 // direction: one that slides in from the left leaves to the right.
+import type React from 'react';
 import type {TextItem, TextMotion} from '../shared/types.ts';
-import {countUnits, motionFrames, movingLines, type By, type MotionSide} from '../shared/motion.ts';
+import {countUnits, motionFrames, motionOf, movingLines, type By, type MotionSide} from '../shared/motion.ts';
 
 export type Moved = {opacity: number; x: number; y: number; scale: number; rotate: number; blur: number}; // px of the frame, degrees
 export type Reveal = {by: By; shown: number}; // the characters or words that show, the last one partly
@@ -63,7 +64,7 @@ export function motionAt(text: TextItem, f: number, len: number, fps: number, he
   let reveal: Reveal | undefined;
   if (side) {
     const p = side === 'enter' ? (f + 1) / (on + 1) : (len - f) / (off + 1);
-    const motion = text[side]!;
+    const motion = motionOf(text, side)!;
     if (motion === 'type' || motion === 'words') reveal = {by: motion, shown: p * movingLines(text, side).reduce((n, line) => n + countUnits(line, motion), 0)};
     else moved = movedBy(motion, p, side);
   }
@@ -77,3 +78,13 @@ export const movedStyle = ({opacity, x, y, scale, rotate, blur}: Moved, size = 1
   transform: `translate(${x * size}px, ${y * size}px) rotate(${rotate}deg) scale(${scale})`,
   ...(blur ? {filter: `blur(${blur * size}px)`} : {}),
 });
+
+// A text's own way in or out, over what its kind gives it. The mark is for the editor's overlay, which measures a text
+// where it comes to rest.
+export type Place = {opacity: number; transform: string};
+export const moving = (own: Place | undefined, motion: Motion | undefined): React.CSSProperties => {
+  if (!motion?.moved) return own ?? {};
+  const {opacity, transform, filter} = movedStyle(motion.moved);
+  return {opacity: opacity * (own?.opacity ?? 1), transform: own ? `${transform} ${own.transform}` : transform, filter};
+};
+export const MOVES = {'data-text-moves': ''};

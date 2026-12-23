@@ -8,6 +8,7 @@ import {totalFrames, type EditDoc} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
 import {editHash} from './chat.ts';
 import {matteUrls} from './mattes.ts';
+import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 import {validate} from './validate.ts';
@@ -45,12 +46,13 @@ async function savedCut(project: string, base: string | undefined, frame: unknow
 const drawFrame: DrawFrame = async (project, edit, frame, signal) => {
   const serveUrl = await cachedBundle(STUDIO);
   // The files an MP4 reads: a fresh full-resolution mezzanine, else the original. Never the preview proxies.
-  const urls: Record<string, string> = {};
+  const origin = `http://${HOST}:${PORT}`;
+  const urls: Record<string, string> = await pictureUrls(project, edit, origin);
   for (const {src} of edit.clips) {
     if (Object.hasOwn(urls, src)) continue;
-    urls[src] = mediaUrl(project, await renderSource(project, src), `http://${HOST}:${PORT}`);
+    urls[src] = mediaUrl(project, await renderSource(project, src), origin);
   }
-  Object.assign(urls, await matteUrls(project, edit, `http://${HOST}:${PORT}`));
+  Object.assign(urls, await matteUrls(project, edit, origin));
   signal.throwIfAborted();
   const chrome = await openBrowser('chrome', browser);
   try {

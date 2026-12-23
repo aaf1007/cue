@@ -18,8 +18,11 @@ export function sourceNames(media: readonly Pick<MediaInfo, 'src'>[]): (src: str
   return (src) => ((alike.get(bare(src).toLowerCase()) ?? 0) > 1 ? src.replace(/^raw\//, '') : bare(src));
 }
 
-// A text's name as it reads on the video, without the *stars* that mark its highlighted words.
-export const plainName = (t: TextItem): string => textName(t).replace(/\*([^*]+)\*/g, '$1');
+// A text's name as it reads on the video, without the *stars* that mark its highlighted words, or a checklist's [x].
+export const plainName = (t: TextItem): string => {
+  const name = textName(t).replace(/\*([^*]+)\*/g, '$1');
+  return t.card === 'checklist' ? name.replace(/\[[ x]?\] ?/gi, '') : name;
+};
 
 // What differs between two edits, in edit.json's words: the ids of texts, clips and sounds added, removed or
 // changed, then 'clip order', 'text order' and any other top-level field (style, notes...).

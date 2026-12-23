@@ -163,9 +163,9 @@ export async function withRenderer({urls}, first, work) {
 // cut: {frame, name}. More than `limit` fails. Two export pages work beside the preview's one. A busy Mac can show a video's
 // picture some time after its seek is over, so one that differs is looked at again: only one that stays wrong is wrong.
 export async function previewLikeExport(made, edit, moments, limit) {
-  const pictures = path.join(made.folder, 'pictures');
-  fs.mkdirSync(pictures, {recursive: true});
-  const file = ({frame}, side) => path.join(pictures, `${frame}-${side}.png`);
+  const looks = path.join(made.folder, 'looks');
+  fs.mkdirSync(looks, {recursive: true});
+  const file = ({frame}, side) => path.join(looks, `${frame}-${side}.png`);
   const page = await launch({width: edit.width, height: edit.height});
   const shares = [];
   try {

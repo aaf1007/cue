@@ -1,5 +1,6 @@
 // How a text comes on and goes. Each kind has a way of its own (a caption pops, a title fades out), which it keeps on
 // the side where it sets none. The pictures of it are drawn in remotion/textMotion.ts.
+import {isDrawn} from './cards.ts';
 import {TEXT_MOTIONS, type TextFollow, type TextItem, type TextMotion} from './types.ts';
 
 export const MOTION_NAMES: Record<TextMotion, string> = {
@@ -40,11 +41,17 @@ export const countUnits = (text: string, by: By): number => pieces(text).reduce(
 
 // The lines a side works on, in order. A title's sub types on by itself once the title is there.
 export const movingLines = (text: TextItem, side: MotionSide): string[] =>
-  text.kind === 'label' ? [text.time ?? '', text.text] : text.kind === 'title' && side === 'exit' ? [text.text, text.sub ?? ''] : [text.text];
+  text.kind === 'picture' || isDrawn(text) ? [] : text.kind === 'label' ? [text.time ?? '', text.text] : text.kind === 'title' && side === 'exit' ? [text.text, text.sub ?? ''] : [text.text];
+
+// How one side of a text goes. One without words can't come on word by word: it fades.
+export function motionOf(text: TextItem, side: MotionSide): TextMotion | undefined {
+  const motion = text[side];
+  return (motion === 'type' || motion === 'words') && !movingLines(text, side).some((line) => countUnits(line, motion)) ? 'fade' : motion;
+}
 
 // The frames one side takes on a text that is on screen for `len` of them; 0 when it is there, or gone, at once.
 export function motionFrames(text: TextItem, side: MotionSide, len: number, fps: number): number {
-  const motion = text[side];
+  const motion = motionOf(text, side);
   if (!motion || motion === 'none' || text.kind === 'popup') return 0;
   const by = motion === 'type' || motion === 'words' ? motion : null;
   const seconds = by ? EACH[by] * movingLines(text, side).reduce((n, line) => n + countUnits(line, by), 0) : SECONDS[motion] ?? 0.4;

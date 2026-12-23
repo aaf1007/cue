@@ -58,9 +58,17 @@ export type Clip = {
   note?: string; // why this clip was picked / what to fix (not rendered)
 };
 
-// Every word on screen. The kind picks the look (from the video's style) and the animation.
-export const TEXT_KINDS = ['title', 'label', 'caption', 'bubble', 'popup', 'end'] as const;
+// Everything drawn on top of the video: its words, and cards and pictures. The kind picks the look (from the video's
+// style; cards and pictures have their own) and the animation.
+export const TEXT_KINDS = ['title', 'label', 'caption', 'bubble', 'popup', 'end', 'card', 'picture'] as const;
 export type TextKind = (typeof TEXT_KINDS)[number];
+// The designs of a card. What each one shows is in cards.ts.
+export const CARD_NAMES = ['note', 'checklist', 'steps', 'receipt', 'quote', 'stat', 'rating', 'name', 'place', 'search', 'comment', 'alert', 'arrow', 'circle'] as const;
+export type CardName = (typeof CARD_NAMES)[number];
+// What is around a picture: nothing, round corners, a white border, an instant photo's (its words are written on it), or
+// a white outline that follows its shape.
+export const PICTURE_EDGES = ['plain', 'round', 'print', 'instant', 'sticker'] as const;
+export type PictureEdge = (typeof PICTURE_EDGES)[number];
 // A popup's title bar and button when it has none of its own.
 export const POPUP_WORDS = {bar: 'A friendly reminder', button: 'Thanks!'} as const;
 
@@ -78,9 +86,15 @@ export type TextItem = {
   kind: TextKind;
   text: string; // *stars* highlight a word; \n breaks the line. A popup's message
   time?: string; // label only: the bold first line ("9:57 am")
-  sub?: string; // title only: the typed line under it
+  sub?: string; // title: the typed line under it. A card: its second line, or its heading (cards.ts)
   bar?: string; // popup only: its title bar (default "A friendly reminder")
   button?: string; // popup only: the button the cursor clicks (default "Thanks!")
+  card?: CardName; // card only: which design (default "note")
+  src?: string; // picture only: the project's own copy, "pictures/<name>-<8 hex digits>.jpg" or ".png"
+  ratio?: number; // picture only: its width over its height
+  edge?: PictureEdge; // picture only: what is around it (default "plain")
+  whole?: {src: string; ratio?: number}; // picture only: the one it was cut out of
+  credit?: string; // picture only: who made it and how it may be used; never rendered
   // When, in seconds of the finished video
   clip?: string; // stick to this clip: it moves with it (not for the end card)
   start?: number; // seconds after the clip starts; without clip, after 0:00
@@ -95,7 +109,9 @@ export type TextItem = {
   scale?: number; // size multiplier, 1 = the look's size (0.2..5)
   font?: FontName;
   color?: string; // #RRGGBB
-  highlight?: string; // #RRGGBB for *starred* words
+  highlight?: string; // #RRGGBB for *starred* words, and for a card's second colour
+  fill?: string; // card only: #RRGGBB, what it is written on
+  turn?: number; // card or picture only: degrees clockwise (-180..180)
   // How it moves (not a popup, which opens and closes by itself). Leave enter or exit unset for the kind's own way
   enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
   exit?: TextMotion; // how it goes, in its last ones

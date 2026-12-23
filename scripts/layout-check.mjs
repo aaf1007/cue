@@ -174,7 +174,7 @@ try {
   }
   // What was open comes back with the page.
   await p.viewport(1440, 900);
-  await click('.asset-tab:nth-child(4)');
+  await click('[data-tab="text"]');
   await click(strip('Video'));
   await p.goto(origin);
   await p.waitFor('!!window.__studio?.player');

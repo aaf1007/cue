@@ -39,6 +39,9 @@ function textChange(edit: EditDoc, from: TextItem, to: TextItem): {details: stri
   const sides = (['enter', 'exit'] as const).filter((side) => from[side] !== to[side]);
   for (const side of sides) details.push(motionWords(side, to[side]));
   if (!!from.shake !== !!to.shake) details.push(to.shake ? 'shake' : 'no shake');
+  if (from.src !== to.src) details.push('another picture');
+  if (from.card !== to.card) details.push('another design');
+  if ((from.turn ?? 0) !== (to.turn ?? 0)) details.push(to.turn ? 'turned ' + to.turn + '°' : 'upright');
   if (!!from.behind !== !!to.behind) details.push(to.behind ? 'behind the person' : 'in front of the person');
   const span = textSpan(edit, to);
   if (!sides.length || !span || canon({...from, enter: to.enter, exit: to.exit, shake: to.shake}) !== canon(to)) return {details};

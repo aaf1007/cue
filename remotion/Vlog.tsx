@@ -16,7 +16,7 @@ import {TransitionLayer, TransitionLight} from './transitions.tsx';
 
 export type VlogProps = {
   edit: EditDoc; // a version 1 doc also works: it is read through normalizeEdit()
-  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); the soundtrack's, the sounds' and the mattes' too
+  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); the soundtrack's, the sounds', the mattes' and the pictures' too
   hideText?: {id: string; part: string} | null; // editor only: the line being typed into, drawn without glyphs
   paused?: boolean; // editor only: the videos then move to the exact frame
 };
@@ -151,13 +151,13 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
           <Sequence key={c.id} from={from} durationInFrames={len + (leave?.frames ?? 0)} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
             <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused}
               matte={persons.has(c.id) ? urls[matteKey(c.src)] : undefined}
-              behind={persons.has(c.id) && behind.size ? <TextLayer edit={edit} look={look} hideText={hideText} show={(id) => behind.has(id)} from={from} /> : null} />
+              behind={persons.has(c.id) && behind.size ? <TextLayer edit={edit} look={look} hideText={hideText} show={(id) => behind.has(id)} from={from} urls={urls} /> : null} />
           </Sequence>
         );
       })}
       <SoundtrackLayer edit={edit} urls={urls} />
       <SoundLayer edit={edit} urls={urls} />
-      <TextLayer edit={edit} look={look} hideText={hideText} show={behind.size ? (id) => !behind.has(id) : undefined} />
+      <TextLayer edit={edit} look={look} hideText={hideText} show={behind.size ? (id) => !behind.has(id) : undefined} urls={urls} />
     </AbsoluteFill>
   );
 };

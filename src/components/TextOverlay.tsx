@@ -3,7 +3,8 @@
 // While the video plays nothing is drawn or measured.
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, useCurrentFrame, useCurrentScale} from 'remotion';
-import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {isWhole, lookFor, placementOf} from '../../remotion/styles.ts';
+import {isLaid} from '../../shared/cards.ts';
 import {clipAtFrame, patchText} from '../../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../../shared/types.ts';
 import {GUIDE, OUTLINE, useCanvasUI, type Box, type TextPart} from './canvasUI.ts';
@@ -17,10 +18,22 @@ const HANDLE_HIT = 18; // screen px
 const GRAB = 6; // screen px around a text that still counts as on it
 const round4 = (v: number) => Math.round(v * 10000) / 10000;
 
+// How a card or picture is turned, in degrees. Its box is measured, and drawn over, as if it weren't.
+const turnOf = (t?: TextItem): number => (t && isLaid(t) ? t.turn ?? 0 : 0);
+const middle = (r: Box) => ({x: r.x + r.width / 2, y: r.y + r.height / 2});
+// A point of the video as it lies on a box that is turned.
+function onBox(p: {x: number; y: number}, r: Box, turn: number): {x: number; y: number} {
+  if (!turn) return p;
+  const c = middle(r);
+  const [sin, cos] = [Math.sin((-turn * Math.PI) / 180), Math.cos((-turn * Math.PI) / 180)];
+  return {x: c.x + (p.x - c.x) * cos - (p.y - c.y) * sin, y: c.y + (p.x - c.x) * sin + (p.y - c.y) * cos};
+}
+
 // Texts are measured where they come to rest, whatever moment of their way in or out is on screen: what is
-// dragged, snapped and saved is that place. (Its animation is only a transform on [data-text-moves].)
+// dragged, snapped and saved is that place. (Its animation is only a transform on [data-text-moves], and a turn one on
+// [data-text-turn].)
 function atRest<T>(host: HTMLElement, measure: () => T): T {
-  const moving = [...host.querySelectorAll<HTMLElement>('[data-text-moves]')].map((el) => ({el, transform: el.style.transform}));
+  const moving = [...host.querySelectorAll<HTMLElement>('[data-text-moves], [data-text-turn]')].map((el) => ({el, transform: el.style.transform}));
   for (const {el} of moving) el.style.transform = 'none';
   try {
     return measure();
@@ -32,7 +45,7 @@ export const measureTexts = (root: HTMLElement, edit: EditDoc): Map<string, Box>
 
 // Where each drawn text's glyphs are, in composition px: the union of its lines (a Range over each
 // [data-text-part]), since every text sits in a full-frame box. A bubble's box is its own div, and a
-// popup's is its window ([data-text-box]).
+// popup's, a card's or a picture's is [data-text-box].
 function measureDrawn(root: HTMLElement, edit: EditDoc): Map<string, Box> {
   const host = root.parentElement!;
   const o = root.getBoundingClientRect();
@@ -97,6 +110,13 @@ export function measureBlock(id: string, edit: EditDoc): Box | null {
   return x1 > x0 ? {x: (x0 - o.left) / s, y: (y0 - o.top) / s, width: (x1 - x0) / s, height: (y1 - y0) / s} : null;
 }
 
+// Whether a point is on a text's box, or within `pad` of it.
+function isOn(t: TextItem, r: Box | undefined, at: {x: number; y: number}, pad: number): boolean {
+  if (!r) return false;
+  const p = onBox(at, r, turnOf(t));
+  return p.x >= r.x - pad && p.x <= r.x + r.width + pad && p.y >= r.y - pad && p.y <= r.y + r.height + pad;
+}
+
 const same = (a: Map<string, Box>, b: Map<string, Box>) =>
   a.size === b.size && [...a].every(([k, r]) => {
     const q = b.get(k);
@@ -132,9 +152,9 @@ function typingTarget(root: HTMLElement, edit: EditDoc, id: string, want: TextPa
   const r = partEl.getBoundingClientRect();
   const cs = getComputedStyle(partEl);
   const shift = cs.textAlign === 'center' ? -SLACK / 2 : cs.textAlign === 'right' || cs.textAlign === 'end' ? -SLACK : 0;
-  // A popup is sized by a transform, which the computed style doesn't show: typed into, it is drawn
+  // A popup or a card is sized by a transform, which the computed style doesn't show: typed into, it is drawn
   // settled, so the transform is exactly its size. Every other kind is sized in its own px (k = 1).
-  const k = t?.kind === 'popup' && t.scale && t.scale > 0 ? t.scale : 1;
+  const k = t && isWhole(t) && t.scale && t.scale > 0 ? t.scale : 1;
   const px = (v: string) => (Math.abs(k - 1) < 0.001 ? v : v.replace(/(-?[\d.]+)px/g, (_, n: string) => `${Number(n) * k}px`));
   return {
     part: partEl.dataset.textPart as TextPart,
@@ -191,7 +211,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
   useEffect(() => {
     if (!live || !root.current) return;
     const ro = new ResizeObserver(() => measure());
-    root.current.parentElement!.querySelectorAll('[data-text-part]').forEach((p) => ro.observe(p));
+    root.current.parentElement!.querySelectorAll('[data-text-part], [data-text-box]').forEach((p) => ro.observe(p));
     const onFonts = () => measure();
     document.fonts.addEventListener('loadingdone', onFonts);
     return () => {
@@ -219,7 +239,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
   const textById = (id: string) => edit.texts.find((t) => t.id === id);
   const placement = (t: TextItem) => {
     const p = placementOf(t, lookFor(edit.style), W, H);
-    return {...p, align: p.align as TextAlign, k: t.scale && t.scale > 0 ? t.scale : 1};
+    return {...p, align: p.align as TextAlign, k: t.kind !== 'picture' && t.scale && t.scale > 0 ? t.scale : 1}; // a picture only has a width
   };
 
   // Pointer helper: calls `step` once per animation frame while dragging past 3 px, `done` on release.
@@ -266,6 +286,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     if (!t || !r0) return;
     const p0 = toComp(e);
     const pl = placement(t);
+    const turned = turnOf(t) !== 0; // only its middle snaps
     const others = [...m].filter(([k]) => k !== id).map(([, r]) => r);
     const tx = [W / 2, W * 0.85, ...others.flatMap((r) => [r.x, r.x + r.width / 2, r.x + r.width])];
     const ty = [H / 2, H * 0.1, H * 0.75, ...others.flatMap((r) => [r.y, r.y + r.height / 2, r.y + r.height])];
@@ -281,14 +302,38 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
         else dx = 0;
       }
       const on = !ev.metaKey; // hold ⌘ to place freely
-      ({d: dx, held: hx} = snap1D(dx, [r0.x, r0.x + r0.width / 2, r0.x + r0.width], tx, hx, p.s, on && !(ev.shiftKey && dx === 0)));
-      ({d: dy, held: hy} = snap1D(dy, [r0.y, r0.y + r0.height / 2, r0.y + r0.height], ty, hy, p.s, on && !(ev.shiftKey && dy === 0)));
+      ({d: dx, held: hx} = snap1D(dx, turned ? [middle(r0).x] : [r0.x, r0.x + r0.width / 2, r0.x + r0.width], tx, hx, p.s, on && !(ev.shiftKey && dx === 0)));
+      ({d: dy, held: hy} = snap1D(dy, turned ? [middle(r0).y] : [r0.y, r0.y + r0.height / 2, r0.y + r0.height], ty, hy, p.s, on && !(ev.shiftKey && dy === 0)));
       setGuides({x: hx, y: hy});
       ui.update((ed) => patchText(ed, id, {x: round4(pl.x + dx / W), y: round4(pl.y + dy / H)}), {group});
     }, () => {});
   };
 
-  // Corners scale the text (and its wrap width with it) around its anchor; sides change the wrap width.
+  // Turns a card or picture around its middle. It stops at the upright and the flat, and with Shift at every 15°.
+  const startTurn = (id: string, e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.button !== 0 || e.ctrlKey) return;
+    releaseFocus();
+    const t = textById(id);
+    const r0 = rects.get(id);
+    if (!t || !r0) return;
+    const c = middle(r0);
+    const angle = (p: {x: number; y: number}): number => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
+    const from = angle(toComp(e)) - turnOf(t);
+    const group = `canvas:${id}:turn:${Date.now()}`;
+    track(e, (ev) => {
+      let turn = angle(toComp(ev)) - from;
+      const flat = Math.round(turn / 90) * 90;
+      if (ev.shiftKey) turn = Math.round(turn / 15) * 15;
+      else if (!ev.metaKey && Math.abs(turn - flat) < 4) turn = flat;
+      turn = Math.round((((turn + 180) % 360) + 360) % 360 * 10) / 10 - 180;
+      ui.update((ed) => patchText(ed, id, {turn: Math.round(turn * 10) / 10 || undefined}), {group});
+    }, () => {});
+  };
+
+  // Corners scale the text (and its wrap width with it) around its anchor; sides change the wrap width. A picture only has
+  // a width, and what is turned grows around its middle.
   const startResize = (id: string, handle: Corner | Side, e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -301,10 +346,11 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     const ax = pl.x * W; // the anchor: left edge, centre or right edge
     const top = pl.y * H;
     const s = toComp(e).s;
-    const near = (v: number, targets: number[]) => targets.find((T) => Math.abs(T - v) <= SNAP_IN / s);
+    const turn = turnOf(t);
+    const near = (v: number, targets: number[]) => (turn ? undefined : targets.find((T) => Math.abs(T - v) <= SNAP_IN / s));
     const group = `canvas:${id}:${handle}:${Date.now()}`;
     track(e, (ev) => {
-      const p = toComp(ev);
+      const p = onBox(toComp(ev), r0, turn);
       if (handle === 'w' || handle === 'e') {
         let px = p.x;
         const snapped = ev.metaKey ? undefined : near(px, [0, W / 2, W * 0.85, W]);
@@ -327,8 +373,8 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
       // itself (top left of a left-aligned title) would barely move it: that one scales around the
       // opposite corner, which stays put while the anchor follows.
       const own = Math.hypot(cx - ax, cy - top) < 0.25 * Math.hypot(r0.width, r0.height);
-      const fx = own ? (handle.endsWith('w') ? r0.x + r0.width : r0.x) : ax;
-      const fy = own ? (handle.startsWith('n') ? r0.y + r0.height : r0.y) : top;
+      const fx = turn ? middle(r0).x : own ? (handle.endsWith('w') ? r0.x + r0.width : r0.x) : ax;
+      const fy = turn ? middle(r0).y : own ? (handle.startsWith('n') ? r0.y + r0.height : r0.y) : top;
       const v0 = {x: cx - fx, y: cy - fy};
       const v = {x: p.x - fx, y: p.y - fy};
       const len2 = v0.x * v0.x + v0.y * v0.y;
@@ -339,13 +385,14 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
       const snapped = ev.metaKey || Math.abs(v0.x) < 1 ? undefined : near(edge, [0, W / 2, W]);
       if (snapped != null) f = (snapped - fx) / v0.x;
       setGuides({x: snapped ?? null, y: null});
-      const k = Math.min(5, Math.max(0.2, pl.k * f));
-      f = k / pl.k;
+      const [size, least, most] = t.kind === 'picture' ? [pl.w, 0.03, 4] : [pl.k, 0.2, 5];
+      const k = Math.min(most, Math.max(least, size * f));
+      f = k / size;
       // An aligned popup without x takes its default x from its size (its default box grows with it),
       // so the anchor is written down to keep it where it is. (Other kinds' default x comes from the
       // look, which they keep following.)
-      const moved = own ? {x: round4((fx + (ax - fx) * f) / W), y: round4((fy + (top - fy) * f) / H)} : t.kind === 'popup' && t.x == null && t.align != null ? {x: round4(ax / W)} : {};
-      ui.update((ed) => patchText(ed, id, {scale: Math.round(k * 1000) / 1000, w: round4(pl.w * f), ...moved}), {group});
+      const moved = own || turn ? {x: round4((fx + (ax - fx) * f) / W), y: round4((fy + (top - fy) * f) / H)} : isWhole(t) && t.x == null && t.align != null ? {x: round4(ax / W)} : {};
+      ui.update((ed) => patchText(ed, id, {...(t.kind === 'picture' ? {} : {scale: Math.round(k * 1000) / 1000}), w: round4(pl.w * f), ...moved}), {group});
     }, () => {});
   };
 
@@ -359,10 +406,9 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     const drawn = root.current ? measureDrawn(root.current, edit) : rects;
     const p = toComp(e);
     const pad = GRAB / p.s;
-    const over = (r: Box | undefined) => !!r && p.x >= r.x - pad && p.x <= r.x + r.width + pad && p.y >= r.y - pad && p.y <= r.y + r.height + pad;
     const hits = [...edit.texts]
       .reverse() // later texts draw on top
-      .filter((t) => over(m.get(t.id)) || over(drawn.get(t.id))) // on its way too, it is picked where it is seen
+      .filter((t) => isOn(t, m.get(t.id), p, pad) || (!turnOf(t) && isOn(t, drawn.get(t.id), p, pad))) // on its way too, it is picked where it is seen
       .map((t) => t.id);
     let id = hits[0] ?? null;
     if (e.altKey && ui.selection?.kind === 'text' && hits.includes(ui.selection.id)) id = hits[(hits.indexOf(ui.selection.id) + 1) % hits.length]; // ⌥-click: the one below
@@ -379,10 +425,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     if (!live || e.buttons) return;
     const p = toComp(e);
     const pad = GRAB / p.s;
-    const hit = [...edit.texts].reverse().find((t) => {
-      const r = rects.get(t.id);
-      return !!r && p.x >= r.x - pad && p.x <= r.x + r.width + pad && p.y >= r.y - pad && p.y <= r.y + r.height + pad;
-    });
+    const hit = [...edit.texts].reverse().find((t) => isOn(t, rects.get(t.id), p, pad));
     setHover(hit?.id ?? null);
   };
 
@@ -390,12 +433,18 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
   const selBox = sel ? rects.get(sel) : undefined;
   const typing = ui.typing ? textById(ui.typing.id) : undefined;
   const px = (n: number) => n / scale; // screen px in composition units
-  const ring = (r: Box, style: React.CSSProperties, extra: Record<string, string>) => (
-    <div
-      {...extra}
-      style={{position: 'absolute', left: r.x - px(4), top: r.y - px(4), width: r.width + px(8), height: r.height + px(8), boxSizing: 'border-box', pointerEvents: 'none', ...style}}
-    />
-  );
+  const ring = (id: string, style: React.CSSProperties, extra: Record<string, string>) => {
+    const r = rects.get(id)!;
+    const turn = turnOf(textById(id));
+    return (
+      <div
+        {...extra}
+        style={{position: 'absolute', left: r.x - px(4), top: r.y - px(4), width: r.width + px(8), height: r.height + px(8), boxSizing: 'border-box', pointerEvents: 'none', transform: turn ? `rotate(${turn}deg)` : undefined, ...style}}
+      />
+    );
+  };
+  const selText = sel ? textById(sel) : undefined;
+  const selTurn = turnOf(selText);
 
   return (
     <AbsoluteFill
@@ -415,25 +464,34 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     >
       {live ? (
         <>
-          {[...ui.flash].map((id) => (rects.get(id) ? <React.Fragment key={`f:${id}`}>{ring(rects.get(id)!, {border: `${px(2)}px solid ${GUIDE}`, animation: 'studio-flash 2s ease-out forwards'}, {'data-flash': id})}</React.Fragment> : null))}
-          {hover && hover !== sel && rects.get(hover) ? ring(rects.get(hover)!, {border: `${px(1)}px dashed ${OUTLINE}`}, {'data-hover': hover}) : null}
+          {[...ui.flash].map((id) => (rects.get(id) ? <React.Fragment key={`f:${id}`}>{ring(id, {border: `${px(2)}px solid ${GUIDE}`, animation: 'studio-flash 2s ease-out forwards'}, {'data-flash': id})}</React.Fragment> : null))}
+          {hover && hover !== sel && rects.get(hover) ? ring(hover, {border: `${px(1)}px dashed ${OUTLINE}`}, {'data-hover': hover}) : null}
           {selBox && !typing ? (
             <>
-              {ring(selBox, {border: `${px(1.5)}px solid ${OUTLINE}`}, {'data-outline': sel!})}
-              {(['nw', 'ne', 'sw', 'se', 'w', 'e'] as const).map((h) => {
-                const x = h.includes('w') ? selBox.x - px(4) : selBox.x + selBox.width + px(4);
-                const y = h === 'w' || h === 'e' ? selBox.y + selBox.height / 2 : h.startsWith('n') ? selBox.y - px(4) : selBox.y + selBox.height + px(4);
+              {ring(sel!, {border: `${px(1.5)}px solid ${OUTLINE}`}, {'data-outline': sel!})}
+              {/* Its handles, turned with it. */}
+              <div style={{position: 'absolute', left: selBox.x, top: selBox.y, width: selBox.width, height: selBox.height, pointerEvents: 'none', transform: selTurn ? `rotate(${selTurn}deg)` : undefined}}>
+              {selText && isLaid(selText) ? (
+                <div data-handle="turn" title="Turn" onPointerDown={(e) => startTurn(sel!, e)}
+                  style={{position: 'absolute', left: selBox.width / 2 - px(HANDLE_HIT / 2), top: selBox.height + px(18), width: px(HANDLE_HIT), height: px(HANDLE_HIT), display: 'grid', placeItems: 'center', cursor: 'grab', pointerEvents: 'auto'}}>
+                  <div style={{width: px(11), height: px(11), borderRadius: px(6), background: 'white', border: `${px(1.5)}px solid ${OUTLINE}`, boxSizing: 'border-box'}} />
+                </div>
+              ) : null}
+              {(['nw', 'ne', 'sw', 'se', ...(selText?.kind === 'picture' ? [] : ['w', 'e'] as const)] as const).map((h) => {
+                const x = h.includes('w') ? -px(4) : selBox.width + px(4);
+                const y = h === 'w' || h === 'e' ? selBox.height / 2 : h.startsWith('n') ? -px(4) : selBox.height + px(4);
                 return (
                   <div
                     key={h}
                     data-handle={h}
                     onPointerDown={(e) => startResize(sel!, h, e)}
-                    style={{position: 'absolute', left: x - px(HANDLE_HIT / 2), top: y - px(HANDLE_HIT / 2), width: px(HANDLE_HIT), height: px(HANDLE_HIT), cursor: h === 'w' || h === 'e' ? 'ew-resize' : h === 'nw' || h === 'se' ? 'nwse-resize' : 'nesw-resize'}}
+                    style={{position: 'absolute', left: x - px(HANDLE_HIT / 2), top: y - px(HANDLE_HIT / 2), width: px(HANDLE_HIT), height: px(HANDLE_HIT), pointerEvents: 'auto', cursor: h === 'w' || h === 'e' ? 'ew-resize' : h === 'nw' || h === 'se' ? 'nwse-resize' : 'nesw-resize'}}
                   >
                     <div style={{position: 'absolute', left: px((HANDLE_HIT - HANDLE) / 2), top: px((HANDLE_HIT - HANDLE) / 2), width: px(HANDLE), height: px(HANDLE), background: 'white', border: `${px(1.5)}px solid ${OUTLINE}`, boxSizing: 'border-box'}} />
                   </div>
                 );
               })}
+              </div>
             </>
           ) : null}
           {guides.x != null ? <div data-guide="x" style={{position: 'absolute', left: guides.x - px(0.5), top: 0, width: px(1), height: H, background: GUIDE, pointerEvents: 'none'}} /> : null}
@@ -442,7 +500,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
             // The typed words stand in for the text, so they're clipped to the frame like it. 'clip', not
             // 'hidden': a hidden overflow can still scroll, and typing past the edge would scroll it.
             <AbsoluteFill style={{overflow: 'clip', pointerEvents: 'none'}}>
-              <InlineTextEditor key={`${typing.id}:${typingAt.part}`} text={typing} part={typingAt.part} box={typingAt.box} look={typingAt.look} shadow={typing.kind !== 'bubble' && typing.kind !== 'popup'} selectAll={ui.typing.selectAll} />
+              <InlineTextEditor key={`${typing.id}:${typingAt.part}`} text={typing} part={typingAt.part} box={typingAt.box} look={typingAt.look} shadow={typing.kind !== 'bubble' && !isWhole(typing) && typing.kind !== 'picture'} selectAll={ui.typing.selectAll} />
             </AbsoluteFill>
           ) : null}
         </>

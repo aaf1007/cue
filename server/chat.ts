@@ -5,14 +5,16 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
 import {EFFORTS, MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type Effort, type StudioModel} from '../shared/assistant.ts';
+import {CARDS, type PictureFile} from '../shared/cards.ts';
 import {SOUNDS, findSound} from '../shared/sounds.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, TRANSITION_SECONDS} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
 import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
+import {listPictures} from './pictures.ts';
 import {suggestionPosters} from './privacy.ts';
 
 export const CHAT_STUB = process.env.STUDIO_CHAT_STUB === '1';
@@ -26,17 +28,19 @@ export function turnFile(project: string, turn: string, after = false): string {
 }
 
 type Request = Partial<ChatOptions> & {message: string; context: string; project?: string; turn?: string};
-type Snapshot = {edit: EditDoc; media: MediaInfo[]};
+type Snapshot = {edit: EditDoc; media: MediaInfo[]; pictures: PictureFile[]};
 
 const editorInstructions = `Use JSON only. Return {"text":"short reply","title":"short proposed change","focus":{"kind":"clip" or "text" or "sound","id":"existing id"},"operations":[]}. Omit focus if no specific item. For questions give advice and an empty operations array. For edits the reply describes the result, in at most three short sentences. Studio decides when to apply it, so never say that it is proposed, applied, saved or rendered.
 Available operations, applied in order:
 {"op":"text","id":"existing text id","set":{"text":"...","scale":1.2}}
 {"op":"addText","id":"new id","set":{"kind":"caption","text":"...","clip":"existing clip id"}}
-Text kind is title, label, caption, bubble, popup or end. Set only needed keys among text, clip (null detaches), time, sub, bar, button, start, dur, x, y, w, scale, font, color, highlight, align, hidden, behind, enter, exit, shake.
+Text kind is title, label, caption, bubble, popup, end, card or picture. Set only needed keys among text, clip (null detaches), time, sub, bar, button, start, dur, x, y, w, scale, font, color, highlight, align, hidden, behind, enter, exit, shake.
 In text, *stars* highlight a word and \\n breaks the line. A label has time, its bold first line (9:57 am), and text under it (walking in). A title has sub, the line typed under it ("" for none). A popup has bar, its window's title, and button.
 Leave x, y, w, align, scale, font, color and highlight out to use the video's own look, which places every kind well. Set them only when asked to move or restyle a text. x, y and w are fractions of frame from 0 to 1. y is the top edge. x is the left edge, center or right edge of the text, whichever align (left, center, right) says. Everything but a title is centered by default, so for the left margin set align left with x 0.06, and keep clear of the top 10%, the bottom 25% and the right 15%. Scale 0.2–5 defaults to 1. Colors #RRGGBB. Fonts: ${FONT_NAMES.join(', ')}.
 start in seconds relative to attached clip or absolute if free. dur in output seconds. Without dur a label, caption or bubble lasts to the end of its clip, and a title or popup 2 seconds. An end card fills the last dur seconds. Start a shot's words after any title over it. Keep labels with their shots.
 enter and exit are how a text comes on and goes: ${TEXT_MOTIONS.join(', ')}. none is at once, type goes letter by letter and words word by word. shake true makes it tremble all the while. Each kind already has a way that suits it, so leave these out unless asked. null goes back to it. A popup only has its own.
+A card is laid over the video, with a design of its own, card: ${CARD_NAMES.map(name => name + ' (' + CARDS[name].does.toLowerCase() + (CARDS[name].parts.includes('sub') ? '; sub: ' + CARDS[name].asks.sub!.toLowerCase() : '') + ')').join(', ')}. checklist, steps and receipt take one thing on each line of text: [x] first ticks one, a price goes last. rating's text is a number to 5. fill is what a card is written on, highlight its second colour, turn its degrees clockwise. Its default place is mostly the upper middle: keep it off the face or food it is about.
+A picture is one from the pictures list: {"kind":"picture","src":"pictures/...","clip":"..."}. w is its width, 0.5 when left out, and it has no scale. edge is its border: ${PICTURE_EDGES.join(', ')} (instant has text written on it, sticker suits one cut out). turn and behind work too. You can't make or find new pictures: Images in the library does that. Add cards and pictures only when asked, and give them a dur of about 3 seconds.
 behind true puts the text behind the person in its shot, which needs a person in it. null puts it in front again. Such words should be large and partly beside the person, so they can still be read.
 {"op":"clip","id":"existing clip id","set":{"in":0.2,"out":2.4}}. Fields in, out (source seconds), speed (0.25–8), zoom {scale,x,y}, muted, volume (linear 0–2), fadeIn, fadeOut (output seconds), blur (array of {x,y,w,h} fractions), transition, effects, backdrop. Preserve privacy masks.
 transition {type, dur} is how a clip comes in from the one before it, over its own first moments, so the first clip has none and nothing moves in time. null is a plain cut. dur ${SHORTEST_TRANSITION}–${LONGEST_TRANSITION} seconds, ${TRANSITION_SECONDS} when left out. Types: ${TRANSITION_TYPES.join(', ')}. Most cuts are best plain: unless asked for more, keep transitions to a few that mark a change of place or time.
@@ -78,6 +82,7 @@ function makePrompt(req: Request, role: AgentRole, data: Snapshot, samples: Samp
   const context = {
     edit: data.edit,
     sources: data.media.map(({src, duration}) => ({src, duration})),
+    ...(data.pictures.length ? {pictures: data.pictures.slice(0, 60).map(({src, ratio}) => ({src, ratio}))} : {}),
     attachedFrames: samples.map(s => s.description),
   };
   return [
@@ -108,7 +113,7 @@ async function snapshot(req: Request): Promise<Snapshot> {
     return null;
   });
   if (req.base !== (raw == null ? '' : editHash(raw))) throw new Error('Your cut changed. Wait for it to save and send again.');
-  return {edit: raw == null ? emptyEdit() : normalizeEdit(JSON.parse(raw)).edit, media: await listMedia(req.project)};
+  return {edit: raw == null ? emptyEdit() : normalizeEdit(JSON.parse(raw)).edit, media: await listMedia(req.project), pictures: await listPictures(req.project)};
 }
 
 async function storeTurn(project: string, turn: string, edit: EditDoc, after: boolean): Promise<void> {
@@ -161,7 +166,7 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   };
   if (req.policy === 'Ask' || req.role === 'Team review') return reply;
   const plan = planEdit({
-    before: data.edit, operations: answer.operations, media: data.media,
+    before: data.edit, operations: answer.operations, media: data.media, pictures: data.pictures,
     selection: asTarget(req.selection, data.edit) ?? null, policy: req.policy === 'Hybrid' ? 'Hybrid' : 'Review',
   });
   if (!plan || !req.project || !req.turn) return reply;

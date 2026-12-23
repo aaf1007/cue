@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {cachedBundle} from '../server/bundle.ts';
 import {matteUrls} from '../server/mattes.ts';
+import {picturesOf} from '../shared/cards.ts';
 import {VIDEO_EXT, renderSource} from '../server/media.ts';
 import {VIDEOS, mediaUrl, same} from '../server/paths.ts';
 import type {Clip, EditDoc} from '../shared/types.ts';
@@ -70,7 +71,7 @@ function separateSource(root: string, src: string, clips: Clip[]): string {
 // (server/media.ts); any other folder is judged only by its own files.
 export async function renderUrls(videos: string, project: string, edit: EditDoc, origin: string): Promise<Record<string, string>> {
   const configured = same(videos, VIDEOS);
-  const urls: Record<string, string> = {};
+  const urls: Record<string, string> = Object.fromEntries(picturesOf(edit.texts).map(({src}) => [src, mediaUrl(project, src, origin)]));
   for (const {src} of edit.clips) {
     if (Object.hasOwn(urls, src)) continue;
     const rel = configured ? await renderSource(project, src) : separateSource(path.join(videos, project), src, edit.clips);

@@ -15,6 +15,7 @@ import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
 import {makeMatte} from './mattes.ts';
+import {cutOut, importPicture, listPictures} from './pictures.ts';
 import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
@@ -314,6 +315,17 @@ for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound'], ['voi
   }));
 }
 
+app.get('/api/project/:name/pictures', wrap(async (req, res) => {
+  res.json({pictures: await listPictures(String(req.params.name))});
+}));
+app.post('/api/project/:name/pictures', wrap(async (req, res) => {
+  if (!req.is('application/octet-stream')) throw new Error('Upload a picture.');
+  res.json(await importPicture(String(req.params.name), String(req.query.name ?? ''), req));
+}));
+app.post('/api/project/:name/cut-out', wrap(async (req, res) => {
+  res.json(await cutOut(String(req.params.name), String(req.query.src ?? '')));
+}));
+
 // Finds the person in one recording. It can take as long as the recording, so how far it is goes out as events.
 app.post('/api/project/:name/matte', wrap(async (req, res) => {
   const project = String(req.params.name);
@@ -371,6 +383,8 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   const {edit} = normalizeEdit(source);
   // Reading a hand-written edit.json leaves out music and sounds it can't use. An export must not do that quietly.
   if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Sounds, then export.');
+  const pictures = (doc: {texts?: {kind?: string}[]}) => (Array.isArray(doc.texts) ? doc.texts.filter((text) => text?.kind === 'picture').length : 0);
+  if (pictures(source) > pictures(edit)) throw new Error('A picture in edit.json was not imported into this project. Take it out or add it in Images, then export.');
   if (Array.isArray(source.sounds) && source.sounds.length > (edit.sounds?.length ?? 0)) throw new Error('A sound in edit.json is neither one of Studio’s nor imported into this project. Take it out or import it in Sounds, then export.');
   validate(edit);
   await requireRenderInputs(project, edit, renderStatus);

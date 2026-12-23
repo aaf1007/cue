@@ -1,4 +1,5 @@
 import React, {useMemo, useState} from 'react';
+import {isLaid} from '../../shared/cards.ts';
 import {settledFrame} from '../../shared/motion.ts';
 import {clipSpans, laneRows, laneSpan, retimeText} from '../../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
@@ -14,7 +15,8 @@ export type TextRows = {
   hold: (held: boolean) => void; // pin the rows while a block is dragged, so nothing jumps under the pointer
 };
 
-// The rows of texts: captions, and under them every other text, each packed into as few rows as it takes.
+// The rows of texts: captions, under them the other words, and then what is laid over the video, each packed into as few
+// rows as it takes.
 export function useTextRows(edit: EditDoc): TextRows {
   const [pinned, setPinned] = useState<Map<string, number> | null>(null);
   return useMemo(() => {
@@ -26,12 +28,14 @@ export function useTextRows(edit: EditDoc): TextRows {
       return {packed, count: Math.max(0, ...[...packed.values()].map((r) => r + 1))};
     };
     const captions = pack(items.filter(({t}) => t.kind === 'caption'));
-    const words = pack(items.filter(({t}) => t.kind !== 'caption'));
-    const own = new Map([...captions.packed, ...words.packed]); // each row counted in its own group
+    const words = pack(items.filter(({t}) => t.kind !== 'caption' && !isLaid(t)));
+    const laid = pack(items.filter(({t}) => isLaid(t)));
+    const above = (t: TextItem): number => (t.kind === 'caption' ? 0 : captions.count + (isLaid(t) ? words.count : 0));
+    const own = new Map([...captions.packed, ...words.packed, ...laid.packed]); // each row counted in its own group
     return {
       items,
-      row: new Map(items.map(({id, t}) => [id, own.get(id)! + (t.kind === 'caption' ? 0 : captions.count)])),
-      names: [...rowNames('Captions', captions.count), ...rowNames('Text', words.count)],
+      row: new Map(items.map(({id, t}) => [id, own.get(id)! + above(t)])),
+      names: [...rowNames('Captions', captions.count), ...rowNames('Text', words.count), ...rowNames('Overlays', laid.count)],
       hold: (held: boolean) => setPinned(held ? own : null),
     };
   }, [edit, pinned]);

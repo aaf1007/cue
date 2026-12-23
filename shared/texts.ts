@@ -3,11 +3,12 @@
 import {cleanSoundtrack} from './soundtrack.ts';
 import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, splitSounds} from './sounds.ts';
 import {readBackdrop} from './backdrop.ts';
+import {CARDS, cardOf, isPictureSrc, isRatio, pictureName, readCard, readEdge} from './cards.ts';
 import {readEffects} from './effects.ts';
 import {readFollow, readMotion} from './motion.ts';
 import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
-import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
+import {CARD_NAMES, FONT_NAMES, PICTURE_EDGES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 import type {Box} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
@@ -92,17 +93,22 @@ export function textsAt(edit: EditDoc, frame: number): TextItem[] {
   });
 }
 
+// The lines a text shows, top to bottom, by the field that holds each.
+export type TextPart = 'text' | 'time' | 'sub' | 'bar' | 'button';
+const PARTS: Record<TextKind, TextPart[]> = {title: ['text', 'sub'], label: ['time', 'text'], caption: ['text'], bubble: ['text'], popup: ['bar', 'text', 'button'], end: ['text'], card: [], picture: []};
+export const partsOf = (t: Pick<TextItem, 'kind' | 'card' | 'edge'>): TextPart[] => (t.kind === 'card' ? cardOf(t).parts : t.kind === 'picture' && t.edge === 'instant' ? ['text'] : PARTS[t.kind] ?? ['text']);
+
 // One line describing a text, for lists, the timeline and Claude's context. A popup with no message is
 // named by its title bar and button as they show (their default words when unset), so a popup is never
-// "(empty)": its window always has words.
+// "(empty)": its window always has words. A picture, and a card without words, go by what they are.
 export function textName(t: TextItem): string {
-  const words = t.kind === 'label' ? [t.time, t.text].filter(Boolean).join(' / ') : t.kind === 'title' ? [t.text, t.sub].filter(Boolean).join(' / ') : t.kind === 'popup' ? t.text?.trim() || [t.bar || POPUP_WORDS.bar, t.button || POPUP_WORDS.button].join(' / ') : t.text;
-  return words.replace(/\s+/g, ' ').trim() || '(empty)';
+  const words = t.kind === 'popup' ? t.text?.trim() || [t.bar || POPUP_WORDS.bar, t.button || POPUP_WORDS.button].join(' / ') : partsOf(t).map((part) => t[part]).filter(Boolean).join(' / ');
+  return words.replace(/\s+/g, ' ').trim() || (t.kind === 'picture' ? pictureName(t.src) : t.kind === 'card' && !partsOf(t).length ? cardOf(t).name : '(empty)');
 }
 
 // ---------- key order ----------
 // Text entries are written with their keys in one order, so diffs stay small and the file reads well.
-const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'enter', 'exit', 'shake', 'follow', 'auto', 'note'];
+const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'card', 'src', 'ratio', 'edge', 'whole', 'time', 'text', 'sub', 'bar', 'button', 'credit', 'x', 'y', 'w', 'turn', 'align', 'scale', 'font', 'color', 'highlight', 'fill', 'enter', 'exit', 'shake', 'follow', 'auto', 'note'];
 
 export function orderText(t: TextItem): TextItem {
   const src = t as Record<string, unknown>;
@@ -277,15 +283,12 @@ function insertText(texts: TextItem[], t: TextItem) {
   else texts.splice(i, 0, t);
 }
 
-// The fields that hold a kind's words: what an old-style field may change on an existing text.
-const WORD_KEYS: Record<TextKind, (keyof TextItem)[]> = {label: ['time', 'text'], caption: ['text'], bubble: ['text'], popup: ['text', 'bar', 'button'], title: ['text', 'sub'], end: ['text']};
-
 // Fold a text made from an old-style field into texts[]: a text with the same id keeps its timing,
 // look and place in the stack and takes the new words; otherwise the text is added.
 function foldInto(texts: TextItem[], t: LegacyText, what: string, warnings: string[]) {
   const i = texts.findIndex((x) => x.id === t.id);
   if (i >= 0) {
-    const words = Object.fromEntries(WORD_KEYS[t.kind].filter((k) => typeof t[k] === 'string').map((k) => [k, t[k]]));
+    const words = Object.fromEntries(partsOf(t).filter((k) => typeof t[k] === 'string').map((k) => [k, t[k]]));
     texts[i] = orderText({...texts[i], ...words});
     warnings.push(`${what}: an old-style field updated the words of text ${t.id}`);
   } else {
@@ -397,9 +400,9 @@ function foldStray(doc: MixedDoc, warnings: string[]): EditDoc {
 // a missing or repeated id, a kind or align that isn't one, words that aren't strings and numbers that
 // aren't numbers are fixed, each with a warning (Claude writes edit.json by hand, and one bad entry
 // must not stop the whole video or every save). The same array comes back when nothing needed fixing.
-const NUM_KEYS = ['start', 'dur', 'x', 'y', 'w', 'scale'] as const;
+const NUM_KEYS = ['start', 'dur', 'x', 'y', 'w', 'scale', 'turn', 'ratio'] as const;
 const STR_KEYS = ['time', 'sub', 'bar', 'button', 'clip'] as const; // words and ids: a number or true/false becomes a string
-const LOOK_STR_KEYS = ['font', 'color', 'highlight', 'note'] as const; // anything but a string is left out
+const LOOK_STR_KEYS = ['font', 'color', 'highlight', 'fill', 'credit', 'note'] as const; // anything but a string is left out
 const asWords = (v: unknown) => (typeof v === 'number' || typeof v === 'boolean' ? String(v) : undefined);
 const ALIGNS = ['left', 'center', 'right'];
 const KIND_ALIASES: Record<string, TextKind> = {endcard: 'end', 'end card': 'end', 'end-card': 'end', end_card: 'end'};
@@ -415,6 +418,11 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       return;
     }
     let t = raw as Record<string, unknown>;
+    if (t.kind === 'picture' && !isPictureSrc(t.src)) {
+      warnings.push(`text ${String(t.id ?? i)}: ${JSON.stringify(t.src) ?? 'nothing'} is not a picture Studio imported into this project; left it out`);
+      out ??= (texts as TextItem[]).slice(0, i);
+      return;
+    }
     const fix = (key: string, value: unknown, why: string) => {
       if (t === raw) t = {...t};
       if (value === undefined) delete t[key];
@@ -439,6 +447,11 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       const k = typeof t.kind === 'string' ? t.kind.trim().toLowerCase() : '';
       const kind: TextKind = (TEXT_KINDS as readonly string[]).includes(k) ? (k as TextKind) : Object.hasOwn(KIND_ALIASES, k) ? KIND_ALIASES[k] : t.time != null ? 'label' : 'caption';
       fix('kind', kind, t.kind == null ? `${name} had no kind; it is a ${kind}` : `${name}: "${String(t.kind)}" is not a kind (${TEXT_KINDS.join(', ')}); it is a ${kind}`);
+    }
+    for (const [k, read, names] of [['card', readCard, CARD_NAMES], ['edge', readEdge, PICTURE_EDGES]] as const) {
+      if (t[k] == null || (names as readonly unknown[]).includes(t[k])) continue;
+      const value = read(t[k]);
+      fix(k, value, `${name}: ${k} ${JSON.stringify(t[k])} is ${value ?? `not one of ${names.join(', ')}; left it out`}`);
     }
     if (t.align != null && !ALIGNS.includes(t.align as string)) {
       const a = typeof t.align === 'string' ? t.align.trim().toLowerCase() : '';
@@ -466,6 +479,8 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       const n = typeof v === 'string' && v.trim() ? Number(v) : NaN;
       fix(k, Number.isFinite(n) ? n : undefined, `${name}: "${k}" was not a number${Number.isFinite(n) ? '' : '; left it out'}`);
     }
+    if (t.ratio != null && !isRatio(t.ratio)) fix('ratio', undefined, `${name}: "ratio" was not a picture's width over its height; left it out`);
+    if (t.whole != null && !isPictureSrc((t.whole as {src?: unknown}).src)) fix('whole', undefined, `${name}: "whole" was not a picture of this project; left it out`);
     if (t.follow != null && !readFollow(t.follow)) fix('follow', undefined, `${name}: "follow" was not a type with the time of each word; left it out`);
     for (const k of ['hidden', 'behind', 'shake', 'auto'] as const) {
       if (t[k] != null && typeof t[k] !== 'boolean') fix(k, t[k] === 'true' || t[k] === 1 ? true : undefined, `${name}: "${k}" was not true or false`);
@@ -825,7 +840,7 @@ export function deleteClip(edit: EditDoc, clipId: string): EditDoc {
 export {textsOf as clipTexts};
 
 // ---------- text edits (shared by the Inspector, the lane and the canvas) ----------
-export const LOOK_KEYS = ['x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight'] as const;
+export const LOOK_KEYS = ['x', 'y', 'w', 'turn', 'align', 'scale', 'font', 'color', 'highlight', 'fill'] as const;
 
 // Change some fields of one text; a field set to undefined is removed.
 export function patchText(edit: EditDoc, id: string, patch: Partial<TextItem>): EditDoc {
@@ -860,6 +875,8 @@ const PLACEHOLDER: Record<TextKind, Partial<TextItem>> = {
   popup: {text: 'new reminder'},
   title: {text: 'day in\nmy life', sub: 'as a swe intern'},
   end: {text: 'follow for more!'},
+  card: {card: 'note', ...CARDS.note.start},
+  picture: {},
 };
 
 // A new text. A label, caption or bubble on a clip covers the clip, or starts when the titles over the

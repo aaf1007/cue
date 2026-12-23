@@ -745,7 +745,7 @@ const bLen = clipFrames(opsDoc.clips[1], 30); // 90
   const p: string[] = [];
   for (const [style, look] of Object.entries(LOOKS)) {
     for (const kind of TEXT_KINDS) {
-      const b = defaultPlacement(kind, look);
+      const b = defaultPlacement({kind}, look);
       const margin = b.x - ANCHOR[b.align] * b.w; // the default box's left edge
       for (const align of ['left', 'center', 'right'] as const) {
         const pl = placementOf({kind, align}, look);

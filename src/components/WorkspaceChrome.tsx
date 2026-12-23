@@ -5,7 +5,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
 import {
-  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconMotion, IconNotes, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
+  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconImages, IconMotion, IconNotes, IconOverlays, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
   IconWords, IconZoomIn, IconZoomOut,
 } from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -125,11 +125,13 @@ const TEXT_TABS: Tab<TextTab>[] = [
   ['motion', 'Animation', <IconMotion size={20}/>],
   ['timing', 'Timing', <IconTiming size={20}/>],
 ];
+const LAID_TABS = {card: ['text', 'Card', <IconOverlays size={20}/>], picture: ['text', 'Picture', <IconImages size={20}/>]} as const;
 const SOUND_TABS: Tab<'sound'>[] = [['sound', 'Sound', <IconSounds size={20}/>]];
 
 type StripProps = {
   ws: Workspace;
   selected?: 'clip' | 'text' | 'sound';
+  laid?: 'card' | 'picture'; // what the text is, when it isn't words
   clipTab: ClipTab;
   textTab: TextTab;
   onClipTab: (tab: ClipTab) => void;
@@ -139,7 +141,7 @@ type StripProps = {
   busy: boolean; // the assistant is at work, on the button that shows Chat
 };
 
-export const Strip: React.FC<StripProps> = ({ws, selected, clipTab, textTab, onClipTab, onTextTab, onFind, warnings, busy}) => {
+export const Strip: React.FC<StripProps> = ({ws, selected, laid, clipTab, textTab, onClipTab, onTextTab, onFind, warnings, busy}) => {
   const button = (name: string, icon: React.ReactNode, on: boolean, press: () => void, more?: React.ReactNode, title = name) => (
     <button key={name} type="button" className={`strip-btn ${on ? 'on' : ''}`} aria-label={name} aria-pressed={on} title={title} onClick={press}>{icon}{more}</button>
   );
@@ -152,7 +154,7 @@ export const Strip: React.FC<StripProps> = ({ws, selected, clipTab, textTab, onC
       {ws.side === 'item' && selected ? (
         <>
           <button type="button" className="strip-btn strip-back" aria-label="Back to Chat" title={busy ? 'Back to Chat · the assistant is working' : 'Back to Chat'} onClick={ws.showChat}><IconBack size={18}/>{working}</button>
-          {selected === 'clip' ? tabs(CLIP_TABS, clipTab, onClipTab) : selected === 'text' ? tabs(TEXT_TABS, textTab, onTextTab) : tabs(SOUND_TABS, 'sound', () => {})}
+          {selected === 'clip' ? tabs(CLIP_TABS, clipTab, onClipTab) : selected === 'text' ? tabs(laid ? [[...LAID_TABS[laid]], ...TEXT_TABS.slice(1)] : TEXT_TABS, textTab, onTextTab) : tabs(SOUND_TABS, 'sound', () => {})}
         </>
       ) : (
         <>

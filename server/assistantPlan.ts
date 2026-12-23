@@ -2,12 +2,13 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
+import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
-import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
+import {checkEdit, deleteClip, normalizeEdit, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type ClipEffects, type EditDoc, type MediaInfo, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
+import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type CardName, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -132,10 +133,13 @@ function checkText(text: TextItem, edit: EditDoc): void {
   for (const k of ['time', 'sub', 'bar', 'button'] as const) if (text[k] !== undefined) string(text[k], k);
   for (const k of ['x', 'y', 'w'] as const) if (text[k] !== undefined) number(text[k], k === 'w' ? 0.01 : 0, 1, k);
   for (const k of ['start', 'dur'] as const) if (text[k] !== undefined) number(text[k], k === 'dur' ? 0.001 : 0, 86400, k);
-  for (const k of ['color', 'highlight'] as const) {
+  for (const k of ['color', 'highlight', 'fill'] as const) {
     if (text[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(string(text[k], k))) throw new InvalidSuggestion('Invalid text color.');
   }
   if (text.scale !== undefined) number(text.scale, 0.2, 5, 'scale');
+  if (text.turn !== undefined) number(text.turn, -180, 180, 'turn');
+  if (text.card !== undefined) choice(text.card, CARD_NAMES, 'card');
+  if (text.edge !== undefined) choice(text.edge, PICTURE_EDGES, 'picture border');
   if (text.align !== undefined) choice(text.align, ['left', 'center', 'right'], 'alignment');
   if (text.font !== undefined) choice(text.font, FONT_NAMES, 'font');
   if (text.hidden !== undefined && typeof text.hidden !== 'boolean') throw new InvalidSuggestion('Invalid text visibility.');
@@ -170,7 +174,7 @@ function offMargin(text: TextItem): TextItem {
 }
 
 const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition', 'effects', 'backdrop'];
-const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden', 'behind', ...MOTION_KEYS];
+const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'card', 'src', 'edge', 'start', 'dur', 'x', 'y', 'w', 'turn', 'scale', 'font', 'color', 'highlight', 'fill', 'align', 'hidden', 'behind', ...MOTION_KEYS];
 const SOUND_KEYS = ['src', 'clip', 'start', 'dur', 'in', 'volume', 'fadeIn', 'fadeOut', 'muted'];
 
 type PlanInput = {
@@ -179,12 +183,13 @@ type PlanInput = {
   selection: AgentTarget | null;
   policy: EditPolicy;
   media: MediaInfo[];
+  pictures?: PictureFile[]; // the project's
 };
 
 export type EditPlan = {after: EditDoc; changes: string[]; automatic: boolean; target?: AgentTarget};
 
 // Only Studio can apply a plan. The model supplies operations and cannot choose its own review level.
-export function planEdit({before, operations, selection, policy, media}: PlanInput): EditPlan | null {
+export function planEdit({before, operations, selection, policy, media, pictures = []}: PlanInput): EditPlan | null {
   if (policy === 'Ask' || operations == null) return null;
   if (!Array.isArray(operations) || operations.length > 250) throw new InvalidSuggestion('Invalid number of edits.');
   if (!operations.length) return null;
@@ -200,7 +205,7 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
   };
   // What the creator reads about a step: "clip 3", in the order the cut has then, never an id or a path.
   const clipName = (id: string): string => 'clip ' + (edit.clips.indexOf(clipById(id)) + 1);
-  const words = (text: TextItem): string => text.kind + ' “' + text.text.replaceAll('*', '').replaceAll('\n', ' ').slice(0, 48) + '”';
+  const words = (text: TextItem): string => (text.card ? CARDS[text.card].name.toLowerCase() : text.kind) + ' “' + (isLaid(text) ? textName(text) : text.text).replaceAll('*', '').replaceAll('\n', ' ').slice(0, 48) + '”';
   const describe = (fields: Fields): string => describeFields(fields, clipName);
   const newId = (id: string): string => {
     if ([...edit.clips, ...edit.texts, ...(edit.sounds ?? [])].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
@@ -268,14 +273,28 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
           for (const key of MOTION_KEYS) delete fields[key];
           if (!Object.keys(fields).length) break;
         }
+        // A picture is one of the project's, and only has a width: a size asked for is one of that.
+        if ((old ?? fields).kind === 'picture') {
+          if ('scale' in fields) {
+            fields.w ??= Math.min(1, (old?.w ?? PICTURE.w) * number(fields.scale, 0.05, 20, 'scale'));
+            delete fields.scale;
+          }
+          const src = fields.src === undefined ? old?.src : string(fields.src, 'picture');
+          const file = [...pictures, ...edit.texts].find(one => one.src === src);
+          if (!file) throw new InvalidSuggestion('No such picture: ' + String(src).slice(0, 80));
+          if (src !== old?.src) Object.assign(fields, {src, ratio: file.ratio, credit: file.credit, whole: file.whole});
+          fields.text ??= old?.text ?? '';
+        } else if ('src' in fields || 'edge' in fields) throw new InvalidSuggestion('Only a picture has a file and a border.');
+        if (fields.card !== undefined && (old ?? fields).kind !== 'card') throw new InvalidSuggestion('Only a card has a design.');
+        if ((old ?? fields).kind === 'card') fields.text ??= old?.text ?? '';
         const asked = {...old, ...fields, id} as TextItem;
-        for (const key of ['clip', 'behind', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
+        for (const key of ['clip', 'behind', 'edge', 'turn', 'fill', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
         checkText(asked, edit);
         const next = 'x' in fields ? offMargin(asked) : asked;
-        if ('hidden' in fields || 'clip' in fields || !next.text.trim()) automatic = false;
-        edit = old ? patchText(edit, id, {clip: undefined, behind: undefined, enter: undefined, exit: undefined, shake: undefined, ...next}) : {...edit, texts: [...edit.texts, next]};
+        if ('hidden' in fields || 'clip' in fields || (partsOf(next).includes('text') && !next.text.trim())) automatic = false;
+        edit = old ? patchText(edit, id, {clip: undefined, behind: undefined, edge: undefined, turn: undefined, fill: undefined, enter: undefined, exit: undefined, shake: undefined, ...next}) : {...edit, texts: [...edit.texts, next]};
         target ??= {kind: 'text', id};
-        const {text: _text, kind: _kind, ...rest} = fields;
+        const {text: _text, kind: _kind, src: _src, ratio: _ratio, credit: _credit, whole: _whole, ...rest} = fields;
         const details = describe(rest);
         changes.push((old ? 'Change ' : 'Add ') + words(next) + (details ? ' · ' + details : ''));
         break;
@@ -398,6 +417,9 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
       const {type, dur} = (value ?? {}) as Partial<Transition>;
       return type ? transitionName(type).toLowerCase() + ' transition' + (dur ? ' ' + seconds(dur) + ' s' : '') : 'plain cut';
     }
+    if (key === 'card') return 'as a ' + CARDS[value as CardName].name.toLowerCase();
+    if (key === 'edge') return value ? EDGE_NAMES[value as PictureEdge].toLowerCase() + ' border' : 'no border';
+    if (key === 'turn') return value ? 'turned ' + seconds(value as number) + '°' : 'upright';
     if (key === 'behind') return value ? 'behind the person' : 'in front of the person';
     if (key === 'backdrop') return backdropWords(readBackdrop(value));
     if (key === 'effects') return effectWords(readEffects(value)).toLowerCase() || 'no effects';
@@ -413,5 +435,5 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
 
 const LABELS: Record<string, string> = {
   in: 'from', out: 'to', start: 'starts at', dur: 'lasts', x: 'across', y: 'down', w: 'width', scale: 'size', fadeIn: 'fade in', fadeOut: 'fade out',
-  sub: 'subtitle', bar: 'window title',
+  sub: 'second line', bar: 'window title', fill: 'background',
 };

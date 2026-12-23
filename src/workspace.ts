@@ -5,7 +5,7 @@
 // and the right panel behind tabs.
 import {createContext, useContext, useEffect, useLayoutEffect, useMemo, useState} from 'react';
 
-export const LIBRARY = ['media', 'sounds', 'captions', 'text', 'effects', 'transitions', 'styles'] as const;
+export const LIBRARY = ['media', 'images', 'sounds', 'captions', 'text', 'overlays', 'effects', 'transitions', 'styles'] as const;
 export type LibraryTab = (typeof LIBRARY)[number];
 export type SoundsPart = 'effects' | 'music'; // of the library's Sounds
 export type Side = 'chat' | 'video' | 'item' | 'versions';

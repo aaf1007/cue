@@ -60,7 +60,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, mattes, select
   // The zoom's focus point while its field is being typed in: "1.5" reads 1 (no zoom) on the way.
   const zoomFocus = React.useRef<{clip: string; x: number; y: number} | null>(null);
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
-  if (text) return <TextInspector key={text.id} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} onPlay={onPlay} />;
+  if (text) return <TextInspector key={text.id} project={project} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} onPlay={onPlay} />;
   const sound = selection?.kind === 'sound' ? findSound(edit, selection.id) : undefined;
   if (sound) return <SoundInspector key={sound.id} project={project} edit={edit} sound={sound} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onPlay={onPlaySound} />;
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;

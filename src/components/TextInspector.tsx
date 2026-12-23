@@ -1,4 +1,5 @@
 import React from 'react';
+import {isLaid} from '../../shared/cards.ts';
 import {LOOK_KEYS, anchorText, hasOwnLength, moveText, patchText, textSpan} from '../../shared/texts.ts';
 import {FONT_NAMES, TEXT_KINDS, type EditDoc, type FontName, type TextAlign, type TextItem, type TextKind} from '../../shared/types.ts';
 import {POPUP_WORDS, lookFor, placementOf} from '../../remotion/styles.ts';
@@ -6,12 +7,14 @@ import type {Sel, Update} from './EditView.tsx';
 import {measureBlock} from './TextOverlay.tsx';
 import {plainName} from '../util.ts';
 import {CopyToOthers, kindName} from './CopyToOthers.tsx';
+import {LaidContent} from './LaidInspector.tsx';
 import {TextMotion} from './TextMotion.tsx';
 import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconCursor} from './icons.tsx';
 import {Check, OptNum, Pad, Section, StickTo} from './InspectorParts.tsx';
 import type {TextTab} from './WorkspaceChrome.tsx';
 
 type Props = {
+  project: string;
   tab: TextTab; // what of the text it shows (the strip beside the video picks)
   edit: EditDoc;
   text: TextItem;
@@ -33,7 +36,7 @@ const ALIGNS: {value: TextAlign | undefined; label: string; icon: React.ReactNod
 // Every kind but the end card (which always sits at the end) may stick to a clip.
 const isClipKind = (k: TextKind) => k !== 'end';
 
-export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, update, endGroup, onSelect, onType, onPlay}) => {
+export const TextInspector: React.FC<Props> = ({project, tab, edit, text: t, frame, update, endGroup, onSelect, onType, onPlay}) => {
   const fps = edit.fps;
   const set = (key: string, patch: Partial<TextItem>) => update((e) => patchText(e, t.id, patch), {group: `${t.id}:${key}`});
   const span = textSpan(edit, t);
@@ -86,8 +89,19 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
     <button className="link" onClick={() => update((e) => patchText(e, t.id, Object.fromEntries(LOOK_KEYS.map((k) => [k, undefined]))))}>Reset to the style</button>
   ) : null;
 
+  const note = (
+    <Section panel="text" title="Note">
+      <textarea rows={2} value={t.note ?? ''} placeholder="Not shown in the video" aria-label="Note (not shown in video)" onChange={(e) => set('note', {note: e.target.value || undefined})} onBlur={endGroup} />
+    </Section>
+  );
+
   const tabs: Record<TextTab, React.ReactNode> = {
-    text: (
+    text: isLaid(t) ? (
+      <>
+        <LaidContent project={project} edit={edit} text={t} update={update} endGroup={endGroup} />
+        {note}
+      </>
+    ) : (
       <>
         <Section panel="text" title="Content">
           {t.kind === 'label' ? (
@@ -143,12 +157,10 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
         </Section>
         <Section panel="text" title="Kind">
           <select data-field="kind" aria-label="Kind" value={t.kind} onChange={(e) => changeKind(e.target.value as TextKind)}>
-            {TEXT_KINDS.map((k) => <option key={k} value={k}>{k === 'end' ? 'End card' : k[0].toUpperCase() + k.slice(1)}</option>)}
+            {TEXT_KINDS.filter((k) => !isLaid({kind: k})).map((k) => <option key={k} value={k}>{k === 'end' ? 'End card' : k[0].toUpperCase() + k.slice(1)}</option>)}
           </select>
         </Section>
-        <Section panel="text" title="Note">
-          <textarea rows={2} value={t.note ?? ''} placeholder="Not shown in the video" aria-label="Note (not shown in video)" onChange={(e) => set('note', {note: e.target.value || undefined})} onBlur={endGroup} />
-        </Section>
+        {note}
       </>
     ),
     position: (
@@ -159,7 +171,8 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
             <OptNum label="X" unit="%" field="x" value={pct(t.x)} placeholder="Auto" step={0.5} slider={{min: 0, max: 100, step: 0.5, rest: at.x * 100}} onChange={(v) => set('x', {x: frac(v)})} onBlur={endGroup} />
             <OptNum label="Y" unit="%" field="y" value={pct(t.y)} placeholder="Auto" step={0.5} slider={{min: 0, max: 100, step: 0.5, rest: at.y * 100}} onChange={(v) => set('y', {y: frac(v)})} onBlur={endGroup} />
           </div>
-          <OptNum label="Wrap width" unit="%" field="w" value={pct(t.w)} placeholder="Auto" step={0.5} min={5} slider={{min: 5, max: 100, step: 0.5, rest: at.w * 100}} onChange={(v) => set('w', {w: frac(v)})} onBlur={endGroup} />
+          <OptNum label={isLaid(t) ? 'Width' : 'Wrap width'} unit="%" field="w" value={pct(t.w)} placeholder="Auto" step={0.5} min={5} slider={{min: 5, max: 100, step: 0.5, rest: at.w * 100}} onChange={(v) => set('w', {w: frac(v)})} onBlur={endGroup} />
+          {isLaid(t) ? <OptNum label="Turn" unit="°" field="turn" value={t.turn} placeholder="0" step={1} min={-180} max={180} slider={{min: -45, max: 45, step: 1, rest: 0}} onChange={(v) => set('turn', {turn: v || undefined})} onBlur={endGroup} /> : null}
           {resetLook}
         </Section>
         <Section panel="text" title="Layer">

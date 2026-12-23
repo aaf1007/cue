@@ -19,7 +19,7 @@ import {mutedHere, rememberMuted} from './muteMemory.ts';
 import {loadTextSnap, saveTextSnap} from './textSnap.ts';
 import {plainName, releaseFocus} from '../util.ts';
 import '../snapping.css';
-import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconPlus, IconSounds, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
+import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconOverlays, IconPlus, IconSounds, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
 
 // dnd-kit's pointer sensor for reordering clips, but not on a ctrl-click (the Mac's right click): its
 // menu takes the release, and the clip would then follow the mouse with no button down.
@@ -383,7 +383,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
           </div>
           <div className="tl-heads">
             {texts.names.map((name, r) => (
-              <div key={r} className={`tl-head ${r === selectedRow ? 'on' : ''}`}>{name.startsWith('Captions') ? <IconCaptions /> : <IconText />}<span>{name}</span></div>
+              <div key={r} className={`tl-head ${r === selectedRow ? 'on' : ''}`}>{name.startsWith('Captions') ? <IconCaptions /> : name.startsWith('Overlays') ? <IconOverlays /> : <IconText />}<span>{name}</span></div>
             ))}
           </div>
           <TextLane {...lane} rows={texts} selectedRow={selectedRow} onSeek={onSeek} onType={onType} />

@@ -10,7 +10,8 @@ import {loadFont as montserrat} from '@remotion/google-fonts/Montserrat';
 import {loadFont as pixelify} from '@remotion/google-fonts/PixelifySans';
 import {loadFont as silkscreen} from '@remotion/google-fonts/Silkscreen';
 import {loadFont as specialElite} from '@remotion/google-fonts/SpecialElite';
-import type {FontName, StyleName, TextAlign, TextKind} from '../shared/types.ts';
+import {PICTURE, cardOf} from '../shared/cards.ts';
+import type {CardName, FontName, StyleName, TextAlign, TextKind} from '../shared/types.ts';
 
 const opts = {subsets: ['latin' as const]};
 const INTER = inter('normal', {...opts, weights: ['400', '500', '600', '700']}).fontFamily;
@@ -39,7 +40,7 @@ export type Look = {
   labelFade?: number; // frames a label takes to fade up when it changes; unset = hard cut
 };
 
-const shadow = '0 2px 14px rgba(0,0,0,0.55), 0 0 3px rgba(0,0,0,0.7)';
+export const shadow = '0 2px 14px rgba(0,0,0,0.55), 0 0 3px rgba(0,0,0,0.7)';
 const base = {color: 'white', textShadow: shadow};
 // Lighter shadow for the plain-white look of the creator's own reels.
 const soft = {color: 'white', textShadow: '0 0 10px rgba(0,0,0,0.28), 0 1px 3px rgba(0,0,0,0.35)'};
@@ -190,7 +191,7 @@ const pct = (v: unknown, size: number) => (typeof v === 'string' && v.endsWith('
 
 // Where a kind sits by default, as fractions of the frame: x is the anchor (left edge, centre or right
 // edge per align), y the top edge, w the wrap width.
-export function defaultPlacement(kind: TextKind, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
+export function defaultPlacement({kind, card}: {kind: TextKind; card?: CardName}, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
   switch (kind) {
     case 'label':
       return {x: 0.5, y: pct(look.labelTop, height), w: SAFE_W / width, align: 'center'};
@@ -202,6 +203,10 @@ export function defaultPlacement(kind: TextKind, look: Look, width = 1080, heigh
       return {x: 0.5, y: pct(endTop(look), height), w: SAFE_W / width, align: 'center'};
     case 'popup':
       return {x: 0.5, y: POPUP_Y, w: POPUP_W / width, align: 'center'};
+    case 'card':
+      return {x: 0.5, y: cardOf({card}).y, w: cardOf({card}).w / width, align: 'center'};
+    case 'picture':
+      return {x: 0.5, y: PICTURE.y, w: PICTURE.w, align: 'center'};
     case 'title': {
       const x = pct(look.titleBox.left, width);
       return {x, y: pct(look.titleBox.top, height), w: 1 - x, align: 'left'};
@@ -216,11 +221,14 @@ export const ANCHOR: Record<TextAlign, number> = {left: 0, center: 0.5, right: 1
 // Where a text sits: its own x, y, w and align, else its kind's default. With an align but no x, the
 // anchor goes to the matching side of the kind's default box (the right one mirrors the left margin),
 // so the text stays on the frame.
-export function placementOf(t: {kind: TextKind; x?: number; y?: number; w?: number; align?: TextAlign; scale?: number}, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
-  const base = defaultPlacement(t.kind, look, width, height);
-  // A popup's window is scaled as a whole, so its width on screen is its own width times its size (w,
+// One drawn as a whole, at one width, and scaled from there: its words don't wrap sooner as it grows.
+export const isWhole = ({kind}: {kind: TextKind}): boolean => kind === 'popup' || kind === 'card';
+
+export function placementOf(t: {kind: TextKind; card?: CardName; x?: number; y?: number; w?: number; align?: TextAlign; scale?: number}, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
+  const base = defaultPlacement(t, look, width, height);
+  // A popup's window or a card is scaled as a whole, so its width on screen is its own width times its size (w,
   // when set, is that width on screen, as a label's w is its wrap width on screen).
-  const bw = t.kind === 'popup' && t.scale && t.scale > 0 ? base.w * t.scale : base.w;
+  const bw = isWhole(t) && t.scale && t.scale > 0 ? base.w * t.scale : base.w;
   const align = t.align && Object.hasOwn(ANCHOR, t.align) ? t.align : base.align;
   let x = t.x;
   if (x == null) {

@@ -6,9 +6,11 @@ import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFr
 import {exportAudio} from '../../shared/soundtrack.ts';
 import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
 import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
-import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
-import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
+import {cardOf, isLaid} from '../../shared/cards.ts';
+import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, partsOf, patchText, removeText, retimeText, secondsFor, splitClip, textName, textWindow} from '../../shared/texts.ts';
+import {clipFrames, totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, cutUrls, onEvent} from '../api.ts';
+import {usePicturesReady} from '../pictures.ts';
 import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
@@ -117,15 +119,16 @@ export const editorFailed = new Set<string>();
 // The editor's own successful saves, by project, across editors: the chat compares the count from
 // before and after a turn to know whether the creator saved changes while Chat worked.
 const saves = new Map<string, number>();
+const [LAID_SECONDS, LAID_LEAST] = [3, 1]; // how long a new card or picture shows: to its shot's end when that is sooner
 export const savesOf = (project: string) => saves.get(project) ?? 0;
 
 // The line to type into: the one asked for if the text shows it, else the text's first line.
 function linePart(t: TextItem, want: TextPart = 'text'): TextPart {
   // A popup always shows its title bar, message box and button (the bar and button have default
   // words; the message box shows even when empty).
-  const has = (p: TextPart) => (p === 'time' ? t.kind === 'label' && !!t.time : p === 'sub' ? t.kind === 'title' && !!t.sub : p === 'bar' || p === 'button' ? t.kind === 'popup' : t.kind === 'popup' || !!t.text);
+  const has = (p: TextPart) => partsOf(t).includes(p) && (t.kind === 'popup' || !!t[p]);
   if (has(want)) return want;
-  return (['time', 'text', 'sub', 'bar', 'button'] as const).find(has) ?? 'text';
+  return partsOf(t).find(has) ?? 'text';
 }
 
 export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBusy, register, onUnsaved, onRestored, onKeys}) => {
@@ -660,6 +663,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // playhead position re-renders the editor, not the video.
   const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
   const inputProps = useMemo(() => (edit ? {edit, urls, hideText, paused: !playing} : null), [edit, urls, hideText, playing]);
+  usePicturesReady(urls);
 
   const seekTo = useCallback((f: number) => {
     const e = editRef.current;
@@ -675,6 +679,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const t = e?.texts.find((x) => x.id === id);
     if (!e || !t) return;
     pick({kind: 'text', id});
+    // A list is written a line at a time in its properties, and what has no words there isn't typed into at all.
+    if (isLaid(t) && (cardOf(t).list ? part !== 'sub' : !partsOf(t).length)) {
+      setTextTab('text');
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.inspector [data-field="text"]')?.focus());
+      return;
+    }
     if (!player.current) return flash('Add a clip first: typing happens on the video.', 2500, true);
     if (overlayBroken.current) return flash(playerFailedOn.current !== undefined ? 'Typing on the video is off while the preview is stopped: edit this text in the panel.' : 'Typing on the video is off (the overlay failed): edit this text in the panel, or reload the page.', 4000, true);
     pausePlayback();
@@ -939,6 +949,28 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     update((ed) => addText(ed, kind, id, {clip: clipId}));
     pick({kind: 'text', id});
   }, [update, pick]);
+
+  // From the library: a card or a picture at the playhead, stuck to the clip there.
+  // The playhead goes on to where it can be seen, and another one added from there starts where this one did.
+  const laidAt = useRef({start: 0, rest: -1});
+  const addLaidHere = useCallback(({kind, ...words}: Partial<TextItem> & Pick<TextItem, 'kind'>) => {
+    if (!editRef.current?.clips.length) return;
+    const id = newId('t');
+    const start = frameRef.current === laidAt.current.rest ? laidAt.current.start : frameRef.current;
+    update((e) => {
+      const at = Math.min(start, totalFrames(e) - 1);
+      const under = clipAtFrame(e, at);
+      const left = under ? (clipFrames(under.clip, e.fps) - under.offset) / e.fps : LAID_SECONDS;
+      return addText(e, kind, id, {at, dur: secondsFor(Math.round(Math.min(LAID_SECONDS, Math.max(LAID_LEAST, left)) * e.fps), e.fps), words});
+    });
+    pick({kind: 'text', id});
+    const added = editRef.current.texts.find((t) => t.id === id);
+    const at = added && textWindow(editRef.current, added);
+    if (!at) return;
+    pausePlayback();
+    laidAt.current = {start, rest: Math.min(at.from + settledFrame(added, at.len, editRef.current.fps), totalFrames(editRef.current) - 1)};
+    seekTo(laidAt.current.rest);
+  }, [update, pick, pausePlayback, seekTo]);
 
   // From the library: at the playhead, stuck to the clip there.
   const addSoundHere = useCallback((file: SoundFile, frame = frameRef.current) => {
@@ -1291,6 +1323,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     </>
   );
 
+  const text = selection?.kind === 'text' ? edit.texts.find(({id}) => id === selection.id) : undefined;
+  const laid = text && (text.kind === 'card' || text.kind === 'picture') ? text.kind : undefined;
   return (
     <div className="edit">
       <div className="notices">
@@ -1343,6 +1377,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         }}
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
+        onAddLaid={addLaidHere}
         onAddSound={addSoundHere}
         under={under}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
@@ -1396,7 +1431,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
             </div>
           )}
         </div>
-        <Strip ws={ws} selected={selection?.kind} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
+        <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
           onFind={() => setFinding(true)} warnings={checkEdit(edit).length} busy={assistantBusy} />
       </section>
 

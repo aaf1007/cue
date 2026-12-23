@@ -3,6 +3,7 @@
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
 import {canon} from '../shared/comparison.ts';
 import {backdropWords} from '../shared/backdrop.ts';
+import {EDGE_NAMES, cardOf, pictureName} from '../shared/cards.ts';
 import {effectWords} from '../shared/effects.ts';
 import {MOTION_NAMES} from '../shared/motion.ts';
 import {soundName, soundSpan} from '../shared/sounds.ts';
@@ -44,7 +45,7 @@ const NOUNS: Noun[] = ['shot', 'text', 'sound', 'project detail'];
 // Unset means the same as these, so a switch turned on and off again is no change.
 const DEFAULTS: Record<string, unknown> = {
   style: 'clean', speed: 1, muted: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
-  hidden: false, behind: false, shake: false, start: 0, in: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
+  hidden: false, behind: false, shake: false, turn: 0, edge: 'plain', start: 0, in: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
 };
 
 const count = (n: number, noun: string): string => n + ' ' + noun + (n === 1 ? '' : 's');
@@ -56,7 +57,7 @@ const seconds = (value: number): string => Number(value.toFixed(2)) + ' s';
 const inWords = ({name, detail}: FieldChange): string => (name + ' ' + detail).trim();
 const motionName = (motion?: TextMotion): string => (motion ? MOTION_NAMES[motion] : 'Default').toLowerCase();
 const fileName = (clip: Clip): string => clip.src.split('/').at(-1) || clip.src;
-const kindName = (text: TextItem): string => text.kind === 'end' ? 'end card' : text.kind;
+const kindName = (text: TextItem): string => text.kind === 'end' ? 'end card' : text.kind === 'card' ? cardOf(text).name.toLowerCase() : text.kind;
 const quoted = (text: TextItem): string => {
   const words = textName(text);
   return '“' + (words.length > 80 ? words.slice(0, 79) + '…' : words) + '”';
@@ -97,15 +98,19 @@ const TEXTS: Lane<TextItem> = {
   moved: () => 'stacks in a different order',
   fields: [
     {name: 'words', keys: ['text', 'time', 'sub', 'bar', 'button'], show: quoted, inLabel: true},
-    {name: 'type', keys: ['kind'], show: kindName},
+    {name: 'type', keys: ['kind', 'card'], show: kindName},
+    {name: 'picture', keys: ['src', 'ratio', 'whole', 'credit'], show: text => pictureName(text.src), inLabel: true},
+    {name: 'border', keys: ['edge'], show: text => EDGE_NAMES[text.edge ?? 'plain'].toLowerCase()},
     {name: 'timing', keys: ['clip', 'start', 'dur'], show: (text, edit) => timing(textSpan(edit, text), edit)},
     {name: 'visibility', keys: ['hidden'], show: text => text.hidden ? 'hidden' : 'shown'},
     {name: 'layer', keys: ['behind'], show: text => text.behind ? 'behind the person' : 'in front'},
     {name: 'position', keys: ['x', 'y', 'w', 'align'], show: ({x, y, w, align}) => (x ?? y ?? w ?? align) == null ? 'default' : 'custom'},
+    {name: 'turn', keys: ['turn'], show: text => (text.turn ?? 0) + '°'},
     {name: 'size', keys: ['scale'], show: text => percent(text.scale ?? 1)},
     {name: 'font', keys: ['font'], show: text => text.font ?? 'default'},
     {name: 'color', keys: ['color'], show: text => text.color ?? 'default'},
     {name: 'highlight', keys: ['highlight'], show: text => text.highlight ?? 'default'},
+    {name: 'background', keys: ['fill'], show: text => text.fill ?? 'default'},
     {name: 'way in', keys: ['enter'], show: text => motionName(text.enter)},
     {name: 'way out', keys: ['exit'], show: text => motionName(text.exit)},
     {name: 'shake', keys: ['shake'], show: text => text.shake ? 'on' : 'off'},
