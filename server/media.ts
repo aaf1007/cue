@@ -45,6 +45,17 @@ async function probe(abs: string, src: string): Promise<Probed> {
   };
 }
 
+// When each frame of a recording starts, in seconds, in order. A camera writes them by its own clock, so a frame rate
+// doesn't tell. null when they can't be read soon, or don't start from 0.
+export async function frameTimes(project: string, src: string): Promise<number[] | null> {
+  if (!/^raw\/[^/]+$/i.test(src) || !VIDEO_EXT.test(src)) throw new Error('Not a recording of this project: ' + src);
+  const file = projectPath(project, await renderSource(project, src)); // what an export reads
+  const probed = await run('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-select_streams', 'v:0',
+    '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', file], {maxBuffer: 64 * 1024 * 1024, timeout: 15000}).catch(() => null);
+  const times = (probed?.stdout ?? '').split(/[\s,]+/).filter(Boolean).map(Number).filter(time => time >= 0).sort((a, b) => a - b);
+  return times[0] === 0 ? times : null;
+}
+
 const base = (src: string) => path.basename(src).replace(/\.[^.]+$/, '');
 // Stems that differ only in case or Unicode form name the same copy on a Mac.
 const fold = (stem: string): string => stem.normalize('NFD').toLowerCase().toUpperCase();

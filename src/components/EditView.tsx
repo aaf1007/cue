@@ -28,7 +28,7 @@ import {refreshTimelineMedia} from './TimelineMedia.tsx';
 import {Transport} from './Transport.tsx';
 import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
-import {maskExportQuestion} from '../blurExport.ts';
+import {maskExportQuestion, sharedFootage} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
 import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
@@ -1064,12 +1064,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (!canLeave() || !(await save()) || dirty.current || !alive.current) return;
     setVersionsBase(editRef.current);
   };
+  const maskQuestionFor = async (doc: EditDoc, at?: number): Promise<string | null> => {
+    const known = await Promise.all(sharedFootage(doc).map(async (src) => [src, await api.frameTimes(project, src).catch(() => null)] as const));
+    return maskExportQuestion(doc, at, new Map(known.flatMap(([src, times]) => (times ? [[src, times]] : []))));
+  };
   // A frame export draws the playhead and the cut as they were at the click, once that cut is saved.
   const captureFrame = async (): Promise<FrameCut | null> => {
     const doc = editRef.current ?? edit;
     const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
     if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
-    const maskQuestion = maskExportQuestion(doc, at);
+    const maskQuestion = await maskQuestionFor(doc, at);
     if (maskQuestion && !window.confirm(maskQuestion)) return null;
     await flush().catch(() => {
       throw new Error('The cut is not saved yet. Finish the current edit, then try again.');
@@ -1104,7 +1108,13 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const exportCtl = (
     <ExportControls project={project} empty={!edit.clips.length} audio={audio}
       saveCut={async () => {
-        const maskQuestion = !conflict.current ? maskExportQuestion(editRef.current ?? edit) : null;
+        let asked: EditDoc;
+        let maskQuestion: string | null;
+        do { // again if the cut changed meanwhile: the one saved below is the one asked about
+          asked = editRef.current ?? edit;
+          maskQuestion = !conflict.current ? await maskQuestionFor(asked) : null;
+        } while (alive.current && asked !== (editRef.current ?? edit));
+        if (!alive.current) return null;
         if (maskQuestion && !window.confirm(maskQuestion)) return null;
         if (conflict.current) {
           flash('Choose the disk version or keep your changes before exporting.', 4000, true);

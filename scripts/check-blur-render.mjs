@@ -116,6 +116,10 @@ async function checkNumbered() {
       '-t', '5', '-c:v', 'libx264', '-crf', '12', '-pix_fmt', 'yuv420p', ...(name === 'phone' ? ['-video_track_timescale', '600'] : []),
       path.join(folder, 'raw', `numbered-${name}.mp4`)]);
   }
+  for (const rate of Object.keys(RATES)) {
+    const {times} = await fetch(`${api}/frame-times?src=raw/numbered-${rate}.mp4`, {signal: timeout}).then(r => r.json());
+    assert.ok(times.length > 100 && times.every((time, n) => Math.abs(time - startOf[rate](n)) < 2e-6), `frame times of ${rate}`);
+  }
   const {clips, shots} = numberedShots();
   const edit = {...emptyEdit(), notes: project, texts: [], clips};
   fs.writeFileSync(path.join(folder, 'edit.json'), JSON.stringify(edit));

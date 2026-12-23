@@ -51,6 +51,9 @@ export const api = {
   // lock). Without a base, it overwrites ("Keep mine").
   saveEdit: (name: string, edit: EditDoc, base?: string, keepalive = false) =>
     req<{hash: string}>('PUT', `/api/project/${encodeURIComponent(name)}/edit`, edit, base != null ? {'X-Base-Hash': base} : {}, keepalive),
+  // When each frame of a recording starts, in seconds. null: not known.
+  frameTimes: (name: string, src: string) =>
+    req<{times: number[] | null}>('GET', `/api/project/${encodeURIComponent(name)}/frame-times?src=${encodeURIComponent(src)}`).then((r) => r.times),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
   render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(

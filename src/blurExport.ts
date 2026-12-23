@@ -1,7 +1,7 @@
 // The question before an MP4 or a frame leaves the editor when something meant to be hidden would show: a saved blur
 // box that hides nothing (the Inspector refuses to make one now, but an older edit.json can still hold it), or a shot
 // that shows, with no box on, footage another shot of the cut blurs.
-import {blurAreaProblem, blursAnyFrame, boxOn, framesAround, hidesFrame, showSeconds, shownSeconds} from '../shared/blur.ts';
+import {blurAreaProblem, blursAnyFrame, boxOn, firstFrame, framesAround, hidesFrame, showSeconds, shownSeconds} from '../shared/blur.ts';
 import {clipAtFrame} from '../shared/texts.ts';
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 
@@ -39,6 +39,9 @@ function maskProblem(edit: EditDoc, clip: Clip, saved: unknown): string | null {
 
 // A src written by hand can spell the same file another way on a Mac.
 const fileOf = ({src}: Clip): string => String(src).normalize('NFC').toLowerCase();
+
+// The time of the recording that the shot's frame `offset` shows.
+const sourceSeconds = (clip: Clip, fps: number, offset: number): number => (firstFrame(clip, fps) + offset * clipSpeed(clip)) / fps;
 
 const workingBoxes = (edit: EditDoc, clip: Clip): Box[] =>
   savedBoxes(clip).filter((box): box is Box => !!box && typeof box === 'object' && !blurAreaProblem(edit, box as Box));
@@ -78,9 +81,30 @@ function coverHalf(boxes: Box[], other: Box): boolean {
 
 type Seen = {from: number; to: number}; // frames of the recording, `to` not included
 
+// When each frame of a recording starts, in seconds, by src. What is on screen is the last that has started.
+export type FrameTimes = ReadonlyMap<string, readonly number[]>;
+function pictureAt(starts: readonly number[], seconds: number): number {
+  let [low, high] = [0, starts.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (starts[middle] <= seconds + HAIR) low = middle + 1;
+    else high = middle;
+  }
+  return low - 1;
+}
+
+const isOpen = (box: Box): boolean => box.from == null || box.to == null;
+
+// The recordings whose frame times maskExportQuestion needs to be sure: one shot blurs them for as long as it lasts,
+// and another shows them too.
+export function sharedFootage(edit: EditDoc): string[] {
+  const shows = (other: Clip): boolean => edit.clips.some((clip) => clip !== other && fileOf(clip) === fileOf(other));
+  return [...new Set(edit.clips.filter((clip) => workingBoxes(edit, clip).some(isOpen) && shows(clip)).map(({src}) => src))];
+}
+
 // The footage this shot shows bare although another shot of the same recording blurs it there, by the shot that does.
 // at: only this frame of the shot. A zoom that crops the blurred part out leaves nothing to ask.
-function bareFootage(edit: EditDoc, clip: Clip, at?: number): Map<number, Seen[]> {
+function bareFootage(edit: EditDoc, clip: Clip, at?: number, times?: FrameTimes): Map<number, Seen[]> {
   const found = new Map<number, Seen[]>();
   const count = clipFrames(clip, edit.fps);
   if (!(count <= MOST_FRAMES)) return found;
@@ -89,9 +113,16 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number): Map<number, Seen[]
     const boxes = workingBoxes(edit, other).map((box) => reframed(box, other, clip)).filter((box) => !blurAreaProblem(edit, box));
     if (!boxes.length) return [];
     const [first, end] = shownSeconds(other, edit.fps).map((seconds) => Math.round(seconds * edit.fps));
-    // Its own times say what a box hides. An open side only goes as far as the shot that carries it.
-    const hides = (box: Box, frame: number): boolean =>
-      hidesFrame(box, edit.fps, frame) && (box.from != null || frame >= first) && (box.to != null || frame < end);
+    // Its own times say what a box hides. An open side only goes as far as the shot that carries it: to the pictures it
+    // shows, or by whole frames when their times aren't known, which can be one more than it shows after a slow shot.
+    const starts = times?.get(other.src);
+    const shown = starts && [0, clipFrames(other, edit.fps) - 1].map((offset) => pictureAt(starts, sourceSeconds(other, edit.fps, offset)));
+    const hides = (box: Box, frame: number, offset: number): boolean => {
+      if (!hidesFrame(box, edit.fps, frame)) return false;
+      if (!isOpen(box) || !starts || !shown) return (box.from != null || frame >= first) && (box.to != null || frame < end);
+      const picture = pictureAt(starts, sourceSeconds(clip, edit.fps, offset));
+      return (box.from != null || picture >= shown[0]) && (box.to != null || picture <= shown[1]);
+    };
     return [{shot, boxes, hides}];
   });
   if (!others.length) return found;
@@ -105,7 +136,7 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number): Map<number, Seen[]
     if (nowOn !== lastOn) uncovered = new Set(others.flatMap(({boxes}) => boxes.filter((box) => !coverHalf(on, box))));
     lastOn = nowOn;
     // An instant between two frames shows one of them, and the first may be the last one a box hides.
-    const by = others.find(({boxes, hides}) => boxes.some((box) => uncovered.has(box) && hides(box, before)));
+    const by = others.find(({boxes, hides}) => boxes.some((box) => uncovered.has(box) && hides(box, before, offset)));
     if (!by) continue;
     const runs = found.get(by.shot) ?? [];
     found.set(by.shot, runs);
@@ -125,7 +156,8 @@ function bareIssue(edit: EditDoc, shot: number, runs: Seen[]): string {
 }
 
 // frame: ask about the PNG of this frame of the video, so only about its shot.
-export function maskExportQuestion(edit: EditDoc, frame?: number): string | null {
+// times: those of sharedFootage(edit), as far as they are known. Without them it also asks when unsure.
+export function maskExportQuestion(edit: EditDoc, frame?: number, times?: FrameTimes): string | null {
   const only = frame === undefined ? null : clipAtFrame(edit, frame);
   const issues = edit.clips.flatMap((clip, shot) => {
     if (only && clip !== only.clip) return [];
@@ -134,7 +166,7 @@ export function maskExportQuestion(edit: EditDoc, frame?: number): string | null
       const problem = maskProblem(edit, clip, box);
       return problem ? [`${name}, box ${index + 1} ${problem}`] : [];
     });
-    const bare = [...bareFootage(edit, clip, only?.offset)].map(([by, runs]) => `${name} ${bareIssue(edit, by, runs)}`);
+    const bare = [...bareFootage(edit, clip, only?.offset, times)].map(([by, runs]) => `${name} ${bareIssue(edit, by, runs)}`);
     return [...broken, ...bare];
   });
   if (!issues.length) return null;

@@ -14,7 +14,7 @@ import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
-import {VIDEO_EXT, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
+import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
 import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
@@ -309,6 +309,10 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   void makeProxies(project, (msg, done, total) => broadcast({type: 'proxy', project, msg, done, total}), src)
     .catch(error => broadcast({type: 'proxy', project, msg: 'error: ' + error.message, done: 0, total: 0}));
   res.json({src});
+}));
+
+app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
+  res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
 }));
 
 app.post('/api/project/:name/soundtrack', wrap(async (req, res) => {
