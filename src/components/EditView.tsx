@@ -624,7 +624,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // Same object until the edit, the media or the typed-into line changes: a new selection or a new
   // playhead position re-renders the editor, not the video.
   const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
-  const inputProps = useMemo(() => (edit ? {edit, urls, hideText} : null), [edit, urls, hideText]);
+  const inputProps = useMemo(() => (edit ? {edit, urls, hideText, paused: !playing} : null), [edit, urls, hideText, playing]);
 
   const seekTo = useCallback((f: number) => {
     const e = editRef.current;

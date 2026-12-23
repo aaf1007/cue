@@ -74,8 +74,8 @@ const edges = {
 // 10 bars across the top spell the frame number; the rest is the checkerboard, blurred from 40% down.
 const BITS = 10;
 // phone: 29.97 fps with times in 1/600 s, as an iPhone writes them, so a frame can start up to 0.8 ms early or late.
-const RATES = {30: '30', 60: '60', 2997: '30000/1001', phone: '30000/1001'};
-const startOf = {30: (n) => n / 30, 60: (n) => n / 60, 2997: (n) => n * 1001 / 30000, phone: (n) => Math.round(n * 20.02) / 600};
+const RATES = {30: '30', 60: '60', 120: '120', 2997: '30000/1001', phone: '30000/1001'};
+const startOf = {30: (n) => n / 30, 60: (n) => n / 60, 120: (n) => n / 120, 2997: (n) => n * 1001 / 30000, phone: (n) => Math.round(n * 20.02) / 600};
 const frameAt = (rate, seconds) => {
   let number = 0;
   while (startOf[rate](number + 1) <= seconds + 1e-6) number++;
@@ -95,7 +95,7 @@ function numberedShots() {
     clips.push({...clip, id});
     shots.push({id, of: shot.id});
   };
-  for (const [rate, start, speed] of [['30', 1.35, 1], ['60', 1.349, 1.25], ['2997', 2.0167, 1], ['30', 0.7833, 0.8], ['2997', 1.1, 1.25], ['phone', 0.1, 1]]) {
+  for (const [rate, start, speed] of [['30', 1.35, 1], ['60', 1.349, 1.25], ['2997', 2.0167, 1], ['30', 0.7833, 0.8], ['2997', 1.1, 1.25], ['phone', 0.1, 1], ['120', 1, 0.25]]) {
     const bare = {id: `s${clips.length}`, src: `raw/numbered-${rate}.mp4`, in: start, out: start + speed * 0.8, speed};
     const box = mark(bare, 'to', LAST, mark(bare, 'from', FIRST, {x: 0, y: 0.4, w: 1, h: 0.6}));
     const shot = {...bare, blur: [box]};
@@ -174,14 +174,17 @@ async function makeProxies({clips}) {
 async function checkPaused(spans, drawn, folderName) {
   const page = await launch();
   let checked = 0;
+  const wrong = [];
   try {
     await page.goto(base + '/api/projects');
     await page.evaluate(`localStorage.setItem('studio.tab', 'edit'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); true`);
     await page.goto(base);
     await page.waitFor('!!window.__studio?.player && __studio.edit?.clips.length > 1', {timeout: 30000, what: 'the editor'});
     for (const {clip, from, len} of spans) {
-      for (let frame = from; frame < from + len; frame++) {
-        const number = await page.evaluate(`(async () => {
+      // Then after playing for a moment, wherever that stops.
+      const stops = Array.from({length: 8}, (_, i) => ({frame: from + (i * 5) % (len - 8), play: 120 + i * 17}));
+      for (const {frame, play} of [...Array.from({length: len}, (_, i) => ({frame: from + i, play: 0})), ...stops]) {
+        const [number, at] = await page.evaluate(`(async () => {
           const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
           const shown = (video) => {
             for (let el = video; el; el = el.parentElement) {
@@ -193,23 +196,34 @@ async function checkPaused(spans, drawn, folderName) {
           const current = () => [...document.querySelectorAll('.__remotion-player video')].filter(shown).at(-1);
           __studio.player.seekTo(${frame});
           await wait(60);
-          for (let i = 0; i < 300 && !(current()?.readyState >= 2 && !current().seeking); i++) await wait(10);
-          await wait(40);
+          const ready = async () => {
+            for (let i = 0; i < 300 && !(current()?.readyState >= 2 && !current().seeking); i++) await wait(10);
+            await wait(40);
+          };
+          await ready();
+          if (${play}) {
+            __studio.player.play();
+            await wait(${play});
+            __studio.player.pause();
+            await wait(60);
+            await ready();
+          }
           const video = current();
-          if (!decodeURIComponent(video.currentSrc).includes('/${folderName}/')) return video.currentSrc;
+          if (!decodeURIComponent(video.currentSrc).includes('/${folderName}/')) return [video.currentSrc];
           const canvas = Object.assign(document.createElement('canvas'), {width: 270, height: 1});
           const context = canvas.getContext('2d');
           context.drawImage(video, 0, video.videoHeight / 16, video.videoWidth, 1, 0, 0, 270, 1);
           const {data} = context.getImageData(0, 0, 270, 1);
-          return Array.from({length: ${BITS}}, (_, bit) => (data[(bit * 27 + 13) * 4] > 127 ? 2 ** bit : 0)).reduce((sum, value) => sum + value, 0);
+          return [Array.from({length: ${BITS}}, (_, bit) => (data[(bit * 27 + 13) * 4] > 127 ? 2 ** bit : 0)).reduce((sum, value) => sum + value, 0), __studio.player.getCurrentFrame()];
         })()`);
-        assert.equal(number, drawn[frame], `${clip.id} paused at its frame ${frame - from}`);
-        checked++;
+        if (number === drawn[at ?? frame]) checked++;
+        else wrong.push(`${clip.id} paused at its frame ${(at ?? frame) - from}${play ? ' after playing' : ''}: ${number}, not ${drawn[at ?? frame]}`);
       }
     }
   } finally {
     await page.close();
   }
+  assert.deepEqual(wrong, []);
   console.log(`Paused preview from ${folderName}/ passed · ${checked} frames show the source frame the export has`);
 }
 
