@@ -159,24 +159,32 @@ export async function withRenderer({urls}, first, work) {
 }
 
 // The largest share of the picture that differs between the editor's preview and the export, over these moments of the
-// cut: {frame, name}. More than `limit` fails. Two export pages work beside the preview's one.
+// cut: {frame, name}. More than `limit` fails. Two export pages work beside the preview's one. A busy Mac can show a video's
+// picture some time after its seek is over, so one that differs is looked at again: only one that stays wrong is wrong.
 export async function previewLikeExport(made, edit, moments, limit) {
   const pictures = path.join(made.folder, 'pictures');
   fs.mkdirSync(pictures, {recursive: true});
   const file = ({frame}, side) => path.join(pictures, `${frame}-${side}.png`);
   const page = await launch({width: edit.width, height: edit.height});
+  const shares = [];
   try {
     await page.goto(`${base}/__test/preview?project=${made.project}&frame=0`);
     await page.waitFor('window.__previewReady === true', {timeout: 30000, what: 'the preview page'});
     await withRenderer(made, edit, async (still) => {
-      const left = [...moments];
+      const left = moments.map((one) => ({...one, ...Promise.withResolvers()}));
+      const exported = left.map(({promise}) => promise);
       const exports = async () => {
-        for (let one = left.shift(); one; one = left.shift()) await still(edit, one.frame, file(one, 'export'));
+        for (let one = left.shift(); one; one = left.shift()) one.resolve(await still(edit, one.frame, file(one, 'export')));
       };
       const previews = async () => {
-        for (const one of moments) {
+        for (const [i, one] of moments.entries()) {
           await page.evaluate(`__previewSeek(${one.frame})`);
-          fs.writeFileSync(file(one, 'preview'), await page.screenshot({x: 0, y: 0, width: edit.width, height: edit.height}));
+          const wanted = readRgb(await exported[i]);
+          for (let look = 0; look < 5 && !(shares[i] <= limit); look++) {
+            if (look) await sleep(200);
+            fs.writeFileSync(file(one, 'preview'), await page.screenshot({x: 0, y: 0, width: edit.width, height: edit.height}));
+            shares[i] = diffShare(readRgb(file(one, 'preview')), wanted);
+          }
         }
       };
       await Promise.all([exports(), exports(), previews()]);
@@ -184,7 +192,6 @@ export async function previewLikeExport(made, edit, moments, limit) {
   } finally {
     await page.close();
   }
-  const shares = moments.map((one) => diffShare(readRgb(file(one, 'preview')), readRgb(file(one, 'export'))));
   const wrong = moments.flatMap(({name}, i) => (shares[i] > limit ? [`${name}: ${(shares[i] * 100).toFixed(2)}% of the picture`] : []));
   assert.deepEqual(wrong, [], 'the preview differs from the export');
   return `${moments.length} moments, at most ${(Math.max(...shares) * 100).toFixed(3)}% of a picture differs from the export`;

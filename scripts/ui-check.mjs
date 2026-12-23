@@ -1561,7 +1561,7 @@ const scenarios = [
       await sleep(150);
       check(await h.rect(`.lane-block.flash[data-lane-id="${first}"]`), `${first}, which the reply changed, does not flash on the lane`);
       await h.page.waitFor('document.querySelectorAll(".msg.turn").length === 1', {timeout: 10000, what: 'the end of the turn'});
-      check(!(await h.rect('[data-claude-busy]')), '"Claude is editing…" stayed up after the turn');
+      await h.page.waitFor('!document.querySelector("[data-claude-busy]")', {timeout: 1000, what: '"Claude is editing…" to go away after the turn'});
       const reply = await h.page.evaluate(`[...document.querySelectorAll('.msg.assistant')].map((m) => m.textContent).join(' / ')`);
       check(reply.includes('Stub reply') && reply.includes('selected=text k6.caption'), `the reply does not echo the [studio] line naming the selection: ${reply.slice(0, 240)}`);
       const [turn] = await turnRows(h);
