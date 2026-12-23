@@ -1,5 +1,6 @@
 import type {EditDoc} from './types.ts';
 import {clipSpans, textSpan} from './texts.ts';
+import {transitionFrames} from './transitions.ts';
 
 // The first model is the default for a new browser.
 export const MODELS = [
@@ -62,10 +63,13 @@ export function targetFrame(edit: EditDoc, target: AgentTarget): number | undefi
   return text ? textSpan(edit, text)?.from : undefined;
 }
 
-// Keep markers at the in point, but jump past the first transparent frames of
-// an animated caption when a person follows one.
+// Keep markers at the in point, but jump past what a person following one couldn't see it in: the transition into a
+// shot, and the first transparent frames of an animated caption.
 export function focusFrame(edit: EditDoc, target: AgentTarget): number | undefined {
-  if (target.kind === 'clip') return targetFrame(edit, target);
+  if (target.kind === 'clip') {
+    const span = clipSpans(edit).find(({clip}) => clip.id === target.id);
+    return span && span.from + Math.min(span.len - 1, transitionFrames(edit, span.index));
+  }
   const text = edit.texts.find(t => t.id === target.id);
   const span = text && textSpan(edit, text);
   if (!span) return undefined;

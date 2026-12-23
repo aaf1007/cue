@@ -3,6 +3,7 @@
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
 import {canon} from '../shared/comparison.ts';
 import {textName, textSpan} from '../shared/texts.ts';
+import {transitionName, transitionSeconds} from '../shared/transitions.ts';
 import {POPUP_WORDS, VOLUME_MAX, clipFadeIn, clipFadeOut, clipSpeed, clipVolume, totalFrames, type Clip, type EditDoc, type TextItem} from '../shared/types.ts';
 
 type Verb = 'add' | 'remove' | 'move' | 'change';
@@ -77,6 +78,7 @@ const SHOTS: Lane<Clip> = {
     {name: 'volume', keys: ['volume'], show: clip => percent(clipVolume(clip))},
     {name: 'fade in', keys: ['fadeIn'], show: clip => clipFadeIn(clip) + ' s'},
     {name: 'fade out', keys: ['fadeOut'], show: clip => clipFadeOut(clip) + ' s'},
+    {name: 'transition', keys: ['transition'], show: ({transition}) => transition ? transitionName(transition.type).toLowerCase() + ', ' + seconds(transitionSeconds(transition)) : 'none'},
     {name: 'framing', keys: ['zoom'], show: clip => (clip.zoom?.scale ?? 1) + '× zoom'},
     {name: 'blur', keys: ['blur'], show: clip => clip.blur?.length ? count(clip.blur.length, 'area') : 'none'},
   ],

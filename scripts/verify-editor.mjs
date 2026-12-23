@@ -85,6 +85,7 @@ try {
   }
   await run('check-audio-render.mjs');
   await run('check-blur-render.mjs');
+  await run('check-transitions.mjs');
   passed = true;
   console.log('Editor verification passed.');
 } finally {

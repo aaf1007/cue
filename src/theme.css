@@ -136,6 +136,7 @@ html[data-theme="dark"] {
   --ring: #ffffff; /* around the selected block, with a thin edge outside it and a line on its ends */
   --ring-edge: rgba(0, 0, 0, 0.75);
   --grip: rgba(0, 0, 0, 0.55);
+  --on-mark: #18181b; /* on a block's white marker */
   --of-ground: #000000;
   --of-ink: #ffffff;
   --of-ink-dim: #d9d9de;
@@ -145,6 +146,8 @@ html[data-theme="dark"] {
   --of-guide-faint: rgba(244, 245, 248, 0.28);
   --of-outside: rgba(8, 10, 14, 0.3);
   --of-face: repeating-conic-gradient(#525258 0 25%, #47474c 0 50%) 0 0 / 16px 16px; /* stands in for footage under a text sample */
+  --of-scene-first: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 90' preserveAspectRatio='xMidYMid slice'%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%23f08a5d'/%3E%3Cstop offset='.62' stop-color='%23ffd79a'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23s)' d='M0 0h120v90H0z'/%3E%3Ccircle cx='76' cy='42' r='12' fill='%23fff5dc'/%3E%3Cpath fill='%23dc7f5a' d='M0 60C18 47 36 48 56 57s42 10 64-4v37H0z'/%3E%3Cpath fill='%23a94f4b' d='M0 76c24-14 46-11 68-3s38 6 52-4v21H0z'/%3E%3C/svg%3E"); /* the two pictures a transition's tile plays between */
+  --of-scene-second: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 90' preserveAspectRatio='xMidYMid slice'%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%2314225a'/%3E%3Cstop offset='.72' stop-color='%236fa8e6'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23s)' d='M0 0h120v90H0z'/%3E%3Ccircle cx='42' cy='26' r='8' fill='%23eef5ff'/%3E%3Cpath fill='%2335589f' d='m0 68 24-23 15 14 24-27 26 29 13-11 18 17v23H0z'/%3E%3Cpath fill='%2316274f' d='m0 82 28-17 22 12 28-17 42 21v9H0z'/%3E%3C/svg%3E");
   --of-paper: #f3f3f5; /* the bubble and popup samples, drawn as the video draws them */
   --of-paper-bar: #dcdce2;
   --of-paper-ink: #111111;

@@ -1,0 +1,36 @@
+/* The library's transitions (components/TransitionsPanel.tsx) and their markers on the timeline. This loads before
+   styles.css, so a rule over one of the shared button styles carries a second class. */
+.presets > .cut-head { display: flex; align-items: center; gap: 4px; min-height: 28px; margin-bottom: 8px; }
+.cut-head h3 { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cut-head .cut-all { flex: 0 1 auto; min-width: 0; min-height: 0; height: 28px; margin-left: auto; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; font-size: var(--size-s); }
+.cut-ways.seg { height: var(--ctl); padding: 2px; border-radius: var(--r); background: var(--field); }
+.cut-ways.seg button { height: 26px; padding: 0; }
+.cut-ways.seg button:disabled { opacity: 1; color: var(--muted); }
+.cut-ways:has(> :disabled) { opacity: 0.55; }
+.cut-ways .to-right .icon { transform: rotate(180deg); }
+.cut-ways .to-up .icon { transform: rotate(90deg); }
+.cut-ways .to-down .icon { transform: rotate(-90deg); }
+.cut-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px 8px; }
+.cut-grid .cut-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; padding: 0; background: none; border: none; border-radius: var(--rs); text-align: left; }
+.cut-grid .cut-tile:is(:hover, .on) { background: none; }
+.cut-tile .preset-name { overflow: hidden; text-overflow: ellipsis; }
+.cut-tile:is(:hover, .on) .preset-name { color: var(--text); }
+.cut-face { position: relative; isolation: isolate; display: grid; place-content: center; height: 66px; overflow: hidden; border-radius: var(--rs); background: var(--of-ground); color: var(--glyph); }
+.cut-face:has(> .icon) { background: var(--field); }
+.cut-face::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.cut-tile.on .cut-face::after { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.cut-tile.on .cut-face { color: var(--accent-line); }
+.cut-first, .cut-second { flex: 1; background: var(--of-scene-first) center / cover; }
+.cut-second { background-image: var(--of-scene-second); }
+
+/* One on each cut that has a transition, and with the transitions open one on every other cut, to add one. Short, so
+   both shots' ends can still be dragged over and under it. */
+.cuts { grid-row: main; grid-column: 2; position: relative; z-index: 4; pointer-events: none; }
+.cuts > .cut-mark { position: absolute; top: 18px; width: 20px; min-height: 0; height: 20px; margin-left: -10.5px; padding: 0; display: grid; place-content: center; pointer-events: auto; border: none; border-radius: var(--rs); background: var(--ring); color: var(--on-mark); box-shadow: 0 0 0 1px var(--ring-edge); }
+.cuts > .cut-mark:hover { background: var(--ring); }
+.cuts > .cut-mark.plain { top: 20px; width: 16px; height: 16px; margin-left: -8.5px; border-radius: 50%; opacity: 0.8; }
+.cuts > .cut-mark.plain:is(:hover, :focus-visible, .on) { opacity: 1; }
+.cuts > .cut-mark.on { background: var(--accent-line); color: var(--on-accent); }
+.cuts > .cut-mark.small { top: 24px; width: 8px; height: 8px; margin-left: -4.5px; border-radius: 50%; }
+.cut-mark.small > .icon { display: none; }
+.tl-grid:has(.clip.drag) > .cuts { visibility: hidden; }

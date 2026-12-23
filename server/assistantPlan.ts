@@ -2,7 +2,8 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
-import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
+import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
+import {FONT_NAMES, STYLE_NAMES, TEXT_KINDS, TRANSITION_TYPES, clipFrames, type Box, type Clip, type EditDoc, type MediaInfo, type TextItem, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -79,6 +80,13 @@ function checkClip(clip: Clip, max: number): void {
   }
 }
 
+function checkTransition(value: unknown): void {
+  const {type, dur} = object(value);
+  allowedKeys(object(value), ['type', 'dur']);
+  choice(type, TRANSITION_TYPES, 'transition');
+  if (dur !== undefined) number(dur, SHORTEST_TRANSITION, LONGEST_TRANSITION, 'transition length');
+}
+
 // A new box that hides nothing would pass for a privacy edit. Judged on the finished cut: a later step can
 // trim the shot or drop the box, and after a split it only has to show on one half.
 function checkNewBlur(edit: EditDoc, boxes: Set<Box>): void {
@@ -113,7 +121,7 @@ function offMargin(text: TextItem): TextItem {
   return text.x <= 0.12 ? {...text, align: 'left'} : text.x >= 0.88 ? {...text, align: 'right'} : text;
 }
 
-const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur'];
+const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition'];
 const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden'];
 
 type PlanInput = {
@@ -164,10 +172,17 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
     switch (op) {
       case 'clip': {
         allowedKeys(action, ['op', 'id', 'set']);
-        const fields = object(action.set);
+        const fields = {...object(action.set)};
         allowedKeys(fields, CLIP_KEYS);
         const old = clipById(id);
-        const changed = {...old, ...fields};
+        if (fields.transition != null) checkTransition(fields.transition);
+        // Asked for on every shot, the first has nothing to come in over.
+        if ('transition' in fields && old === edit.clips[0]) {
+          delete fields.transition;
+          if (!Object.keys(fields).length) break;
+        }
+        const next: Clip = {...old, ...fields};
+        const changed = next.transition ? next : withoutTransition(next);
         checkClip(changed, Math.max(old.out, durations.get(old.src) ?? 0));
         // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
         // edit can hold anything here, and sending a list repairs it.
@@ -293,6 +308,10 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
     if (key === 'hidden') return value ? 'hide' : 'show';
     if (key === 'blur') return 'blur boxes';
     if (key === 'zoom') return value ? 'reframe' : 'reset the crop';
+    if (key === 'transition') {
+      const {type, dur} = (value ?? {}) as Partial<Transition>;
+      return type ? transitionName(type).toLowerCase() + ' transition' + (dur ? ' ' + seconds(dur) + ' s' : '') : 'plain cut';
+    }
     if (key === 'clip') return value === null ? 'off its clip' : 'on ' + clipName(String(value));
     if (key === 'align') return value + ' aligned';
     if (typeof value !== 'number') return (LABELS[key] ?? key) + ' ' + (String(value).slice(0, 38) || 'none');

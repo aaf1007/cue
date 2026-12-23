@@ -117,7 +117,7 @@ try {
   await inFront(side, 'the video’s own properties again');
   await click(strip('Chat'));
   await inFront(chat, 'Chat again');
-  for (const name of ['Sounds', 'Captions', 'Text', 'Styles', 'Media']) {
+  for (const name of ['Sounds', 'Captions', 'Text', 'Transitions', 'Styles', 'Media']) {
     await p.evaluate('[...document.querySelectorAll(".asset-tab")].find(b => b.textContent === ' + JSON.stringify(name) + ').click(); true');
     assert.equal(await p.evaluate('document.querySelector(".asset-tab.on").textContent'), name);
     await inFront(chat, 'Chat beside ' + name);

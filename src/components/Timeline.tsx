@@ -6,6 +6,7 @@ import {CSS} from '@dnd-kit/utilities';
 import {trimEdge} from '../mediaEdit.ts';
 import {dropShot, stepShot} from '../shotOrder.ts';
 import {clipSpans, clipTexts} from '../../shared/texts.ts';
+import {transitionName} from '../../shared/transitions.ts';
 import {clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import type {PlayerRef} from '@remotion/player';
 import {ClipFilm, ClipWave, usePlayerMuted} from './TimelineMedia.tsx';
@@ -17,7 +18,7 @@ import {mutedHere, rememberMuted} from './muteMemory.ts';
 import {loadTextSnap, saveTextSnap} from './textSnap.ts';
 import {plainName, releaseFocus} from '../util.ts';
 import '../snapping.css';
-import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconPlus, IconSplit, IconText, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
+import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconPlus, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
 
 // dnd-kit's pointer sensor for reordering clips, but not on a ctrl-click (the Mac's right click): its
 // menu takes the release, and the clip would then follow the mouse with no button down.
@@ -40,6 +41,9 @@ type Props = {
   mediaBySrc: Record<string, MediaInfo>;
   project: string;
   selection: Sel;
+  cut?: string; // the shot whose cut is the one picked, or the one the open transitions are for
+  allCuts: boolean; // every cut has a marker, to add a transition: the transitions are open
+  onCut: (id: string) => void;
   frame: number;
   playing: boolean;
   onPlay: () => void;
@@ -55,6 +59,7 @@ type Props = {
   flash: ReadonlySet<string>; // ids changed by the last reload from disk
   onSplit: () => void;
   onDelete: () => void;
+  canDelete: boolean;
   onDuplicate: () => void;
   open: boolean; // else folded to its toolbar
   onOpen: (open: boolean) => void;
@@ -164,7 +169,7 @@ const ClipBlock: React.FC<{
   );
 };
 
-export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, frame, playing, onPlay, onJump, onSelect, onAudio, onSeek, update, endGroup, onType, onAddFootage, onGesture, flash, onSplit, onDelete, onDuplicate, open, onOpen}) => {
+export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, playing, onPlay, onJump, onSelect, onAudio, onSeek, update, endGroup, onType, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
   const playerMuted = usePlayerMuted(player);
   const texts = useTextRows(edit);
   const [pps, setPps] = useState(70); // pixels per second
@@ -338,7 +343,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
         <div className="tl-tools">
           <button className="icon-btn" onClick={onSplit} disabled={!edit.clips.length} title="Split the clip at the playhead (S)" aria-label="Split"><IconSplit size={18} /></button>
           <button className="icon-btn" onClick={onDuplicate} disabled={!selection} title="Duplicate the selection (⌘D)" aria-label="Duplicate"><IconCopy size={18} /></button>
-          <button className="icon-btn" onClick={onDelete} disabled={!selection} title="Delete the selection (⌫); a clip takes its texts with it" aria-label="Delete"><IconTrash size={18} /></button>
+          <button className="icon-btn" onClick={onDelete} disabled={!canDelete} title="Delete the selection (⌫); a clip takes its texts with it" aria-label="Delete"><IconTrash size={18} /></button>
         </div>
         <div className="spacer" />
         <button
@@ -435,6 +440,32 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
               </div>
             </SortableContext>
           </DndContext>
+          <div className="cuts">
+            {clipSpans(edit).slice(1).map(({clip, index, from, len}) => {
+              const type = clip.transition?.type;
+              const small = (Math.min(len, clipFrames(edit.clips[index - 1], fps)) / fps) * pps < 32;
+              if (!type && (!allCuts || small)) return null;
+              const name = type ? transitionName(type) : 'Add a transition';
+              return (
+                <button
+                  key={clip.id}
+                  type="button"
+                  className={`cut-mark ${type ? '' : 'plain'} ${small ? 'small' : ''} ${cut === clip.id ? 'on' : ''}`}
+                  data-cut-id={clip.id}
+                  style={{left: PAD + (from / fps) * pps}}
+                  title={`${name}, shot ${index} → ${index + 1}`}
+                  aria-label={`${name}, shot ${index} to ${index + 1}`}
+                  aria-pressed={cut === clip.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCut(clip.id);
+                  }}
+                >
+                  {type ? <IconTransition size={12} /> : <IconPlus size={11} />}
+                </button>
+              );
+            })}
+          </div>
           <div className="tl-head-fill" />
           <div className="tl-time-layer">
             <AgentPointers project={project} edit={edit} pad={PAD} pps={pps}

@@ -1,4 +1,4 @@
-// The library, left: footage, music, captions, text presets and the video's text style, one tab each on a rail.
+// The library, left: footage, music, captions, text presets, transitions and the video's text style, one tab each on a rail.
 import React from 'react';
 import {clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
@@ -9,13 +9,15 @@ import type {Update} from './EditView.tsx';
 import {MediaBin} from './MediaBin.tsx';
 import {SoundtrackPanel, useMusicImport} from './SoundtrackPanel.tsx';
 import {SubtitleFiles} from './SubtitleFiles.tsx';
-import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText} from './icons.tsx';
+import {TransitionsPanel} from './TransitionsPanel.tsx';
+import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
 
 const TABS: [id: LibraryTab, name: string, icon: React.ReactNode][] = [
   ['media', 'Media', <IconMedia size={20}/>],
   ['sounds', 'Sounds', <IconSounds size={20}/>],
   ['captions', 'Captions', <IconCaptions size={20}/>],
   ['text', 'Text', <IconText size={20}/>],
+  ['transitions', 'Transitions', <IconTransition size={20}/>],
   ['styles', 'Styles', <IconStyle size={20}/>],
 ];
 
@@ -25,6 +27,8 @@ type Props = {
   project: string;
   edit: EditDoc;
   frame: number;
+  cut: number; // the cut the transitions are for (TransitionsPanel)
+  onPlayCut: (id: string) => void;
   media: MediaInfo[];
   unreadable?: string[];
   preparing: boolean;
@@ -88,7 +92,7 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
@@ -156,6 +160,8 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
             <h3>Whole video</h3>
             {tiles(titles)}
           </div>
+        ) : tab === 'transitions' ? (
+          <TransitionsPanel edit={edit} cut={cut} update={update} endGroup={endGroup} onPlay={onPlayCut} />
         ) : tab === 'styles' ? (
           <div className="presets">
             <h3>Text style</h3>

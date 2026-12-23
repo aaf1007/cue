@@ -1,16 +1,24 @@
-import React, {useEffect, useMemo, useState} from 'react';
-import {Player} from '@remotion/player';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {Player, type PlayerRef} from '@remotion/player';
 import {totalFrames, type EditDoc, type MediaInfo, type StyleName} from '../shared/types.ts';
 import {api, mediaUrl} from './api.ts';
 import {EditorCanvas} from './components/EditorCanvas.tsx';
 
 // Test page: the editor's player at 100% (1080x1920) on one frame, with the app's CSS loaded and the
 // same component the editor shows (EditorCanvas: Vlog plus the text overlay, which draws nothing here),
-// so scripts/preview-check.mjs can compare it pixel by pixel with renderStill.
-// /__test/preview?project=<name>&frame=<n>[&style=<look>]
+// so scripts/preview-check.mjs and check-transition-render.mjs can compare it pixel by pixel with renderStill.
+// /__test/preview?project=<name>&frame=<n>[&style=<look>], then __previewSeek(n) for another frame of it.
 const params = new URLSearchParams(location.search);
 const raf = () => new Promise((r) => requestAnimationFrame(() => r(null)));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Every video on the page shows the picture it was sent to.
+async function videosSettled() {
+  const waiting = () => [...document.querySelectorAll('video')].some((video) => video.seeking || video.readyState < 2);
+  for (let i = 0; i < 400 && waiting(); i++) await sleep(20);
+  await raf();
+  await raf();
+}
 
 async function fontsSettled() {
   await document.fonts.ready;
@@ -28,6 +36,7 @@ export const PreviewTest: React.FC = () => {
   const style = params.get('style') as StyleName | null;
   const [data, setData] = useState<{edit: EditDoc; media: MediaInfo[]} | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const player = useRef<PlayerRef>(null);
 
   useEffect(() => {
     api.project(project).then(
@@ -52,7 +61,16 @@ export const PreviewTest: React.FC = () => {
       await raf();
       await raf();
       await sleep(400);
-      (window as unknown as {__previewReady: boolean}).__previewReady = true;
+      await videosSettled();
+      const page = window as unknown as {__previewReady: boolean; __previewSeek: (frame: number) => Promise<void>};
+      page.__previewSeek = async (at) => {
+        player.current!.seekTo(at);
+        await raf();
+        await raf();
+        await sleep(30);
+        await videosSettled();
+      };
+      page.__previewReady = true;
     })();
   }, [data]);
 
@@ -62,8 +80,9 @@ export const PreviewTest: React.FC = () => {
   return (
     <div className="preview-test" style={{width: edit.width, height: edit.height}}>
       <Player
+        ref={player}
         component={EditorCanvas}
-        inputProps={{edit, urls}}
+        inputProps={{edit, urls, paused: true}}
         durationInFrames={totalFrames(edit)}
         compositionWidth={edit.width}
         compositionHeight={edit.height}

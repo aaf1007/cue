@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
 import {exportAudio} from '../../shared/soundtrack.ts';
+import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
 import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
 import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
@@ -45,7 +46,6 @@ export type Sel = {kind: 'clip' | 'text'; id: string} | null;
 // (one drag, one typing session, one focused field); endGroup() closes the group.
 export type Update = (fn: (e: EditDoc) => EditDoc, opts?: {group?: string}) => void;
 
-export const clipStart = (edit: EditDoc, id: string) => clipSpans(edit).find((s) => s.clip.id === id)?.from ?? 0;
 const exists = (e: EditDoc, s: Sel) => !!s && (s.kind === 'clip' ? e.clips.some((c) => c.id === s.id) : e.texts.some((t) => t.id === s.id));
 
 // What a failed preview shows. It reports the failure from its own first commit, the one in which the
@@ -151,13 +151,17 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setUnreadable(response.unreadable ?? []);
   }, []);
   const [selection, setSelection] = useState<Sel>(null);
+  // The shot whose cut (the one into it) was picked, on the timeline or in the transitions. Never along with a selection.
+  const [cutId, setCutId] = useState<string | null>(null);
   // Something the creator picked: its properties take the right panel. What Chat picks leaves Chat in view.
   const pick = useCallback((s: Sel) => {
     setSelection(s);
+    setCutId(null);
     if (s) showItem({text: s.kind === 'text'});
   }, [showItem]);
   useEffect(() => {
-    if (!selection) dropItem();
+    if (selection) setCutId(null);
+    else dropItem();
   }, [selection, dropItem]);
   useEffect(() => closeVersions, [closeVersions]);
   useAssistantSelection({project, edit, media, target: selection});
@@ -243,6 +247,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   editRef.current = edit;
   const selRef = useRef<Sel>(null);
   selRef.current = selection;
+  const cutRef = useRef<string | null>(null);
+  cutRef.current = cutId;
   const frameRef = useRef(0);
   frameRef.current = frame;
   const contextRef = useRef(''); // the [studio] line last sent to the chat
@@ -571,18 +577,38 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }
   }), [project, onDisk, catchUp, flash]);
 
+  // A cut that plays once (playCut): the frame it plays up to, and the one it then goes back to.
+  const playOnce = useRef<{to: number; back: number} | null>(null);
+  useEffect(() => {
+    if (!playing) playOnce.current = null; // paused on the way
+  }, [playing]);
+
   // Track the playhead and whether it plays.
   useEffect(() => {
     const p = playerObj;
     if (!p) return;
-    const fn = (e: {detail: {frame: number}}) => setFrame(e.detail.frame);
+    const playedOnce = () => {
+      const once = playOnce.current;
+      if (!once) return;
+      playOnce.current = null;
+      p.pause();
+      p.seekTo(once.back);
+    };
+    const fn = ({detail: {frame: at}}: {detail: {frame: number}}) => {
+      setFrame(at);
+      if (playOnce.current && at >= playOnce.current.to) playedOnce();
+    };
     const on = () => setPlaying(true);
     const off = () => setPlaying(false);
+    const ended = () => {
+      off();
+      playedOnce(); // slow playback can skip its last frame
+    };
     p.addEventListener('frameupdate', fn);
     p.addEventListener('seeked', fn);
     p.addEventListener('play', on);
     p.addEventListener('pause', off);
-    p.addEventListener('ended', off);
+    p.addEventListener('ended', ended);
     setPlaying(p.isPlaying());
     // A Player mounted afresh (the preview came back after failing) starts at 0: put it where you were.
     const e = editRef.current;
@@ -593,7 +619,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       p.removeEventListener('seeked', fn);
       p.removeEventListener('play', on);
       p.removeEventListener('pause', off);
-      p.removeEventListener('ended', off);
+      p.removeEventListener('ended', ended);
     };
   }, [playerObj]);
 
@@ -638,8 +664,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const seekTo = useCallback((f: number) => {
     const e = editRef.current;
     if (!e) return;
+    if (playOnce.current) pausePlayback(); // the creator went elsewhere: a cut that plays once doesn't play on from there
+    playOnce.current = null;
     player.current?.seekTo(Math.max(0, Math.min(totalFrames(e) - 1, f)));
-  }, []);
+  }, [pausePlayback]);
 
   // Typing on the canvas: the text must be on screen, settled (past its pop), with the video paused.
   const startTyping = useCallback((id: string, part?: TextPart, selectAll = false) => {
@@ -872,6 +900,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // A clip goes with its texts (one undo step); a text goes alone.
   const deleteSelected = useCallback(() => {
     const s = selRef.current;
+    const cut = cutRef.current;
+    if (!s && cut) update((e) => setTransition(e, undefined, cut));
     if (!s) return;
     update((e) => (s.kind === 'clip' ? deleteClip(e, s.id) : removeText(e, s.id)));
     setSelection(null);
@@ -940,6 +970,24 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     seekTo(f);
   }, [pausePlayback, seekTo]);
 
+  // The cut into a shot, picked: the transitions work on it, and Delete removes the one it has.
+  const pickCut = useCallback((id: string): void => {
+    setSelection(null);
+    setCutId(id);
+  }, []);
+  // Plays it once, from a little before it to a little after, and stops back on it.
+  const playCut = useCallback((id: string): void => {
+    pickCut(id);
+    const e = editRef.current;
+    const p = player.current;
+    const span = e && clipSpans(e).find((s) => s.clip.id === id);
+    if (!e || !p || !span?.index) return;
+    const around = Math.round(e.fps * 0.6);
+    seekTo(span.from - around);
+    if (!p.isPlaying()) togglePlay();
+    playOnce.current = {to: Math.min(totalFrames(e) - 1, span.from + transitionFrames(e, span.index) + around), back: span.from};
+  }, [pickCut, seekTo, togglePlay]);
+
   // Keyboard. Nothing here while focus is in a field or the typing box.
   const onKeysRef = useRef(onKeys);
   onKeysRef.current = onKeys;
@@ -976,7 +1024,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onKeysRef.current();
       } else if (e.key === 'Escape') {
         if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
-        else setSelection(null);
+        else pick(null);
       } else if (e.key === 'Enter' && sel?.kind === 'text') {
         e.preventDefault();
         startTyping(sel.id);
@@ -995,7 +1043,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         nudge(e.key === 'ArrowLeft' ? -n : e.key === 'ArrowRight' ? n : 0, e.key === 'ArrowUp' ? -n : e.key === 'ArrowDown' ? n : 0);
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         const p = player.current;
-        if (p) p.seekTo(Math.max(0, p.getCurrentFrame() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1)));
+        if (p) seekTo(p.getCurrentFrame() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1));
       } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
         const p = player.current;
         const doc = editRef.current;
@@ -1010,7 +1058,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay, jumpTo]);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1142,6 +1190,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     return savedHash.current;
   };
   const comparing = ws.side === 'versions' ? versionsOf : null;
+  const picked = edit.clips.findIndex((c, i) => i > 0 && c.id === cutId);
+  const cut = picked > 0 ? picked : nearestCut(edit, frame); // the one the transitions are for
+  const allCuts = ws.library === 'transitions';
   // The open project's own controls, in the app's top bar.
   const status = <span className={`save-state ${saveStatus === 'Unsaved' ? 'unsaved' : ''}`} title={saveStatus}><IconSaved /><span>{saveStatus}</span></span>;
   const tools = (
@@ -1194,6 +1245,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         project={project}
         edit={edit}
         frame={frame}
+        cut={cut}
+        onPlayCut={playCut}
         media={media}
         preparing={preparing}
         unreadable={unreadable}
@@ -1295,13 +1348,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         mediaBySrc={mediaBySrc}
         project={project}
         selection={selection}
+        cut={allCuts || picked > 0 ? edit.clips[cut]?.id : undefined}
+        allCuts={allCuts}
+        onCut={(id) => {
+          pickCut(id);
+          showLibrary('transitions');
+          seekTo(clipSpans(edit).find((s) => s.clip.id === id)?.from ?? 0);
+        }}
         frame={frame}
         playing={playing || waiting}
         onPlay={togglePlay}
         onJump={jumpTo}
         onSelect={(s) => {
           pick(s);
-          if (s?.kind === 'clip') seekTo(clipStart(edit, s.id));
+          if (s?.kind === 'clip') seekTo(focusFrame(edit, {kind: 'clip', id: s.id}) ?? 0);
         }}
         onSeek={seekTo}
         update={update}
@@ -1312,6 +1372,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         flash={flashIds}
         onSplit={splitAtPlayhead}
         onDelete={deleteSelected}
+        canDelete={!!selection || (picked > 0 && !!edit.clips[picked].transition)}
         onDuplicate={duplicateSelected}
         open={ws.timelineOpen}
         onOpen={ws.setTimelineOpen}

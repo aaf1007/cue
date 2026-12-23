@@ -105,6 +105,20 @@ test('a suggestion reads in clip numbers and names, without ids, paths or field 
   ]);
 });
 
+test('a transition is asked for by name, and never on the first shot', () => {
+  const ask = (...operations: object[]) => planEdit({before, operations, selection: null, policy: 'Review', media});
+  const plan = ask(clip({transition: {type: 'whip-left', dur: 0.5}}), {op: 'clip', id: 'bus', set: {transition: {type: 'dip-black'}, muted: true}})!;
+  assert.deepEqual(plan.after.clips.map(({transition}) => transition), [undefined, {type: 'dip-black'}]);
+  assert.deepEqual(plan.changes, ['Change clip 2 · dip to black transition, mute']);
+  assert.equal(ask(clip({transition: {type: 'spin'}})), null);
+  const cleared = planEdit({before: plan.after, operations: [{op: 'clip', id: 'bus', set: {transition: null}}], selection: null, policy: 'Review', media})!;
+  assert.ok(!('transition' in cleared.after.clips[1]));
+  assert.deepEqual(cleared.changes, ['Change clip 2 · plain cut']);
+  for (const transition of ['whip-left', {type: 'sparkle'}, {type: 'spin', dur: 9}, {type: 'spin', speed: 2}]) {
+    assert.throws(() => ask({op: 'clip', id: 'bus', set: {transition}}), InvalidSuggestion);
+  }
+});
+
 test('words put at a margin without an align start or end there, instead of hanging off the frame', () => {
   const placed = (set: object): unknown => {
     const plan = planEdit({before, operations: [{op: 'addText', id: 'new', set: {kind: 'label', text: '6:45 pm', ...set}}], selection: null, policy: 'Review', media});

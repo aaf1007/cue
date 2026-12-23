@@ -300,7 +300,7 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 
 /* ---------- library ---------- */
 .asset-tabs { display: flex; flex-direction: column; gap: 4px; padding: 6px 5px; }
-.edit-loading .asset-tabs { height: 285px; }
+.edit-loading .asset-tabs { height: 340px; }
 .asset-tab { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 64px; height: 51px; min-height: 0; padding: 3px 0 0; background: none; border-radius: var(--rs); color: var(--dim); font-size: var(--size-s); line-height: 15px; }
 .asset-tab .icon { color: var(--glyph); }
 .asset-tab:hover { background: var(--hover); color: var(--text); }
@@ -514,7 +514,7 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 .tl-bar > .tl-ghost { color: var(--control); }
 .tl-closed .tl-size .icon { transform: rotate(180deg); }
 .tl-closed :is(.tl-scroll, .tl-resize) { display: none; }
-.tl-scroll { flex: 1; min-height: 0; overflow: auto; border-radius: 0 0 11px 11px; }
+.tl-scroll { flex: 1; min-height: 0; overflow: auto; border-radius: 0 0 11px 11px; scroll-padding: 42px 12px 0 calc(var(--tl-head) + 12px); /* what is scrolled to clears the ruler and the track names, which stay put */ }
 .tl-scroll::-webkit-scrollbar-track:horizontal { margin: 0 8px 0 calc(var(--tl-head) + 8px); }
 .tl-grid { position: relative; min-height: 100%; display: grid; grid-template-rows: [ruler] 38px [text] auto [main] auto [fill] minmax(12px, 1fr); }
 /* The names stay put at the left, a line down their edge. */
@@ -549,7 +549,6 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
      transparent border, with the colour clipped to the padding box, is the gap between clips. */
   position: relative; flex: none; height: 56px; border-right: 1px solid transparent; border-radius: 5px; overflow: hidden; cursor: grab; touch-action: none;
   background: var(--tk-clip); background-clip: padding-box; color: var(--on-block);
-  scroll-margin: 42px 12px 0 calc(var(--tl-head) + 12px); /* scrolled to, it clears the ruler and the track names, which stay put */
 }
 .clip-name { display: flex; gap: 5px; height: 14px; padding: 0 6px; font-size: var(--size-s); font-weight: 500; line-height: 14px; white-space: nowrap; pointer-events: none; }
 .clip-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -660,7 +659,7 @@ html.ws-resizing .chat-resize { pointer-events: auto; }
   .assets { grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .asset-tabs { flex: none; flex-direction: row; padding: 5px; border-bottom: 1px solid var(--line); }
   .edit-loading .asset-tabs { height: 56px; }
-  .asset-tab { flex: 1 1 0; width: auto; min-width: 0; height: 45px; gap: 3px; }
+  .asset-tab { flex: 1 1 auto; width: auto; min-width: 0; height: 45px; gap: 3px; padding-inline: 2px; }
   .asset-body { flex: 1; }
   .app:not(.on-library) .assets, .on-library .edit > :is(.inspector, .versions) { visibility: hidden; }
   .app.on-library:has(.ws-chat-slot) > .chat { visibility: hidden; }

@@ -1,6 +1,7 @@
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
+import {readTransition, withoutTransition} from './transitions.ts';
 import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 import type {Box} from './types.ts';
 
@@ -586,7 +587,8 @@ function cleanMasks(blur: unknown, name: string, warnings: string[]): unknown {
 // number becomes `in` + 2 s; a speed that is 0, negative or not a number is left out
 // (normal speed); an entry of clips[] that isn't an object is left out. A volume or fade written as a
 // string reads as its number; a volume outside 0..2 is clamped to it, a negative fade reads as 0 (no
-// fade), and one that isn't a number is left out (full volume, no fade). Each with a warning. (A string
+// fade), and one that isn't a number is left out (full volume, no fade). A transition that names none of
+// the types is left out. Each with a warning. (A string
 // `in` made the clip's time a string, so its timed blur boxes never turned on, and the timeline called
 // toFixed on it; a null clip broke the length.)
 const NEW_CLIP_SECONDS = 2;
@@ -663,6 +665,12 @@ function clipNumbers(doc: Record<string, unknown>, warnings: string[]): Record<s
       }
       const blur = cleanMasks(raw.blur, name, warnings);
       if (blur !== raw.blur) c = {...c, blur};
+      const transition = raw.transition == null ? raw.transition : readTransition(raw.transition);
+      if (transition !== raw.transition) {
+        const {transition: _, ...rest} = c;
+        c = transition ? {...rest, transition} : rest;
+        warnings.push(`${name}: "transition" was ${show(raw.transition)}; ${transition ? `read as ${show(transition)}` : 'left out (a plain cut)'}`);
+      }
     }
     if (c !== raw && !out) out = clips.slice(0, i);
     if (out && c) out.push(c);
@@ -741,7 +749,8 @@ const whole = (t: TextItem) => t.start == null && toClipEnd(t);
 // cut goes with the second half, where a trim would keep it. A caption copied across the cut is held
 // there (heldTexts), so it doesn't pop again. Both halves keep the volume; the fade-in stays on the first
 // half and the fade-out on the second, so the audio still fades in and out where it did (a fade longer
-// than its half now ends at the cut). Both halves keep the same blur boxes: those are timed by the footage.
+// than its half now ends at the cut), and so does a transition: the new cut is a plain one. Both halves keep the same
+// blur boxes: those are timed by the footage.
 export function splitClip(edit: EditDoc, clipId: string, offset: number, newClipId: string, newTextId: (t: TextItem) => string): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;
@@ -762,7 +771,7 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
   const clips = [...edit.clips];
   const {fadeOut: _fo, ...first} = c;
   const {fadeIn: _fi, ...second} = c;
-  clips.splice(i, 1, {...first, out: cut}, {...second, id: newClipId, in: cut});
+  clips.splice(i, 1, {...first, out: cut}, {...withoutTransition(second), id: newClipId, in: cut});
   const texts: TextItem[] = [];
   for (const t of edit.texts) {
     if (!isClipText(t) || t.clip !== clipId) {
@@ -779,12 +788,12 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
   return {...edit, clips, texts};
 }
 
-// Copy a clip right after itself, with copies of its texts.
+// Copy a clip right after itself, with copies of its texts. The cut between the two is a plain one.
 export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, newTextId: (t: TextItem) => string): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;
   const clips = [...edit.clips];
-  clips.splice(i + 1, 0, {...edit.clips[i], id: newClipId});
+  clips.splice(i + 1, 0, {...withoutTransition(edit.clips[i]), id: newClipId});
   const texts: TextItem[] = [];
   for (const t of edit.texts) {
     texts.push(t);

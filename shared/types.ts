@@ -12,6 +12,17 @@ export type Box = {x: number; y: number; w: number; h: number} & BoxTimes & {
   was?: Record<string, BoxTimes>; // its times on the recordings the shot played before, by src: a swap back brings them back
 };
 
+// How a shot comes in over the one before it. Their names and lengths are in transitions.ts, and how each one looks is
+// in remotion/transitions.tsx. A direction is the way the pictures move: with push-left the new shot comes from the right.
+export const TRANSITION_TYPES = [
+  'dissolve', 'dip-black', 'dip-white', 'flash', 'light-leak', 'blur',
+  'push-left', 'push-right', 'push-up', 'push-down', 'whip-left', 'whip-right', 'whip-up', 'whip-down',
+  'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'circle', 'split',
+  'zoom-in', 'zoom-out', 'spin',
+] as const;
+export type TransitionType = (typeof TRANSITION_TYPES)[number];
+export type Transition = {type: TransitionType; dur?: number}; // dur: seconds, 0.4 when left out
+
 export type Clip = {
   id: string; // stable id, e.g. "c7"
   src: string; // path relative to the project folder, e.g. "raw/IMG_0412.MOV"
@@ -20,6 +31,7 @@ export type Clip = {
   speed?: number; // playback rate, 1 = normal, 2 = twice as fast (output length = (out - in) / speed)
   zoom?: {scale: number; x: number; y: number} | null; // reframe: scale >= 1 around focus point x,y (0..1)
   blur?: Box[]; // boxes to blur, in output-frame fractions (hide screens, logos, badges)
+  transition?: Transition; // from the clip before into this one, over this clip's first moments (the first clip has none)
   muted?: boolean; // drop this clip's camera audio
   volume?: number; // camera audio gain, linear 0..2 (1 = as recorded, the default; 2 = +6 dB)
   fadeIn?: number; // camera audio fade-in from silence over the clip's first seconds (output seconds)

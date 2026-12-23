@@ -1,11 +1,14 @@
 import React, {useEffect, useMemo, useRef} from 'react';
-import {AbsoluteFill, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Freeze, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
 import {boxOn, firstFrame} from '../shared/blur.ts';
-import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc} from '../shared/types.ts';
+import {transitionAt, transitionFrames} from '../shared/transitions.ts';
+import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc, type TransitionType} from '../shared/types.ts';
 import {SoundtrackLayer} from './Soundtrack.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
+import {transitionLook} from './transitionLook.ts';
+import {TransitionLayer, TransitionLight} from './transitions.tsx';
 
 export type VlogProps = {
   edit: EditDoc; // a version 1 doc also works: it is read through normalizeEdit()
@@ -22,7 +25,9 @@ const HOLD: React.CSSProperties = {opacity: 1}; // a postmounted clip stays visi
 // sooner than that, and the pause then shows a frame a few µs early.
 const SEEK_PAST = 0.0003;
 
-const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolean}> = ({clip, url, fps, paused}) => {
+// held: the shot is over and stays on its last frame while the next one comes in over it. That frame repeats, so its
+// sound must not: a render would carry on into the recording for it.
+const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolean; held: boolean}> = ({clip, url, fps, paused, held}) => {
   const frame = useCurrentFrame(); // output frames since the clip started
   const z = clip.zoom;
   const frameStyle: React.CSSProperties = {
@@ -37,19 +42,20 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
   // slow motion. That can be on the picture next to the one the export has, and Start here and End here go by it.
   const videos = useRef<HTMLDivElement>(null);
   const time = (common.trimBefore + frame * common.playbackRate) / fps;
+  const still = paused || held;
   useEffect(() => {
-    if (!paused) return;
+    if (!still) return;
     for (const video of videos.current?.querySelectorAll('video') ?? []) {
       if (video.readyState && Math.abs(video.currentTime - time) > 2e-6 && time < video.duration) video.currentTime = time;
     }
-  }, [paused, time]);
+  }, [still, time]);
   // Preview and export use the waveform's gain curve. Keep one audio path throughout playback:
   // changing paths at 100% would require a fresh video element and drop a frame while adjusting gain.
   const level = clipHasGain(clip) ? {volume: clipGain(clip, fps, frame)} : {};
   const webAudio = !rendering && typeof AudioContext !== 'undefined' && typeof GainNode !== 'undefined';
   return (
     <AbsoluteFill ref={videos} style={{overflow: 'hidden'}}>
-      <OffthreadVideo {...common} {...level} useWebAudioApi={webAudio} muted={!!clip.muted} style={frameStyle} />
+      <OffthreadVideo {...common} {...level} useWebAudioApi={webAudio} muted={!!clip.muted || held} style={frameStyle} />
       {(clip.blur ?? []).map((b, i) => {
         // A blurred copy of the frame, clipped to the box. In the editor, timed boxes stay mounted (hidden)
         // so the copy is ready when they switch on. A render draws each frame on its own, so it mounts only
@@ -75,6 +81,32 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
   );
 };
 
+type Move = {type: TransitionType; frames: number};
+
+// A shot in its place in the cut: under the transition into it on its first frames, and on its last frame under the next.
+const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean}> = ({clip, url, fps, width, len, enter, leave, paused}) => {
+  const frame = useCurrentFrame();
+  const held = frame >= len;
+  const move = held ? leave : enter && frame < enter.frames ? enter : null;
+  const look = move && transitionLook(move.type, transitionAt(held ? frame - len : frame, move.frames));
+  return (
+    <>
+      <TransitionLayer layer={look && (held ? look.before : look.after)} width={width}>
+        <Freeze frame={len - 1} active={held}>
+          {url ? (
+            <ClipVideo clip={clip} url={url} fps={fps} paused={paused} held={held} />
+          ) : (
+            <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontSize: 40, fontFamily: SYSTEM_FONT}}>
+              missing: {clip.src}
+            </AbsoluteFill>
+          )}
+        </Freeze>
+      </TransitionLayer>
+      {held ? null : <TransitionLight over={look?.over} />}
+    </>
+  );
+};
+
 export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused}) => {
   const edit = useMemo(() => normalizeEdit(input).edit, [input]);
   const fps = edit.fps;
@@ -83,22 +115,23 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
   return (
     // lineHeight: the editor page's CSS would otherwise leak its 1.4 into the preview; renders use normal.
     <AbsoluteFill style={{backgroundColor: 'black', color: 'white', lineHeight: 'normal'}}>
-      {clipSpans(edit).map(({clip: c, from, len}) => (
+      {clipSpans(edit).map(({clip: c, from, len}, i) => {
+        const [enter, leave] = [i, i + 1].map((at): Move | null => {
+          const frames = transitionFrames(edit, at);
+          return frames ? {type: edit.clips[at].transition!.type, frames} : null;
+        });
         // premountFor: in the editor, mount the next clip's video a second early (hidden) so it has a
         // frame ready at the cut. postmountFor + HOLD: keep this clip's last frame (paused) on screen for
         // 2 frames under the next clip, so a first frame that is late under load holds this picture instead
         // of flashing the black background (clips have no background of their own). Renders ignore both
-        // (the parity stills confirm the mp4 is unchanged).
-        <Sequence key={c.id} from={from} durationInFrames={len} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
-          {urls[c.src] ? (
-            <ClipVideo clip={c} url={urls[c.src]} fps={fps} paused={paused} />
-          ) : (
-            <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontSize: 40, fontFamily: SYSTEM_FONT}}>
-              missing: {c.src}
-            </AbsoluteFill>
-          )}
-        </Sequence>
-      ))}
+        // (the parity stills confirm the mp4 is unchanged). A transition into the next clip needs that last
+        // frame in the mp4 too, so the clip itself lasts until it is over.
+        return (
+          <Sequence key={c.id} from={from} durationInFrames={len + (leave?.frames ?? 0)} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
+            <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} len={len} enter={enter} leave={leave} paused={paused} />
+          </Sequence>
+        );
+      })}
       <SoundtrackLayer edit={edit} urls={urls} />
       <TextLayer edit={edit} look={look} hideText={hideText} />
     </AbsoluteFill>

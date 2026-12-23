@@ -1,5 +1,6 @@
 import {focusFrame} from './assistant.ts';
 import {clipSpans, textName} from './texts.ts';
+import {transitionFrames, transitionName} from './transitions.ts';
 import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc} from './types.ts';
 
 // JSON with sorted keys, so two docs compare equal whatever order their keys were written in.
@@ -18,6 +19,7 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (clipVolume(from) !== clipVolume(to)) details.push(Math.round(clipVolume(to) * 100) + '% volume');
   if (clipFadeIn(from) !== clipFadeIn(to)) details.push('fade in ' + clipFadeIn(to) + ' s');
   if (clipFadeOut(from) !== clipFadeOut(to)) details.push('fade out ' + clipFadeOut(to) + ' s');
+  if (canon(from.transition) !== canon(to.transition)) details.push(to.transition ? transitionName(to.transition.type).toLowerCase() + ' transition' : 'plain cut');
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
   return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
@@ -34,7 +36,9 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     const to = changed[i];
     if (canon(from?.clip) === canon(to?.clip)) continue;
     const label = shotLabel(i, from?.clip, to?.clip);
-    moments.push({frame: to?.from ?? from.from, label});
+    // A transition that is new or different is seen halfway through it.
+    const into = canon(from?.clip.transition) !== canon(to?.clip.transition) ? transitionFrames(after, i) || transitionFrames(before, i) : 0;
+    moments.push({frame: (to?.from ?? from.from) + Math.floor(into / 2), label});
   }
   const was = new Map(before.texts.map(text => [text.id, text]));
   const next = new Map(after.texts.map(text => [text.id, text]));
