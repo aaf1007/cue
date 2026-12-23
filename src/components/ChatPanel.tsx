@@ -403,7 +403,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
       {storageError && <p className="chat-storage-warning" role="alert">Browser storage is full or unavailable. Chats may be lost when you leave.</p>}
       <div className="chat-list" ref={list} role="log" aria-label="Project conversation">
         {!msgs.length && <div className="chat-hint">
-          <h2>{opening.ask[0]}<br/>{opening.ask[1]}</h2>
+          <h2>{opening.ask[0]} <br/>{opening.ask[1]}</h2>
           <div className="chat-chips">
             {opening.starters.map(([icon, words, act]) => <button key={words} type="button" onClick={act ?? (() => {
               setInput(words);
