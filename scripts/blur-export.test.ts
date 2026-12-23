@@ -23,7 +23,7 @@ test('a saved mask that ends before it starts is explained, and the question say
   assert.equal(clipFrames(shot, FPS), 48);
   const question = maskExportQuestion(cut(masked({...area, from: 2.2, to: 2}))) ?? '';
   assert.match(question, /Shot 1 \(desk\.mp4\), box 1 covers no frame: its end \(2 s\) is not after its start \(2\.2 s\)\./);
-  assert.match(question, /Properties → Blur boxes/);
+  assert.match(question, /select the shot and check its Blur boxes/);
   assert.match(question, /Export anyway, without this protection\?$/);
 });
 

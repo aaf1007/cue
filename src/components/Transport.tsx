@@ -1,19 +1,15 @@
-import React, {useEffect, useId, useState} from 'react';
+// The Player's own controls are off (a click on the video selects text), so these are in the timeline's toolbar:
+// play and the time at its start, the preview's sound and full screen at its end.
+import React, {useId, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {parseTimecode, timecode} from '../navigation.ts';
 import '../transport.css';
 import {IconFullscreen, IconMute, IconPause, IconPlay, IconVolume} from './icons.tsx';
 
-// The Player's own controls are off (a click on the video selects text), so this is the transport under
-// the player: timecode, play/pause, frame size, mute, full screen.
-const Timecode: React.FC<{frame: number; fps: number}> = ({frame, fps}) => {
-  const [h, m, s, f] = timecode(frame, fps);
-  return (
-    <>
-      {h}:{m}:{s}
-      <span className="tp-frames">:{f}</span>
-    </>
-  );
+// Minutes and seconds, with the hours of a video that has any.
+const Clock: React.FC<{frame: number; fps: number; hours: boolean}> = ({frame, fps, hours}) => {
+  const [h, m, s] = timecode(frame, fps);
+  return <>{hours ? `${h}:` : ''}{m}:{s}</>;
 };
 
 // The playhead's time over the video's length. The playhead's time is also a field laid over its own text
@@ -23,6 +19,7 @@ const TimeJump: React.FC<{frame: number; duration: number; fps: number; disabled
   const [draft, setDraft] = useState<string | null>(null); // null: not being typed in
   const [invalid, setInvalid] = useState(false);
   const now = timecode(frame, fps).join(':');
+  const hours = duration >= 3600 * fps;
   const shortSeconds = Number.isInteger(fps) ? '' : ` (${Math.floor(fps) - 1} in some seconds)`;
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.nativeEvent.isComposing) return;
@@ -42,9 +39,9 @@ const TimeJump: React.FC<{frame: number; duration: number; fps: number; disabled
   };
   return (
     <span className="tp-jump">
-      <span className="tp-time" title="hours:minutes:seconds:frames">
+      <span className="tp-time">
         <b>
-          <span aria-hidden="true"><Timecode frame={frame} fps={fps} /></span>
+          <span aria-hidden="true"><Clock frame={frame} fps={fps} hours={hours} /><i>:{timecode(frame, fps)[3]}</i></span>
           <input
             type="text"
             className="tp-input"
@@ -73,7 +70,7 @@ const TimeJump: React.FC<{frame: number; duration: number; fps: number; disabled
             }}
           />
         </b>
-        <span className="tp-total"> / <Timecode frame={duration} fps={fps} /></span>
+        <span className="tp-total"><i>/</i><Clock frame={duration} fps={fps} hours={hours} /></span>
       </span>
       <span id={hintId} className="tp-hint">
         <span className="tp-error" role="alert">{invalid ? `Not a valid time. In a timecode, seconds go up to 59 and frames up to ${Math.ceil(fps) - 1}${shortSeconds}.` : ''}</span>
@@ -84,39 +81,22 @@ const TimeJump: React.FC<{frame: number; duration: number; fps: number; disabled
   );
 };
 
-// The frame's shape as a ratio, 1080×1920 → 9:16.
-const ratioOf = (w: number, h: number) => {
-  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
-  const g = w > 0 && h > 0 ? gcd(Math.round(w), Math.round(h)) : 0;
-  return g ? `${Math.round(w) / g}:${Math.round(h) / g}` : `${w}×${h}`;
-};
+export const PlayTime: React.FC<{player: PlayerRef | null; playing: boolean; onToggle: () => void; onSeek: (frame: number) => void; frame: number; duration: number; fps: number}> = ({player, playing, onToggle, onSeek, frame, duration, fps}) => (
+  <div className="tp">
+    <button className="tp-play" data-play={playing ? 'playing' : 'paused'} disabled={!player} onClick={onToggle} title="Play / pause (Space)" aria-label={playing ? 'Pause' : 'Play'}>
+      {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+    </button>
+    <TimeJump frame={frame} duration={duration} fps={fps} disabled={!player} onSeek={onSeek} />
+  </div>
+);
 
-export const Transport: React.FC<{player: PlayerRef | null; onToggle: () => void; onSeek: (frame: number) => void; frame: number; duration: number; fps: number; playing: boolean; width: number; height: number}> = ({player, onToggle, onSeek, frame, duration, fps, playing, width, height}) => {
-  const [muted, setMuted] = useState(false);
-  useEffect(() => {
-    if (!player) return;
-    const fn = () => setMuted(player.isMuted());
-    fn();
-    player.addEventListener('mutechange', fn);
-    return () => player.removeEventListener('mutechange', fn);
-  }, [player]);
-  return (
-    <div className="transport">
-      <div className="tp-side">
-        <TimeJump frame={frame} duration={duration} fps={fps} disabled={!player} onSeek={onSeek} />
-      </div>
-      <button className="tp-play" data-play={playing ? 'playing' : 'paused'} disabled={!player} onClick={onToggle} title="Play / pause (Space)" aria-label={playing ? 'Pause' : 'Play'}>
-        {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
-      </button>
-      <div className="tp-side tp-right">
-        <span className="tp-ratio" title={`Frame size ${width}×${height}`}>{ratioOf(width, height)}</span>
-        <button className="icon-btn tp-mute" disabled={!player} onClick={() => (muted ? player?.unmute() : player?.mute())} title={muted ? 'Unmute the preview' : 'Mute the preview'} aria-label={muted ? 'Unmute' : 'Mute'}>
-          {muted ? <IconMute /> : <IconVolume />}
-        </button>
-        <button className="icon-btn" disabled={!player} onClick={() => player?.requestFullscreen()} title="Full screen preview" aria-label="Full screen">
-          <IconFullscreen />
-        </button>
-      </div>
-    </div>
-  );
-};
+export const PreviewControls: React.FC<{player: PlayerRef | null; muted: boolean}> = ({player, muted}) => (
+  <>
+    <button className="icon-btn tp-mute" disabled={!player} onClick={() => (muted ? player?.unmute() : player?.mute())} title={muted ? 'Unmute the preview' : 'Mute the preview'} aria-label={muted ? 'Unmute' : 'Mute'}>
+      {muted ? <IconMute size={18} /> : <IconVolume size={18} />}
+    </button>
+    <button className="icon-btn tl-ghost tp-full" disabled={!player} onClick={() => player?.requestFullscreen()} title="Full screen preview" aria-label="Full screen">
+      <IconFullscreen size={18} />
+    </button>
+  </>
+);

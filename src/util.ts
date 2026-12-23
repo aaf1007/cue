@@ -1,5 +1,6 @@
 import {canon} from '../shared/comparison.ts';
-import type {EditDoc, MediaInfo} from '../shared/types.ts';
+import {textName} from '../shared/texts.ts';
+import type {EditDoc, MediaInfo, TextItem} from '../shared/types.ts';
 
 // Ids for new clips (c…) and texts (t…): time, a counter and a random tail, so ids made in the same
 // millisecond (a split copying several texts) never clash.
@@ -16,6 +17,9 @@ export function sourceNames(media: readonly Pick<MediaInfo, 'src'>[]): (src: str
   for (const {src} of media) alike.set(bare(src).toLowerCase(), (alike.get(bare(src).toLowerCase()) ?? 0) + 1);
   return (src) => ((alike.get(bare(src).toLowerCase()) ?? 0) > 1 ? src.replace(/^raw\//, '') : bare(src));
 }
+
+// A text's name as it reads on the video, without the *stars* that mark its highlighted words.
+export const plainName = (t: TextItem): string => textName(t).replace(/\*([^*]+)\*/g, '$1');
 
 // What differs between two edits, in edit.json's words: the ids of texts and clips added, removed or
 // changed, then 'clip order', 'text order' and any other top-level field (style, notes...).

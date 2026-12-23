@@ -1,6 +1,6 @@
-// Back and Forward can show a page just as it was left, with the cut and the board it had in memory then. By now a
+// Back and Forward can show a page just as it was left, with the cut it had in memory then. By now a
 // later page in this tab may have saved those changes, given them up or gone on from them. So the page starts over: it
-// loads what is on disk and offers what this tab kept (reloadRecovery.ts, ideaRecovery.ts). Until that load, nothing
+// loads what is on disk and offers what this tab kept (reloadRecovery.ts). Until that load, nothing
 // the old page still holds is saved, kept or asked about.
 // The exception: changes this tab had no room or permission to keep are only in the page itself, so it stays as it is.
 let over = false;
@@ -31,7 +31,7 @@ async function reload(): Promise<void> {
   cover.textContent = 'Reload this page to go on.'; // the load was stopped
 }
 
-// Added as this module loads, which is before the editor and the board (they import it) add theirs: a window's
+// Added as this module loads, which is before the editor (it imports it) adds its own: a window's
 // listeners run in the order they were added.
 if (typeof window !== 'undefined') {
   window.addEventListener('pageshow', (ev) => {

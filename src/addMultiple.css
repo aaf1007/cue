@@ -1,46 +1,40 @@
 /* Add multiple (src/components/AddMultiple.tsx), on the shared review dialog. This file loads before
    styles.css, so its rules carry the dialog's class to win over the bin's and the review's own. */
-.bin .batch-open { display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; }
-
 .batch .review-body { height: min(65vh, 560px); grid-template-rows: minmax(0, 1fr); }
-.batch-library { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 13px; background: var(--bg); }
-.batch-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 24px; font-size: 12px; }
+.batch-library { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 14px 16px 0; border-right: 1px solid var(--line); }
+.batch-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: var(--ctl-s); }
 .batch-grid {
-  flex: 1; min-height: 0; overflow: auto; padding: 3px;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); align-content: start; gap: 10px 8px;
+  flex: 1; min-height: 0; overflow: auto; margin: 0 -4px; padding: 4px 4px 16px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 14px 10px;
 }
-.batch .bin-item .name { font-size: 11px; color: var(--text); }
-.batch .picked .bin-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.batch-number {
-  position: absolute; top: 4px; right: 4px; min-width: 22px; padding: 0 5px; border-radius: 11px;
-  background: var(--accent); color: var(--accent-ink); font-size: 12px; line-height: 22px; text-align: center;
-}
+.batch .picked .bin-thumb { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.batch .picked .name { color: var(--text); }
+.batch-number { position: absolute; bottom: 4px; right: 4px; min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: var(--size); font-weight: 600; line-height: 20px; text-align: center; }
 
 .batch .review-meta { max-height: none; min-height: 0; font-variant-numeric: tabular-nums; }
-.batch-order { flex: 1 1 auto; min-height: 84px; overflow: auto; padding: 2px; border-radius: 7px; }
-.batch-order ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.batch-order li {
-  display: flex; align-items: center; gap: 2px; margin: 0; padding: 2px 2px 2px 9px;
-  border: 1px solid transparent; border-radius: 7px; background: var(--panel2);
-}
-.batch-order li.stale { border-color: var(--danger); }
-.batch-order li b { min-width: 18px; color: var(--accent-hi); }
+.batch-order { flex: 1 1 auto; min-height: 84px; overflow: auto; margin: 0 -8px; border-radius: var(--r); }
+.batch-order > p { padding: 0 8px; }
+.batch-order ol { margin: 0; padding: 0; list-style: none; }
+.batch-order li { display: flex; align-items: center; height: 34px; margin: 0; padding: 0 2px 0 8px; border-radius: var(--r); }
+.batch-order li:hover { background: var(--hover); }
+.batch-order li.stale { outline: 1px solid var(--danger-dot); outline-offset: -1px; }
+.batch-order li b { min-width: 20px; color: var(--muted); font-weight: 400; }
 .batch-order .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.batch-order small { padding: 0 4px; color: var(--muted); white-space: nowrap; }
-.batch-order .icon-btn { flex: none; }
+.batch-order small { padding: 0 4px; color: var(--muted); font-size: var(--size-s); white-space: nowrap; }
+.batch-order .icon-btn { width: 26px; height: 26px; }
 .batch-order [aria-disabled=true] { opacity: 0.35; cursor: default; }
 .batch-length { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.batch-length input { width: 84px; }
-.batch-length input[aria-invalid=true] { border-color: var(--danger); }
+.batch-length input { width: 84px; text-align: right; }
+.batch-length input[aria-invalid=true] { border-color: var(--danger-dot); }
 .batch-summary { flex: none; display: grid; gap: 2px; overflow-wrap: anywhere; }
-.batch .row button { padding: 8px 12px; }
 
 @media (max-width: 640px) {
   .batch .review-body { height: calc(92vh - 54px); }
-  .batch-library { flex: 1; }
+  .batch-library { flex: 1; border-right: 0; }
   .batch .review-meta { flex: none; max-height: 48vh; gap: 9px; }
 }
 @media (hover: none) {
   .batch-order .icon-btn { width: 36px; height: 36px; }
+  .batch-order li { height: 40px; }
   .batch-length input { font-size: 16px; } /* smaller, and iOS zooms the page on focus */
 }

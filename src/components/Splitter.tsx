@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 
-// The timeline's height, as --tl-h on the page (styles.css reads it for the editor grid and the Claude
-// panel). Dragging the timeline's top edge sets it; a double-click goes back to the default. Kept per browser.
+// The timeline's height, as --tl-h on the page (styles.css reads it for the editor grid). Dragging the timeline's top
+// edge sets it; a double-click goes back to the default. Kept per browser.
 const KEY = 'studio.tlHeight';
 const setHeight = (px: number | null) => {
   const root = document.documentElement.style;

@@ -1,21 +1,30 @@
-/* The transport's time field (src/components/Transport.tsx). It lies over the timecode it edits, in the same
-   font and place, so nothing moves when it opens; its hint floats above. This file loads before styles.css, so
-   each rule outranks the bare input rules there. */
-.tp-jump { position: relative; display: flex; flex: none; }
-.tp-time b { position: relative; display: inline-block; }
-.tp-time .tp-input {
-  position: absolute; top: -4px; left: -4px; width: calc(100% + 8px); height: calc(100% + 8px);
-  padding: 0 3px; border-color: var(--line); border-radius: 5px; background: none; color: transparent; cursor: text;
-}
-.tp-time .tp-input:hover { border-color: var(--line2); }
-.tp-time .tp-input:disabled { border-color: transparent; cursor: default; }
-.tp-time .tp-input:focus { border-color: var(--accent); background: var(--inset); color: var(--text); }
-.tp-time .tp-input[aria-invalid="true"] { border-color: var(--danger); }
+/* Play and the time, at the left of the timeline's bar (src/components/Transport.tsx). The time is a field: it lies
+   over the words it edits, so nothing moves when it opens, and its hint floats above. This file loads before
+   styles.css, so each rule outranks the bare input rules there. */
+.tp { flex: none; display: flex; align-items: center; gap: 8px; min-width: var(--tl-head); }
+.tp .tp-play { flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-content: center; border-radius: 50%; background: var(--ghost); }
+.tp .tp-play:hover:enabled { background: var(--fill-hover); }
+.tp-jump { position: relative; flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tp-time i { font-style: normal; color: var(--dim); }
+.tp-time b { position: relative; display: inline-block; font-weight: 400; }
+.tp-time b i { font-size: var(--size-s); }
+.tp-total { color: var(--muted); }
+.tp-total i { margin: 0 6px; }
+.tp-time .tp-input { position: absolute; top: -5px; left: -6px; width: calc(100% + 10px); height: calc(100% + 10px); padding: 0 5px; border-radius: var(--rs); background: none; color: transparent; cursor: text; }
+.tp-time .tp-input:hover:not(:disabled, :focus) { background: var(--hover); }
+.tp-time .tp-input:disabled { cursor: default; }
+.tp-time .tp-input:focus { width: 96px; z-index: 1; background: var(--field); color: var(--text); }
+.tp-time .tp-input[aria-invalid="true"] { border-color: var(--danger-dot); }
 .tp-hint {
-  display: none; position: absolute; bottom: calc(100% + 12px); left: -4px; z-index: 20;
-  width: max-content; max-width: min(300px, calc(100cqw - 24px)); padding: 7px 9px; border: 1px solid var(--line2); border-radius: 7px;
-  background: var(--panel2); color: var(--muted); font-size: 11px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none;
+  display: none; position: absolute; bottom: calc(100% + 18px); left: -8px; z-index: 20; width: max-content; max-width: min(300px, calc(100vw - 32px));
+  padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--rm); background: var(--raised); color: var(--muted); font-size: var(--size-s); line-height: 1.5; white-space: normal; box-shadow: var(--shadow-pop); pointer-events: none;
 }
 .tp-jump:focus-within .tp-hint { display: block; }
 .tp-hint > span { display: block; }
 .tp-hint > .tp-error { color: var(--danger); }
+@container timeline (max-width: 560px) {
+  .tp { min-width: 0; gap: 6px; padding-right: 8px; }
+}
+@container timeline (max-width: 440px) {
+  .tp-time b i, .tp-total { display: none; }
+}

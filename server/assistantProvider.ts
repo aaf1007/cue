@@ -11,11 +11,23 @@ import {protectedSources} from './privacy.ts';
 const run = promisify(execFile);
 export type Sample = {description: string; jpeg: Buffer};
 type Shot = {src: string; at: number; id: string};
+const FRAMES = 18; // in one message
+
+// With nothing on the timeline yet, a first cut's moments are picked by these stills alone. Every recording gets one,
+// and the longer ones get what is left, about one for every two seconds at most.
+function survey(media: MediaInfo[]): Shot[] {
+  const seconds = media.reduce((sum, m) => sum + m.duration, 0);
+  const spare = Math.max(0, FRAMES - media.length);
+  return media.flatMap(({src, duration}) => {
+    const count = 1 + (Math.floor(Math.min(duration / 2, spare * duration / seconds)) || 0);
+    return Array.from({length: count}, (_, i) => ({src, at: duration * (i + 0.5) / count, id: src}));
+  });
+}
 
 // Another use of the same recording may overlap a privacy mask. Don't send any
 // copy of that recording, even when the other clip has no masks of its own.
 export function frameCandidates(clips: Clip[], media: MediaInfo[]): Shot[] {
-  if (!clips.length) return media.map(m => ({src: m.src, at: m.duration / 2, id: m.src}));
+  if (!clips.length) return survey(media);
   const isProtected = protectedSources(clips, media);
   return clips.filter(c => !isProtected(c.src)).map(c => ({src: c.src, at: (c.in + c.out) / 2, id: c.id}));
 }
@@ -25,25 +37,30 @@ export function frameCandidates(clips: Clip[], media: MediaInfo[]): Shot[] {
 export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal): Promise<Sample[]> {
   const bySrc = new Map(media.map(m => [m.src, m]));
   const candidates = frameCandidates(clips, media);
-  const count = Math.min(18, candidates.length);
-  const samples: Sample[] = [];
-  for (let i = 0; i < count; i++) {
-    signal.throwIfAborted();
-    const shot = candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))];
+  const count = Math.min(FRAMES, candidates.length);
+  const shots = Array.from({length: count}, (_, i) => candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))]);
+  const read = async (shot: Shot): Promise<Sample[]> => {
     const proxy = bySrc.get(shot.src)?.proxy;
     const src = proxy ?? shot.src;
     // Recordings that share a stem have hashed proxies in by-source/. Only the media list can point there, not a clip.
     const hashedProxy = /^proxies\/by-source\/[0-9a-f]{40}\.mp4$/.test(proxy ?? '');
-    if (!hashedProxy && !/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
+    if (!hashedProxy && !/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) return [];
     try {
       const {stdout} = await run('ffmpeg', [
         '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
         '-frames:v', '1', '-vf', 'scale=320:384:force_original_aspect_ratio=decrease', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
       ], {encoding: 'buffer', timeout: 6000, signal});
-      if (stdout.length) samples.push({description: shot.id + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout});
+      if (stdout.length) return [{description: shot.id + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout}];
     } catch {
       signal.throwIfAborted();
     }
+    return [];
+  };
+  // Three at once: a 4K recording just imported has no preview copy yet, and takes a second or so for each.
+  const samples: Sample[] = [];
+  for (let i = 0; i < shots.length; i += 3) {
+    signal.throwIfAborted();
+    samples.push(...(await Promise.all(shots.slice(i, i + 3).map(read))).flat());
   }
   return samples;
 }

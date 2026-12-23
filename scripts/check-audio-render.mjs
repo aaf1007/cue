@@ -52,7 +52,7 @@ async function render() {
   };
   try {
     await page.goto(base + '/api/projects');
-    await page.evaluate(`localStorage.setItem('studio.project',${JSON.stringify(project)})`);
+    await page.evaluate(`localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project',${JSON.stringify(project)})`);
     await page.goto(base);
     await page.waitFor('window.__studio?.edit?.clips.length === 5 && !!document.querySelector("[data-render]")');
     // Cancel with the real button during preparation. A stale id must not stop this export, and no partial file may remain.
@@ -80,7 +80,7 @@ async function render() {
     assert.equal(duplicate.started, false);
     assert.equal(duplicate.status.id, job.id);
     await page.goto(base);
-    await page.waitFor('!!document.querySelector(".render progress") && document.querySelector("[data-render]").disabled');
+    await page.waitFor('!!document.querySelector(".render progress") && !document.querySelector("[data-render]:enabled")');
     await center('.pp-trigger');
     // Another window changes the cut mid-export. The MP4 below must still contain all 210 frames.
     const change = await fetch(api + '/edit', {
@@ -108,11 +108,10 @@ async function render() {
     await page.key('Escape');
     await click('.render-close');
     await page.waitFor('!document.querySelector(".render")');
-    // Saved versions → Exports: the finished MP4 is the one linked for download, with readable video metadata.
+    // Export → Past exports: the finished MP4 is the one linked for download, with readable video metadata.
     await page.goto(base);
-    await page.waitFor('window.__studio?.edit?.clips.length === 1 && !!document.querySelector(".version-trigger")');
-    await click('.version-trigger');
-    await page.waitFor('!!document.querySelector("dialog.versions[open]")');
+    await page.waitFor('window.__studio?.edit?.clips.length === 1 && !!document.querySelector(".export-more")');
+    await click('.export-more');
     await click('.exports-trigger');
     await page.waitFor('!!document.querySelector(".exports-view .exports-download")');
     await page.waitFor('(() => {const v = document.querySelector(".exports-view video"); return !!v && v.readyState >= 1 && !v.error;})()', {timeout: 60000});
@@ -129,9 +128,7 @@ async function render() {
     assert.ok(shown.width > 0);
     await center('.exports-view .exports-download');
     await page.key('Escape');
-    await page.waitFor('!document.querySelector(".exports-view") && !!document.querySelector("dialog.versions[open]")');
-    await page.key('Escape');
-    await page.waitFor('!document.querySelector("dialog.versions")');
+    await page.waitFor('!document.querySelector(".exports-view") && !document.querySelector("dialog[open]")');
     assert.equal(await page.evaluate('window.__studio.edit.clips.length'), 1);
     assert.deepEqual(fs.readdirSync(path.join(folder, 'out')), [path.basename(finished.out)]);
     assert.deepEqual(page.errors, []);

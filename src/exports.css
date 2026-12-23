@@ -1,16 +1,11 @@
-/* The Exports view, opened from Saved versions. It shares the review dialog's layout (assistant.css). */
-.review-top .exports-trigger { margin-left: auto; padding: 4px 10px; font-size: 12px; color: var(--text); background: var(--panel2); border-color: var(--line2); }
-.review-top .exports-trigger:hover:enabled { background: var(--panel3); }
+/* Past exports (src/components/ExportHistory.tsx). They share the review dialog's layout (assistant.css). */
 .exports-view video { width: 100%; height: 100%; object-fit: contain; }
-.exports-view .review-player p { margin: 0; padding: 14px; color: var(--muted); text-align: center; }
+.exports-view .review-player p { margin: 0; padding: 12px; color: var(--of-ink-dim); text-align: center; }
 .exports-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .exports-view [aria-disabled="true"] { opacity: 0.45; cursor: default; }
 /* Names differ at the end, so they wrap instead of being cut short. */
+.exports-view .version-list { flex: 1; min-height: 105px; margin: 0 -8px; padding: 2px; }
 .exports-view .version-list span { white-space: normal; overflow-wrap: anywhere; }
 .exports-view .review-meta .row { justify-content: space-between; }
-.exports-download {
-  padding: 5px 10px; border: 1px solid var(--accent); border-radius: 7px;
-  background: var(--accent); color: var(--accent-ink); font-weight: 600; text-decoration: none;
-}
-.exports-download:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
-.exports-download:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.exports-download { display: inline-flex; align-items: center; height: var(--ctl); padding: 0 12px; border-radius: var(--r); background: var(--solid); color: var(--on-solid); font-weight: 500; text-decoration: none; }
+.exports-download:hover { background: var(--solid-hover); }

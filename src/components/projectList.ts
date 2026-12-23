@@ -21,7 +21,7 @@ const byUpdated = (a: ProjectSummary, b: ProjectSummary): number => b.updated - 
 
 export function listProjects(projects: ProjectSummary[], query: string, filter: ProjectFilter, sort: ProjectSort): {videos: ProjectSummary[]; footage: ProjectSummary[]} {
   const s = query.trim().toLowerCase();
-  const hit = (p: ProjectSummary): boolean => !s || p.name.toLowerCase().includes(s) || (p.title ?? '').toLowerCase().includes(s);
+  const hit = (p: ProjectSummary): boolean => !s || p.name.toLowerCase().includes(s);
   const list = projects.filter((p) => (filter === 'all' || filterOf(p) === filter) && hit(p)).sort(sort === 'updated' ? byUpdated : byName);
   return {videos: list.filter((p) => p.hasEdit), footage: list.filter((p) => !p.hasEdit)};
 }
@@ -47,4 +47,17 @@ export function saveSort(sort: ProjectSort): void {
   try {
     localStorage.setItem(SORT_KEY, sort);
   } catch {}
+}
+
+// 75.3 → "1:15"
+export const clock = (s: number): string => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+
+export function ago(then: number, now: number): string {
+  const minutes = Math.floor((now - then) / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / 60 / 24)}d ago`;
+  const day = new Date(then);
+  return day.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: day.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric'});
 }

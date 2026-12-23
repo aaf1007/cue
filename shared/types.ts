@@ -126,23 +126,6 @@ export type MediaInfo = {
   revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 
-export type IdeaStatus = 'idea' | 'scripted' | 'shooting' | 'editing' | 'posted';
-
-export type Idea = {
-  id: string;
-  title: string;
-  pillar: string; // e.g. "intern series", "work + eat", "build", "relatable", "advice"
-  template: string; // e.g. "A: intern ep. N (music clock)"
-  hook: string;
-  status: IdeaStatus;
-  script: string; // markdown
-  shots: {text: string; done: boolean}[];
-  project: string | null; // e.g. "videos/intern-ep-1"
-  created: string; // ISO date
-};
-
-export type IdeasDoc = {version: 1; ideas: Idea[]};
-
 export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
@@ -163,8 +146,6 @@ export const canCancelRender = (status: RenderStatus): boolean =>
 export type ProjectSummary = {
   name: string;
   hasEdit: boolean; // false: footage only, no cut yet
-  title: string | null; // the linked idea's title
-  status: IdeaStatus | null; // the linked idea's status
   style: StyleName | null;
   coverTitle: TextItem | null; // the video's title text, drawn over the cover
   clips: number;

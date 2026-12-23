@@ -8,7 +8,7 @@ import {createServer, type AddressInfo} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
-import type {EditDoc, IdeasDoc} from '../shared/types.ts';
+import type {EditDoc} from '../shared/types.ts';
 
 const PROJECT = 'follow-the-light';
 // Painted at half size, then scaled up by FFmpeg. The shapes are soft enough and it starts sooner.
@@ -181,25 +181,7 @@ const earlierCut: EditDoc = {
   clips: [{...middle, out: 3.8}, opening, closing],
   texts: cut.texts.map(text => text.id === 'title' ? {...text, text: 'morning\nto midnight'} : text),
 };
-const board: IdeasDoc = {version: 1, ideas: [{
-  id: PROJECT,
-  title: 'Follow the light',
-  pillar: 'practice',
-  template: 'Three shots, one mood',
-  hook: 'The sun lifts as the title lands',
-  status: 'editing',
-  script: 'Open on the sunrise.\nLet color carry the middle.\nEnd on a quiet skyline.',
-  shots: [
-    {text: 'Sunrise over the hills', done: true},
-    {text: 'Ribbons of color', done: true},
-    {text: 'City lights at night', done: true},
-    {text: 'Try the ripples as a cutaway', done: false},
-  ],
-  project: 'videos/' + PROJECT,
-  created: new Date().toISOString().slice(0, 10),
-}]};
-
-const save = (file: string, value: EditDoc | IdeasDoc): Promise<void> => fs.writeFile(file, JSON.stringify(value, null, 2) + '\n');
+const save = (file: string, value: EditDoc): Promise<void> => fs.writeFile(file, JSON.stringify(value, null, 2) + '\n');
 
 function fail(message: string): never {
   console.error(message);
@@ -232,7 +214,6 @@ await Promise.all(sources.map(source => film(source, raw)))
   .catch((error: Error) => fail('FFmpeg could not make the practice footage. ' + error.message));
 await save(path.join(history, `edit-${Date.now() - 15 * 60_000}.json`), earlierCut);
 await save(path.join(project, 'edit.json'), cut);
-await save(path.join(library, 'videos', 'ideas.json'), board);
 
 // The server reads these as it loads. Replace every one, so a shell set up for a real library stays out of this.
 Object.assign(process.env, {

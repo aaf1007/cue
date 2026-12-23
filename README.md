@@ -25,7 +25,7 @@ npm run demo
 2. Trim a shot, double-click the title to reword it, and mute a clip. Undo each change.
 3. Open **Media** and add **ripples**, the one recording the cut leaves out.
 4. Click the clock next to **Saved**, compare the earlier cut and restore it. Undo brings yours back.
-5. Open **Ideas** to see the linked shot list, then return to **Edit** and choose **Export**.
+5. Choose **Export**.
 
 Each run makes a new project in a temporary folder and leaves your own library alone. Chat is simulated and calls no model. Your system may clear the temporary folder, so copy any export you want to keep to another folder outside this checkout. The terminal prints where to find it.
 
@@ -48,7 +48,7 @@ Sign in to the Claude Code or Codex CLI locally to use that provider. Manual edi
 - **Review** stages all edits for approval. Preview the original and proposed versions at the same timecode.
 - **Ask** gives advice only. **Team review** makes two read-only calls with the chosen model, one for pacing and one for typography.
 
-Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations, or the Ideas board when that view is active. **Send frames** opts a single message into sharing up to 18 small stills. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
+Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations. **Send frames** opts a single message into sharing up to 18 small stills. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
 
 The local browser keeps project conversations and drafts. **New** saves the current conversation in **History**. Timeline pointers mark selections sent for review or items identified in a reply. Use **Undo this turn** to restore an earlier cut. If later edits would also be undone, Studio asks first.
 
@@ -65,7 +65,7 @@ npm run check:history
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the first import, Ideas board, edit approvals, undo, audio controls and layouts in Chrome, then exports an MP4 and measures the sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls and layouts in Chrome, then exports an MP4 and measures the sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. The fonts need an internet connection.
 

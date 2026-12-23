@@ -1,12 +1,46 @@
 import React, {useMemo, useRef, useState} from 'react';
-import {clipSpans, laneRows, laneSpan, retimeText, textName} from '../../shared/texts.ts';
+import {clipSpans, laneRows, laneSpan, retimeText} from '../../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
-import {releaseFocus} from '../util.ts';
+import {plainName, releaseFocus} from '../util.ts';
 import type {Sel, Update} from './EditView.tsx';
 import {snapReach, snapTargets, snapTo} from './textSnap.ts';
 
+type Item = {id: string; t: TextItem} & ReturnType<typeof laneSpan>;
+export type TextRows = {
+  items: Item[]; // the texts a block is drawn for
+  row: Map<string, number>; // which row each is on
+  names: string[]; // the rows, top to bottom
+  hold: (held: boolean) => void; // pin the rows while a block is dragged, so nothing jumps under the pointer
+};
+
+// The rows of texts: captions, and under them every other text, each packed into as few rows as it takes.
+export function useTextRows(edit: EditDoc): TextRows {
+  const [pinned, setPinned] = useState<Map<string, number> | null>(null);
+  return useMemo(() => {
+    const spans = new Map(clipSpans(edit).map((s) => [s.clip.id, s]));
+    const items = edit.texts.map((t) => ({id: t.id, t, ...laneSpan(edit, t, spans)}))
+      .filter(({len}) => edit.clips.length || len > 0); // an empty video's end card has nothing to sit on yet
+    const pack = (list: Item[]) => {
+      const packed = laneRows(list, pinned ?? undefined);
+      return {packed, count: Math.max(0, ...[...packed.values()].map((r) => r + 1))};
+    };
+    const captions = pack(items.filter(({t}) => t.kind === 'caption'));
+    const words = pack(items.filter(({t}) => t.kind !== 'caption'));
+    const own = new Map([...captions.packed, ...words.packed]); // each row counted in its own group
+    const named = (name: string, count: number) => Array.from({length: count}, (_, i) => (count > 1 ? `${name} ${i + 1}` : name));
+    return {
+      items,
+      row: new Map(items.map(({id, t}) => [id, own.get(id)! + (t.kind === 'caption' ? 0 : captions.count)])),
+      names: [...named('Captions', captions.count), ...named('Text', words.count)],
+      hold: (held: boolean) => setPinned(held ? own : null),
+    };
+  }, [edit, pinned]);
+}
+
 type Props = {
   edit: EditDoc;
+  rows: TextRows;
+  selectedRow?: number;
   pps: number; // pixels per second, shared with the clip track
   pad: number; // px before frame 0
   selection: Sel;
@@ -22,32 +56,18 @@ type Props = {
   flash: ReadonlySet<string>;
 };
 
-export const LANE_HEAD = 7; // px above the first row of blocks (the track's name is in the timeline's left column)
-export const LANE_ROW = 27; // px per row of blocks
-
-const Link: React.FC = () => (
-  <svg className="lane-link" width="11" height="11" viewBox="0 0 12 12" aria-label="stuck to its clip">
-    <path d="M5 7 7 5M4.2 5.6 3 6.8a1.8 1.8 0 0 0 2.5 2.5L6.7 8.1M7.8 6.4 9 5.2A1.8 1.8 0 0 0 6.5 2.7L5.3 3.9" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-  </svg>
-);
+const TOP = 4; // px above the first row (its name is in the timeline's left column, styles.css)
+const STEP = 38; // px from one row to the next
 
 type Mode = 'move' | 'start' | 'end';
 
-// Every text as a block on the clips' time scale, in packed rows. Drag the body to move a text in
-// time (it re-anchors to the clip under its new start), an edge to change its start or length.
-export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onSelect, onSeek, update, endGroup, onType, onGesture, snap, onGuide, flash}) => {
+// Every text as a block on the clips' time scale. Drag the body to move a text in time (it re-anchors
+// to the clip under its new start), an edge to change its start or length.
+export const TextLane: React.FC<Props> = ({edit, rows, selectedRow, pps, pad, selection, frame, onSelect, onSeek, update, endGroup, onType, onGesture, snap, onGuide, flash}) => {
   const fps = edit.fps;
   const total = totalFrames(edit);
   const playhead = useRef(frame); // where it is now, for a drag under way while the video plays
   playhead.current = frame;
-  const items = useMemo(() => {
-    const spans = new Map(clipSpans(edit).map((s) => [s.clip.id, s]));
-    return edit.texts.map((t) => ({id: t.id, t, ...laneSpan(edit, t, spans)}));
-  }, [edit]);
-  // Rows are pinned while a block is dragged, so nothing jumps under the pointer.
-  const [pinned, setPinned] = useState<Map<string, number> | null>(null);
-  const rows = useMemo(() => laneRows(items, pinned ?? undefined), [items, pinned]);
-  const nRows = Math.max(1, ...[...rows.values()].map((r) => r + 1));
   const px = (f: number) => pad + (f / fps) * pps;
 
   const startDrag = (t: TextItem, from0: number, len0: number, mode: Mode) => (e: React.PointerEvent) => {
@@ -90,7 +110,7 @@ export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onS
         if (Math.abs(lastX - x0) < 3 || !canMove) return; // a click, not a drag
         dragging = true;
         onGesture(true);
-        setPinned(new Map(rows));
+        rows.hold(true);
         onSelect({kind: 'text', id: t.id});
       }
       if (!raf) raf = requestAnimationFrame(apply); // one update per animation frame
@@ -107,7 +127,7 @@ export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onS
         }
         onGuide(null);
         endGroup();
-        setPinned(null);
+        rows.hold(false);
         onGesture(false);
         return;
       }
@@ -121,22 +141,22 @@ export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onS
   };
 
   return (
-    <div className="lane" style={{height: LANE_HEAD + nRows * LANE_ROW + 6}}>
-      {items.map(({id, t, from, len, missing, clipEnd}) => {
-        if (!edit.clips.length && len <= 0) return null; // nothing to sit on yet: no 6 px ghost squares
+    <div className="lane" style={{height: rows.names.length ? TOP + rows.names.length * STEP : TOP}}>
+      {rows.names.map((name, r) => <div key={name} className={`lane-band ${r === selectedRow ? 'on' : ''}`} style={{top: TOP + r * STEP}} />)}
+      {rows.items.map(({id, t, from, len, missing, clipEnd}) => {
         const w = Math.max(6, (Math.max(0, len) / fps) * pps);
         const over = clipEnd != null && len > 0 ? from + len - Math.max(from, clipEnd) : 0;
         const sel = selection?.kind === 'text' && selection.id === id;
         const idle = !edit.clips.length; // an empty video: its title and end card wait for clips (dimmed)
-        const cls = ['lane-block', `k-${t.kind}`, sel ? 'sel' : '', t.hidden || len <= 0 ? 'ghost' : '', missing ? 'missing' : '', idle ? 'idle' : '', flash.has(id) ? 'flash' : '', w < 56 ? 'no-link' : '', w < 40 ? 'narrow' : ''].filter(Boolean).join(' ');
+        const cls = ['lane-block', `k-${t.kind}`, sel ? 'sel' : '', t.hidden || len <= 0 ? 'ghost' : '', missing ? 'missing' : '', idle ? 'idle' : '', flash.has(id) ? 'flash' : '', w < 32 ? 'narrow' : ''].filter(Boolean).join(' ');
         const why = missing ? `stuck to clip ${t.clip}, which doesn't exist` : t.hidden ? 'hidden' : len <= 0 ? 'never on screen' : idle ? `waits for clips: the video is empty (${(len / fps).toFixed(1)}s once it has some)` : `${(from / fps).toFixed(2)}–${((from + len) / fps).toFixed(2)}s`;
         return (
           <div
             key={id}
             className={cls}
             data-lane-id={id}
-            style={{left: px(from), width: w, top: LANE_HEAD + (rows.get(id) ?? 0) * LANE_ROW}}
-            title={`${t.kind} ${id}: ${textName(t)}\n${why}${over > 0 ? `\nruns ${(over / fps).toFixed(2)}s past its clip` : ''}`}
+            style={{left: px(from), width: w, top: TOP + (rows.row.get(id) ?? 0) * STEP}}
+            title={`${t.kind[0].toUpperCase() + t.kind.slice(1)}: ${plainName(t)}\n${why}${over > 0 ? `\nruns ${(over / fps).toFixed(2)}s past its clip` : ''}${t.clip || t.kind === 'end' ? '' : '\nnot tied to a clip'}`}
             onPointerDown={startDrag(t, from, len, 'move')}
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => {
@@ -144,8 +164,7 @@ export const TextLane: React.FC<Props> = ({edit, pps, pad, selection, frame, onS
               onType(id);
             }}
           >
-            {t.clip && !missing ? <Link /> : null}
-            <span className="lane-text">{textName(t)}</span>
+            <span className="lane-text">{plainName(t)}</span>
             {over > 0 ? <div className="lane-tail" style={{width: (over / fps) * pps}} /> : null}
             <div className="lane-edge l" onPointerDown={startDrag(t, from, len, 'start')} />
             {t.kind !== 'end' ? <div className="lane-edge r" onPointerDown={startDrag(t, from, len, 'end')} /> : null}

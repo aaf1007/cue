@@ -1,12 +1,13 @@
+// The project's earlier cuts, in the right panel: every autosave and the ones kept by name. The one picked plays under
+// the list, with what restoring it would change.
 import React, {useEffect, useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
+import {IconClose} from './icons.tsx';
 import {KeepCut} from './KeepCut.tsx';
 import {HttpError} from '../api.ts';
 import {canon} from '../util.ts';
 import type {SavedCut} from '../../shared/keptCuts.ts';
 import type {PlayerRef} from '@remotion/player';
-import type {EditDoc, MediaInfo, VersionList} from '../../shared/types.ts';
-import {ExportHistory} from './ExportHistory.tsx';
+import {totalFrames, type EditDoc, type MediaInfo, type VersionList} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import type {VersionJump} from '../versionCompare.ts';
 import {CutPlayer} from './CutPlayer.tsx';
@@ -19,27 +20,32 @@ type Props = {
   base: string; // the hash of `current` on disk
   media: MediaInfo[];
   stale: boolean;
+  onReopen: () => void;
   onClose: () => void;
   onRestore: (version: EditDoc) => Promise<void>;
 };
 
-const when = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit'});
-const precise = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3});
+const CLOCK = {hour: 'numeric', minute: '2-digit', second: '2-digit'} as const;
+const clock = new Intl.DateTimeFormat(undefined, CLOCK);
+const precise = new Intl.DateTimeFormat(undefined, {...CLOCK, fractionalSecondDigits: 3});
+const date = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric'});
+const dayOf = (stamp: number): string => {
+  const day = date.format(stamp);
+  return day === date.format(Date.now()) ? 'Today' : day === date.format(Date.now() - 864e5) ? 'Yesterday' : day;
+};
 const sameSecond = (stamp: number, other?: number): boolean => other !== undefined && Math.floor(stamp / 1000) === Math.floor(other / 1000);
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
 // A named and an automatic version can have the same time, as after two copies of a project are combined.
 const entryKey = (item: SavedCut): string => `${item.name ? 'named' : 'automatic'}-${item.stamp}`;
 
-export function VersionHistory({project, current, base, media, stale, onClose, onRestore}: Props): React.ReactPortal {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const exportsButton = useRef<HTMLButtonElement>(null);
+export function VersionHistory({project, current, base, media, stale, onReopen, onClose, onRestore}: Props): React.ReactElement {
+  const panel = useRef<HTMLElement>(null);
   const player = useRef<PlayerRef>(null);
   const frame = useRef<number | null>(null);
   const [list, setList] = useState<SavedList | null>(null);
   const [stamp, setStamp] = useState<string>(); // the selected entry's entryKey
   const [candidate, setCandidate] = useState<EditDoc>();
   const [showCurrent, setShowCurrent] = useState(false);
-  const [showExports, setShowExports] = useState(false);
   const [error, setError] = useState('');
   const [restoring, setRestoring] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -48,10 +54,16 @@ export function VersionHistory({project, current, base, media, stale, onClose, o
   const selection = useRef(stamp); // for an answer that comes after another entry was picked
   selection.current = stamp;
 
+  // The keyboard comes here while the panel is up, so its keys don't edit the cut, and goes back after.
+  useEffect(() => {
+    const before = document.activeElement;
+    panel.current!.focus();
+    return () => {
+      if (before instanceof HTMLElement && before !== document.body) before.focus();
+    };
+  }, []);
   useEffect(() => {
     let active = true;
-    const modal = dialog.current!;
-    modal.showModal();
     // Either list shows without the other.
     const failed = (kind: string) => (err: unknown): {versions: never[]; skipped: number} => {
       const reason = message(err);
@@ -67,7 +79,7 @@ export function VersionHistory({project, current, base, media, stale, onClose, o
       setList({versions: [...named.versions, ...automatic.versions], skipped: automatic.skipped, skippedNamed: named.skipped});
       setStamp(first && entryKey(first));
     });
-    return () => {active = false; modal.close();};
+    return () => {active = false;};
   }, [project]);
 
   const selected = list?.versions.find(item => entryKey(item) === stamp);
@@ -86,7 +98,7 @@ export function VersionHistory({project, current, base, media, stale, onClose, o
 
   const start = frame.current ?? selected?.frame ?? 0;
   const empty = list?.versions.length === 0;
-  const preview = showCurrent || empty ? current : candidate;
+  const preview = showCurrent ? current : candidate;
   const jump = ({inCurrent, frame: target}: VersionJump): void => {
     player.current?.pause();
     if (inCurrent === showCurrent) {
@@ -129,85 +141,102 @@ export function VersionHistory({project, current, base, media, stale, onClose, o
       setStatus(`Removed “${name}”.`);
       setList(before => before && {...before, versions: before.versions.filter(item => entryKey(item) !== key)});
       if (selection.current === key) {
-        // The button goes with its cut. Keep the keyboard in the dialog, on the entry that takes over.
-        const entry = dialog.current?.querySelector('.version-list [aria-pressed=true]');
-        const target = entry?.nextElementSibling ?? entry?.previousElementSibling ?? dialog.current?.querySelector('.keep-cut button');
-        if (document.activeElement === button && target instanceof HTMLElement) target.focus();
+        // The button goes with its cut. Keep the keyboard in the panel, on the entry that takes over.
+        const entries = [...panel.current?.querySelectorAll<HTMLElement>('.version-list button') ?? []];
+        const target = entries[index + 1] ?? entries[index - 1] ?? panel.current?.querySelector<HTMLElement>('.keep-cut button');
+        if (document.activeElement === button) target?.focus();
         select(next && entryKey(next));
       }
     } catch (err) {
       setError(err instanceof HttpError ? `“${name}” was not removed. ${err.message}`
-        : `Cue did not answer, so “${name}” may still be there. Check that Cue is running, then reopen saved versions.`);
+        : `Cue did not answer, so “${name}” may still be there. Check that Cue is running, then open the version history again.`);
     }
     setRemoving(false);
   };
-  return createPortal(
-    <dialog ref={dialog} className="cut-review versions" aria-label="Saved versions"
-      onCancel={e => {e.preventDefault(); if (!restoring) onClose();}} onKeyDown={e => e.stopPropagation()}>
-      <div className="review-top">
-        <b>Saved versions</b>
-        <button ref={exportsButton} className="exports-trigger" aria-haspopup="dialog" disabled={restoring}
-          onClick={() => {player.current?.pause(); setShowExports(true);}}>Exports</button>
-        <button aria-label="Close versions" disabled={restoring} onClick={onClose}>×</button>
+  const size = (seconds: number, clips: number, texts: number) =>
+    `${seconds.toFixed(1)} s · ${clips} ${clips === 1 ? 'clip' : 'clips'} · ${texts} ${texts === 1 ? 'text' : 'texts'}`;
+  const groups: {title: string; items: SavedCut[]}[] = [];
+  for (const item of list?.versions ?? []) {
+    const title = item.name ? 'Kept by name' : dayOf(item.stamp);
+    if (groups.at(-1)?.title === title) groups.at(-1)!.items.push(item);
+    else groups.push({title, items: [item]});
+  }
+  return (
+    <aside ref={panel} className="versions" aria-label="Saved versions" tabIndex={-1}
+      onClick={() => setTimeout(() => {
+        // A click leaves the focus on the page (focusRelease.ts), where the editor's keys are.
+        if (document.activeElement === document.body) panel.current?.focus({preventScroll: true});
+      })}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === 'Escape' && !e.isDefaultPrevented() && !restoring) onClose();
+        if (e.key !== ' ' || e.target !== e.currentTarget) return;
+        e.preventDefault();
+        player.current?.toggle();
+      }}>
+      <div className="versions-head">
+        <h3>Version history</h3>
+        <button className="icon-btn" aria-label="Close versions" title="Close (Esc)" disabled={restoring} onClick={onClose}><IconClose/></button>
       </div>
-      <div className="review-body">
+      <KeepCut project={project} base={base} disabled={!list || stale || restoring} status={status} onStatus={setStatus} onKept={cut => {
+        setList(before => before && {...before, versions: [cut, ...before.versions]});
+        setStamp(before => before ?? entryKey(cut));
+      }}/>
+      <div className="version-list" aria-label="Earlier cuts" role="group">
+        <p className="version-now"><b>Current cut</b><small>{size(current.clips.length ? totalFrames(current) / current.fps : 0, current.clips.length, current.texts.length)}</small></p>
+        {empty && !unread.length && <p className="muted">No earlier cuts yet. Previous versions appear here as you edit.</p>}
+        {groups.map(({title, items}) => (
+          <section key={title}>
+            <h4>{title}</h4>
+            {items.map((item, i) => (
+              <button key={entryKey(item)} disabled={restoring} aria-pressed={stamp === entryKey(item)}
+                onClick={() => {
+                  if (stamp !== entryKey(item)) select(entryKey(item));
+                  setShowCurrent(false);
+                }}>
+                {item.name && <b>{item.name}</b>}
+                <time dateTime={new Date(item.stamp).toISOString()}>
+                  {item.name ? `${date.format(item.stamp)}, ` : ''}
+                  {(sameSecond(item.stamp, items[i-1]?.stamp) || sameSecond(item.stamp, items[i+1]?.stamp) ? precise : clock).format(item.stamp)}
+                </time>
+                <small>{size(item.seconds, item.clips, item.texts)}</small>
+                {item.summary && <span title={item.summary}>{item.summary}</span>}
+              </button>
+            ))}
+          </section>
+        ))}
+        {!!list?.skipped && <p className="muted">Some versions could not be read.</p>}
+        {!!list?.skippedNamed && <p className="muted">Some named cuts could not be read. Their files are still in this project’s .studio/kept folder.</p>}
+        {unread.map(text => <div key={text} className="msg error" role="alert">{text}</div>)}
+      </div>
+      {!empty && <div className="version-review">
         <div className="review-player">
           {preview ? <CutPlayer key={showCurrent ? 'current' : stamp} player={player}
             project={project} edit={preview} media={media} start={start} spaceKeyToPlayOrPause={false}/>
             : <span>{error ? 'Preview unavailable' : 'Loading preview…'}</span>}
         </div>
         <div className="review-meta">
-          <KeepCut project={project} base={base} disabled={!list || stale || restoring} status={status} onStatus={setStatus} onKept={cut => {
-            setList(before => before && {...before, versions: [cut, ...before.versions]});
-            setStamp(before => before ?? entryKey(cut));
-          }}/>
-          {empty ? !unread.length && <p>No earlier cuts yet. Previous versions appear here as you edit.</p> : <>
-            <div className="review-tabs">
-              {['Current cut', 'Saved version'].map((label, index) => (
-                <button key={label} aria-pressed={showCurrent === (index === 0)} disabled={!candidate || restoring}
-                  onClick={() => {
-                    frame.current = player.current?.getCurrentFrame() ?? start;
-                    setShowCurrent(index === 0);
-                  }}>{label}</button>
-              ))}
-            </div>
-            <div className="version-list" aria-label="Earlier cuts" role="group">
-              {list?.versions.map((item, i, entries) => (
-                <button key={entryKey(item)} disabled={restoring} aria-pressed={stamp === entryKey(item)}
-                  onClick={() => {
-                    if (stamp !== entryKey(item)) select(entryKey(item));
-                    setShowCurrent(false);
-                  }}>
-                  {item.name && <b>{item.name}</b>}
-                  <time dateTime={new Date(item.stamp).toISOString()}>
-                    {(sameSecond(item.stamp, entries[i-1]?.stamp) || sameSecond(item.stamp, entries[i+1]?.stamp) ? precise : when).format(item.stamp)}
-                  </time>
-                  <small>{item.seconds.toFixed(1)} s · {item.clips} {item.clips === 1 ? 'clip' : 'clips'} · {item.texts} {item.texts === 1 ? 'text' : 'texts'}</small>
-                  {!item.name && <span title={item.summary}>{item.summary}</span>}
-                </button>
-              ))}
-            </div>
-            {isNamed && candidate && <button type="button" className="danger remove-cut" aria-disabled={removing}
-              disabled={stale || restoring || showCurrent} onClick={e => void remove(e.currentTarget)}>{removing ? 'Removing…' : 'Remove named cut…'}</button>}
-            {selected && <p className="version-change">{(selected.frame / current.fps).toFixed(2)} s · {selected.summary}</p>}
-            {!stale && (candidate || !error) && <VersionChanges key={stamp} current={current} saved={candidate}
-              disabled={restoring} onJump={jump}/>}
-            <p>Restoring replaces the current edit. You can undo it in one step.</p>
-          </>}
-          {!!list?.skipped && <p>Some versions could not be read.</p>}
-          {!!list?.skippedNamed && <p>Some named cuts could not be read. Their files are still in this project’s .studio/kept folder.</p>}
-          {unread.map(text => <div key={text} className="msg error" role="alert">{text}</div>)}
-          {stale ? <div className="msg error" role="alert">The current cut changed. Reopen saved versions to compare it again.</div>
-            : error && <div className="msg error" role="alert">{error}</div>}
-          <div className="row">
-            <button onClick={onClose} disabled={restoring}>Back</button>
-            {!empty && <button className="primary" disabled={!candidate || stale || showCurrent || restoring || isCurrent}
-              onClick={() => void restore()}>{restoring ? 'Restoring…' : isCurrent ? 'Same as current cut' : 'Restore version'}</button>}
+          <div className="review-tabs seg">
+            {['Current cut', 'Saved version'].map((label, index) => (
+              <button key={label} aria-pressed={showCurrent === (index === 0)} disabled={!candidate || restoring}
+                onClick={() => {
+                  frame.current = player.current?.getCurrentFrame() ?? start;
+                  setShowCurrent(index === 0);
+                }}>{label}</button>
+            ))}
           </div>
+          {!stale && (candidate || !error) && <VersionChanges key={stamp} current={current} saved={candidate}
+            disabled={restoring} onJump={jump}/>}
+          {stale ? <div className="msg error" role="alert">The current cut changed since. <button className="link" onClick={onReopen}>Compare again</button></div>
+            : error && <div className="msg error" role="alert">{error}</div>}
         </div>
-      </div>
-      {showExports && <ExportHistory project={project}
-        onClose={() => {setShowExports(false); exportsButton.current?.focus();}}/>}
-    </dialog>, document.body,
+        <div className="row">
+          {isNamed && candidate && <button type="button" className="danger remove-cut" aria-disabled={removing}
+            disabled={stale || restoring || showCurrent} onClick={e => void remove(e.currentTarget)}>{removing ? 'Removing…' : 'Remove named cut…'}</button>}
+          <button className="primary" title="You can undo a restore" disabled={!candidate || stale || showCurrent || restoring || isCurrent}
+            onClick={() => void restore()}>{restoring ? 'Restoring…' : isCurrent ? 'Same as current cut' : 'Restore version'}</button>
+        </div>
+      </div>}
+    </aside>
   );
 }

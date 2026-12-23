@@ -1,79 +1,39 @@
-/* Timeline media (src/components/TimelineMedia.tsx): the filmstrip in each clip block and the camera
-   audio lane under the clips, after the approved A/C prototype: full-bleed frames cropped a little above
-   centre, slightly dimmed until the clip is hovered or selected, and a teal waveform lane that dims when
-   muted. Blocks keep Studio's clip geometry (7px corners, a 2px transparent border as the gap, white when
-   selected). Every rule is under a tm- class, never a bare element, so nothing reaches the player's
-   composition. */
-
-/* ---------- filmstrip ---------- */
-.tm-poster { display: block; background: var(--inset) no-repeat; }
-.tm-poster[data-ready=false], .tm-film[data-film=none] {
-  background: linear-gradient(110deg, #22252c 25%, #2e333d 50%, #22252c 75%) 0/200% 100%;
-}
+/* Timeline media (src/components/TimelineMedia.tsx): a clip block's filmstrip, its frames cropped a little above
+   centre, and the wave of its camera audio along the bottom. Every rule is under a tm- class, never a bare element, so
+   nothing reaches the player's composition. */
+.tm-poster { display: block; background: var(--thumb) no-repeat; }
+.tm-poster[data-ready=false], .tm-film[data-film=none] { background: linear-gradient(110deg, var(--thumb) 25%, var(--lane) 50%, var(--thumb) 75%) 0/200% 100%; }
 @media (prefers-reduced-motion: no-preference) {
   .tm-poster[data-ready=false], .tm-film[data-film=none] { animation: tm-shimmer 1.5s linear 10; }
 }
 .bin-thumb > .tm-poster { position: absolute; inset: 0; }
-/* Keep the bin mounted for uploads and scroll position. Hidden recordings
-   should not start jobs until their panel is actually visible. */
-@media (min-width: 900px) {
-  .ws-a:is(.dock-closed, .dock-props) .bin-thumb > .tm-poster { display: none; }
-}
+/* The bin stays mounted for uploads and its scroll. Out of view behind a tab, its recordings start no jobs. */
 @media (max-width: 899px) {
-  .app:not(.side-media) .bin-thumb > .tm-poster { display: none; }
+  .app:not(.on-library) .bin-thumb > .tm-poster { display: none; }
 }
-.proposal-thumbs .tm-poster { flex: none; width: 32px; height: 44px; border-radius: 5px; }
-.proposal-thumbs .tm-poster + .tm-poster { margin-left: -4px; }
+.proposal-thumbs .tm-poster { flex: none; width: 28px; height: 44px; border-radius: 4px; }
 .tm-film {
-  position: absolute; left: 0; right: 0; top: 0; bottom: var(--tm-film-bottom, 15px);
-  overflow: hidden; pointer-events: none; background-color: #101217;
+  position: absolute; inset: 14px 0 auto; height: 24px; overflow: hidden; pointer-events: none; background-color: var(--thumb);
   /* the thumbnail fallback: repeated across the block until the filmstrip has loaded */
   background-size: auto 100%; background-repeat: repeat-x; background-position: left center;
 }
-.tm-tiles { position: absolute; inset: 0; opacity: 0.88; transition: opacity 0.12s; animation: tm-fade 0.2s ease-out; }
-.tm-film.sel .tm-tiles, :hover > .tm-film .tm-tiles { opacity: 1; }
-.tm-tile {
-  position: absolute; top: 0; bottom: 0; background-image: var(--tm-sprite); background-size: var(--tm-sprite-size);
-  background-repeat: no-repeat; box-shadow: inset -1px 0 rgba(0, 0, 0, 0.38);
-}
-.tm-tile:last-child { box-shadow: none; }
-.tm-film.missing { background: repeating-linear-gradient(135deg, #2b1d21 0 6px, #22181b 6px 12px); }
-.tm-film-note { position: absolute; left: 7px; bottom: 4px; font-size: 10px; font-weight: 600; color: #ff9b9b; text-shadow: 0 1px 2px #000; }
+.tm-tiles { position: absolute; inset: 0; animation: tm-fade 0.2s ease-out; }
+.tm-tile { position: absolute; top: 0; bottom: 0; background-image: var(--tm-sprite); background-size: var(--tm-sprite-size); background-repeat: no-repeat; }
+.tm-film.missing { background: repeating-linear-gradient(135deg, var(--danger-soft) 0 6px, transparent 6px 12px) var(--panel); }
+.tm-film-note { position: absolute; left: 7px; bottom: 4px; font-size: var(--size-s); line-height: 16px; color: var(--danger); }
 
-/* ---------- audio lane ---------- */
-.tm-audio-lane { position: relative; height: 100%; min-height: 36px; }
-/* The track's look, at no specificity: the Timeline's own rules for its row win. */
-:where(.tm-audio-lane) { background: var(--track, #16171b); border-bottom: 1px solid var(--line, #26262c); box-sizing: border-box; }
-.tm-wave {
-  padding: 0; min-width: 0; text-align: left;
-  position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; border: 2px solid transparent; background-clip: padding-box;
-  border-radius: 7px; overflow: hidden; cursor: pointer; background-color: #1a4144; color: #80d4cd;
-}
-button.tm-wave:hover { filter: brightness(1.12); }
-.tm-wave.sel { border-color: #fff; }
-.tm-wave.muted { background-color: #232328; color: #6b6b74; }
-.tm-audio-lane.off .tm-wave { opacity: 0.72; }
-.tm-wave.loading {
-  background-image: linear-gradient(90deg, transparent 0, rgba(255, 255, 255, 0.06) 50%, transparent 100%);
-  background-size: 200% 100%; animation: tm-shimmer 1.4s linear infinite;
-}
-.tm-wave.silent, .tm-wave.error { background-color: #1b2224; color: #5f7a78; }
-.tm-wave.missing { background-image: repeating-linear-gradient(135deg, #2b1d21 0 6px, #22181b 6px 12px); color: #ff9b9b; }
-/* The drawing spans the block's outer width (time 0 at its outer left edge, as the clip block above);
-   the block clips the 2px under its border. */
-.tm-wave-svg { position: absolute; top: 0; left: -2px; width: calc(100% + 4px); height: 100%; pointer-events: none; }
-.tm-mid { fill: none; stroke: currentColor; stroke-width: 1; opacity: 0.35; vector-effect: non-scaling-stroke; }
-.tm-bars { fill: none; stroke: currentColor; stroke-width: 1.3; vector-effect: non-scaling-stroke; }
-.tm-hot { stroke: #ffb36b; }
-.tm-env { fill: rgba(4, 12, 14, 0.42); }
-.tm-env-line { fill: none; stroke: #c9f4ef; stroke-width: 1; opacity: 0.7; vector-effect: non-scaling-stroke; }
-.tm-wave-tags { position: absolute; left: 5px; top: 2px; display: flex; gap: 3px; pointer-events: none; max-width: calc(100% - 8px); overflow: hidden; }
-.tm-wave-tag {
-  display: inline-flex; align-items: center; height: 14px; padding: 0 4px; border-radius: 4px; font-size: 9px; font-weight: 600;
-  line-height: 1; color: #d9f6f3; background: rgba(0, 0, 0, 0.55); font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.tm-wave-tag.up { color: #ffd2a6; }
-.tm-wave-tag.note { color: inherit; background: none; padding: 0 2px; font-weight: 500; }
+.tm-wave { position: absolute; inset: auto 0 0; height: 18px; color: var(--wave); }
+.tm-wave.loading { background: linear-gradient(90deg, transparent 0, rgba(255, 255, 255, 0.18) 50%, transparent 100%) 0/200% 100%; animation: tm-shimmer 1.4s linear infinite; }
+:is(.clip.muted, .track.off) .tm-wave { opacity: 0.45; }
+/* The drawing spans the block's outer width (time 0 at its left edge); the block clips the 1 px under its border. */
+.tm-wave-svg { position: absolute; top: 0; left: 0; width: calc(100% + 1px); height: 100%; pointer-events: none; }
+.tm-wave-svg path { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; }
+.tm-wave-svg .tm-mid { stroke-width: 1; }
+.tm-wave-svg .tm-bars { stroke-width: 2; }
+.tm-wave-svg .tm-hot { stroke: var(--wave-hot); }
+/* What the volume and the fades leave of it. */
+.tm-wave-svg .tm-env { fill: var(--tk-clip); stroke: none; opacity: 0.6; }
+.tm-wave-svg .tm-env-line { stroke: var(--on-block); stroke-width: 1; opacity: 0.8; }
 
 @keyframes tm-fade { from { opacity: 0; } }
 @keyframes tm-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }

@@ -128,17 +128,23 @@ export function replaceSource(edit: EditDoc, id: string, media: MediaInfo): Edit
   return insertSource({edit, media, range: {start, end: start + span, replace: clip}}).edit;
 }
 
-// The In one frame earlier (-1) or later (1), or null when that range is not within a readable recording.
-// The composition trims to whole frames, so this steps on them too: each step moves the picture by exactly one.
-export function slippedIn(clip: Clip, media: MediaInfo, fps: number, by: 1 | -1): number | null {
+// One edge of a shot dragged to `seconds` of its recording, which stays inside the recording and 0.1 s from the other.
+export function trimEdge(clip: Clip, edge: 'in' | 'out', seconds: number, duration = Infinity): Clip {
+  const to = edge === 'in' ? Math.max(0, Math.min(clip.out - 0.1, seconds)) : Math.min(duration, Math.max(clip.in + 0.1, seconds));
+  return {...clip, [edge]: Math.round(to * 1000) / 1000};
+}
+
+// The In some frames earlier (below 0) or later, or null when that range is not within a readable recording.
+// The composition trims to whole frames, so this steps on them too: a step moves the picture by exactly one.
+export function slippedIn(clip: Clip, media: MediaInfo, fps: number, by: number): number | null {
   const frame = Math.round(clip.in * fps) + by;
   if (!readable(media) || !(clip.out > clip.in) || frame < 0) return null;
   const start = frame / fps;
   return fits(clip, start, media) ? start : null;
 }
 
-// Slip: a frame earlier or later of the same recording in the same shot, with timed masks on their footage.
-export function slipSource(edit: EditDoc, id: string, media: MediaInfo, by: 1 | -1): EditDoc {
+// Slip: frames earlier or later of the same recording in the same shot, with timed masks on their footage.
+export function slipSource(edit: EditDoc, id: string, media: MediaInfo, by: number): EditDoc {
   const clip = edit.clips.find(item => item.id === id);
   if (!clip || clip.src !== media.src) return edit;
   const start = slippedIn(clip, media, edit.fps, by);

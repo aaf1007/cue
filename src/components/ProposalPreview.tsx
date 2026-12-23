@@ -7,7 +7,7 @@ import {reviewMoments} from '../../shared/comparison.ts';
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import {canon} from '../util.ts';
-import {IconPlay} from './icons.tsx';
+import {IconClose} from './icons.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
 
 type Props = {
@@ -49,7 +49,7 @@ export function ProposalPreview({plan, onClose, onApply}: Props): React.ReactPor
       onKeyDown={e => e.stopPropagation()}>
       <div className="review-top">
         <b>{plan.title}</b>
-        <button onClick={onClose} disabled={saving} aria-label="Close review">×</button>
+        <button className="icon-btn" onClick={onClose} disabled={saving} aria-label="Close review"><IconClose/></button>
       </div>
       <div className="review-body">
         <div className="review-player">
@@ -105,12 +105,12 @@ export function ProposalCard({plan, disabled, note, failed, preview, discard, ap
         {plan.posters.map((frame, i) => <SourcePoster key={i} project={plan.project} {...frame}/>)}
       </div>}
       <div className="proposal-heading"><b>{plan.title}</b>{plan.summary && <span>{plan.summary}</span>}</div>
-      <button disabled={disabled} title="Dismiss this suggestion" aria-label="Dismiss suggestion" onClick={discard}>×</button>
+      <button className="icon-btn" disabled={disabled} title="Dismiss" aria-label="Dismiss suggestion" onClick={discard}><IconClose/></button>
     </div>
     <span>{plan.changes[0]}{plan.changes.length > 1 ? ' · +' + (plan.changes.length - 1) + ' more' : ''}</span>
     {note && <div className={failed ? 'msg error' : 'msg info'} role={failed ? 'alert' : 'status'}>{note}</div>}
     <div className="row">
-      <button disabled={disabled} onClick={preview}><IconPlay size={11}/>Preview</button>
+      <button disabled={disabled} onClick={preview}>Preview</button>
       <button className="primary" disabled={disabled} onClick={apply}>Apply</button>
     </div>
   </div>;

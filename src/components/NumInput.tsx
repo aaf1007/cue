@@ -4,10 +4,12 @@ type Props = {
   value: number | undefined; // undefined: empty, the placeholder shows
   onValue: (v: number | undefined) => void; // each complete number typed; undefined when emptied
   field?: string;
+  label?: string; // its name, where no label of its own gives one
   step?: number;
   min?: number;
   max?: number;
   placeholder?: string;
+  disabled?: boolean;
   onBlur?: () => void;
 };
 
@@ -16,16 +18,18 @@ type Props = {
 // half typed: "1" of "150", "1.0" of "1.05". The draft is the field's own value as the browser reports
 // it ("" for "1." or "-"), so React never writes over the field mid-number. (A press on the canvas or
 // a lane blurs the field first, releaseFocus in util.ts, so a drag never runs under a draft.)
-export const NumInput: React.FC<Props> = ({value, onValue, field, step, min, max, placeholder, onBlur}) => {
+export const NumInput: React.FC<Props> = ({value, onValue, field, label, step, min, max, placeholder, disabled, onBlur}) => {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       type="number"
       data-field={field}
+      aria-label={label}
       step={step}
       min={min}
       max={max}
       placeholder={placeholder}
+      disabled={disabled}
       value={draft ?? (value == null ? '' : String(Number(value.toFixed(3))))}
       onChange={(e) => {
         const el = e.target;

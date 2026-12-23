@@ -39,7 +39,8 @@ const evaluate = page.evaluate;
 const json = JSON.stringify;
 const query = selector => 'document.querySelector(' + json(selector) + ')';
 const wait = (expression, what = expression) => page.waitFor(expression, {what, timeout: 14000});
-const seen = selector => wait(query(selector) + '?.getBoundingClientRect().width > 0', selector + ' visible');
+const shows = selector => query(selector) + '?.checkVisibility({visibilityProperty: true}) === true';
+const seen = selector => wait(shows(selector) + ' && ' + query(selector) + '.getBoundingClientRect().width > 0', selector + ' visible');
 const shot = async name => fs.writeFileSync(path.join(output, name + '.png'), await page.screenshot());
 const click = async selector => {
   await seen(selector);
@@ -58,6 +59,24 @@ const select = async (label, value) => {
   await sleep(20);
 };
 const input = '.chat-input textarea';
+const strip = name => '.strip-btn[aria-label="' + name + '"]';
+// Chat in front, with whatever is selected still selected: a clip's or text's properties take its place when picked.
+const chat = async () => {
+  if (await evaluate(shows(input))) return;
+  await click(await evaluate('!!' + query('.strip-back')) ? '.strip-back' : strip('Chat'));
+};
+// A card is closed by Escape, which must not reach the editor.
+const closeCard = async () => {
+  await page.key('Escape');
+  await wait('!document.querySelector(".card")', 'the menu closed');
+};
+// The model and the role are in the menu at the composer's right.
+const choose = async (label, value) => {
+  await chat();
+  await click('.chat-model');
+  await select(label, value);
+  await closeCard();
+};
 const saved = async (editFile = file) => {
   await wait('!__studio.dirty && !__studio.saving && !__studio.holding', 'autosave');
   const current = await evaluate('window.__studio.edit');
@@ -71,6 +90,7 @@ const open = async () => {
   await sleep(250);
 };
 const send = async msg => {
+  await chat();
   await click(input);
   await page.type(msg);
   await page.key('Enter');
@@ -136,7 +156,7 @@ try {
   await evaluate('localStorage.clear(); localStorage.setItem("studio.tab","edit"); localStorage.setItem("studio.project",' + json(project) + ');true');
   await open();
   await seen(input);
-  await shot('01-conversation');
+  await shot('01-chat');
   // Typed jump and arrow navigation on the playhead. Only the playhead moves: no edit, no undo step, same selection.
   const jumpField = '.tp-input';
   const blurAll = () => evaluate('document.activeElement?.blur();true');
@@ -196,12 +216,11 @@ try {
   assert.deepEqual(await saved(), doc);
   assert.equal(await evaluate('__studio.undoDepth'), jumpBefore.depth);
   report('Typed jump, invalid entry and Escape, arrows and Home/End move the playhead, not the cut, the undo history or the selection');
-  await seen('.app.ws-a .ws-switch');
-  await click('.ws-switch button:last-child');
-  await seen('.app.ws-c .tl-scroll');
-  await shot('01-timeline');
-  await select('Model', 'claude-haiku-5-5');
+  await choose('Model', 'claude-haiku-5-5');
   await focus('caption');
+  await seen('.inspector[data-panel="text"]');
+  await chat();
+  assert.equal(await evaluate('__studio.selection?.id'), 'caption', 'going back to Chat must keep the selection');
   await seen('.chat-target');
   await send('Make this caption bigger');
   await finish();
@@ -231,7 +250,7 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Find and replace applies a reviewed literal replacement, one Undo restores the cut');
 
-  await select('Model', 'gpt-6-luna');
+  await choose('Model', 'gpt-6-luna');
   await send('Put rain first');
   await finish();
   await seen('[data-proposal]');
@@ -255,10 +274,10 @@ try {
   assert.deepEqual(await undo(), doc);
   report('Order preview is non-destructive, Apply commits one undoable change');
 
-  // A focused guides button takes Enter and Space itself, and the editor's keys stay off it; ? opens the keyboard guide.
+  // A focused guides switch takes Enter and Space itself, and the editor's keys stay off it; ? opens the keyboard guide.
   await focus('caption');
   const cut = await saved();
-  const pressed = () => evaluate('document.querySelector(".ws-guides-btn").getAttribute("aria-pressed")');
+  const pressed = () => evaluate('document.querySelector(".ws-guides-btn").getAttribute("aria-checked")');
   const press = (key, code, keyCode, text = '') => {
     const type = text ? 'keyDown' : 'rawKeyDown';
     return page.send('Input.dispatchKeyEvent', {type, key, code, windowsVirtualKeyCode: keyCode, text, ...(key === '?' ? {modifiers: 8} : {})})
@@ -270,24 +289,31 @@ try {
     assert.equal(await evaluate('__studio.selection?.id'), 'caption', 'selection changed');
     assert.deepEqual(await saved(), cut, 'the cut changed');
   };
+  await click('.tb-frame');
   const before = await pressed();
   const flipped = before === 'true' ? 'false' : 'true';
   await evaluate('document.querySelector(".ws-guides-btn").focus();true');
   await press('Enter', 'Enter', 13, '\r');
-  await wait('document.querySelector(".ws-guides-btn").getAttribute("aria-pressed") === ' + json(flipped), 'Enter toggles the guides button');
+  await wait('document.querySelector(".ws-guides-btn").getAttribute("aria-checked") === ' + json(flipped), 'Enter toggles the guides switch');
+  assert.equal(await evaluate('!!document.querySelector("[data-safe-guides]")'), flipped === 'true', 'the guides over the video follow the switch');
   await untouched();
   await press(' ', 'Space', 32, ' ');
-  await wait('document.querySelector(".ws-guides-btn").getAttribute("aria-pressed") === ' + json(before), 'Space toggles the guides button back');
+  await wait('document.querySelector(".ws-guides-btn").getAttribute("aria-checked") === ' + json(before), 'Space toggles the guides switch back');
+  await untouched();
+  await closeCard();
   await untouched();
   await press('?', 'Slash', 191, '?');
   await wait('!!document.querySelector("dialog.keys-guide[open]")', 'keyboard guide opened by ?');
   await press('Escape', 'Escape', 27);
   await wait('!document.querySelector("dialog[open]")', 'keyboard guide closed by Escape');
   await evaluate('document.activeElement?.blur();true');
-  assert.equal(await pressed(), before, 'the guides button changed after the guide closed');
+  await click('.tb-frame');
+  assert.equal(await pressed(), before, 'the guides switch changed after the guide closed');
+  await closeCard();
   await untouched();
-  report('A focused guides button toggles on Enter and Space, ? opens the keyboard guide and Escape closes it, the cut stays');
+  report('A focused guides switch toggles on Enter and Space, ? opens the keyboard guide and Escape closes it, the cut stays');
 
+  await chat();
   await select('Edit approval', 'Review');
   await focus('caption');
   await send('Make this caption bigger');
@@ -301,7 +327,7 @@ try {
   await send('Change my opening');
   await finish();
   assert.equal(await evaluate('document.querySelectorAll("[data-proposal]").length'), 0);
-  await select('Agent role', 'Team review');
+  await choose('Agent role', 'Team review');
   const responses = await evaluate('document.querySelectorAll(".msg.assistant").length');
   await send('Check the captions and pacing');
   await finish();
@@ -316,15 +342,16 @@ try {
   assert.deepEqual(await saved(), doc);
   report('Review and Ask stay non-destructive, two agent replies produce navigable, hideable pins');
 
-  await select('Agent role', 'Director');
+  await choose('Agent role', 'Director');
   await select('Edit approval', 'Hybrid');
   await send('Stop this request (slow)');
-  await click('.chat-head button:not(.chat-new)');
+  await click('.chat-stop');
   await finish();
   assert.deepEqual(await saved(), doc);
   await send('Make this caption bigger');
   await click('[data-clip-id="rain"]');
   await finish();
+  await chat();
   await seen('[data-proposal]');
   assert.deepEqual(await saved(), doc);
   await wait('document.querySelector("[data-proposal] [role=status]")?.textContent.includes("selection changed")', 'reason for review');
@@ -368,7 +395,8 @@ try {
 
   await click('[data-clip-id="coffee"]');
   fs.writeFileSync(path.join(dir,'raw','unreadable.mov'), 'invalid');
-  await click('.bin-head button');
+  await click('.bin-filter');
+  await click('.bin-rescan');
   await wait('document.querySelector(".bin-unreadable")?.textContent.includes("unreadable.mov")');
   const originalBytes = copy('coffee.mp4');
   await upload();
@@ -454,7 +482,12 @@ try {
   const binNames = () => evaluate('Array.from(document.querySelectorAll(".bin-grid .name")).map(e => e.textContent)');
   const binCount = () => evaluate('document.querySelector(".bin-count").textContent');
   const searchBox = 'input[aria-label="Search footage by filename"]';
-  const filter = index => '.bin-tools .seg button:nth-child(' + index + ')';
+  // All, Used or Unused, in the menu beside the search.
+  const filter = async index => {
+    await click('.bin-filter');
+    await click('.card .seg button:nth-child(' + index + ')');
+    await closeCard();
+  };
   await seen(searchBox);
   assert.equal(await binCount(), '3 clips');
   const noMatch = () => evaluate('document.querySelector(".bin-no-match p")?.textContent ?? null');
@@ -473,20 +506,20 @@ try {
   assert.equal(await evaluate(`document.querySelector(${json(searchBox)}).value`), '');
   assert.equal(await noMatch(), null);
   assert.equal(await binCount(), '3 clips');
-  await click(filter(3));
+  await filter(3);
   assert.deepEqual(await binNames(), ['coffee-2']);
   assert.equal(await binCount(), '1 of 3 clips');
-  await click(filter(2));
+  await filter(2);
   assert.deepEqual(await binNames(), ['coffee', 'rain']);
   await retype('rain');
   assert.deepEqual(await binNames(), ['rain']);
-  await click(filter(3));
+  await filter(3);
   assert.equal(await noMatch(), 'No unused clips match “rain”.');
-  await click(filter(1));
+  await filter(1);
   await click(searchBox);
   await page.key('Escape');
   await wait(`document.querySelector(${json(searchBox)}).value === "" && document.querySelector(".bin-count").textContent === "3 clips"`, 'Escape clears the search');
-  await click(filter(3));
+  await filter(3);
   await click('button[aria-label="Quick add raw/coffee-2.MOV"]');
   await wait('__studio.edit.clips.length === 3', 'quick add');
   const added = await saved();
@@ -498,13 +531,16 @@ try {
   assert.equal(await noMatch(), null);
   report('Search, Used and Unused filters, quick-add with undo, and empty states');
 
+  await chat();
   await click(input);
   await page.type('Remember this draft');
   const messages = await evaluate('document.querySelectorAll(".msg").length');
   await open();
   assert.equal(await evaluate('document.querySelector(".chat-input textarea").value'), 'Remember this draft');
   assert.equal(await evaluate('document.querySelectorAll(".msg").length'), messages);
+  await click('.chat-model');
   assert.equal(await evaluate('document.querySelector("[aria-label=Model]").value'), 'gpt-6-luna');
+  await closeCard();
   assert.deepEqual(await saved(), doc);
   report('Project draft, chosen model, conversation and cut survive a reload');
   await click('.chat-new');
@@ -545,14 +581,11 @@ try {
   await saved();
   report('Enter and Space select a Tab-reached shot, Shift+Arrow moves it as one undo step');
 
-  await click('.ws-switch button:last-child');
-  await focus('caption');
   // Blur timing at the playhead: Start here and End here blur frame 20 of coffee, an inverted start is refused.
   const blurDepth = await evaluate('__studio.undoDepth');
-  await click('.ws-tab-props');
   await click('[data-clip-id="coffee"]');
   await seen('.inspector[data-panel="clip"]');
-  await evaluate('document.querySelector(".add-chip.wide").scrollIntoView({block:"center"});true');
+  await click(strip('Blur boxes'));
   await click('.add-chip.wide');
   await evaluate('__studio.player.seekTo(20);true');
   await wait('__studio.frame===20', 'playhead on frame 20');
@@ -604,20 +637,23 @@ try {
     await wait('__studio.frame===' + frame + ' && Math.abs(videoGains.get(rainVideo)?.value-' + gain + ')<0.002', 'preview gain at frame ' + frame);
   }
   await click('.tp-mute');
-  await wait('document.querySelector("[data-audio-lane]").classList.contains("off")', 'monitor muted');
+  await wait('document.querySelector(".track").classList.contains("off")', 'monitor muted');
   assert.deepEqual(read(), mixed);
   await click('.tp-mute');
   await shot('06-waveform');
-  await click('.ws-switch button:first-child');
-  assert.equal(await evaluate('document.querySelector(".stage-audio").textContent'), '150%');
-  await click('.stage-audio');
+  // The same controls by their button beside the video, showing the clip's level.
+  await evaluate('localStorage.setItem("studio.section.clip.Audio", "1"); true');
+  await click(strip('Video'));
+  await wait('!document.querySelector("[data-field=volume]")', 'another part of the clip in view');
+  await click(strip('Audio'));
   await audioVisible();
-  await shot('07-conversation-audio');
+  assert.equal(await evaluate('document.querySelector("[data-field=volume]").value'), '150');
+  await shot('07-audio');
   assert.deepEqual(await saved(), mixed);
   await undo();
   await undo();
   assert.deepEqual(await undo(), doc);
-  report('Waveforms and the selected clip open audio controls, volume and fades undo across layouts');
+  report('Waveforms and the button beside the video open the audio controls, volume and fades undo');
 
   const kept = name => evaluate('sessionStorage.getItem("studio.recovery.' + name + '") !== null');
 
@@ -635,8 +671,6 @@ try {
     await page.send('Network.enable');
     await page.send('Network.setBlockedURLs', {urls: [url + '/api/project/' + late + '/edit']});
     try {
-      await click('.ws-switch button:last-child');
-      await seen('.app.ws-c .tl-scroll');
       await click('[data-wave-id="coffee"]');
       await wait('__studio.selection?.id==="coffee"', 'coffee selected');
       await page.key('d', 4);
@@ -873,7 +907,7 @@ try {
   assert.equal(await evaluate('__studio.undoDepth'), 0);
   const versions = async () => {
     await click('.version-trigger');
-    await wait('document.querySelector("dialog.versions button.primary")?.disabled === false', 'earlier version available');
+    await wait('document.querySelector(".versions button.primary")?.disabled === false', 'earlier version available');
   };
   await versions();
   await wait('document.querySelector(".versions video")?.readyState >= 2', 'saved version decoded');
@@ -884,7 +918,7 @@ try {
   await click('.versions .review-tabs button:last-child');
   assert.deepEqual(read(), doc, 'comparing versions changed the cut');
   await click('.versions button.primary');
-  await wait('!document.querySelector("dialog[open]") && __studio.undoDepth===1', 'restored as one edit');
+  await wait('!document.querySelector(".versions") && __studio.undoDepth===1', 'restored as one edit');
   const restored = await saved();
   assert.equal(restored.clips[1].volume, 1.5);
   assert.deepEqual(await undo(), doc);
@@ -894,12 +928,12 @@ try {
   await page.type('Kept review');
   await click('.keep-cut form button[type=submit]');
   await wait('[...document.querySelectorAll(".version-list b")].some(b => b.textContent === "Kept review")', 'named cut listed');
-  await click('.version-list button:first-child');
-  await wait('document.querySelector("dialog.versions button.primary")?.textContent === "Same as current cut"', 'named cut is the current cut');
+  await click('.version-list button');
+  await wait('document.querySelector(".versions button.primary")?.textContent === "Same as current cut"', 'named cut is the current cut');
   await click('[aria-label="Close versions"]');
-  await wait('!document.querySelector("dialog[open]")', 'versions closed');
+  await wait('!document.querySelector(".versions")', 'versions closed');
   await versions();
-  await click('.version-list button:first-child');
+  await click('.version-list button');
   const depth = await evaluate('__studio.undoDepth');
   await evaluate('document.querySelector(".remove-cut").focus();true');
   await page.key('Enter');
@@ -909,7 +943,7 @@ try {
   assert.deepEqual(await saved(), doc);
   assert.equal(await evaluate('__studio.undoDepth'), depth);
   await click('[aria-label="Close versions"]');
-  await wait('!document.querySelector("dialog[open]")', 'versions closed');
+  await wait('!document.querySelector(".versions")', 'versions closed');
   await versions();
   const external = {...doc, notes: 'New note from another window'};
   fs.writeFileSync(file, JSON.stringify(external, null, 2) + '\n');

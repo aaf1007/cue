@@ -1,4 +1,4 @@
-import type {EditDoc, Idea} from './types.ts';
+import type {EditDoc} from './types.ts';
 import {clipSpans, textSpan} from './texts.ts';
 
 // The first model is the default for a new browser.
@@ -45,17 +45,12 @@ export type Suggestion = {
   summary?: string;
   posters?: {src: string; at: number}[];
 };
-export type IdeaSuggestion = Pick<Idea, 'title' | 'hook' | 'script' | 'pillar' | 'shots'> & {
-  id?: string;
-  original?: Pick<Idea, 'title' | 'hook' | 'pillar' | 'script'>;
-};
 export type AgentReply = {
   type: 'studio_reply';
   role: AgentRole;
   text: string;
   target?: AgentTarget;
   suggestion?: Suggestion;
-  ideas?: IdeaSuggestion[];
 };
 
 export function targetFrame(edit: EditDoc, target: AgentTarget): number | undefined {

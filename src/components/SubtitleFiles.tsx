@@ -1,10 +1,9 @@
-// The Text tab's subtitle files: the cut's captions out as SRT or WebVTT, and a file's captions in after a
+// The library's subtitle files (Captions): the cut's captions out as SRT or WebVTT, and a file's captions in after a
 // preview. Files are read and made in the browser; nothing is uploaded.
 import React, {useEffect, useId, useMemo, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {SubtitleError, appendCaptions, captionCues, formatSubtitles, placeSubtitles, plural, readSubtitleFile, timelineKey, type ParsedSubtitles, type SubtitleFormat} from '../subtitles.ts';
 import type {Update} from './EditView.tsx';
-import {IconDown, IconFolder} from './icons.tsx';
 import '../subtitles.css';
 
 type Props = {project: string; edit: EditDoc; update: Update};
@@ -102,11 +101,11 @@ export const SubtitleFiles: React.FC<Props> = ({project, edit, update}) => {
       <div className="panel-title" id={titleId}>Subtitle files</div>
       <div className="subtitles-actions">
         <button ref={importButton} onClick={() => picker.current?.click()} disabled={!edit.clips.length} title={edit.clips.length ? 'Import captions from an SRT or WebVTT file' : 'Add a clip first'}>
-          <IconFolder size={13} />Import
+          Import
         </button>
         {FORMATS.map(({format, name, type}) => (
           <button key={format} onClick={() => download(format, type)} disabled={!captions.length} aria-label={`Download ${name}`} title={captions.length ? `Download ${plural(captions.length, 'caption')} as ${project}.${format}` : 'No captions on screen to download'}>
-            <IconDown size={13} />{name}
+            {name}
           </button>
         ))}
       </div>

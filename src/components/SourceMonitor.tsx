@@ -3,8 +3,8 @@ import {createPortal} from 'react-dom';
 import type {Clip, MediaInfo} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
 import type {SourceRange} from '../mediaEdit.ts';
+import {IconClose, IconLoop, IconPlay, IconToEnd, IconToStart} from './icons.tsx';
 import {insideRange, moveEdge, parseSeconds, type RangeEdge} from '../sourceRange.ts';
-import '../sourceMonitor.css';
 
 type TimeFieldProps = {
   label: string;
@@ -24,7 +24,7 @@ function TimeField({label, value, max, onCommit}: TimeFieldProps): React.ReactEl
     const seconds = parseSeconds(draft);
     if (seconds !== null) onCommit(seconds);
   };
-  return <label>{label}
+  return <label><span>{label}</span>
     <input type="number" inputMode="decimal" min={0} max={max} step={0.01} value={draft ?? shown}
       onChange={e => setDraft(e.target.value)}
       onBlur={commit}
@@ -38,6 +38,7 @@ function TimeField({label, value, max, onCommit}: TimeFieldProps): React.ReactEl
         e.preventDefault();
         setDraft(null);
       }}/>
+    <i className="unit">s</i>
   </label>;
 }
 
@@ -163,7 +164,7 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
   });
   return createPortal(
     <dialog className="cut-review source-monitor" ref={dialog} aria-label="Source preview" onCancel={onClose} onKeyDown={onKey}>
-      <div className="review-top"><b>{media.src.replace(/^raw\//, '')}</b><button aria-label="Close source" onClick={onClose}>×</button></div>
+      <div className="review-top"><b>{media.src.replace(/^raw\//, '')}</b><button className="icon-btn" aria-label="Close source" onClick={onClose}><IconClose/></button></div>
       <div className="review-body">
         <div className="review-player">
           {failed ? <div className="source-failed">
@@ -189,24 +190,26 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
               }}/>}
         </div>
         <div className="review-meta">
-          <b>Select a moment</b>
-          <p>Scrub through the recording. Press I to mark the start and O to mark the end, or type exact times.</p>
-          <span className="source-time">{position.toFixed(2)} / {max.toFixed(2)} s</span>
-          <div className="source-progress"><span style={{left: start / max * 100 + '%', width: (end - start) / max * 100 + '%'}}/></div>
-          <input aria-label="Source position" type="range" min={0} max={max} step={0.01} value={position} onChange={e => seek(+e.target.value)}/>
+          <div className="source-play">
+            <span className="source-time">{position.toFixed(2)} / {max.toFixed(2)} s</span>
+            <button disabled={failed} onClick={playSelection}><IconPlay size={14}/>Play selection</button>
+            <button className={`icon-btn ${loop ? 'on' : ''}`} aria-pressed={loop} aria-label="Loop selection" title="Loop the selection"
+              onClick={() => setLoop(!loop)}><IconLoop/></button>
+          </div>
+          <div className="source-scrub">
+            <span className="source-progress" style={{left: start / max * 100 + '%', width: (end - start) / max * 100 + '%'}}/>
+            <input aria-label="Source position" type="range" min={0} max={max} step={0.01} value={position} onChange={e => seek(+e.target.value)}/>
+          </div>
           <div className="source-points">
-            <button onClick={() => mark('in')}>In · I</button><button title="Go to In" onClick={() => seek(start)}>{start.toFixed(2)} s</button>
-            <button onClick={() => mark('out')}>Out · O</button><button title="Go to Out" onClick={() => seek(end)}>{end.toFixed(2)} s</button>
+            <button onClick={() => mark('in')}>Set in <kbd>I</kbd></button>
+            <button className="icon-btn" title="Go to in" onClick={() => seek(start)}><IconToStart/><span className="unseen">Go to in, {start.toFixed(2)} s</span></button>
+            <button onClick={() => mark('out')}>Set out <kbd>O</kbd></button>
+            <button className="icon-btn" title="Go to out" onClick={() => seek(end)}><IconToEnd/><span className="unseen">Go to out, {end.toFixed(2)} s</span></button>
           </div>
           <div className="source-range">
-            <TimeField label="In time (s)" value={start} max={max} onCommit={seconds => typeEdge('in', seconds)}/>
-            <TimeField label="Out time (s)" value={end} max={max} onCommit={seconds => typeEdge('out', seconds)}/>
-            <button onClick={() => change({start: 0, end: max})}>Reset range</button>
-          </div>
-          <div className="source-play">
-            <button disabled={failed} onClick={playSelection}>Play selection</button>
-            <button className={loop ? 'on' : undefined} aria-pressed={loop} title="Repeat Play selection from In to Out"
-              onClick={() => setLoop(!loop)}>Loop selection</button>
+            <TimeField label="In" value={start} max={max} onCommit={seconds => typeEdge('in', seconds)}/>
+            <TimeField label="Out" value={end} max={max} onCommit={seconds => typeEdge('out', seconds)}/>
+            <button onClick={() => change({start: 0, end: max})}>Reset</button>
           </div>
           <p className="source-note" role="status">{note}</p>
           <div className="spacer"/>

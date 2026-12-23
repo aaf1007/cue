@@ -1,5 +1,5 @@
 // When the editor throws while drawing a project (an edit.json with something Studio can't read), the
-// rest of Studio (the project picker, Ideas, the chat) keeps working, and this says what went wrong.
+// rest of Studio (the project picker, Home, the chat) keeps working, and this says what went wrong.
 // It tries again when that project's edit.json changes on disk (a fix by hand or by Claude), when the
 // event stream reconnects, and on "Try again". Another project gets a fresh editor (App keys this by
 // project).

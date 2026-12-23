@@ -25,7 +25,6 @@ Object.defineProperty(globalThis, 'sessionStorage', {configurable: true, value: 
 
 // Loaded once there is a window to listen on.
 const {api} = await import('../src/api.ts');
-const {forgetDraft, keepDraft, readDraft} = await import('../src/ideaRecovery.ts');
 const {dropRecovery, readRecovery, stashRecovery} = await import('../src/reloadRecovery.ts');
 const {onStay, startingOver} = await import('../src/startOver.ts');
 
@@ -37,7 +36,7 @@ const until = async (done: () => boolean): Promise<void> => {
 
 test('a page back as it was left waits for the server, loads again and touches nothing meanwhile', async () => {
   let heard = 0;
-  for (const type of ['beforeunload', 'pagehide']) page.addEventListener(type, () => heard++); // the editor's and the board's
+  for (const type of ['beforeunload', 'pagehide']) page.addEventListener(type, () => heard++); // the editor's
   const leave = (): void => ['beforeunload', 'pagehide'].forEach((type) => page.dispatchEvent(new Event(type)));
 
   show(false); // an ordinary load
@@ -46,7 +45,6 @@ test('a page back as it was left waits for the server, loads again and touches n
   assert.equal(startingOver(), false);
 
   const edit = {...emptyEdit(), notes: 'kept by a later page'};
-  const doc = {version: 1 as const, ideas: []};
   // A tab with no room for its changes: they are only in the page, which goes on with them.
   let stayed = 0;
   onStay(() => stayed++);
@@ -63,16 +61,13 @@ test('a page back as it was left waits for the server, loads again and touches n
   heard = 2;
 
   stashRecovery({project: 'coffee', base: 'h1', edit});
-  keepDraft({doc, base: 'h1'});
   show(true);
   assert.equal(startingOver(), true);
   leave();
   assert.equal(heard, 2, 'asked or kept its old changes on the way out');
   dropRecovery('coffee'); // as an old save's answer does
-  forgetDraft();
-  assert.ok(readRecovery('coffee', emptyEdit()) && readDraft());
+  assert.ok(readRecovery('coffee', emptyEdit()));
   await assert.rejects(api.saveEdit('coffee', edit, 'h0'), /opening again/);
-  await assert.rejects(api.saveIdeas(doc, 'h0'), /opening again/);
 
   await until(() => cover.textContent.includes('isn’t answering'));
   assert.equal(loads, 0, 'a load now would end on the browser\'s error page');

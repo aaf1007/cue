@@ -4,7 +4,7 @@ import type {Clip, MediaInfo} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
 import {DEFAULT_SECONDS, isCurrent, isShotLength, isUsable, MIN_SECONDS, shotSeconds, type BatchRequest} from '../batchEdit.ts';
 import {sourceNames} from '../util.ts';
-import {IconDown, IconPlus, IconUp} from './icons.tsx';
+import {IconCheck, IconClose, IconDown, IconPlus, IconUp} from './icons.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
 import '../addMultiple.css';
 
@@ -28,8 +28,8 @@ export function AddMultiple({onOpen, ...props}: Props): React.ReactElement | nul
   const [open, setOpen] = useState(false);
   if (!open && props.media.filter(isUsable).length < 2) return null;
   return <>
-    <button type="button" className="batch-open" aria-haspopup="dialog" title="Pick several recordings and add them in one step"
-      onClick={() => {onOpen?.(); setOpen(true);}}><IconPlus size={12}/>Add multiple</button>
+    <button type="button" className="batch-open" aria-haspopup="dialog" title="Add multiple" aria-label="Add multiple"
+      onClick={() => {onOpen?.(); setOpen(true);}}><IconPlus/></button>
     {open && <AddMultipleDialog {...props} onClose={() => setOpen(false)}/>}
   </>;
 }
@@ -82,7 +82,7 @@ function AddMultipleDialog({project, media, selected, used, onInsert, onClose}: 
   return createPortal(
     <dialog ref={dialog} className="cut-review batch" aria-label="Add multiple recordings"
       onCancel={e => {e.preventDefault(); onClose();}} onKeyDown={e => e.stopPropagation()}>
-      <div className="review-top"><b>Add multiple</b><button type="button" aria-label="Close" onClick={onClose}>×</button></div>
+      <div className="review-top"><b>Add multiple</b><button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><IconClose/></button></div>
       <form className="review-body" noValidate onSubmit={e => {e.preventDefault(); insert();}}>
         <div className="batch-library">
           <div className="batch-head">
@@ -101,7 +101,7 @@ function AddMultipleDialog({project, media, selected, used, onInsert, onClose}: 
                     {source.thumb ? <img loading="lazy" src={mediaUrl(project, source.thumb, source.revision)} alt=""/>
                       : <SourcePoster project={project} src={source.src} at={source.duration / 2}/>}
                     <span className="bin-len">{time(source.duration)}</span>
-                    {used.has(source.src) && <span className="bin-used" title="Used in this cut">✓</span>}
+                    {used.has(source.src) && <span className="bin-used" title="Used in this cut"><IconCheck size={11}/></span>}
                     {position > 0 && <b className="batch-number">{position}</b>}
                   </span>
                   <span className="name">{shotName(source.src)}</span>
@@ -122,15 +122,15 @@ function AddMultipleDialog({project, media, selected, used, onInsert, onClose}: 
                     <small>{validLength ? (source.duration < seconds ? 'full ' : '') + time(shotSeconds(source, seconds)) : '–'}</small>
                     {/* Not `disabled`: a shot moved to either end would drop the keyboard's focus. */}
                     <button type="button" className="icon-btn" aria-label={`Move ${name} earlier`} aria-disabled={index === 0}
-                      onClick={() => move(index, -1)}><IconUp size={13}/></button>
+                      onClick={() => move(index, -1)}><IconUp size={14}/></button>
                     <button type="button" className="icon-btn" aria-label={`Move ${name} later`} aria-disabled={index === picked.length - 1}
-                      onClick={() => move(index, 1)}><IconDown size={13}/></button>
+                      onClick={() => move(index, 1)}><IconDown size={14}/></button>
                     <button type="button" className="icon-btn" aria-label={`Remove ${name}`}
-                      onClick={() => {toggle(source); focusOrder();}}>×</button>
+                      onClick={() => {toggle(source); focusOrder();}}><IconClose size={14}/></button>
                   </li>
                 );
               })}
-            </ol> : <p>Picked recordings appear here. Reorder or remove them before adding.</p>}
+            </ol> : <p>Nothing picked yet</p>}
           </div>
           <label className="batch-length">Seconds per shot
             <input type="number" inputMode="decimal" min={MIN_SECONDS} step={0.1} value={length}

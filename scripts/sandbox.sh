@@ -37,7 +37,7 @@ done
 mkdir -p "$dir"
 
 # An APFS clone (cp -c) is a file-system event on the original, and the live Studio's watchers act on
-# events: on a project's edit.json (or ideas.json) the server writes a history snapshot into the real
+# events: on a project's edit.json the server writes a history snapshot into the real
 # videos/, on a source file Vite reloads the open editor. So only what nothing watches is cloned
 # (footage, node_modules); JSON and source files are copied plainly, which leaves the original alone.
 # A link stays a link (-P), except a link to a folder, which isn't copied: Studio writing through it
