@@ -9,12 +9,12 @@ import {clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {lookFor, type Look} from '../../remotion/styles.ts';
 import type {SourceRange} from '../mediaEdit.ts';
-import {usePictures} from '../pictures.ts';
+import {useMaker, usePictures, useSearch} from '../pictures.ts';
 import type {LibraryTab, Workspace} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
 import {AutoCaptions, useAutoCaptions} from './AutoCaptions.tsx';
 import {EffectsPanel} from './EffectsPanel.tsx';
-import {ImagesPanel} from './ImagesPanel.tsx';
+import {ImagesPanel, type ImagesPart} from './ImagesPanel.tsx';
 import {MediaBin} from './MediaBin.tsx';
 import {OverlaysPanel} from './OverlaysPanel.tsx';
 import {SoundsPanel} from './SoundsPanel.tsx';
@@ -110,6 +110,9 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
   const music = useAudioImport(project, 'soundtrack', (file) => update((doc) => withMusic(doc, file)));
   const sounds = useAudioImport(project, 'sounds', (file) => onAddSound(file));
   const pictures = usePictures(project, tab === 'images', picturesOf(edit.texts).map(({src}) => src));
+  const search = useSearch(project);
+  const maker = useMaker(project);
+  const [images, showImages] = React.useState<ImagesPart>('own');
   const auto = useAutoCaptions(project, edit, update);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
@@ -156,7 +159,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
           <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} preparing={preparing} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
         </div>
         {tab === 'images' ? (
-          <ImagesPanel project={project} edit={edit} pictures={pictures} onAdd={onAddLaid} />
+          <ImagesPanel project={project} edit={edit} part={images} onPart={showImages} pictures={pictures} search={search} maker={maker} onAdd={onAddLaid} />
         ) : tab === 'overlays' ? (
           <OverlaysPanel edit={edit} onAdd={onAddLaid} />
         ) : tab === 'sounds' ? (

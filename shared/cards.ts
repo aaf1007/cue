@@ -80,5 +80,9 @@ export const readStars = (text: string): number => Math.min(5, Math.max(0, Numbe
 // ---------- pictures ----------
 export type PictureFile = {src: string; ratio?: number; credit?: string; whole?: {src: string; ratio?: number}}; // one of the project's
 
+export type FoundPicture = {id: number; name: string; by: string; license: string; thumb: string; ratio: number}; // one of a search
+export const SHAPES = {square: 'Square', tall: 'Upright', wide: 'Wide'} as const; // of a picture made with AI
+export type Shape = keyof typeof SHAPES;
+
 // The pictures the video shows, hidden ones too.
 export const picturesOf = (texts: TextItem[]): (TextItem & {src: string})[] => texts.filter((text): text is TextItem & {src: string} => text.kind === 'picture' && !!text.src);

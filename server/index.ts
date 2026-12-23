@@ -15,6 +15,8 @@ import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
 import {makeMatte} from './mattes.ts';
+import {makePicture} from './pictureMaker.ts';
+import {searchPictures, takePicture} from './pictureSearch.ts';
 import {cutOut, importPicture, listPictures} from './pictures.ts';
 import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
@@ -324,6 +326,21 @@ app.post('/api/project/:name/pictures', wrap(async (req, res) => {
 }));
 app.post('/api/project/:name/cut-out', wrap(async (req, res) => {
   res.json(await cutOut(String(req.params.name), String(req.query.src ?? '')));
+}));
+// Pictures from Wikimedia Commons, and ones made with AI. Nobody waits for one whose panel is gone.
+const whileOpen = (res: Response): AbortSignal => {
+  const left = new AbortController();
+  res.on('close', () => left.abort());
+  return left.signal;
+};
+app.get('/api/pictures/search', wrap(async (req, res) => {
+  res.json(await searchPictures(String(req.query.q ?? ''), Math.min(1000, Math.max(0, Math.floor(Number(req.query.from) || 0))), whileOpen(res)));
+}));
+app.post('/api/project/:name/pictures/found', wrap(async (req, res) => {
+  res.json(await takePicture(String(req.params.name), Number(req.body?.id), whileOpen(res)));
+}));
+app.post('/api/project/:name/pictures/made', wrap(async (req, res) => {
+  res.json(await makePicture(String(req.params.name), req.body?.words, req.body?.shape, whileOpen(res)));
 }));
 
 // Finds the person in one recording. It can take as long as the recording, so how far it is goes out as events.

@@ -1,13 +1,16 @@
 // The cards and pictures that go on top of the video. Every one, at rest and on its way in, turned, see-through, behind the
 // person and across a transition, looks the same in the editor's preview and in the export, and a blur box still hides what
 // is under it. A phone's formats come in upright and without what the camera wrote in them. A picture that is gone stops an
-// export with a message. And they are added, typed on, turned and sized in the editor.
+// export with a message. One from Wikimedia Commons brings its credit, and one from Codex is found where Codex keeps it (both
+// are played here). And they are added, typed on, turned and sized in the editor.
 // STUDIO_REPO=<sandbox> STUDIO_PORT=4318 node scripts/check-overlays.mjs
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {matteName} from '../server/mattes.ts';
+import {makePicture} from '../server/pictureMaker.ts';
+import {takePicture} from '../server/pictureSearch.ts';
 import {matteKey} from '../shared/backdrop.ts';
 import {CARDS} from '../shared/cards.ts';
 import {clipSpans} from '../shared/texts.ts';
@@ -60,6 +63,60 @@ async function add({api}, file, name = path.basename(file)) {
 }
 const source = (made, name) => path.join(made.folder, 'raw', '..', name);
 
+// Commons and Codex, played: what each is asked, and what of its answer is kept.
+async function checkSources(made, photo) {
+  const signal = AbortSignal.timeout(30_000);
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).includes('wikimedia.org')) return real(url, options);
+    asked.push([new URL(url).host, options.redirect]);
+    return String(url).includes('api.php') ? Response.json({query: {pages: [{pageid: 7, title: 'File:Miso soup.jpg', imageinfo: [{
+      width: 300, height: 200, thumburl: 'https://upload.wikimedia.org/miso.jpg', descriptionurl: 'https://commons.wikimedia.org/wiki/File:Miso_soup.jpg', extmetadata: {Artist: {value: '<i>Kim</i>'}, LicenseShortName: {value: 'CC0'}},
+    }]}]}}) : new Response(fs.readFileSync(photo));
+  };
+  try {
+    const found = await takePicture(made.project, 7, signal);
+    assert.match(found.src, /^pictures\/miso-soup-/);
+    assert.equal(found.credit, '“Miso soup” by Kim, CC0, commons.wikimedia.org/wiki/File:Miso_soup.jpg');
+    assert.deepEqual(asked, [['commons.wikimedia.org', 'error'], ['upload.wikimedia.org', 'error']]);
+  } finally {
+    globalThis.fetch = real;
+  }
+
+  const home = source(made, 'codex-home');
+  const bin = source(made, 'bin');
+  const {PATH, CODEX_HOME} = process.env;
+  fs.mkdirSync(bin);
+  const play = (body) => fs.writeFileSync(path.join(bin, 'codex'), `#!/bin/sh\nprintf '%s\\n' "$*" > "${home}.args"\ncat > "${home}.words"\npwd > "${home}.cwd"\n${body}\n`, {mode: 0o755});
+  const say = (event) => `echo '${JSON.stringify(event)}'`;
+  const thread = 'a1-b2';
+  Object.assign(process.env, {PATH: bin + ':' + PATH, CODEX_HOME: home});
+  try {
+    play([`mkdir -p "$CODEX_HOME/generated_images/${thread}"`, `cp "${photo}" "$CODEX_HOME/generated_images/${thread}/exec-1.png"`, say({type: 'thread.started', thread_id: thread}), say({type: 'turn.completed'})].join('\n'));
+    const picture = await makePicture(made.project, 'a bowl of soup on a blue table; rm -rf ~', 'tall', signal);
+    assert.match(picture.src, /^pictures\/a-bowl-of-soup-on-[\da-f]{8}\.jpg$/);
+    assert.match(fs.readFileSync(home + '.words', 'utf8'), /upright[^]*a bowl of soup on a blue table; rm -rf ~\n$/);
+    const args = fs.readFileSync(home + '.args', 'utf8');
+    assert.ok(/--sandbox read-only --disable shell_tool/.test(args) && !args.includes('soup'), 'it can run nothing, and the words are not in its command');
+    assert.ok(!fs.existsSync(fs.readFileSync(home + '.cwd', 'utf8').trim()), 'the folder it worked in is gone');
+    play(say({type: 'thread.started', thread_id: 'none'}) + '\n' + say({type: 'turn.completed'}));
+    await assert.rejects(makePicture(made.project, 'soup', 'wide', signal), /answered without a picture/);
+    play(say({type: 'thread.started', thread_id: '../../..'}) + '\n' + say({type: 'turn.completed'}));
+    await assert.rejects(makePicture(made.project, 'soup', 'wide', signal), /answered without a picture/);
+    play([say({type: 'thread.started', thread_id: 'x'}), say({type: 'error', message: 'You hit your usage limit.'}), say({type: 'turn.failed', error: {message: 'You hit your usage limit.'}}), 'exit 1'].join('\n'));
+    await assert.rejects(makePicture(made.project, 'soup', 'wide', signal), /^Error: Codex stopped\. You hit your usage limit\.$/);
+    process.env.PATH = '/usr/bin:/bin';
+    await assert.rejects(makePicture(made.project, 'soup', 'wide', signal), /isn’t on this Mac/);
+    for (const [words, shape] of [['', 'wide'], ['soup', 'round'], ['soup', 'toString']]) await assert.rejects(makePicture(made.project, words, shape, signal), /Say what|Choose a shape/);
+  } finally {
+    process.env.PATH = PATH;
+    if (CODEX_HOME === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = CODEX_HOME;
+  }
+  console.log('Sources passed · a picture from Commons with its credit, and one from Codex, or what it said when it stopped');
+}
+
 async function checkImport(made) {
   const file = (name) => source(made, name);
   draw(file('plain.png'));
@@ -87,6 +144,8 @@ async function checkImport(made) {
   const listed = (await fetch(made.api + '/pictures').then((r) => r.json())).pictures;
   assert.equal(listed.length, 5);
   assert.deepEqual(fs.readdirSync(path.join(made.folder, 'pictures')).filter((name) => name.startsWith('.')), [], 'nothing is left behind');
+
+  await checkSources(made, file('Lunch Photo.jpg'));
 
   const flat = listed.find(({src}) => src.includes('/plain-')).src;
   const outside = await fetch(`${made.api}/cut-out?src=${encodeURIComponent('raw/../edit.json')}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
@@ -178,6 +237,33 @@ async function checkPicture(project) {
   console.log('Layers passed · each one shows, behind the person when asked, and a blur box still hides what is under it');
 }
 
+// The editor's own requests for a search and for a picture from it or from AI, answered in the page.
+const played = (src) => `{
+  const real = window.fetch;
+  const answer = (body) => Response.json(body);
+  window.__asked = [];
+  window.__kept = [];
+  window.fetch = async (url, options) => {
+    const {pathname, searchParams} = new URL(url, location.href);
+    if (pathname === '/api/pictures/search') {
+      window.__asked.push(['search', searchParams.get('q')]);
+      return answer({found: [{id: 7, name: 'Ramen', by: 'Kim', license: 'CC0', ratio: 1.5, thumb: 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}]});
+    }
+    const [, part] = /pictures\\/(found|made)$/.exec(pathname) ?? [];
+    if (/pictures$/.test(pathname)) {
+      const {pictures} = await (await real(url, options)).json();
+      return answer({pictures: [...window.__kept, ...pictures]});
+    }
+    if (!part) return real(url, options);
+    window.__asked.push([part, JSON.parse(options.body)]);
+    if (part === 'made') await new Promise((resolve) => setTimeout(resolve, 600));
+    setTimeout(() => {window.__made = part === 'made';}, 50);
+    const picture = {src: ${JSON.stringify(src)}.replace(/-[^-]+$/, part === 'made' ? '-00000001.jpg' : '-00000002.jpg'), ratio: 1.5, credit: 'by Kim'};
+    window.__kept.unshift(picture);
+    return answer(picture);
+  };
+}`;
+
 async function checkEditor(made) {
   await footage(made);
   draw(source(made, 'plain.png'));
@@ -236,7 +322,27 @@ async function checkEditor(made) {
     assert.equal((await texts()).length, 2);
     picture = await page.evaluate(`document.querySelectorAll('[data-picture]').length`);
     assert.equal(picture, 1, 'and the project keeps the picture');
-  });
+
+    // One that is searched for goes on the video. One made with AI while the creator is elsewhere is kept, and stays off it.
+    await click('.images .seg button:nth-child(2)');
+    await click('.picture-search input');
+    await page.type('ramen');
+    await page.key('Enter');
+    await click('[data-found="7"]');
+    await page.waitFor(`window.__studio.edit.texts.length === 3`, {what: 'the picture that was found'});
+    assert.equal((await texts()).at(-1).credit, 'by Kim');
+    await click('.images .seg button:nth-child(3)');
+    await click('.picture-make textarea');
+    await page.type('a bowl of soup');
+    await click('.picture-make .big-add');
+    await click('[data-tab="text"]');
+    await page.waitFor('window.__made === true', {what: 'the picture that is made'});
+    await click('[data-tab="images"]');
+    await click('.images .seg button:nth-child(1)');
+    await page.waitFor(`document.querySelectorAll('[data-picture]').length === 3`, {what: 'it among the project’s'});
+    assert.equal((await texts()).length, 3);
+    assert.deepEqual(await page.evaluate('window.__asked'), [['search', 'ramen'], ['found', {id: 7}], ['made', {words: 'a bowl of soup', shape: 'square'}]]);
+  }, {script: played(src)});
   console.log('Editor passed · a note typed on and turned, a list, and a picture with a border');
 }
 

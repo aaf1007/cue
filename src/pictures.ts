@@ -1,6 +1,6 @@
 // The project's pictures, as the library and the properties of one use them.
 import {useCallback, useEffect, useRef, useState} from 'react';
-import type {PictureFile} from '../shared/cards.ts';
+import type {FoundPicture, PictureFile, Shape} from '../shared/cards.ts';
 import type {TextItem} from '../shared/types.ts';
 import {sendFile} from './api.ts';
 
@@ -17,6 +17,8 @@ async function ask<T>(url: string, body?: unknown, signal?: AbortSignal): Promis
 }
 export const importPicture = (project: string, file: File, signal?: AbortSignal): Promise<PictureFile> => sendFile(address(project, 'pictures?name=' + encodeURIComponent(file.name)), file, signal);
 export const cutOut = (project: string, src: string, signal?: AbortSignal): Promise<PictureFile & {box?: number[]}> => ask(address(project, 'cut-out?src=' + encodeURIComponent(src)), {}, signal);
+const take = (project: string, id: number, signal: AbortSignal): Promise<PictureFile> => ask(address(project, 'pictures/found'), {id}, signal);
+const make = (project: string, words: string, shape: Shape, signal: AbortSignal): Promise<PictureFile> => ask(address(project, 'pictures/made'), {words, shape}, signal);
 
 export type Pictures = {
   all: PictureFile[] | null; // null: not read yet
@@ -67,6 +69,52 @@ export function useTask(): {busy: boolean; error: string; run: (task: (signal: A
     setBusy(false);
   }, []);
   return {busy, error, run, stop};
+}
+
+// A search of Wikimedia Commons, and the picture being fetched from it. Kept while another tab of the library is open.
+export type Search = {
+  asked: string; // what the results are for
+  found: FoundPicture[] | null;
+  more?: number;
+  busy: boolean;
+  taking: number | null;
+  error: string;
+  look: (words: string) => void;
+  lookOn: () => void;
+  take: (id: number, use: (picture: PictureFile) => void) => void;
+};
+export function useSearch(project: string): Search {
+  const [{asked, found, more}, setResult] = useState<{asked: string; found: FoundPicture[] | null; more?: number}>({asked: '', found: null});
+  const [taking, setTaking] = useState<number | null>(null);
+  const looking = useTask();
+  const fetching = useTask();
+  const page = (words: string, from: number) => looking.run(async (signal) => {
+    const next = await ask<{found: FoundPicture[]; more?: number}>(`/api/pictures/search?q=${encodeURIComponent(words)}&from=${from}`, undefined, signal);
+    const seen = from ? found ?? [] : [];
+    setResult({asked: words, found: [...seen, ...next.found.filter(({id}) => !seen.some((one) => one.id === id))], more: next.more});
+  });
+  return {
+    asked, found, more, taking, busy: looking.busy, error: looking.error || fetching.error,
+    look: (words) => void (words.trim() && page(words.trim(), 0)),
+    lookOn: () => void (more && page(asked, more)),
+    take: (id, use) => void fetching.run(async (signal) => {
+      setTaking(id);
+      await take(project, id, signal).then(use).finally(() => setTaking(null));
+    }),
+  };
+}
+
+// A picture made with AI. It goes on while another tab of the library is open.
+export type Maker = {busy: boolean; error: string; make: (words: string, shape: Shape, cut: boolean, use: (picture: PictureFile) => void) => void; stop: () => void};
+export function useMaker(project: string): Maker {
+  const {busy, error, run, stop} = useTask();
+  return {
+    busy, error, stop,
+    make: (words, shape, cut, use) => void run(async (signal) => {
+      const whole = await make(project, words, shape, signal);
+      use(cut ? await cutOut(project, whole.src, signal) : whole);
+    }),
+  };
 }
 
 // Fetched and decoded ahead, so a picture is there on the first frame it shows on. Kept as long as the cut has it.
