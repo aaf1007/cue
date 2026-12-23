@@ -805,6 +805,35 @@ try {
       assert.deepEqual(read(twiceFile), first, 'a cut given up on a later page must not be saved');
     }
 
+    // The undo history stays with the cut: on the later page, with what is added there, and back on the first.
+    await start();
+    const had = await evaluate('__studio.undoDepth'); // the page before showed the same cut
+    await duplicate();
+    await duplicate();
+    await page.key('z', 4);
+    await wait('__studio.edit.clips.length===3 && __studio.undoDepth===' + (had + 1) + ' && !__studio.dirty', 'one of two shots undone and saved');
+    await openAgain('?later');
+    assert.equal(await evaluate('__studio.undoDepth'), had + 1);
+    await duplicate();
+    await page.key('z', 4);
+    await page.key('z', 4);
+    await wait('__studio.edit.clips.length===2 && __studio.undoDepth===' + had + ' && !__studio.dirty', 'both undone on the later page');
+    await back();
+    await page.key('Z', 4 | 8);
+    await page.key('Z', 4 | 8);
+    await wait('__studio.edit.clips.length===4 && __studio.undoDepth===' + (had + 2) + ' && !__studio.dirty', 'both redone on the first page');
+    await page.key('z', 4);
+    await wait('__studio.edit.clips.length===3', 'undone again');
+    // Not when the file changed meanwhile: an undo would write over that.
+    await wait('!__studio.dirty', 'saved');
+    await openAgain('?later');
+    fs.writeFileSync(twiceFile, JSON.stringify(first, null, 2) + '\n');
+    await wait('__studio.edit.clips.length===2 && __studio.undoDepth===' + (had + 2), 'the change on disk, itself a step');
+    await page.goto('about:blank');
+    fs.writeFileSync(twiceFile, JSON.stringify({...first, notes: twice}, null, 2) + '\n');
+    await openAgain();
+    assert.deepEqual(await evaluate('[__studio.undoDepth, __studio.edit.notes]'), [0, twice]);
+
     // Studio stopped meanwhile: the page waits for it, and what the later page kept is offered then.
     await start();
     await click('[data-clip-id=coffee]'); // so that ⌘D below would add a shot

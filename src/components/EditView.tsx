@@ -33,6 +33,7 @@ import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
 import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
 import {onStay} from '../startOver.ts';
+import {keepSteps, takeSteps} from '../undoMemory.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {useWorkspace} from '../workspace.ts';
@@ -395,6 +396,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       if (past.current.length > 200) past.current.shift();
       future.current = [];
     }
+    const steps = before ? null : takeSteps(project, doc);
+    if (steps) [past.current, future.current] = [steps.past, steps.future];
     savedHash.current = d.hash;
     recoveredBase.current = recovered?.base ?? null;
     if (before) dropRecovery(project); // the disk version was chosen, or nothing was unsaved
@@ -781,11 +784,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const onHide = (): void => {
       const e = editRef.current;
       clearTimeout(saveTimer.current);
-      if (!dirty.current || !e) return;
+      if (!e) return;
       // Kept whatever its size, even with its save out: leaving may cut that short, the one sent below may fail,
       // and this page won't know. The next load checks what the disk has, and asks only if it differs.
-      stashRecovery({project, base: draftOf(e).base, edit: e, older: closedDraft(project)});
-      if (outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
+      if (dirty.current) stashRecovery({project, base: draftOf(e).base, edit: e, older: closedDraft(project)});
+      keepSteps(project, e, {past: past.current, future: future.current}); // second: the unsaved cut goes first for room
+      if (!dirty.current || outgrowsKeepalive(e) || conflict.current || inflight.current === e) return;
       api.saveEdit(project, e, savedHash.current, true).catch(() => {});
     };
     const onBeforeUnload = (ev: BeforeUnloadEvent): void => {
