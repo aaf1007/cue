@@ -13,6 +13,8 @@ import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYP
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
+const short = (words: string, most: number): string => (words.length > most ? words.slice(0, most - 1).trimEnd() + '…' : words);
+
 type Fields = Record<string, unknown>;
 
 export class InvalidSuggestion extends Error {}
@@ -206,7 +208,7 @@ export function planEdit({before, operations, selection, policy, media, pictures
   };
   // What the creator reads about a step: "clip 3", in the order the cut has then, never an id or a path.
   const clipName = (id: string): string => 'clip ' + (edit.clips.indexOf(clipById(id)) + 1);
-  const words = (text: TextItem): string => (text.card ? CARDS[text.card].name.toLowerCase() : text.kind) + ' “' + (isLaid(text) ? textName(text) : text.text).replaceAll('*', '').replaceAll('\n', ' ').slice(0, 48) + '”';
+  const words = (text: TextItem): string => (text.card ? CARDS[text.card].name.toLowerCase() : text.kind) + ' “' + short((isLaid(text) ? textName(text) : text.text).replaceAll('*', '').replaceAll('\n', ' '), 48) + '”';
   const describe = (fields: Fields): string => describeFields(fields, clipName);
   const newId = (id: string): string => {
     if ([...edit.clips, ...edit.texts, ...(edit.sounds ?? []), ...(edit.comments ?? [])].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
@@ -332,7 +334,7 @@ export function planEdit({before, operations, selection, policy, media, pictures
           if (typeof fields.done !== 'boolean') throw new InvalidSuggestion('Invalid done');
           if (!!old.done === fields.done) break;
           edit = patchComment(edit, id, {done: fields.done || undefined});
-          changes.push((fields.done ? 'Resolve' : 'Reopen') + ' comment “' + commentName(old).slice(0, 60) + '”');
+          changes.push((fields.done ? 'Resolve' : 'Reopen') + ' comment “' + short(commentName(old), 60) + '”');
           break;
         }
         allowedKeys(fields, ['text', 'clip', 'start', 'x', 'y']);
@@ -343,7 +345,7 @@ export function planEdit({before, operations, selection, policy, media, pictures
         const place = fields.x === undefined && fields.y === undefined ? {} : {x: number(fields.x, 0, 1, 'x'), y: number(fields.y, 0, 1, 'y')};
         const comment: Comment = orderComment({id: newId(id), text, clip, start, ...place});
         edit = {...edit, comments: [...(edit.comments ?? []), comment]};
-        changes.push('Add comment “' + commentName(comment).slice(0, 60) + '”');
+        changes.push('Add comment “' + short(commentName(comment), 60) + '”');
         break;
       }
       case 'addClip': {

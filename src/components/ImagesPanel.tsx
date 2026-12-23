@@ -118,7 +118,7 @@ const Found: React.FC<{search: Search; empty: boolean; onUse: (picture: PictureF
         </div>
       ) : null}
       {found && search.more ? <button type="button" className="big-add" disabled={busy} onClick={search.lookOn}>{busy ? 'Searching…' : 'More'}</button> : null}
-      <p className="muted small">From Wikimedia Commons. They are free to use when you credit the author: select a picture on the video to copy its credit.</p>
+      <p className="muted small">From Wikimedia Commons. Each has its own license, and most ask you to credit the author. Select a picture on the video to copy its credit.</p>
     </>
   );
 };
