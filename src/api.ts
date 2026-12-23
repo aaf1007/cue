@@ -2,8 +2,9 @@ import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
 import type {ExportFile} from '../shared/exports.ts';
-import {isStudioSound} from '../shared/sounds.ts';
+import {isStudioSound, type SoundFile} from '../shared/sounds.ts';
 import type {EditDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
+import type {VoiceModel} from '../shared/voices.ts';
 import {onStay, startingOver} from './startOver.ts';
 
 export class HttpError extends Error {
@@ -59,6 +60,8 @@ export const api = {
   // The words said in one of its recordings or sounds. The first time takes a moment.
   speech: (name: string, src: string) =>
     req<{words: SpokenWord[]}>('GET', `/api/project/${encodeURIComponent(name)}/speech?src=${encodeURIComponent(src)}`).then((r) => r.words),
+  voices: () => req<VoiceModel>('GET', '/api/voices'),
+  downloadVoices: () => req<VoiceModel>('POST', '/api/voices'),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
   render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
@@ -78,6 +81,16 @@ export async function sendFile<T>(url: string, body: Blob, signal?: AbortSignal)
   if (!response.ok) throw new Error(answer.error || 'Import failed.');
   return answer as T;
 }
+
+// Text read aloud, as a WAV.
+export async function say(words: {text: string; voice: string; speed: number}, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch('/api/say', {method: 'POST', body: JSON.stringify(words), headers: {'Content-Type': 'application/json'}, signal});
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'The voice could not be made.');
+  return response.blob();
+}
+// A voice made here, recorded or read aloud, kept in the project.
+export const keepVoice = (project: string, name: string, sound: Blob): Promise<SoundFile> =>
+  sendFile<SoundFile>(`/api/project/${encodeURIComponent(project)}/voice?name=${encodeURIComponent(name)}`, sound);
 
 // A MediaInfo stands for the file its preview plays: the proxy, else the recording itself.
 // `revision` (MediaInfo.revision) gives a file replaced at the same path a new URL, so the browser loads it again.

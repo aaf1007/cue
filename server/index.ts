@@ -21,6 +21,7 @@ import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {importAudio, studioSound} from './soundtrack.ts';
 import {dictated, speechIn} from './speech.ts';
+import {downloadVoices, readAloud, voiceModel} from './voices.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
@@ -315,6 +316,17 @@ for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound'], ['voi
 // The words said in one recording or sound of the project.
 app.get('/api/project/:name/speech', wrap(async (req, res) => {
   res.json({words: await speechIn(String(req.params.name), String(req.query.src ?? ''))});
+}));
+
+// Text read aloud: the model behind it, and one reading as a WAV. The editor sends the ones it keeps to /voice.
+app.get('/api/voices', wrap(async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(await voiceModel());
+}));
+app.post('/api/voices', wrap(async (_req, res) => {
+  res.json(await downloadVoices());
+}));
+app.post('/api/say', wrap(async (req, res) => {
+  res.type('audio/wav').send(await readAloud(req.body ?? {}));
 }));
 
 // What was said into the microphone, as words. Nothing of it is kept.

@@ -1,7 +1,7 @@
 // Records a voiceover while the cut plays without its sound, from the playhead on (Sounds, in the library).
 import React, {useEffect, useRef, useState} from 'react';
 import type {SoundFile} from '../../shared/sounds.ts';
-import {sendFile} from '../api.ts';
+import {keepVoice} from '../api.ts';
 import {useMicrophone} from '../microphone.ts';
 import {IconMic, IconStop} from './icons.tsx';
 
@@ -76,7 +76,7 @@ export const VoiceRecorder: React.FC<{project: string; empty: boolean; under: Pl
     try {
       const said = await mic.stop();
       if (!said) throw new Error('Nothing was recorded. Check the microphone and try again.');
-      onAdd(await sendFile<SoundFile>(`/api/project/${encodeURIComponent(project)}/voice?name=${encodeURIComponent(`Voiceover ${taken + 1}.webm`)}`, said), from.current);
+      onAdd(await keepVoice(project, `Voiceover ${taken + 1}.webm`, said), from.current);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     }
@@ -95,7 +95,7 @@ export const VoiceRecorder: React.FC<{project: string; empty: boolean; under: Pl
       ) : (
         <button type="button" className="big-add" disabled={empty || busy || mic.state === 'opening'} onClick={() => void start()}
           title={empty ? 'Add a clip first' : 'The cut plays without its sound from the playhead while you talk'}>
-          <IconMic />{busy ? 'Adding…' : mic.state === 'opening' ? 'Asking for the microphone…' : 'Record voiceover'}
+          <IconMic />{busy ? 'Adding…' : mic.state === 'opening' ? 'Asking for the microphone…' : 'Record voice'}
         </button>
       )}
       {error || mic.error ? <p role="alert" className="bin-error">{error || mic.error}</p> : null}

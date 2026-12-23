@@ -80,10 +80,10 @@ async function projectRoot(project: string): Promise<string> {
 
 // Stream into a private temporary file and measure it before it gets its name in music/ or sounds/. The name is
 // generated, so an import never replaces a file that an earlier cut or an undo still needs.
-const FOLDERS = {music: 'music', sound: 'sounds', voice: 'sounds'} as const;
+const FOLDERS = {music: 'music', sound: 'sounds', voice: 'sounds'} as const; // voice: recorded or made here, not a file of the creator's
 export async function importAudio(project: string, kind: keyof typeof FOLDERS, filename: string, stream: Readable): Promise<MusicFile> {
   const extension = path.extname(filename).toLowerCase();
-  if (!(kind === 'voice' ? ['.webm'] : IMPORTS).includes(extension)) throw new Error(`Choose an MP3, WAV or M4A ${kind} file.`);
+  if (!(kind === 'voice' ? ['.webm', '.wav'] : IMPORTS).includes(extension)) throw new Error(`Choose an MP3, WAV or M4A ${kind} file.`);
   const root = await projectRoot(project);
   const folder = FOLDERS[kind];
   const dir = path.join(root, folder);

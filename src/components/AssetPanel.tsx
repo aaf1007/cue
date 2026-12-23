@@ -143,7 +143,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
         {tab === 'sounds' ? (
           <div className="presets">
             <div className="seg sound-parts" role="group" aria-label="Sounds">
-              <button type="button" aria-pressed={ws.sounds === 'effects'} onClick={() => ws.showSounds('effects')}>Sound effects</button>
+              <button type="button" aria-pressed={ws.sounds === 'effects'} onClick={() => ws.showSounds('effects')}>Sounds</button>
               <button type="button" aria-pressed={ws.sounds === 'music'} onClick={() => ws.showSounds('music')}>Music</button>
             </div>
             {ws.sounds === 'music' ? <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={music} />

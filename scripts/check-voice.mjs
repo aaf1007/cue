@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {textSpan} from '../shared/texts.ts';
-import {inEditor, makeProject, previewLikeExport, together} from './editor-page.mjs';
+import {base, inEditor, makeProject, previewLikeExport, together} from './editor-page.mjs';
 
 const ffmpeg = (...args) => execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...args]);
 const SAID = 'First I get a coffee, and then I walk to the office.';
@@ -55,7 +55,7 @@ async function checkVoiceover(made) {
   const mic = ['--no-sandbox', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-audio-capture=' + path.join(made.folder, 'mic.wav')];
   await inEditor(made, 'sounds', async ({page, q, click, seek}) => {
     await seek(30);
-    await click('.voice-take button, .big-add[title*="while you talk"]');
+    await click('.big-add[title*="while you talk"]');
     await page.waitFor(`${q('[data-voice="recording"]')} && window.__studio.player.isPlaying()`, {timeout: 20000, what: 'the recording to start with the cut'});
     assert.equal(await page.evaluate('window.__studio.player.isMuted()'), true, 'the cut is heard while it is recorded');
     await page.waitFor('window.__studio.frame > 110', {what: 'some of the cut'});
@@ -88,5 +88,33 @@ async function checkVoiceover(made) {
   }, {args: mic});
 }
 
-const [captions, voice] = await Promise.all([makeProject('captions', record), makeProject('voice', record)]);
-await together([captions, voice], [checkCaptions(captions).then((said) => console.log('ok  auto captions: ' + said)), checkVoiceover(voice).then(() => console.log('ok  voiceover and dictation'))]);
+// Text read aloud, when this library's Studio has the voices. Without them it asks before it downloads anything.
+async function checkReading(made) {
+  made.save({clips: [{id: 'one', src: 'raw/talk.mp4', in: 0, out: 6, muted: true}]});
+  const {state} = await fetch(base + '/api/voices').then((r) => r.json());
+  await inEditor(made, 'sounds', async ({page, q, click, seek}) => {
+    await seek(45);
+    await click('.big-add[aria-expanded]');
+    await page.waitFor(`${q('.read-aloud')}.dataset.readAloud === ${JSON.stringify(state)}`, {what: 'the voices to be ' + state});
+    if (state !== 'ready') return assert.match(await page.evaluate(`${q('.read-aloud')}.textContent`), /206 MB.*Download voices/);
+    await click('.read-aloud textarea');
+    await page.type('This is my desk, and that is/was lunch.');
+    await click('.read-aloud .insp-btns button:first-child');
+    await page.waitFor(`${q('.read-aloud .insp-btns button:first-child')}.textContent === 'Stop'`, {timeout: 90000, what: 'the voice'});
+    await click('.read-aloud .primary');
+    await page.waitFor('window.__studio.edit.sounds?.length === 1', {timeout: 20000, what: 'the voice in the cut'});
+    const [sound] = await page.evaluate('window.__studio.edit.sounds');
+    assert.deepEqual([sound.name, sound.clip, sound.start], ['This is my desk, and that is was lunch.', 'one', 1.5]);
+    assert.ok(sound.duration > 1.5 && sound.duration < 5, sound.duration + ' s');
+    const {words} = await fetch(`${made.api}/speech?src=${sound.src}`).then((r) => r.json());
+    assert.match(plain(words.map((w) => w.text).join(' ')), /my desk.*lunch/);
+  });
+  return state === 'ready' ? 'text read aloud' : 'text to speech asks before its download (not here, so nothing was read)';
+}
+
+const [captions, voice, reading] = await Promise.all([makeProject('captions', record), makeProject('voice', record), makeProject('reading', record)]);
+await together([captions, voice, reading], [
+  checkCaptions(captions).then((said) => console.log('ok  auto captions: ' + said)),
+  checkVoiceover(voice).then(() => console.log('ok  voiceover and dictation')),
+  checkReading(reading).then((what) => console.log('ok  ' + what)),
+]);
