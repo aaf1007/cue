@@ -1,10 +1,13 @@
 import React, {useEffect, useMemo, useRef} from 'react';
 import {AbsoluteFill, Freeze, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
+import {matteKey} from '../shared/backdrop.ts';
+import {personShots, textsBehind} from '../shared/behind.ts';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
 import {boxOn, firstFrame} from '../shared/blur.ts';
 import {transitionAt, transitionFrames} from '../shared/transitions.ts';
 import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc, type TransitionType} from '../shared/types.ts';
 import {SoundLayer, SoundtrackLayer} from './Soundtrack.tsx';
+import {PersonLayers} from './backdrop.tsx';
 import {EffectLayer} from './effects.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
@@ -13,7 +16,7 @@ import {TransitionLayer, TransitionLight} from './transitions.tsx';
 
 export type VlogProps = {
   edit: EditDoc; // a version 1 doc also works: it is read through normalizeEdit()
-  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); the soundtrack's and the sounds' too
+  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); the soundtrack's, the sounds' and the mattes' too
   hideText?: {id: string; part: string} | null; // editor only: the line being typed into, drawn without glyphs
   paused?: boolean; // editor only: the videos then move to the exact frame
 };
@@ -28,7 +31,8 @@ const SEEK_PAST = 0.0003;
 
 // held: the shot is over and stays on its last frame while the next one comes in over it. That frame repeats, so its
 // sound must not: a render would carry on into the recording for it.
-const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolean; held: boolean}> = ({clip, url, fps, paused, held}) => {
+// matte: where its person is, when something goes behind them: a backdrop, or `behind`.
+const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolean; held: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, paused, held, matte, behind}) => {
   const frame = useCurrentFrame(); // output frames since the clip started
   const z = clip.zoom;
   const frameStyle: React.CSSProperties = {
@@ -54,9 +58,14 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
   // changing paths at 100% would require a fresh video element and drop a frame while adjusting gain.
   const level = clipHasGain(clip) ? {volume: clipGain(clip, fps, frame)} : {};
   const webAudio = !rendering && typeof AudioContext !== 'undefined' && typeof GainNode !== 'undefined';
+  const recording = <OffthreadVideo {...common} {...level} useWebAudioApi={webAudio} muted={!!clip.muted || held} style={frameStyle} />;
+  const {src: _, ...moment} = common;
+  const withPerson = (room: React.ReactNode): React.ReactNode => matte
+    ? <PersonLayers room={room} backdrop={clip.backdrop} person={url} matte={matte} video={moment} style={frameStyle}>{behind}</PersonLayers>
+    : room;
   return (
     <AbsoluteFill ref={videos} style={{overflow: 'hidden'}}>
-      <OffthreadVideo {...common} {...level} useWebAudioApi={webAudio} muted={!!clip.muted || held} style={frameStyle} />
+      {withPerson(recording)}
       {(clip.blur ?? []).map((b, i) => {
         // A blurred copy of the frame, clipped to the box. In the editor, timed boxes stay mounted (hidden)
         // so the copy is ready when they switch on. A render draws each frame on its own, so it mounts only
@@ -74,7 +83,9 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
               clipPath: `inset(${b.y * 100}% ${(1 - b.x - b.w) * 100}% ${(1 - b.y - b.h) * 100}% ${b.x * 100}%)`,
             }}
           >
-            <OffthreadVideo {...common} muted style={{...frameStyle, filter: 'blur(28px)'}} />
+            {matte
+              ? <AbsoluteFill style={{filter: 'blur(28px)'}}>{withPerson(<OffthreadVideo {...common} muted style={frameStyle} />)}</AbsoluteFill>
+              : <OffthreadVideo {...common} muted style={{...frameStyle, filter: 'blur(28px)'}} />}
           </AbsoluteFill>
         );
       })}
@@ -90,7 +101,7 @@ const Effects: React.FC<{clip: Clip; fps: number; len: number; width: number; he
 type Move = {type: TransitionType; frames: number};
 
 // A shot in its place in the cut: under the transition into it on its first frames, and on its last frame under the next.
-const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; height: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean}> = ({clip, url, fps, width, height, len, enter, leave, paused}) => {
+const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; height: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, width, height, len, enter, leave, ...video}) => {
   const frame = useCurrentFrame();
   const held = frame >= len;
   const move = held ? leave : enter && frame < enter.frames ? enter : null;
@@ -100,7 +111,7 @@ const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; heig
       <TransitionLayer layer={look && (held ? look.before : look.after)} width={width}>
         <Freeze frame={len - 1} active={held}>
           {url ? (
-            <Effects clip={clip} fps={fps} len={len} width={width} height={height}><ClipVideo clip={clip} url={url} fps={fps} paused={paused} held={held} /></Effects>
+            <Effects clip={clip} fps={fps} len={len} width={width} height={height}><ClipVideo clip={clip} url={url} fps={fps} held={held} {...video} /></Effects>
           ) : (
             <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontSize: 40, fontFamily: SYSTEM_FONT}}>
               missing: {clip.src}
@@ -117,6 +128,10 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
   const edit = useMemo(() => normalizeEdit(input).edit, [input]);
   const fps = edit.fps;
   const look = lookFor(edit.style);
+  const {persons, behind} = useMemo(() => {
+    const hasMatte = (src: string): boolean => !!urls[matteKey(src)];
+    return {persons: new Set(personShots(edit).filter(({src}) => hasMatte(src)).map(({id}) => id)), behind: textsBehind(edit, hasMatte)};
+  }, [edit, urls]);
 
   return (
     // lineHeight: the editor page's CSS would otherwise leak its 1.4 into the preview; renders use normal.
@@ -134,13 +149,15 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
         // frame in the mp4 too, so the clip itself lasts until it is over.
         return (
           <Sequence key={c.id} from={from} durationInFrames={len + (leave?.frames ?? 0)} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
-            <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused} />
+            <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused}
+              matte={persons.has(c.id) ? urls[matteKey(c.src)] : undefined}
+              behind={persons.has(c.id) && behind.size ? <TextLayer edit={edit} look={look} hideText={hideText} show={(id) => behind.has(id)} from={from} /> : null} />
           </Sequence>
         );
       })}
       <SoundtrackLayer edit={edit} urls={urls} />
       <SoundLayer edit={edit} urls={urls} />
-      <TextLayer edit={edit} look={look} hideText={hideText} />
+      <TextLayer edit={edit} look={look} hideText={hideText} show={behind.size ? (id) => !behind.has(id) : undefined} />
     </AbsoluteFill>
   );
 };

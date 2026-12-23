@@ -63,3 +63,18 @@ export function compareBands(a, b, tol = 1) {
 }
 
 export const fmtBand = (b) => `${b.left},${b.top}–${b.right},${b.bottom}`;
+
+// The strongest detail anywhere in a picture: over blocks of 12 by 12, how much a pixel differs from its neighbour.
+export function sharpest(file) {
+  const {width, height, data} = readRgb(file);
+  const grey = (x, y) => data[(y * width + x) * 3 + 1];
+  let most = 0;
+  for (let top = 0; top + 12 < height; top += 6) {
+    for (let left = 0; left + 12 < width; left += 6) {
+      let steps = 0;
+      for (let y = top; y < top + 12; y++) for (let x = left; x < left + 12; x++) steps += Math.abs(grey(x + 1, y) - grey(x, y));
+      most = Math.max(most, steps / 144);
+    }
+  }
+  return most;
+}

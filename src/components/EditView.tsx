@@ -17,6 +17,9 @@ import {IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.ts
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FindText} from './FindText.tsx';
 import {SoundAlert} from './SoundtrackPanel.tsx';
+import {MatteNotice} from './Backdrop.tsx';
+import {personSources} from '../../shared/behind.ts';
+import {useMattes} from '../mattes.ts';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlots} from './slots.ts';
 import type {FrameCut} from './FrameExport.tsx';
@@ -154,6 +157,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setMedia(response.media);
     setUnreadable(response.unreadable ?? []);
   }, []);
+  const mattes = useMattes(project, edit, media, useCallback((src: string, matte: string) => setMedia((now) => now.map((one) => (one.src === src ? {...one, matte} : one))), []));
   const [selection, setSelection] = useState<Sel>(null);
   // The shot whose cut (the one into it) was picked, on the timeline or in the transitions. Never along with a selection.
   const [cutId, setCutId] = useState<string | null>(null);
@@ -1306,6 +1310,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
         <SoundAlert project={project} edit={edit} onOpen={ws.showSounds} />
+        <MatteNotice mattes={mattes} needed={personSources(edit)} update={update} />
         {toast ? <div className={toastWarn ? 'toast warn' : 'toast'}>{toast}</div> : null}
       </div>
       {/* The chat's place: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}
@@ -1400,6 +1405,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         project={project}
         edit={edit}
         media={media}
+        mattes={mattes}
         selection={ws.side === 'video' ? null : selection}
         clipTab={clipTab}
         textTab={textTab}

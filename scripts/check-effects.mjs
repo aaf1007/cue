@@ -9,7 +9,7 @@ import {RECIPES, readEffects} from '../shared/effects.ts';
 import {clipSpans} from '../shared/texts.ts';
 import {LOOK_TYPES, MOVE_TYPES, OVER_TYPES} from '../shared/types.ts';
 import {inEditor, makeProject, previewLikeExport, together, withRenderer} from './editor-page.mjs';
-import {readRgb} from './img.mjs';
+import {sharpest} from './img.mjs';
 
 const [W, H] = [270, 480];
 const FRAME = {width: W, height: H};
@@ -28,21 +28,6 @@ function footage(folder) {
   encode(folder, 'colours.mp4', `geq=lum='50+140*Y/${H}+20*mod(floor(X/30)+floor(Y/30),2)':cb='90+70*X/${W}':cr='160-60*Y/${H}'`);
   const inside = `between(X,${W * BOX.x + 3},${W * (BOX.x + BOX.w) - 4})*between(Y,${H * BOX.y + 3},${H * (BOX.y + BOX.h) - 4})`;
   encode(folder, 'secret.mp4', `geq=lum='if(${inside},40+170*mod(floor(X/5)+floor(Y/5),2),125)':cb=128:cr=128`);
-}
-
-// The strongest detail anywhere in a picture: over blocks of 12 by 12, how much a pixel differs from its neighbour.
-function sharpest(file) {
-  const {data} = readRgb(file);
-  const grey = (x, y) => data[(y * W + x) * 3 + 1];
-  let most = 0;
-  for (let top = 0; top + 12 < H; top += 6) {
-    for (let left = 0; left + 12 < W; left += 6) {
-      let steps = 0;
-      for (let y = top; y < top + 12; y++) for (let x = left; x < left + 12; x++) steps += Math.abs(grey(x + 1, y) - grey(x, y));
-      most = Math.max(most, steps / 144);
-    }
-  }
-  return most;
 }
 
 async function checkLooks(made) {

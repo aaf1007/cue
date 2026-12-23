@@ -109,7 +109,7 @@ export const EffectsPanel: React.FC<Props> = React.memo(function EffectsPanel({p
         <Tile name="None" on={!!clip && !now} shot={shot} onPress={() => put(undefined)} />
         {RECIPES.map(({name, effects}) => <Tile key={name} name={name} effects={effects} shot={shot} on={sameEffects(now, effects)} onPress={() => put(effects)} />)}
       </div>
-      <h3>Colour</h3>
+      <h3>Color</h3>
       {tiles('look', LOOK_TYPES)}
       <h3>Camera</h3>
       {tiles('move', MOVE_TYPES)}

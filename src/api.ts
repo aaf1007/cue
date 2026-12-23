@@ -2,6 +2,7 @@ import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
 import type {ExportFile} from '../shared/exports.ts';
+import {matteKey} from '../shared/backdrop.ts';
 import {isStudioSound, type SoundFile} from '../shared/sounds.ts';
 import type {EditDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
 import type {VoiceModel} from '../shared/voices.ts';
@@ -58,6 +59,8 @@ export const api = {
   frameTimes: (name: string, src: string) =>
     req<{times: number[] | null}>('GET', `/api/project/${encodeURIComponent(name)}/frame-times?src=${encodeURIComponent(src)}`).then((r) => r.times),
   // The words said in one of its recordings or sounds. The first time takes a moment.
+  matte: (name: string, src: string) =>
+    req<{matte: string}>('POST', `/api/project/${encodeURIComponent(name)}/matte?src=${encodeURIComponent(src)}`).then((r) => r.matte),
   speech: (name: string, src: string) =>
     req<{words: SpokenWord[]}>('GET', `/api/project/${encodeURIComponent(name)}/speech?src=${encodeURIComponent(src)}`).then((r) => r.words),
   voices: () => req<VoiceModel>('GET', '/api/voices'),
@@ -107,6 +110,7 @@ export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Rec
   const {clips, soundtrack, sounds = []} = edit;
   return Object.fromEntries([
     ...clips.map(({src}) => [src, mediaUrl(project, files.get(src) ?? src)]),
+    ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), mediaUrl(project, files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
     ...sounds.map(({src}) => [src, soundUrl(project, src)]),
   ]);
@@ -115,6 +119,7 @@ export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Rec
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}
   | {type: 'proxy'; project: string; msg: string; done: number; total: number}
+  | {type: 'matte'; project: string; src: string; progress: number} // how far finding its person is, 0 to 1
   | ({type: 'render'; project: string} & RenderStatus)
   | {type: 'ping'}
   // The event stream reconnected (the server restarted, or the connection dropped): events sent while

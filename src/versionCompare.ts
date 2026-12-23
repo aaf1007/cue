@@ -2,6 +2,7 @@
 // written from now to after the restore.
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
 import {canon} from '../shared/comparison.ts';
+import {backdropWords} from '../shared/backdrop.ts';
 import {effectWords} from '../shared/effects.ts';
 import {MOTION_NAMES} from '../shared/motion.ts';
 import {soundName, soundSpan} from '../shared/sounds.ts';
@@ -43,7 +44,7 @@ const NOUNS: Noun[] = ['shot', 'text', 'sound', 'project detail'];
 // Unset means the same as these, so a switch turned on and off again is no change.
 const DEFAULTS: Record<string, unknown> = {
   style: 'clean', speed: 1, muted: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
-  hidden: false, shake: false, start: 0, in: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
+  hidden: false, behind: false, shake: false, start: 0, in: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
 };
 
 const count = (n: number, noun: string): string => n + ' ' + noun + (n === 1 ? '' : 's');
@@ -81,6 +82,7 @@ const SHOTS: Lane<Clip> = {
     {name: 'speed', keys: ['speed'], show: clip => clipSpeed(clip) + '×'},
     ...LEVELS,
     {name: 'transition', keys: ['transition'], show: ({transition}) => transition ? transitionName(transition.type).toLowerCase() + ', ' + seconds(transitionSeconds(transition)) : 'none'},
+    {name: 'background', keys: ['backdrop'], show: clip => backdropWords(clip.backdrop).replace(/ background$/, '')},
     {name: 'effects', keys: ['effects'], show: clip => effectWords(clip.effects).toLowerCase() || 'none'},
     {name: 'framing', keys: ['zoom'], show: clip => (clip.zoom?.scale ?? 1) + '× zoom'},
     {name: 'blur', keys: ['blur'], show: clip => clip.blur?.length ? count(clip.blur.length, 'area') : 'none'},
@@ -98,6 +100,7 @@ const TEXTS: Lane<TextItem> = {
     {name: 'type', keys: ['kind'], show: kindName},
     {name: 'timing', keys: ['clip', 'start', 'dur'], show: (text, edit) => timing(textSpan(edit, text), edit)},
     {name: 'visibility', keys: ['hidden'], show: text => text.hidden ? 'hidden' : 'shown'},
+    {name: 'layer', keys: ['behind'], show: text => text.behind ? 'behind the person' : 'in front'},
     {name: 'position', keys: ['x', 'y', 'w', 'align'], show: ({x, y, w, align}) => (x ?? y ?? w ?? align) == null ? 'default' : 'custom'},
     {name: 'size', keys: ['scale'], show: text => percent(text.scale ?? 1)},
     {name: 'font', keys: ['font'], show: text => text.font ?? 'default'},

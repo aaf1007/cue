@@ -7,6 +7,7 @@ import {normalizeEdit} from '../shared/texts.ts';
 import {totalFrames, type EditDoc} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
 import {editHash} from './chat.ts';
+import {matteUrls} from './mattes.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 import {validate} from './validate.ts';
@@ -49,6 +50,7 @@ const drawFrame: DrawFrame = async (project, edit, frame, signal) => {
     if (Object.hasOwn(urls, src)) continue;
     urls[src] = mediaUrl(project, await renderSource(project, src), `http://${HOST}:${PORT}`);
   }
+  Object.assign(urls, await matteUrls(project, edit, `http://${HOST}:${PORT}`));
   signal.throwIfAborted();
   const chrome = await openBrowser('chrome', browser);
   try {

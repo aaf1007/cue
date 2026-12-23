@@ -1,4 +1,5 @@
 import {focusFrame} from './assistant.ts';
+import {backdropWords} from './backdrop.ts';
 import {effectWords} from './effects.ts';
 import {motionWords, movingFrame} from './motion.ts';
 import {soundName} from './sounds.ts';
@@ -23,6 +24,7 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (clipFadeIn(from) !== clipFadeIn(to)) details.push('fade in ' + clipFadeIn(to) + ' s');
   if (clipFadeOut(from) !== clipFadeOut(to)) details.push('fade out ' + clipFadeOut(to) + ' s');
   if (canon(from.transition) !== canon(to.transition)) details.push(to.transition ? transitionName(to.transition.type).toLowerCase() + ' transition' : 'plain cut');
+  if (canon(from.backdrop) !== canon(to.backdrop)) details.push(backdropWords(to.backdrop));
   if (canon(from.effects) !== canon(to.effects)) details.push(effectWords(to.effects).toLowerCase() || 'no effects');
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
@@ -37,6 +39,7 @@ function textChange(edit: EditDoc, from: TextItem, to: TextItem): {details: stri
   const sides = (['enter', 'exit'] as const).filter((side) => from[side] !== to[side]);
   for (const side of sides) details.push(motionWords(side, to[side]));
   if (!!from.shake !== !!to.shake) details.push(to.shake ? 'shake' : 'no shake');
+  if (!!from.behind !== !!to.behind) details.push(to.behind ? 'behind the person' : 'in front of the person');
   const span = textSpan(edit, to);
   if (!sides.length || !span || canon({...from, enter: to.enter, exit: to.exit, shake: to.shake}) !== canon(to)) return {details};
   return {details, frame: span.from + movingFrame(to[sides[0]] && to[sides[0]] !== 'none' ? to : from, sides[0], span.len, edit.fps)};

@@ -34,6 +34,12 @@ export type OverType = (typeof OVER_TYPES)[number];
 export type Effect<Type> = {type: Type; amount?: number}; // amount: how strong, 0 to 1 (1 when left out)
 export type ClipEffects = {look?: Effect<LookType>; move?: Effect<MoveType>; over?: Effect<OverType>[]};
 
+// What is behind the person in a shot, in place of the room as it was filmed: the room blurred, without colour or dark, or a
+// plain colour.
+export const BACKDROP_TYPES = ['blur', 'grey', 'dark', 'color'] as const;
+export type BackdropType = (typeof BACKDROP_TYPES)[number];
+export type Backdrop = {type: BackdropType; amount?: number; color?: string}; // amount: how strong, 0 to 1 (1 when left out)
+
 export type Clip = {
   id: string; // stable id, e.g. "c7"
   src: string; // path relative to the project folder, e.g. "raw/IMG_0412.MOV"
@@ -42,6 +48,7 @@ export type Clip = {
   speed?: number; // playback rate, 1 = normal, 2 = twice as fast (output length = (out - in) / speed)
   zoom?: {scale: number; x: number; y: number} | null; // reframe: scale >= 1 around focus point x,y (0..1)
   blur?: Box[]; // boxes to blur, in output-frame fractions (hide screens, logos, badges)
+  backdrop?: Backdrop; // behind the person, who Studio finds in the recording
   effects?: ClipEffects; // over the whole picture, with its blur boxes
   transition?: Transition; // from the clip before into this one, over this clip's first moments (the first clip has none)
   muted?: boolean; // drop this clip's camera audio
@@ -79,6 +86,7 @@ export type TextItem = {
   start?: number; // seconds after the clip starts; without clip, after 0:00
   dur?: number; // seconds on screen; unset: a label, caption or bubble on a clip lasts until the clip ends, anything else 2 s
   hidden?: boolean; // kept but not drawn
+  behind?: boolean; // behind the person in its shot
   // Where and how; leave unset to use the video's style
   x?: number; // 0..1 of the width: left edge, centre or right edge, per align
   y?: number; // 0..1 of the height: top edge
@@ -186,6 +194,7 @@ export type MediaInfo = {
   hdr: boolean;
   proxy: string | null; // "proxies/IMG_0412.mp4" when generated
   thumb: string | null; // "thumbs/IMG_0412.jpg"
+  matte?: string; // "mattes/….mp4" when the person in it has been found
   revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 

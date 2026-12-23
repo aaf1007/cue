@@ -28,7 +28,7 @@ const READ = `
   const media = await serveVideos(videos);
   const clips = sources.map((src, i) => ({id: String(i), src, in: 0, out: 1}));
   const served = {};
-  for (const [src, url] of Object.entries(await renderUrls(videos, 'trip', {clips}, media.origin))) {
+  for (const [src, url] of Object.entries(await renderUrls(videos, 'trip', {fps: 30, clips, texts: []}, media.origin))) {
     const response = await fetch(url);
     const body = await response.text();
     served[src] = response.ok ? body : null;

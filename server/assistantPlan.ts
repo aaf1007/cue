@@ -1,12 +1,13 @@
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
+import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type ClipEffects, type EditDoc, type MediaInfo, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
+import {BACKDROP_TYPES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type ClipEffects, type EditDoc, type MediaInfo, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -104,6 +105,14 @@ function checkEffects(value: unknown): ClipEffects | undefined {
   return readEffects(value);
 }
 
+function checkBackdrop(value: unknown): void {
+  const {type, amount, color} = object(value);
+  allowedKeys(object(value), ['type', 'amount', 'color']);
+  choice(type, BACKDROP_TYPES, 'background');
+  if (amount !== undefined) number(amount, 0, 1, 'background amount');
+  if (color !== undefined && !/^#[0-9a-f]{6}$/i.test(string(color, 'background color'))) throw new InvalidSuggestion('Invalid background color.');
+}
+
 // A new box that hides nothing would pass for a privacy edit. Judged on the finished cut: a later step can
 // trim the shot or drop the box, and after a split it only has to show on one half.
 function checkNewBlur(edit: EditDoc, boxes: Set<Box>): void {
@@ -130,6 +139,7 @@ function checkText(text: TextItem, edit: EditDoc): void {
   if (text.align !== undefined) choice(text.align, ['left', 'center', 'right'], 'alignment');
   if (text.font !== undefined) choice(text.font, FONT_NAMES, 'font');
   if (text.hidden !== undefined && typeof text.hidden !== 'boolean') throw new InvalidSuggestion('Invalid text visibility.');
+  if (text.behind !== undefined && typeof text.behind !== 'boolean') throw new InvalidSuggestion('Invalid text layer.');
   for (const k of ['enter', 'exit'] as const) if (text[k] !== undefined) choice(text[k], TEXT_MOTIONS, 'text animation');
   if (text.shake !== undefined && typeof text.shake !== 'boolean') throw new InvalidSuggestion('Invalid shake setting.');
 }
@@ -159,8 +169,8 @@ function offMargin(text: TextItem): TextItem {
   return text.x <= 0.12 ? {...text, align: 'left'} : text.x >= 0.88 ? {...text, align: 'right'} : text;
 }
 
-const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition', 'effects'];
-const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden', ...MOTION_KEYS];
+const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition', 'effects', 'backdrop'];
+const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden', 'behind', ...MOTION_KEYS];
 const SOUND_KEYS = ['src', 'clip', 'start', 'dur', 'in', 'volume', 'fadeIn', 'fadeOut', 'muted'];
 
 type PlanInput = {
@@ -225,6 +235,8 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
           next.effects = fields.effects === null ? undefined : checkEffects(fields.effects);
           if (!next.effects) delete next.effects;
         }
+        if (fields.backdrop === null) delete next.backdrop;
+        else if ('backdrop' in fields) checkBackdrop(fields.backdrop);
         const changed = next.transition ? next : withoutTransition(next);
         checkClip(changed, Math.max(old.out, durations.get(old.src) ?? 0));
         // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
@@ -257,11 +269,11 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
           if (!Object.keys(fields).length) break;
         }
         const asked = {...old, ...fields, id} as TextItem;
-        for (const key of ['clip', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
+        for (const key of ['clip', 'behind', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
         checkText(asked, edit);
         const next = 'x' in fields ? offMargin(asked) : asked;
         if ('hidden' in fields || 'clip' in fields || !next.text.trim()) automatic = false;
-        edit = old ? patchText(edit, id, {clip: undefined, enter: undefined, exit: undefined, shake: undefined, ...next}) : {...edit, texts: [...edit.texts, next]};
+        edit = old ? patchText(edit, id, {clip: undefined, behind: undefined, enter: undefined, exit: undefined, shake: undefined, ...next}) : {...edit, texts: [...edit.texts, next]};
         target ??= {kind: 'text', id};
         const {text: _text, kind: _kind, ...rest} = fields;
         const details = describe(rest);
@@ -386,6 +398,8 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
       const {type, dur} = (value ?? {}) as Partial<Transition>;
       return type ? transitionName(type).toLowerCase() + ' transition' + (dur ? ' ' + seconds(dur) + ' s' : '') : 'plain cut';
     }
+    if (key === 'behind') return value ? 'behind the person' : 'in front of the person';
+    if (key === 'backdrop') return backdropWords(readBackdrop(value));
     if (key === 'effects') return effectWords(readEffects(value)).toLowerCase() || 'no effects';
     if (key === 'enter' || key === 'exit') return motionWords(key, value as TextMotion | null);
     if (key === 'shake') return value ? 'shake' : 'no shake';

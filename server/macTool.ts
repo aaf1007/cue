@@ -1,4 +1,4 @@
-// Small programs that let the Mac itself do work Studio can't: read speech, and later find a person in a picture. Their Swift
+// Small programs that let the Mac itself do work Studio can't: read speech, and find a person in a video. Their Swift
 // source is in the file that uses them. Each is built the first time it is needed, and again when its source changes.
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -22,7 +22,7 @@ async function build({name, source, needs}: MacTool): Promise<string> {
   try {
     const code = path.join(dir, name + '.swift');
     await fs.writeFile(code, source);
-    await run('swiftc', ['-O', '-parse-as-library', '-o', path.join(dir, name), code], {timeout: 180_000, maxBuffer: 2 ** 24}).catch((error: {stderr?: string; message: string}) => {
+    await run('swiftc', ['-O', '-suppress-warnings', '-parse-as-library', '-o', path.join(dir, name), code], {timeout: 180_000, maxBuffer: 2 ** 24}).catch((error: {stderr?: string; message: string}) => {
       console.error(`Could not build ${name}: ${error.stderr || error.message}`);
       throw new Error(`This needs ${needs} and Apple’s command line tools. To get the tools, run “xcode-select --install” in Terminal, then try again.`);
     });
@@ -35,14 +35,16 @@ async function build({name, source, needs}: MacTool): Promise<string> {
 }
 
 // Runs one and gives back what it prints. What it says on stderr as it fails is written for the creator.
-export async function macTool(tool: MacTool, args: string[], {timeout = 600_000, signal}: {timeout?: number; signal?: AbortSignal} = {}): Promise<string> {
+export async function macTool(tool: MacTool, args: string[], {timeout = 600_000, onOutput}: {timeout?: number; onOutput?: (text: string) => void} = {}): Promise<string> {
   let file = built.get(tool.source);
   if (!file) {
     built.set(tool.source, (file = build(tool)));
     file.catch(() => built.delete(tool.source)); // tried again next time
   }
   const ready = await file;
-  const {stdout} = await run(ready, args, {timeout, signal, maxBuffer: 2 ** 26}).catch((error: {stderr?: string; message: string}) => {
+  const running = run(ready, args, {timeout, maxBuffer: 2 ** 26});
+  if (onOutput) running.child.stdout?.on('data', onOutput);
+  const {stdout} = await running.catch((error: {stderr?: string; message: string}) => {
     throw new Error(error.stderr?.trim() || error.message);
   });
   return stdout;

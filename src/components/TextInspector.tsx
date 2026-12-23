@@ -164,6 +164,7 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
         </Section>
         <Section panel="text" title="Layer">
           <Check label="Hidden" checked={!!t.hidden} onChange={(hidden) => update((ed) => patchText(ed, t.id, {hidden: hidden || undefined}))} />
+          <Check label="Behind the person" checked={!!t.behind} onChange={(behind) => update((ed) => patchText(ed, t.id, {behind: behind || undefined}))} />
           <div className="insp-btns">
             <button disabled={index >= edit.texts.length - 1} onClick={() => update((e) => moveText(e, t.id, 1))} title="Draw above the next text">
               Bring forward

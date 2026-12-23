@@ -285,20 +285,21 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
   return <TextLook {...props} />;
 };
 
-// All texts in array order (later ones on top), each in its own window.
-export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: string; part: string} | null}> = ({edit, look, hideText}) => {
+// Texts in array order (later ones on top), each in its own window: all of them, or the ones `show` picks. `from`: the frame of
+// the video the layer itself starts on.
+export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: string; part: string} | null; show?: (id: string) => boolean; from?: number}> = ({edit, look, hideText, show, from = 0}) => {
   const spans = useMemo(() => new Map(clipSpans(edit).map((s) => [s.clip.id, s])), [edit]);
   const {held, kept} = useMemo(() => heldPairs(edit, spans), [edit, spans]);
   return (
     <>
       {edit.texts.map((t, i) => {
-        const w = textWindow(edit, t, spans);
+        const w = show && !show(t.id) ? null : textWindow(edit, t, spans);
         if (!w) return null;
         // The titles, popups and end card keep v1's full-frame Sequence; the others draw straight into
         // the frame.
         const fill = t.kind === 'title' || t.kind === 'end' || t.kind === 'popup';
         return (
-          <Sequence key={`${t.id}:${i}`} from={w.from} durationInFrames={w.len} name={`${t.kind}: ${textName(t)}`} layout={fill ? 'absolute-fill' : 'none'}>
+          <Sequence key={`${t.id}:${i}`} from={w.from - from} durationInFrames={w.len} name={`${t.kind}: ${textName(t)}`} layout={fill ? 'absolute-fill' : 'none'}>
             <TextBlock item={t} look={look} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} />
           </Sequence>
         );

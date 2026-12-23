@@ -2,6 +2,7 @@
 // carry texts and sounds along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
 import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, splitSounds} from './sounds.ts';
+import {readBackdrop} from './backdrop.ts';
 import {readEffects} from './effects.ts';
 import {readFollow, readMotion} from './motion.ts';
 import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
@@ -101,7 +102,7 @@ export function textName(t: TextItem): string {
 
 // ---------- key order ----------
 // Text entries are written with their keys in one order, so diffs stay small and the file reads well.
-const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'enter', 'exit', 'shake', 'follow', 'auto', 'note'];
+const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'time', 'text', 'sub', 'bar', 'button', 'x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight', 'enter', 'exit', 'shake', 'follow', 'auto', 'note'];
 
 export function orderText(t: TextItem): TextItem {
   const src = t as Record<string, unknown>;
@@ -466,7 +467,7 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
       fix(k, Number.isFinite(n) ? n : undefined, `${name}: "${k}" was not a number${Number.isFinite(n) ? '' : '; left it out'}`);
     }
     if (t.follow != null && !readFollow(t.follow)) fix('follow', undefined, `${name}: "follow" was not a type with the time of each word; left it out`);
-    for (const k of ['hidden', 'shake', 'auto'] as const) {
+    for (const k of ['hidden', 'behind', 'shake', 'auto'] as const) {
       if (t[k] != null && typeof t[k] !== 'boolean') fix(k, t[k] === 'true' || t[k] === 1 ? true : undefined, `${name}: "${k}" was not true or false`);
     }
     if (out) out.push(t as TextItem);
@@ -586,7 +587,7 @@ function cleanMasks(blur: unknown, name: string, warnings: string[]): unknown {
 // number becomes `in` + 2 s; a speed that is 0, negative or not a number is left out
 // (normal speed); an entry of clips[] that isn't an object is left out. A volume or fade written as a
 // string reads as its number; a volume outside 0..2 is clamped to it, a negative fade reads as 0 (no
-// fade), and one that isn't a number is left out (full volume, no fade). A transition or an effect that
+// fade), and one that isn't a number is left out (full volume, no fade). A transition, an effect or a backdrop that
 // names none of the types is left out. Each with a warning. (A string
 // `in` made the clip's time a string, so its timed blur boxes never turned on, and the timeline called
 // toFixed on it; a null clip broke the length.)
@@ -664,11 +665,12 @@ function clipNumbers(doc: Record<string, unknown>, warnings: string[]): Record<s
       }
       const blur = cleanMasks(raw.blur, name, warnings);
       if (blur !== raw.blur) c = {...c, blur};
-      const effects = raw.effects == null ? raw.effects : readEffects(raw.effects);
-      if (effects !== raw.effects) {
-        const {effects: _, ...rest} = c;
-        c = effects ? {...rest, effects} : rest;
-        warnings.push(`${name}: "effects" was ${show(raw.effects)}; ${effects ? `read as ${show(effects)}` : 'left out'}`);
+      for (const [key, readIt] of [['backdrop', readBackdrop], ['effects', readEffects]] as const) {
+        const value = raw[key] == null ? raw[key] : readIt(raw[key]);
+        if (value === raw[key]) continue;
+        const {[key]: _, ...rest} = c;
+        c = value ? {...rest, [key]: value} : rest;
+        warnings.push(`${name}: "${key}" was ${show(raw[key])}; ${value ? `read as ${show(value)}` : 'left out'}`);
       }
       const transition = raw.transition == null ? raw.transition : readTransition(raw.transition);
       if (transition !== raw.transition) {
