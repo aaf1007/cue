@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {blurredFrames} from '../shared/blur.ts';
+import {splitClip} from '../shared/texts.ts';
 import {InvalidSourceRange, insertSource, replaceSource, slippedIn, slipSource} from '../src/mediaEdit.ts';
 import {clipFrames, clipSpeed, emptyEdit, totalFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 
@@ -42,7 +43,8 @@ test('a swap keeps In when it fits, and everything but the recording and its not
   const original = structuredClone(edit);
   const swapped = replaceSource(edit, 'shot', walk);
   const {note: _note, ...kept} = shot;
-  assert.deepEqual(swapped.clips[1], {...kept, src: walk.src});
+  const {blur, ...rest} = swapped.clips[1];
+  assert.deepEqual({...rest, blur: blur?.map(({was: _was, ...box}) => box)}, {...kept, src: walk.src});
   assert.equal(swapped.clips[0], edit.clips[0]);
   assert.equal(swapped.clips[2], edit.clips[2]);
   assert.equal(swapped.texts, edit.texts);
@@ -78,7 +80,7 @@ test('another recording replaces at any In with timed masks on the same frames',
   for (const start of [0, 0.1, 0.37, 1.1, 2.3, 5.5]) {
     const replaced = replacedShot(shot, start, walk);
     assert.deepEqual(masksByFrame(replaced), masksByFrame(shot), `In ${start}`);
-    assert.deepEqual(replaced.blur?.[0], place);
+    assert.deepEqual(replaced.blur?.[0], {...place, was: {[coffee.src]: {}}});
   }
 });
 
@@ -183,10 +185,49 @@ test('finding the masked frames does not list every frame of the shot', () => {
   assert.deepEqual(blurredFrames(endless, 30, {...place, from: 50_000_000, to: 50_000_001}), [1_500_000_000, 1_500_000_029]);
 });
 
-test('a mask that would end before the recording starts is left out', () => {
-  const masked: Clip = {...shot, blur: [{...place, from: 0.2, to: 0.5}, {...place, from: 0.5, to: 2}]};
-  const {clips} = insertSource({edit: cut(masked), media: walk, range: {start: 0, end: 3, replace: masked}}).edit;
-  assert.deepEqual(clips[1].blur, [{...place, from: 0, to: 1}]);
+test('a mask that would end before the recording starts is off there, and back on its footage after', () => {
+  const blur: Box[] = [{...place, from: 0.2, to: 0.5}, {...place, from: 0.5, to: 2}];
+  const masked: Clip = {...shot, blur};
+  const swapped = replacedShot(masked, 0, walk);
+  assert.deepEqual(masksByFrame(swapped), masksByFrame(masked));
+  assert.deepEqual(swapped.blur?.map(({from, to}) => [from, to]), [[-0.8, -0.5], [0, 1]]);
+  assert.deepEqual(timesAt(replacedShot(swapped, 1)), timesAt(masked));
+});
+
+const timesAt = (clip: Clip): (number | undefined)[][] => (clip.blur ?? []).map(({from, to}) => [from, to]);
+
+test('a swap to another recording and back hides the same footage, whatever In each fits', () => {
+  // The desk shows from 3 to 6 s. The other recording is so short that the shot comes back two seconds earlier.
+  const desk: Clip = {id: 'shot', src: coffee.src, in: 5, out: 7, blur: [{...place, from: 3, to: 6}, {...place, from: 8}, place]};
+  const short = recording(walk.src, 2);
+  const away = replaceSource(cut(desk), 'shot', short);
+  assert.equal(away.clips[1].in, 0);
+  assert.deepEqual(masksByFrame(away.clips[1]), masksByFrame(desk));
+  const back = replaceSource(away, 'shot', coffee).clips[1];
+  assert.equal(back.in, 0);
+  // On the shot's first frame then, so also on the footage that is there now.
+  assert.deepEqual(timesAt(back), [[0, 6], [8, undefined], [undefined, undefined]]);
+  assert.deepEqual(timesAt(replacedShot(away.clips[1], 5)), timesAt(desk));
+  // Through a third recording, and split while away.
+  const third = replacedShot(replacedShot(away.clips[1], 1, recording('raw/bus.mp4', 8.5)), 5);
+  assert.deepEqual(timesAt(third), timesAt(desk));
+  for (const half of splitClip(away, 'shot', 20, 'rest', () => 'text').clips.slice(1, 3)) {
+    assert.ok(replacedShot(half, half.in).blur!.every((box, i) => (box.from ?? 0) <= (desk.blur![i].from ?? 0) && (box.to ?? 99) >= (desk.blur![i].to ?? 99)));
+  }
+});
+
+test('blur times set on one recording stay with it, and a whole shot stays whole', () => {
+  const away = replacedShot({...shot, blur: [{...place, from: 2, to: 3}, {...place, from: 2, to: 3}, place]}, 0.5, walk);
+  // While away: other times and another place, then the whole shot, then times on what was whole.
+  const {from: _from, to: _to, ...whole} = away.blur![1];
+  const edited: Clip = {...away, blur: [{...away.blur![0], x: 0.4, from: 1.6, to: 1.8}, whole, {...away.blur![2], from: 1.6, to: 1.8}]};
+  const back = replacedShot(edited, 1);
+  assert.deepEqual(timesAt(back), [[2, 3], [undefined, undefined], [undefined, undefined]]);
+  assert.equal(back.blur![0].x, 0.4);
+  assert.deepEqual(timesAt(replacedShot(back, 0.5, walk)), [[1.6, 1.8], [undefined, undefined], [undefined, undefined]]);
+  // Written by hand: what can't be read as times counts for nothing.
+  const damaged = {...away, blur: [{...away.blur![0], was: {[coffee.src]: 'soon'}}, {...away.blur![0], was: 7}]} as unknown as Clip;
+  for (const box of replacedShot(damaged, 1).blur!) assert.deepEqual([box.from, box.to], [2, 3]);
 });
 
 test('a shot whose length ends in half a frame keeps its frame count from every In', () => {

@@ -40,6 +40,13 @@ function choice(value: unknown, values: readonly string[], field: string): void 
   if (typeof value !== 'string' || !values.includes(value)) throw new InvalidSuggestion('Unknown ' + field);
 }
 
+// A box without its times on other recordings, which a list sent back may leave out.
+const shown = (box: unknown): unknown => {
+  if (!box || typeof box !== 'object') return box;
+  const {was: _was, ...rest} = box as Box;
+  return rest;
+};
+
 function checkClip(clip: Clip, max: number): void {
   number(clip.in, 0, max, 'clip start');
   number(clip.out, clip.in + 0.001, max, 'clip end');
@@ -54,13 +61,15 @@ function checkClip(clip: Clip, max: number): void {
   if (clip.blur !== undefined) {
     if (!Array.isArray(clip.blur) || clip.blur.length > 32) throw new InvalidSuggestion('Invalid blur boxes.');
     for (const b of clip.blur) {
-      allowedKeys(object(b), ['x', 'y', 'w', 'h', 'from', 'to']);
+      allowedKeys(object(b), ['x', 'y', 'w', 'h', 'from', 'to', 'was']);
       number(b.x, 0, 1, 'blur x');
       number(b.y, 0, 1, 'blur y');
       number(b.w, 0.001, 1, 'blur width');
       number(b.h, 0.001, 1, 'blur height');
-      if (b.from !== undefined) number(b.from, 0, 86400, 'blur start');
-      if (b.to !== undefined) number(b.to, (b.from ?? 0) + 0.001, 86400, 'blur end');
+      // Below 0 after a swap to a recording that starts later: off there (swapMasks in src/mediaEdit.ts).
+      if (b.from !== undefined) number(b.from, -86400, 86400, 'blur start');
+      if (b.to !== undefined) number(b.to, (b.from ?? -86400) + 0.001, 86400, 'blur end');
+      if (b.was !== undefined) object(b.was);
     }
   }
   for (const [key, value] of Object.entries(clip)) {
@@ -152,7 +161,7 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         // The whole list is sent to change one box: a box sent back as it was isn't new. A hand-written
         // edit can hold anything here, and sending a list repairs it.
         const saved = Array.isArray(old.blur) ? old.blur : [];
-        if ('blur' in fields) changed.blur = changed.blur?.map(box => saved.find(b => isDeepStrictEqual(b, box)) ?? addBox(box));
+        if ('blur' in fields) changed.blur = changed.blur?.map(box => saved.find(b => isDeepStrictEqual(shown(b), shown(box))) ?? addBox(box));
         // Changing which frames a mask covers requires the creator to check it.
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
         edit = {...edit, clips: edit.clips.map(c => c === old ? changed : c)};

@@ -152,6 +152,17 @@ test('a saved mask that hides nothing blocks no edit until it is changed', () =>
   assert.throws(() => planMask([blur({...late, x: 0.2}, early)], saved), hidesNothing);
 });
 
+test('masks of a shot that was swapped to another recording block no edit and keep their times on the first one', () => {
+  const was = {'raw/first.mov': {from: 0.2, to: 0.5}};
+  const swapped: Box[] = [{...box, from: -0.8, to: -0.5, was}, {...box, to: -0.2, was}, {...early, was}];
+  const saved: EditDoc = {...quick, clips: [{...quick.clips[0], blur: swapped}, quick.clips[1]]};
+  assert.deepEqual(planMask([clip({speed: 1})], saved)!.after.clips[0].blur, swapped);
+  const sentBack = swapped.map(({was: _was, ...rest}) => rest);
+  assert.deepEqual(planMask([blur(...sentBack, box)], saved)!.after.clips[0].blur, [...swapped, box]);
+  assert.throws(() => planMask([blur({...box, from: -2, to: -1})]), hidesNothing);
+  assert.throws(() => planMask([blur({...box, was: 'soon'} as unknown as Box)]), InvalidSuggestion);
+});
+
 test('a damaged hand-written mask can be replaced and blocks no mask on another shot', () => {
   for (const damaged of [{damaged: true}, 'face', 7, null, [null, 'face', {x: 'left'}]]) {
     const saved: EditDoc = {...quick, clips: [{...quick.clips[0], blur: damaged as unknown as Box[]}, quick.clips[1]]};

@@ -7,7 +7,10 @@ export type StyleName = (typeof STYLE_NAMES)[number];
 
 // x/y/w/h: fractions 0..1 of the frame. from/to: source seconds the box is on (unset = the whole clip);
 // several timed boxes follow something that moves, like a badge. blur.ts says which frames that is.
-export type Box = {x: number; y: number; w: number; h: number; from?: number; to?: number};
+type BoxTimes = {from?: number; to?: number}; // seconds of the recording: on from its start and to its end when left out
+export type Box = {x: number; y: number; w: number; h: number} & BoxTimes & {
+  was?: Record<string, BoxTimes>; // its times on the recordings the shot played before, by src: a swap back brings them back
+};
 
 export type Clip = {
   id: string; // stable id, e.g. "c7"

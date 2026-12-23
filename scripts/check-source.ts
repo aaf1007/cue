@@ -42,7 +42,8 @@ test('replace keeps the timeline duration, audio settings, crop, masks and attac
   const old = edit.clips[0];
   assert.equal(old.note, 'different take');
   assert.deepEqual(cut.edit.clips[0], {
-    id: 'first', src: media.src, in: 1.25, out: 4.25, muted: true, speed: 2, zoom: old.zoom, blur: old.blur,
+    id: 'first', src: media.src, in: 1.25, out: 4.25, muted: true, speed: 2, zoom: old.zoom,
+    blur: old.blur!.map(box => ({...box, was: {[old.src]: {}}})), // on for the whole shot there
   });
 });
 

@@ -28,29 +28,48 @@ function outFrom(clip: Clip, start: number, fps: number): number {
   return [out, out + HAIR, out - HAIR].find(end => clipFrames({...clip, in: start, out: end}, fps) === frames) ?? out;
 }
 
-// Another recording: timed masks move with the picture, so they stay on the same frames of the shot.
-// One that would end before the recording starts can never show, so it is left out.
-function moveMasks(clip: Clip, next: Clip, fps: number): Box[] {
-  const boxes = clip.blur ?? [];
-  const by = (firstFrame(next, fps) - firstFrame(clip, fps)) / fps;
-  if (!by) return boxes;
-  return boxes.map(box => ({
-    ...box,
-    ...(box.from != null ? {from: Math.max(0, Number(box.from) + by)} : {}),
-    ...(box.to != null ? {to: Number(box.to) + by} : {}),
-  })).filter(box => box.to == null || box.to > 0);
+type Times = Pick<Box, 'from' | 'to'>;
+// null for ones written by hand that can't be read.
+const readTimes = (saved: unknown): Times | null => {
+  if (!saved || typeof saved !== 'object') return null;
+  const {from, to} = saved as Times;
+  return [from, to].every(time => time == null || Number.isFinite(time)) ? {from, to} : null;
+};
+const timesOf = ({from, to}: Times): Times => ({...(from != null ? {from: Number(from)} : {}), ...(to != null ? {to: Number(to)} : {})});
+
+// Times on a recording, stretched when the mask is on the shot's first or last frame, to cover what the new range
+// shows there.
+function reach(clip: Clip, next: Clip, fps: number, box: Box, {from, to}: Times): Times {
+  const on = blurredFrames(clip, fps, box);
+  const [start, end] = shownSeconds(next, fps);
+  return timesOf({
+    from: from != null && on?.[0] === 0 ? Math.min(from, start) : from,
+    to: to != null && on?.[1] === clipFrames(clip, fps) - 1 ? Math.max(to, end) : to,
+  });
 }
 
-// The same recording: timed masks keep their source seconds, so they stay on the footage they hide. One on
-// the shot's first or last frame stretches to cover what the new range brings in there.
-function keepMasks(clip: Clip, next: Clip, fps: number): Box[] {
-  const last = clipFrames(clip, fps) - 1;
-  const [start, end] = shownSeconds(next, fps);
+// Another recording. Timed masks move with the picture, so they stay on the same frames of the shot. But one that was
+// on that recording before goes back to the footage it hid there. One that ends before the recording starts stays in
+// the list, off, for that way back.
+function swapMasks(clip: Clip, next: Clip, fps: number): Box[] {
+  const by = (firstFrame(next, fps) - firstFrame(clip, fps)) / fps;
   return (clip.blur ?? []).map(box => {
-    const on = blurredFrames(clip, fps, box);
-    const from = on?.[0] === 0 && box.from != null ? Math.min(box.from, start) : box.from;
-    const to = on?.[1] === last && box.to != null ? Math.max(box.to, end) : box.to;
-    return from === box.from && to === box.to ? box : {...box, ...(from != null ? {from} : {}), ...(to != null ? {to} : {})};
+    const {from, to, was, ...area} = box;
+    const swapped: Box = {...area, was: {...(typeof was === 'object' ? was : {}), [clip.src]: timesOf(box)}};
+    if (from == null && to == null) return swapped; // the whole shot, on any recording
+    const before = readTimes(was?.[next.src]);
+    if (before) return {...swapped, ...reach(clip, next, fps, box, before)};
+    const moved = timesOf({from: from != null ? Number(from) + by : from, to: to != null ? Number(to) + by : to});
+    if (moved.from != null && !(moved.to != null && moved.to <= 0)) moved.from = Math.max(0, moved.from);
+    return {...swapped, ...moved};
+  });
+}
+
+// The same recording: timed masks keep their source seconds, so they stay on the footage they hide.
+function keepMasks(clip: Clip, next: Clip, fps: number): Box[] {
+  return (clip.blur ?? []).map(box => {
+    const {from, to} = reach(clip, next, fps, box, box);
+    return from === box.from && to === box.to ? box : {...box, ...timesOf({from, to})};
   });
 }
 
@@ -81,7 +100,7 @@ export function insertSource({edit, media, afterId, range}: InsertOptions): Inse
     }
     if (media.src !== replace.src) {
       const next: Clip = {...replace, src: media.src, in: start, out: outFrom(replace, start, edit.fps)};
-      if (replace.blur) next.blur = moveMasks(replace, next, edit.fps);
+      if (replace.blur) next.blur = swapMasks(replace, next, edit.fps);
       delete next.note;
       clips[index] = next;
     } else if (start !== replace.in) {
