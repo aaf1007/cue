@@ -6,9 +6,9 @@ export type ProjectFilter = 'all' | 'unexported' | 'exported' | 'footage';
 
 // In the order the picker shows them. none: what an empty list says when nothing was searched for.
 export const FILTERS: Record<ProjectFilter, {label: string; none: string}> = {
-  all: {label: 'All', none: 'No videos yet. Make one with + New video.'},
+  all: {label: 'All', none: 'No projects yet.'},
   unexported: {label: 'Not exported yet', none: 'No cuts waiting for a first export.'},
-  exported: {label: 'Exported', none: 'No exported videos yet.'},
+  exported: {label: 'Exported', none: 'No exported projects yet.'},
   footage: {label: 'Footage', none: 'No footage waiting to be cut.'},
 };
 
@@ -29,7 +29,7 @@ export function listProjects(projects: ProjectSummary[], query: string, filter: 
 export function emptyMessage(query: string, filter: ProjectFilter): string {
   const s = query.trim();
   if (!s) return FILTERS[filter].none;
-  return `No videos match “${s}”${filter === 'all' ? '' : ` in “${FILTERS[filter].label}”`}.`;
+  return `No projects match “${s}”${filter === 'all' ? '' : ` in “${FILTERS[filter].label}”`}.`;
 }
 
 const SORT_KEY = 'studio.projectSort';

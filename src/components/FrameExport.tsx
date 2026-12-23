@@ -17,7 +17,7 @@ async function fetchFrame(project: string, {frame, base}: FrameCut, signal: Abor
     body: JSON.stringify({frame}),
     signal,
   }).catch(() => {
-    throw new Error('The editor did not answer. Check that it is still running, then try again.');
+    throw new Error('Studio isn’t answering. Check that it is running, then try again.');
   });
   if (!response.ok) {
     const failure: {error?: string} = await response.json().catch(() => ({}));

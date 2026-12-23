@@ -27,7 +27,7 @@ type Props = {
   frame: number;
   media: MediaInfo[];
   unreadable?: string[];
-  proxyMsg: string | null;
+  preparing: boolean;
   selectedId?: string;
   onPreview?: () => void;
   onAdd: (m: MediaInfo | import('../batchEdit.ts').BatchRequest, range?: SourceRange) => void;
@@ -88,7 +88,7 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, proxyMsg, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
@@ -133,7 +133,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
       </nav>
       <div className="asset-body">
         <div hidden={tab !== 'media'}>
-          <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} proxyMsg={proxyMsg} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
+          <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} preparing={preparing} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
         </div>
         {tab === 'sounds' ? (
           <div className="presets">

@@ -182,7 +182,7 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 .tb-settings:is(:hover, .open) { background: var(--fill-on); }
 .claude-toggle { position: relative; }
 /* The assistant at work, while its panel is out of view. */
-.claude-toggle.busy::after, .strip-busy, .agent-working::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-line); animation: studio-pulse 1.4s ease-in-out infinite; }
+.claude-toggle.busy::after, .strip-busy, .agent-working::before, .player-empty .working::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-line); animation: studio-pulse 1.4s ease-in-out infinite; }
 .claude-toggle.busy::after, .strip-busy { position: absolute; top: 5px; right: 5px; }
 @keyframes studio-pulse { 50% { opacity: 0.35; } }
 
@@ -190,6 +190,8 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 .export-ctl { position: relative; display: flex; flex: none; }
 .export-btn, .export-more { height: 36px; border-radius: var(--rm); }
 .export-btn { display: inline-flex; align-items: center; gap: 8px; padding: 0 15px 0 16px; }
+/* Off, it keeps its colour: the chevron beside it still works. */
+.export-btn:disabled { opacity: 1; color: color-mix(in srgb, var(--on-solid) 45%, transparent); }
 .export-btn:has(+ .export-more) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .export-more { width: 28px; padding: 0; display: grid; place-content: center; border-top-left-radius: 0; border-bottom-left-radius: 0; box-shadow: inset 1px 0 0 color-mix(in srgb, var(--on-solid) 22%, transparent); }
 .export-silent { font-weight: 400; opacity: 0.75; }
@@ -350,6 +352,9 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 .safe-center { position: absolute; inset: 0; background: linear-gradient(var(--of-guide-faint), var(--of-guide-faint)) center / 1px 100% no-repeat, linear-gradient(var(--of-guide-faint), var(--of-guide-faint)) center / 100% 1px no-repeat; }
 .player-empty { font-family: var(--ui-font); font-size: var(--size-m); color: var(--muted); text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .player-empty p { margin: 0; }
+.player-empty .working { display: flex; align-items: center; gap: 9px; }
+.send-frames { flex: none; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 99px; font-size: var(--size); cursor: pointer; }
+.send-frames:hover { background: var(--fill); }
 .player-failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: var(--of-ink-dim); background: var(--of-ground); font-size: var(--size-m); line-height: 1.5; }
 .edit-loading .stage > .empty { height: 100%; display: grid; place-content: center; text-align: center; overflow-wrap: anywhere; }
 

@@ -1,7 +1,8 @@
 import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
-import {EFFORTS, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type ModelId, type Suggestion} from '../../shared/assistant.ts';
+import {EFFORTS, FRAMES, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type ModelId, type Suggestion} from '../../shared/assistant.ts';
 import {api, chatStream} from '../api.ts';
+import {firstCutRequest} from '../newProject.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {savesOf, type EditorHandle} from './EditView.tsx';
 import {
@@ -11,6 +12,7 @@ import {
 import {useActivity} from './AgentActivity.tsx';
 import {Menu} from './Menu.tsx';
 import {ProposalCard, ProposalPreview} from './ProposalPreview.tsx';
+import {sendsFrames} from './SendFrames.tsx';
 import {SourcePoster} from './TimelineMedia.tsx';
 import {startingOver} from '../startOver.ts';
 
@@ -225,7 +227,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
   };
 
   const send = async (text: string, {frames: withFrames = frames, firstCut = false}: SendOptions = {}) => {
-    const message = text.trim();
+    const message = text.trim() || (firstCut ? 'Make a first cut' : '');
     if (!message || abort.current || saving) return;
     const ed = getEditor();
     if (ed?.project !== project) {
@@ -258,7 +260,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
         model, effort: claude ? effort : undefined, role, policy: approval, selection, base: ed.current()?.base,
         frames: sendFrames, history: history.slice(-14),
       };
-      for await (const ev of chatStream(message, context, controller.signal, options, turn)) {
+      for await (const ev of chatStream(firstCut ? firstCutRequest(text) : message, context, controller.signal, options, turn)) {
         if (controller.signal.aborted || !alive.current) break;
         if (ev.type === 'studio_start') {
           setSentFrames(ev.frames || null);
@@ -377,7 +379,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
   const empty = state.cut?.project === project && state.cut.clips === 0;
   const opening: Opening = !empty ? OPENINGS[team || policy === 'Ask' ? 'advice' : currentItem?.target.kind ?? 'cut']
     : state.cut?.sources ? OPENINGS.footage
-      : {ask: ['Start with', 'your footage'], starters: [[<IconImport/>, 'Import videos', () => getEditor()?.assistant?.importVideos()], [<IconNotes/>, 'Plan a day in my life'], [<IconWords/>, 'Write a shot list']]};
+      : {ask: ['Start with', 'your footage'], starters: [[<IconImport/>, 'Import videos', () => getEditor()?.assistant?.importVideos()], [<IconText/>, 'Write the title'], [<IconSpeed/>, 'How long should it be?']]};
   return (
     <aside className="chat studio-chat" hidden={hidden}>
       <div className="chat-head">
@@ -403,7 +405,11 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
         {!msgs.length && <div className="chat-hint">
           <h2>{opening.ask[0]}<br/>{opening.ask[1]}</h2>
           <div className="chat-chips">
-            {opening.starters.map(([icon, words, act]) => <button key={words} type="button" onClick={act ?? (() => {setInput(words); inputBox.current?.focus();})}>{icon}<span>{words}</span></button>)}
+            {opening.starters.map(([icon, words, act]) => <button key={words} type="button" onClick={act ?? (() => {
+              setInput(words);
+              if (opening === OPENINGS.footage) setFrames(sendsFrames());
+              inputBox.current?.focus();
+            })}>{icon}<span>{words}</span></button>)}
           </div>
         </div>}
         {msgs.map((m, i) => m.suggestion ? (
@@ -451,10 +457,10 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
             <button type="button" className="chat-drop" aria-label="Deselect" title="Deselect" onClick={() => getEditor()?.assistant?.deselect()}><IconClose size={14}/></button>
           </div>}
           {frames && !team && <button type="button" className="chat-frames" title="Don't send frames" onClick={() => setFrames(false)}>
-            Frames of the cut<IconClose size={14}/></button>}
+            {empty ? 'Frames of your clips' : 'Frames of the cut'}<IconClose size={14}/></button>}
           {team && <span className="team-note">2 calls, advice only</span>}
         </div>}
-        <label className={'chat-add' + (frames ? ' on' : '')} title={team ? 'A team review reads no frames' : 'Send frames: up to 18 small stills with your next message. Clips with blur boxes are left out.'}>
+        <label className={'chat-add' + (frames ? ' on' : '')} title={team ? 'A team review reads no frames' : `Send frames: up to ${empty ? FRAMES.clips : FRAMES.cut} small stills with your next message. Clips with blur boxes are left out.`}>
           <input type="checkbox" aria-label="Send frames" checked={frames && !team} onChange={e => setFrames(e.target.checked)} disabled={disabled || team}/>
           <IconPlus/>
         </label>

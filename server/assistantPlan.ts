@@ -1,3 +1,4 @@
+import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {checkEdit, deleteClip, normalizeEdit, patchText, removeText, splitClip} from '../shared/texts.ts';
@@ -106,6 +107,12 @@ function checkText(text: TextItem, edit: EditDoc): void {
   if (text.hidden !== undefined && typeof text.hidden !== 'boolean') throw new InvalidSuggestion('Invalid text visibility.');
 }
 
+// Where x is depends on align, and only a title starts at its left. Words centred on a margin would hang off the frame.
+function offMargin(text: TextItem): TextItem {
+  if (text.x === undefined || text.align || text.kind === 'title') return text;
+  return text.x <= 0.12 ? {...text, align: 'left'} : text.x >= 0.88 ? {...text, align: 'right'} : text;
+}
+
 const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur'];
 const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'start', 'dur', 'x', 'y', 'w', 'scale', 'font', 'color', 'highlight', 'align', 'hidden'];
 
@@ -134,6 +141,10 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
     if (!found) throw new InvalidSuggestion('No such clip: ' + id);
     return found;
   };
+  // What the creator reads about a step: "clip 3", in the order the cut has then, never an id or a path.
+  const clipName = (id: string): string => 'clip ' + (edit.clips.indexOf(clipById(id)) + 1);
+  const words = (text: TextItem): string => text.kind + ' “' + text.text.replaceAll('*', '').replaceAll('\n', ' ').slice(0, 48) + '”';
+  const describe = (fields: Fields): string => describeFields(fields, clipName);
   const newId = (id: string): string => {
     if ([...edit.clips, ...edit.texts].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
     return id;
@@ -171,7 +182,7 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
         edit = {...edit, clips: edit.clips.map(c => c === old ? changed : c)};
         target ??= {kind: 'clip', id};
-        changes.push('Clip ' + (edit.clips.indexOf(changed) + 1) + ' · ' + describeFields(fields));
+        changes.push('Change ' + clipName(id) + ' · ' + describe(fields));
         break;
       }
       case 'text':
@@ -182,14 +193,16 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         const old = edit.texts.find(t => t.id === id);
         if (op === 'text' && !old) throw new InvalidSuggestion('No such text: ' + id);
         if (op === 'addText') newId(id);
-        const next = {...old, ...fields, id} as TextItem;
-        if (fields.clip === null) delete next.clip;
-        checkText(next, edit);
+        const asked = {...old, ...fields, id} as TextItem;
+        if (fields.clip === null) delete asked.clip;
+        checkText(asked, edit);
+        const next = 'x' in fields ? offMargin(asked) : asked;
         if ('hidden' in fields || 'clip' in fields || !next.text.trim()) automatic = false;
         edit = old ? patchText(edit, id, {...next, clip: next.clip}) : {...edit, texts: [...edit.texts, next]};
         target ??= {kind: 'text', id};
-        const details = describeFields(fields, ['text', 'kind']);
-        changes.push((old ? 'Edit ' : 'Add ') + next.kind + ' “' + next.text.slice(0, 48) + '”' + (details ? ' · ' + details : ''));
+        const {text: _text, kind: _kind, ...rest} = fields;
+        const details = describe(rest);
+        changes.push((old ? 'Change ' : 'Add ') + words(next) + (details ? ' · ' + details : ''));
         break;
       }
       case 'addClip': {
@@ -200,7 +213,7 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         const clip = {id: newId(id), src, in: number(action.in, 0, len, 'start'), out: number(action.out, 0, len, 'end')};
         checkClip(clip, len);
         edit = {...edit, clips: [...edit.clips, clip]};
-        changes.push('Add ' + src + ' · ' + clip.in + '–' + clip.out + 's');
+        changes.push('Add ' + path.parse(src).name + ' · ' + seconds(clip.in) + '–' + seconds(clip.out) + ' s');
         break;
       }
       case 'order': {
@@ -224,28 +237,30 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
         const nextId = newId(requiredId(action.newId));
         const next = splitClip(edit, id, Math.round(number(action.frame, 1, 1e8, 'split frame')), nextId, t => newId(nextId + '.' + t.id));
         if (next === edit) throw new InvalidSuggestion('The split must be inside the clip.');
+        changes.push('Split ' + clipName(id) + ' in two');
         edit = next;
-        changes.push('Split ' + id);
         break;
       }
       case 'deleteClip':
       case 'deleteText': {
         allowedKeys(action, ['op', 'id']);
         if (op === 'deleteClip') {
-          clipById(id);
+          const {src} = clipById(id);
+          changes.push('Remove ' + clipName(id) + ' · ' + path.parse(src).name);
           edit = deleteClip(edit, id);
         } else {
-          if (!edit.texts.some(t => t.id === id)) throw new InvalidSuggestion('No such text: ' + id);
+          const old = edit.texts.find(t => t.id === id);
+          if (!old) throw new InvalidSuggestion('No such text: ' + id);
+          changes.push('Remove ' + words(old));
           edit = removeText(edit, id);
         }
-        changes.push('Remove ' + id);
         break;
       }
       case 'style':
         allowedKeys(action, ['op', 'style']);
         choice(action.style, STYLE_NAMES, 'style');
         edit = {...edit, style: action.style as EditDoc['style']};
-        changes.push('Project style · ' + action.style);
+        changes.push('Text style · ' + action.style);
         break;
       default:
         throw new InvalidSuggestion('Unsupported operation: ' + String(op));
@@ -270,14 +285,23 @@ export function planEdit({before, operations, selection, policy, media}: PlanInp
   return {after: edit, changes, automatic, target};
 }
 
-function describeFields(fields: Fields, omit: string[] = []): string {
-  return Object.entries(fields).filter(([key]) => !omit.includes(key)).map(([key, value]) => {
+const seconds = (value: number): string => String(Number(value.toFixed(2)));
+
+function describeFields(fields: Fields, clipName: (id: string) => string): string {
+  return Object.entries(fields).map(([key, value]) => {
     if (key === 'muted') return value ? 'mute' : 'unmute';
-    if (key === 'blur') return 'privacy masks';
-    if (key === 'zoom') return value ? 'reframe' : 'reset crop';
-    if (key === 'clip' && value === null) return 'detach from shot';
-    if (typeof value !== 'number') return key + ' ' + String(value).slice(0, 38);
-    if (['x', 'y', 'w', 'scale', 'volume'].includes(key)) return key + ' ' + Math.round(value * 100) + '%';
-    return key + ' ' + Number(value.toFixed(3)) + (key === 'speed' ? '×' : 's');
+    if (key === 'hidden') return value ? 'hide' : 'show';
+    if (key === 'blur') return 'blur boxes';
+    if (key === 'zoom') return value ? 'reframe' : 'reset the crop';
+    if (key === 'clip') return value === null ? 'off its clip' : 'on ' + clipName(String(value));
+    if (key === 'align') return value + ' aligned';
+    if (typeof value !== 'number') return (LABELS[key] ?? key) + ' ' + (String(value).slice(0, 38) || 'none');
+    if (['x', 'y', 'w', 'scale', 'volume'].includes(key)) return (LABELS[key] ?? key) + ' ' + Math.round(value * 100) + '%';
+    return (LABELS[key] ?? key) + ' ' + seconds(value) + (key === 'speed' ? '×' : ' s');
   }).join(', ');
 }
+
+const LABELS: Record<string, string> = {
+  in: 'from', out: 'to', start: 'starts at', dur: 'lasts', x: 'across', y: 'down', w: 'width', scale: 'size', fadeIn: 'fade in', fadeOut: 'fade out',
+  sub: 'subtitle', bar: 'window title',
+};

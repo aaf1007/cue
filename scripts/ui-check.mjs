@@ -2982,7 +2982,7 @@ const scenarios = [
   },
   {
     name: 'render-error',
-    // A render that fails part way (a clip whose file is cut in half) ends on "Render failed", and stays
+    // A render that fails part way (a clip whose file is cut in half) ends on "Export failed", and stays
     // there: Remotion still reports progress for a moment after it gives up, which must not put its
     // progress back in the place of the Export button. Tested at the render's end, not its start: the
     // first clip renders fine.
@@ -3004,12 +3004,12 @@ const scenarios = [
         await h.page.evaluate(`document.querySelector('[data-render]').click(); true`);
         await h.page.waitFor(`!!document.querySelector('.render.error, .render.done')`, {timeout: 90000, interval: 250, what: 'the render to end'});
         const said = await h.text('.render');
-        check(said?.startsWith('Render failed'), `the render of a broken clip ended on: ${said}`);
+        check(said?.startsWith('Export failed'), `the render of a broken clip ended on: ${said}`);
         await sleep(5000);
         const later = await h.text('.render');
         const enabled = await h.page.evaluate(`document.querySelector('[data-render]')?.disabled === false`);
         await h.shot(`${h.size}-render-error`);
-        check(later?.startsWith('Render failed'), `5 s after "Render failed" the line went back to: ${later}`);
+        check(later?.startsWith('Export failed'), `5 s after "Export failed" the line went back to: ${later}`);
         check(enabled, 'Export is still gone or disabled after the render failed');
         return `a render that fails part way (clip 2 is half a file) shows "${said.slice(0, 60)}…", still 5 s later, with Export enabled`;
       } finally {

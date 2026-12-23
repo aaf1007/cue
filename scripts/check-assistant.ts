@@ -86,6 +86,35 @@ test('a first cut can add owned sources and attach a label in one step', () => {
   assert.equal(targetFrame(result.after, {kind: 'text', id: 'when'}), 0);
 });
 
+test('a suggestion reads in clip numbers and names, without ids, paths or field names', () => {
+  const {changes} = planEdit({before, selection: null, policy: 'Review', media, operations: [
+    {op: 'addClip', id: 'last', src: 'raw/3.mp4', in: 0.3, out: 2},
+    {op: 'addText', id: 'when', set: {kind: 'label', text: 'on the *bus*', time: '8:00 am', clip: 'last', dur: 1.25}},
+    {op: 'clip', id: 'bus', set: {in: 0.5, muted: true}},
+    {op: 'split', id: 'walk', frame: 30, newId: 'right'},
+    {op: 'deleteClip', id: 'bus'},
+    {op: 'deleteText', id: 'hook'},
+  ]})!;
+  assert.deepEqual(changes, [
+    'Add 3 · 0.3–2 s',
+    'Add label “on the bus” · time 8:00 am, on clip 3, lasts 1.25 s',
+    'Change clip 2 · from 0.5 s, mute',
+    'Split clip 1 in two',
+    'Remove clip 3 · 2',
+    'Remove title “day in my life”',
+  ]);
+});
+
+test('words put at a margin without an align start or end there, instead of hanging off the frame', () => {
+  const placed = (set: object): unknown => {
+    const plan = planEdit({before, operations: [{op: 'addText', id: 'new', set: {kind: 'label', text: '6:45 pm', ...set}}], selection: null, policy: 'Review', media});
+    return plan!.after.texts.find(t => t.id === 'new')!.align;
+  };
+  assert.deepEqual([placed({x: 0.06}), placed({x: 0.94}), placed({x: 0.5}), placed({y: 0.2})], ['left', 'right', undefined, undefined]);
+  assert.equal(placed({x: 0.06, align: 'center'}), 'center', 'asked for');
+  assert.equal(placed({x: 0.06, kind: 'title'}), undefined, 'a title starts at its left anyway');
+});
+
 test('a privacy mask requires review for timing, removal and reframing', async () => {
   const masked = structuredClone(before);
   masked.clips[0].blur = [{x: 0.1, y: 0.3, w: 0.2, h: 0.2}];

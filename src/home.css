@@ -68,8 +68,6 @@ button.start-mark:hover { background: var(--of-ground); }
 .start-name:is(:hover, :focus-within) { background: var(--fill); }
 .start-name input { min-width: 60px; max-width: 170px; height: 32px; field-sizing: content; padding: 0 10px 0 6px; background: none; border: none; color: var(--text); }
 .start-name input:hover:not(:disabled) { background: none; }
-.start-frames { flex: none; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 99px; font-size: var(--size); cursor: pointer; }
-.start-frames:hover { background: var(--fill); }
 .start-count, .start-says { flex: 1; min-width: 0; padding-right: 6px; text-align: right; font-size: var(--size); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .start-says { padding-left: 10px; text-align: left; }
 .start-go { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 99px; font-size: var(--size-m); font-weight: 600; }

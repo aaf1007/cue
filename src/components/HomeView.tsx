@@ -17,9 +17,9 @@ export type HomeProps = {
   error: string; // the library could not be read
   onRetry: () => void;
   onOpen: (name: string) => void;
-  // A new project whose footage is already in its folder: opens it and, once its editor is up, sends the request to
-  // Chat ('' sends nothing), with stills of the recordings when `frames` is on.
-  onStart: (name: string, request: string, options: {frames: boolean}) => Promise<void>;
+  // A new project whose footage is already in its folder: opens it and, once its editor is up, asks Chat for a first
+  // cut from the creator's words (null: asks nothing), with stills of the recordings when `frames` is on.
+  onStart: (name: string, words: string | null, options: {frames: boolean}) => Promise<void>;
   settings: React.ReactNode; // the settings button, the same one the editor's header has
   notice: React.ReactNode; // changes not saved in a project that isn't open
 };
@@ -183,7 +183,7 @@ export const HomeView: React.FC<HomeProps> = ({projects, loading, error, onRetry
           </>
         )}
       </main>
-      {naming ? <NewProject projects={projects} onClose={() => setNaming(false)} onMade={(name) => onStart(name, '', {frames: false})}/> : null}
+      {naming ? <NewProject projects={projects} onClose={() => setNaming(false)} onMade={(name) => onStart(name, null, {frames: false})}/> : null}
     </div>
   );
 };

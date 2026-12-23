@@ -314,18 +314,19 @@ test('clean footage and a project with no clips keep all their chat frames', () 
     ['raw/coffee.mp4', 'raw/walk.mp4'].flatMap((src) => ['0.83', '2.50', '4.17'].map((at) => `${src} ${at}`)));
 });
 
-test('a first cut is chosen from stills spread over the recordings, at most 18', () => {
+test('a first cut is chosen from stills spread over the recordings, at most 40', () => {
   const stills = (...seconds: number[]) => {
     const shots = frameCandidates([], seconds.map((duration, i) => ({...source(`raw/${i}.mp4`, null), duration})));
     assert.ok(shots.every(({src, at}) => at >= 0 && at <= seconds[Number(src.slice(4, -4))]), JSON.stringify(shots));
     return seconds.map((_, i) => shots.filter(({src}) => src === `raw/${i}.mp4`).length);
   };
-  assert.deepEqual(stills(60), [18]);
+  assert.deepEqual(stills(60), [31]);
+  assert.deepEqual(stills(120), [40]);
   assert.deepEqual(stills(1), [1]);
-  assert.deepEqual(stills(60, 6), [15, 2]);
+  assert.deepEqual(stills(120, 12), [35, 4]);
   assert.deepEqual(stills(0), [1], 'a recording of unknown length still shows one');
-  assert.deepEqual(stills(...Array(18).fill(30)), Array(18).fill(1));
-  assert.deepEqual(stills(...Array(30).fill(30)), Array(30).fill(1), 'sampleFrames thins these out');
+  assert.deepEqual(stills(...Array(30).fill(4)), Array(30).fill(1));
+  assert.deepEqual(stills(...Array(50).fill(30)), Array(50).fill(1), 'sampleFrames thins these out');
 });
 
 test('sampling stops before a protected shot is read', async () => {

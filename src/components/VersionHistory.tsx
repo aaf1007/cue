@@ -149,7 +149,7 @@ export function VersionHistory({project, current, base, media, stale, onReopen, 
       }
     } catch (err) {
       setError(err instanceof HttpError ? `“${name}” was not removed. ${err.message}`
-        : `Cue did not answer, so “${name}” may still be there. Check that Cue is running, then open the version history again.`);
+        : `Studio isn’t answering, so “${name}” may still be there. Check that it is running, then open the version history again.`);
     }
     setRemoving(false);
   };

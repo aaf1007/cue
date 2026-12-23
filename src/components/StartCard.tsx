@@ -1,18 +1,18 @@
 // Home's card: drop recordings, say what the video should be, and "Edit my video" makes the project, copies them in and
 // asks Chat for a first cut.
 import React, {useEffect, useRef, useState} from 'react';
-import {ACCEPT, firstCutRequest, importClip, makeProject, NoAnswer, peek, reason, type Draft, type Recording} from '../newProject.ts';
-import {read, write} from '../workspace.ts';
+import {ACCEPT, importClip, makeProject, NoAnswer, peek, reason, type Draft, type Recording} from '../newProject.ts';
 import {IconArrow, IconFilm, IconFolder} from './homeIcons.tsx';
 import {IconCheck, IconClose, IconPlus} from './icons.tsx';
 import {clock} from './projectList.ts';
+import {useSendFrames} from './SendFrames.tsx';
 
 type Props = {
   draft: Draft;
   setDraft: React.Dispatch<React.SetStateAction<Draft>>;
   over: boolean; // files are held over the page
   onAdd: (files: File[]) => void;
-  onStart: (name: string, request: string, options: {frames: boolean}) => Promise<void>;
+  onStart: (name: string, words: string, options: {frames: boolean}) => Promise<void>;
   busy: boolean;
   setBusy: (busy: boolean) => void;
 };
@@ -22,7 +22,7 @@ const clips = (n: number) => `${n} clip${n === 1 ? '' : 's'}`;
 
 export const StartCard: React.FC<Props> = ({draft, setDraft, over, onAdd, onStart, busy, setBusy}) => {
   const {recordings, words, name, project, leftOut} = draft;
-  const [frames, setFrames] = useState(() => read('studio.home.frames') !== '0');
+  const [frames, sendFrames] = useSendFrames();
   const [step, setStep] = useState<Step | null>(null);
   const [error, setError] = useState('');
   const picker = useRef<HTMLInputElement>(null);
@@ -82,7 +82,7 @@ export const StartCard: React.FC<Props> = ({draft, setDraft, over, onAdd, onStar
       }
       if (missed) return; // the creator decides: try them again, or go on without
       setStep({says: 'Opening the editor…'});
-      await onStart(folder, firstCutRequest(words), {frames});
+      await onStart(folder, words, {frames});
     } catch (e) {
       if (!signal.aborted) setError(reason(e));
     } finally {
@@ -92,7 +92,7 @@ export const StartCard: React.FC<Props> = ({draft, setDraft, over, onAdd, onStar
   };
 
   return (
-    <form className={`start ${over && !busy ? 'over' : ''}`} aria-label="New video" onSubmit={(e) => {e.preventDefault(); void start();}}>
+    <form className={`start ${over && !busy ? 'over' : ''}`} aria-label="New project" onSubmit={(e) => {e.preventDefault(); void start();}}>
       <input hidden type="file" multiple accept={ACCEPT} ref={picker} onChange={(e) => {onAdd(Array.from(e.target.files ?? [])); e.target.value = '';}}/>
       {!recordings.length ? (
         <button type="button" className="start-drop" onClick={() => picker.current?.click()}>
@@ -144,10 +144,7 @@ export const StartCard: React.FC<Props> = ({draft, setDraft, over, onAdd, onStar
                   <input aria-label="Project name" maxLength={60} spellCheck={false} autoComplete="off" readOnly={!!project} value={name}
                     onChange={(e) => setDraft((d) => ({...d, name: e.target.value}))}/>
                 </label>
-                <label className="start-frames" title="Up to 18 small stills go with your request, so the cut is made from what they show. Without them, only names and lengths are known.">
-                  <input type="checkbox" checked={frames} onChange={(e) => {setFrames(e.target.checked); write('studio.home.frames', e.target.checked ? null : '0');}}/>
-                  Send frames
-                </label>
+                {sendFrames}
               </>
             ) : null}
             <span className="start-count">{recordings.length ? `${clips(recordings.length)}${seconds ? ` · ${clock(seconds)}` : ''}` : ''}</span>

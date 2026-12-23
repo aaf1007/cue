@@ -52,7 +52,7 @@ export const firstCutRequest = (words: string): string =>
 // Nothing answered at all, so the next recording won't fare better.
 export class NoAnswer extends Error {
   constructor() {
-    super('Studio’s server isn’t answering. Check that it is running, then try again.');
+    super('Studio isn’t answering. Check that it is running, then try again.');
   }
 }
 export const reason = (error: unknown): string =>

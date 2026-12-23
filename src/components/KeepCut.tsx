@@ -44,7 +44,7 @@ export function KeepCut({project, base, disabled, status, onStatus, onKept}: Pro
       setOpen(false);
       toggle.current?.focus();
     } catch (err) {
-      setError(err instanceof HttpError ? err.message : 'Cue did not answer. Check that it is still running, then try again.');
+      setError(err instanceof HttpError ? err.message : 'Studio isn’t answering. Check that it is running, then try again.');
       field.current?.focus();
     }
     setSaving(false);

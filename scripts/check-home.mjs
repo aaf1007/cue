@@ -137,7 +137,7 @@ const results = await Promise.allSettled([
     const name = id + '-stopped';
     await drop([blue, large]);
     await retype('.start-name input', name);
-    await click('.start-frames');
+    await click('.send-frames');
     await click('.start-go.primary');
     await page.waitFor('/^Copying 2 of 2/.test(document.querySelector(".start-says")?.innerText)', {what: 'the second recording to be on its way'});
     assert.ok(await page.evaluate('document.querySelector(".home-nav").inert && document.querySelector(".home-recent").inert'), 'the rest of Home must wait while recordings are copied');

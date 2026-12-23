@@ -42,10 +42,10 @@ test('search reads the project name, within the filter', () => {
 });
 
 test('an empty list says which search and filter emptied it', () => {
-  assert.equal(emptyMessage(' ', 'all'), 'No videos yet. Make one with + New video.');
-  assert.equal(emptyMessage('', 'exported'), 'No exported videos yet.');
-  assert.equal(emptyMessage(' walk ', 'all'), 'No videos match “walk”.');
-  assert.equal(emptyMessage('walk', 'unexported'), 'No videos match “walk” in “Not exported yet”.');
+  assert.equal(emptyMessage(' ', 'all'), 'No projects yet.');
+  assert.equal(emptyMessage('', 'exported'), 'No exported projects yet.');
+  assert.equal(emptyMessage(' walk ', 'all'), 'No projects match “walk”.');
+  assert.equal(emptyMessage('walk', 'unexported'), 'No projects match “walk” in “Not exported yet”.');
 });
 
 test('the sort is kept, and unknown values or blocked storage fall back to name', (t) => {

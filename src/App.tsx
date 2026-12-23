@@ -152,7 +152,7 @@ export const App: React.FC = () => {
 
   // Home hands over a project whose footage is in its folder. It opens, and once its editor has loaded, Chat gets the
   // request. Refused while Home is still up when the project can't be read, and later if the creator leaves first.
-  const start: HomeProps['onStart'] = async (name, request, {frames}) => {
+  const start: HomeProps['onStart'] = async (name, words, {frames}) => {
     await api.project(name);
     await loadProjects();
     const loaded = new Promise<void>((resolve, reject) => {
@@ -165,7 +165,7 @@ export const App: React.FC = () => {
     });
     await loaded;
     await new Promise((drawn) => setTimeout(drawn)); // the editor says what it shows as it draws it
-    if (request) ask(request, {frames, firstCut: true});
+    if (words !== null) ask(words, {frames, firstCut: true});
   };
 
   // It heads the open editor's column of notices, or Home's page. An editor that failed has neither, so there it sits
@@ -178,7 +178,7 @@ export const App: React.FC = () => {
   const inBar = view === 'edit' && !noticeSlot;
   const notice = names.length ? (
     <div className="app-notice" data-unsaved-notice title={`${noticeText} Reopen unsaved work before closing or reloading this tab. It stays only in this tab and can be lost.`}>
-      <span>{inBar ? `Changes not saved in ${names.length < 2 ? names[0] : `${names.length} videos`}: open ${them} again.` : noticeText}</span>
+      <span>{inBar ? `Changes not saved in ${names.length < 2 ? names[0] : `${names.length} projects`}: open ${them} again.` : noticeText}</span>
       <button onClick={() => setUnsaved([])}>OK</button>
     </div>
   ) : null;

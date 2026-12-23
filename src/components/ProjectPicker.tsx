@@ -28,12 +28,12 @@ export const ProjectPicker: React.FC<{
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<ProjectFilter>('all');
   const [sort, setSort] = useState<ProjectSort>(loadSort);
-  const [naming, setNaming] = useState<string | null>(null); // "+ New video": the name being typed
+  const [naming, setNaming] = useState<string | null>(null); // "New project": the name being typed
   const [failed, setFailed] = useState<string | null>(null);
   const [creating, setCreating] = useState(false); // Create is at work: a click or Enter meanwhile does nothing
   const busy = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null); // the search box, or the new video's name
+  const field = useRef<HTMLInputElement>(null); // the search box, or the new project's name
   const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -123,8 +123,8 @@ export const ProjectPicker: React.FC<{
               <input
                 ref={field}
                 autoFocus
-                aria-label="Search videos"
-                placeholder="Search videos"
+                aria-label="Search projects"
+                placeholder="Search projects"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
@@ -132,7 +132,7 @@ export const ProjectPicker: React.FC<{
                   if (e.key === 'Enter' && first) pick(first.name);
                 }}
               />
-              <button className="primary" onClick={() => setNaming('')}>New video</button>
+              <button className="primary" onClick={() => setNaming('')}>New project</button>
             </div>
           ) : (
             // Its own key: a fresh field that takes the focus (not the search box reused).
@@ -140,7 +140,7 @@ export const ProjectPicker: React.FC<{
               <input
                 ref={field}
                 autoFocus
-                aria-label="The new video's name"
+                aria-label="Project name"
                 placeholder="Name, e.g. intern-ep-1"
                 value={naming}
                 onChange={(e) => {
@@ -185,14 +185,14 @@ export const ProjectPicker: React.FC<{
                 Sort
                 <select value={sort} onChange={sortBy}>
                   <option value="name">Name</option>
-                  <option value="updated">Recently updated</option>
+                  <option value="updated">Last edited</option>
                 </select>
               </label>
             </div>
           ) : null}
 
           <div className="pp-scroll" ref={list}>
-            {videos.length ? <h4>Videos · {videos.length}</h4> : null}
+            {videos.length ? <h4>Projects · {videos.length}</h4> : null}
             <div className="pp-grid">
               {videos.map((p) => (
                 <div key={p.name} className={`pp-card ${p.name === current ? 'on' : ''}`}>
@@ -202,11 +202,11 @@ export const ProjectPicker: React.FC<{
                     <span className="pp-meta">{p.style ?? 'clean'} · {p.clips} clip{p.clips === 1 ? '' : 's'}</span>
                   </button>
                   {p.render ? (
-                    <a className="pp-render" href={mediaUrl(p.name, p.render.file)} target="_blank" rel="noreferrer" title={`Play the last render: ${p.render.file}, ${fmtTime(p.render.at)}`}>
-                      Rendered {fmtDay(p.render.at)}
+                    <a className="pp-render" href={mediaUrl(p.name, p.render.file)} target="_blank" rel="noreferrer" title={`Play the last export: ${p.render.file}, ${fmtTime(p.render.at)}`}>
+                      Exported {fmtDay(p.render.at)}
                     </a>
                   ) : (
-                    <span className="pp-render none">Not rendered</span>
+                    <span className="pp-render none">Not exported</span>
                   )}
                 </div>
               ))}
@@ -243,7 +243,7 @@ export const ProjectPicker: React.FC<{
                     Clear search
                   </button>
                 ) : null}
-                {filter !== 'all' ? <button type="button" onClick={() => show('all', true)}>Show all videos</button> : null}
+                {filter !== 'all' ? <button type="button" onClick={() => show('all', true)}>Show all projects</button> : null}
               </div>
             ) : null}
           </div>

@@ -36,6 +36,7 @@ import {keepSteps, takeSteps} from '../undoMemory.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {read, useWorkspace, write} from '../workspace.ts';
+import {useSendFrames} from './SendFrames.tsx';
 import {CanvasZoom, FrameMenu, SafeGuides, SideTabs, Strip, type ClipTab, type TextTab} from './WorkspaceChrome.tsx';
 
 // What the Inspector, the lane and the canvas act on.
@@ -79,7 +80,7 @@ export type EditorHandle = {
 type Props = {
   project: string;
   setContext: (c: string) => void;
-  ask: (m: string) => void;
+  ask: (message: string, options: {frames: boolean}) => void;
   assistantBusy: boolean;
   register: (h: EditorHandle | null) => void;
   onUnsaved: (project: string) => void; // changes couldn't be saved as the editor closed (kept in `leftover`)
@@ -164,7 +165,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const [banner, setBanner] = useState<Banner | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastWarn, setToastWarn] = useState(false); // a refusal or a heads-up: amber, not the green of "done"
-  const [proxyMsg, setProxyMsg] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false); // preview copies are being made
+  const [firstFrames, sendFrames] = useSendFrames();
   const [error, setError] = useState<string | null>(null);
   const player = useRef<PlayerRef | null>(null);
   const audioCtx = useRef<AudioContext | null>(null); // the Player's (EditorCanvas hands it over)
@@ -561,7 +563,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (ev.type === 'proxy' && ev.project === project) {
       const failed = ev.msg.startsWith('error:');
       if (failed) flash('Preview preparation failed. ' + ev.msg.slice(6).trim(), 6000, true);
-      setProxyMsg(failed || ev.msg === 'proxies ready' ? null : ev.msg + ' (' + ev.done + '/' + ev.total + ')');
+      setPreparing(!failed && ev.msg !== 'proxies ready');
       if (ev.msg === 'proxies ready' || ev.msg.startsWith('proxy')) {
         refreshTimelineMedia(project);
         api.project(project).then(showMedia).catch(() => {});
@@ -1118,7 +1120,6 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }
   };
 
-  const firstCut = () => ask('Propose a first cut for this vertical reel using the available clips and the brief in my project notes. Start with a strong hook, keep the camera sound and attach any labels to their shots.');
   const audio = exportAudio(edit);
   const saveCut = async (): Promise<string | null> => {
     const asked = editRef.current ?? edit;
@@ -1194,7 +1195,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         edit={edit}
         frame={frame}
         media={media}
-        proxyMsg={proxyMsg}
+        preparing={preparing}
         unreadable={unreadable}
         selectedId={selection?.kind === 'clip' ? selection.id : undefined}
         onPreview={pausePlayback}
@@ -1247,11 +1248,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
             </div>
           ) : (
             <div className="player-empty">
-              <p>{media.length ? 'Nothing in the cut yet' : 'No footage yet'}</p>
-              {media.length ? (
-                <button className="primary" onClick={firstCut} disabled={assistantBusy}>
-                  Suggest a first cut
-                </button>
+              <p className={assistantBusy ? 'working' : ''}>{assistantBusy ? 'Working on it…' : media.length ? 'Nothing in the cut yet' : 'No footage yet'}</p>
+              {assistantBusy ? null : media.length ? (
+                <>
+                  <button className="primary" onClick={() => ask('Suggest a first cut', {frames: firstFrames})}>Suggest a first cut</button>
+                  {sendFrames}
+                </>
               ) : (
                 <button className="primary" onClick={assistant.importVideos}>Import videos</button>
               )}

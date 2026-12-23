@@ -129,7 +129,7 @@ export function ExportControls({project, empty, audio, saveCut, captureFrame, no
       )}
       {result ? (
         <div className={`export-card render ${result.stage}`} role={result.stage === 'error' ? 'alert' : 'status'}>
-          <b>{result.stage === 'done' ? 'Your MP4 is ready' : result.stage === 'error' ? 'Render failed' : 'Export cancelled'}</b>
+          <b>{result.stage === 'done' ? 'Your MP4 is ready' : result.stage === 'error' ? 'Export failed' : 'Export cancelled'}</b>
           <button className="icon-btn render-close" aria-label="Dismiss export status" title="Dismiss" onClick={dismiss}><IconClose/></button>
           {result.stage === 'done' ? (
             <div className="export-files">

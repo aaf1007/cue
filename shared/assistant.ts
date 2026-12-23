@@ -21,6 +21,9 @@ export const EFFORTS = [
 ] as const;
 export type Effort = (typeof EFFORTS)[number]['id'];
 
+// The most stills one message carries: of the cut, or of the clips while there is no cut yet.
+export const FRAMES = {cut: 18, clips: 40};
+
 export const ROLES = ['Director', 'Pacing', 'Type', 'Sound', 'Team review'] as const;
 export type AgentRole = (typeof ROLES)[number];
 export type AgentTarget = {kind: 'clip' | 'text'; id: string};
