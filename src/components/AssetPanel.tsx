@@ -104,6 +104,10 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
 
 export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddLaid, onAddSound, under, onStyle, update, endGroup}) => {
   const tab = ws.library;
+  const tabs = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    tabs.current?.querySelector('.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }, [tab]);
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
   // Here, so another tab doesn't stop an import.
@@ -146,7 +150,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
 
   return (
     <aside className="assets">
-      <nav className="asset-tabs" role="tablist" aria-label="Library">
+      <nav ref={tabs} className="asset-tabs" role="tablist" aria-label="Library">
         {TABS.map(([id, name, icon]) => (
           <button key={id} role="tab" data-tab={id} aria-selected={tab === id} className={`asset-tab ${tab === id ? 'on' : ''}`} onClick={() => ws.showLibrary(id)}>
             {icon}

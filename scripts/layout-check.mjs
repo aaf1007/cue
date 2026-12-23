@@ -63,6 +63,19 @@ const inFront = async (panel, name) => {
   await sameCut();
 };
 
+// Each tab of the library can be read, and is in sight once it is open: clear of the timeline and of the panel's edges.
+async function everyTab(w) {
+  const names = await p.evaluate(`[...document.querySelectorAll('.asset-tab > span')].map(s => s.getBoundingClientRect().toJSON())`);
+  names.slice(1).forEach((t, i) => assert.ok(t.top >= names[i].bottom - 1 || t.left >= names[i].right, 'tab names run into each other at ' + w));
+  for (const tab of ['styles', 'media']) {
+    await p.evaluate(`document.querySelector('[data-tab=${tab}]').click(); true`);
+    await sleep(60);
+    const open = await box(`[data-tab=${tab}]`), rail = await box('.asset-tabs'), timeline = await box('.timeline');
+    assert.ok(open.top >= rail.top && open.bottom <= rail.bottom && open.left >= rail.left - 1 && open.right <= rail.right + 1, tab + ' is out of sight at ' + w);
+    assert.ok(rail.bottom <= timeline.top || rail.top >= timeline.bottom || rail.left >= timeline.right, 'the timeline covers the tabs at ' + w);
+  }
+}
+
 try {
   await p.goto(origin + '/api/projects');
   await p.evaluate('localStorage.clear();localStorage.setItem("studio.tab","edit");localStorage.setItem("studio.project",' + JSON.stringify(project) + ');true');
@@ -117,7 +130,7 @@ try {
   await inFront(side, 'the video’s own properties again');
   await click(strip('Chat'));
   await inFront(chat, 'Chat again');
-  for (const name of ['Sounds', 'Captions', 'Text', 'Transitions', 'Styles', 'Media']) {
+  for (const name of ['Images', 'Sounds', 'Captions', 'Text', 'Overlays', 'Effects', 'Transitions', 'Styles', 'Media']) {
     await p.evaluate('[...document.querySelectorAll(".asset-tab")].find(b => b.textContent === ' + JSON.stringify(name) + ').click(); true');
     assert.equal(await p.evaluate('document.querySelector(".asset-tab.on").textContent'), name);
     await inFront(chat, 'Chat beside ' + name);
@@ -146,11 +159,11 @@ try {
   await click('.strip-back');
   await inFront(chat, 'Chat, with the clip still selected');
   console.log('ok    Panel resize, fold, hide, safe guides, every panel, selection, draft, scroll and frame');
-  for (const [w,h] of [[1920,1080],[1440,900],[1280,720],[1024,700],[850,640],[620,620],[425,850],[390,844],[360,740]]) {
+  for (const [w,h] of [[1920,1080],[1440,900],[1280,720],[1024,700],[900,560],[850,640],[790,700],[620,620],[425,850],[390,844],[360,740]]) {
     await p.viewport(w, h);
     await sleep(80);
     const narrow = w < 900;
-    for (const selector of ['.tb-logo','.pp-trigger','.tb-frame','[aria-label="Undo"]','.version-trigger','[data-render]','.export-more','.tb-settings',
+    for (const selector of ['.tb-logo','.pp-trigger','.tb-frame','[aria-label="Undo"]','.version-trigger','[data-render]','.export-more','.share-btn','.tb-settings',
       strip('Chat'),'.find-open',strip('Video'),...(narrow ? ['.ws-tab-chat','.ws-tab-props','.ws-tab-media'] : ['.strip-hide','.bin-import']),
       '.chat-recent','.chat-new','.chat-target',prompt,'.chat-add','.chat-send','.policy-picker','.chat-model',
       '.tp-play','.tp-input','[aria-label="Split"]','[aria-label="Delete"]','.tl-snap','.tp-mute','.tp-full','.tl-size','.tl-scroll']) await checkInside(selector,w,h);
@@ -158,6 +171,11 @@ try {
     const apart = (s, t) => s.right <= t.left+1 || t.right <= s.left+1 || s.bottom <= t.top+1 || t.bottom <= s.top+1;
     const stage = await box('.stage'), timeline = await box('.timeline'), panel = await box(chat);
     assert.ok(apart(stage, panel) && apart(stage, timeline) && apart(timeline, panel), 'the video, the timeline and Chat overlap at ' + w);
+    const bar = await p.evaluate(`(() => {
+      const all = [...document.querySelectorAll('.topbar button')].filter(b => b.checkVisibility({visibilityProperty: true}) && !b.closest('.card')).map(b => [b.ariaLabel || b.textContent, b.getBoundingClientRect()]);
+      return all.flatMap(([a, s], i) => all.slice(i + 1).filter(([, t]) => Math.min(s.right, t.right) - Math.max(s.left, t.left) > 1 && Math.min(s.bottom, t.bottom) - Math.max(s.top, t.top) > 1).map(([b]) => a + ' and ' + b));
+    })()`);
+    assert.deepEqual(bar, [], 'buttons of the top bar overlap at ' + w);
     await inFront(chat, 'Chat at ' + w);
     if (w <= 1024) await shot(String(w));
     if (narrow) {
@@ -166,9 +184,13 @@ try {
       await checkInside('[data-panel="clip"]', w, h);
       await click('.ws-tab-media');
       await checkInside('.bin-import', w, h);
+      await everyTab(w);
       await sameCut();
       await click('.ws-tab-chat');
       await inFront(chat, 'Chat back at ' + w);
+    } else {
+      await everyTab(w);
+      await click(strip('Chat')); // the panel a narrower window opens on
     }
     console.log('ok    ' + w + '×' + h);
   }

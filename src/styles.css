@@ -289,7 +289,8 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 @media (min-width: 900px) {
   /* The tabs and the panel's body are each a card of their own. */
   .assets { display: contents; }
-  .asset-tabs { grid-area: rail; align-self: start; margin-top: 16px; }
+  /* It ends at the timeline, and scrolls when that leaves too little room. */
+  .asset-tabs { grid-area: rail; align-self: start; margin-top: 16px; max-height: calc(100% - 16px); overflow: hidden auto; scrollbar-width: none; }
   .asset-body { grid-area: bin; }
   .asset-tabs, .asset-body { background: var(--panel); border: 1px solid var(--card-line); border-radius: var(--rp); box-shadow: var(--shadow-card); }
   .side-closed .edit { grid-template-columns: var(--rail-w) var(--lib-w) minmax(0, 1fr); grid-template-areas: "rail bin stage" "tl tl tl"; }
@@ -300,7 +301,7 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 
 /* ---------- library ---------- */
 .asset-tabs { display: flex; flex-direction: column; gap: 4px; padding: 6px 5px; }
-.edit-loading .asset-tabs { height: 340px; }
+.edit-loading .asset-tabs { height: 505px; }
 .asset-tab { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 64px; height: 51px; min-height: 0; padding: 3px 0 0; background: none; border-radius: var(--rs); color: var(--dim); font-size: var(--size-s); line-height: 15px; }
 .asset-tab .icon { color: var(--glyph); }
 .asset-tab:hover { background: var(--hover); color: var(--text); }
@@ -636,6 +637,14 @@ html.ws-resizing .chat-resize { pointer-events: auto; }
   .chat-resize { display: none; }
 }
 
+/* ---------- shorter windows ---------- */
+@media (min-width: 900px) and (max-height: 859px) {
+  .asset-tabs { gap: 2px; padding-block: 5px; }
+  .asset-tab { height: 41px; gap: 1px; padding-top: 2px; }
+  .asset-tab .icon { width: 18px; height: 18px; }
+  .edit-loading .asset-tabs { height: 397px; }
+}
+
 /* ---------- narrower windows ---------- */
 @media (max-width: 1179px) {
   .topbar { padding-left: 12px; gap: 8px; }
@@ -645,6 +654,7 @@ html.ws-resizing .chat-resize { pointer-events: auto; }
   .pp-panel { left: 8px; }
 }
 @media (max-width: 899px) {
+  .topbar { grid-template-columns: minmax(0, 1fr) auto auto; }
   .edit {
     --tl-row: round(clamp(170px, var(--tl-h), 40%), 1px);
     grid-template-columns: minmax(0, 1fr) clamp(272px, 42vw, 380px);
@@ -657,9 +667,9 @@ html.ws-resizing .chat-resize { pointer-events: auto; }
   .ws-tab.on, .ws-tab.on:hover { background: var(--fill-on); color: var(--text); }
   .edit > :is(.inspector, .versions), .ws-chat-slot { margin: 0; }
   .assets { grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .asset-tabs { flex: none; flex-direction: row; padding: 5px; border-bottom: 1px solid var(--line); }
+  .asset-tabs { flex: none; flex-direction: row; padding: 5px; border-bottom: 1px solid var(--line); overflow: auto hidden; scrollbar-width: none; }
   .edit-loading .asset-tabs { height: 56px; }
-  .asset-tab { flex: 1 1 auto; width: auto; min-width: 0; height: 45px; gap: 3px; padding-inline: 2px; }
+  .asset-tab { flex: 1 0 auto; width: auto; height: 45px; gap: 3px; padding-inline: 8px; }
   .asset-body { flex: 1; }
   .app:not(.on-library) .assets, .on-library .edit > :is(.inspector, .versions) { visibility: hidden; }
   .app.on-library:has(.ws-chat-slot) > .chat { visibility: hidden; }
@@ -668,8 +678,7 @@ html.ws-resizing .chat-resize { pointer-events: auto; }
   .app.on-edit:not(:has(.ws-chat-slot)) { grid-template: var(--head) auto minmax(0, 1fr) / minmax(0, 1fr); }
   .app.on-edit:not(:has(.ws-chat-slot)) > .chat { grid-area: 3 / 1; width: auto; margin: 0 8px 8px; }
 }
-@media (max-width: 759px) {
-  .topbar { grid-template-columns: minmax(0, 1fr) auto auto; }
+@media (max-width: 829px) {
   .tb-group > .tb-zoom { border-radius: var(--rm); }
   .tb-group:has(.tb-zoom) > :not(.tb-zoom) { display: none; }
   .export-btn { padding: 0 11px; }
@@ -683,7 +692,7 @@ html.ws-resizing .chat-resize { pointer-events: auto; }
     grid-template-areas: "stage" "tl" "stabs" "side";
   }
   .topbar { grid-template-columns: minmax(0, 1fr) auto; padding: 0 8px; }
-  .asset-tab { height: 28px; padding: 0; }
+  .asset-tab { height: 28px; padding: 0 9px; }
   .asset-tab .icon { display: none; }
   .edit-loading .asset-tabs { height: 39px; }
   .asset-body { padding: 10px 2px 10px 12px; }
