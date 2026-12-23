@@ -24,18 +24,18 @@ export const plainName = (t: TextItem): string => {
   return t.card === 'checklist' ? name.replace(/\[[ x]?\] ?/gi, '') : name;
 };
 
-// What differs between two edits, in edit.json's words: the ids of texts, clips and sounds added, removed or
+// What differs between two edits, in edit.json's words: the ids of texts, clips, sounds and comments added, removed or
 // changed, then 'clip order', 'text order' and any other top-level field (style, notes...).
 export function editChanges(a: EditDoc, b: EditDoc): string[] {
   const out: string[] = [];
-  const lists = ['texts', 'clips', 'sounds'] as const;
+  const lists = ['texts', 'clips', 'sounds', 'comments'] as const;
   for (const key of lists) {
     const before = new Map<string, string>((a[key] ?? []).map((x) => [x.id, canon(x)]));
     const after = new Map<string, string>((b[key] ?? []).map((x) => [x.id, canon(x)]));
     for (const [id, json] of after) if (before.get(id) !== json) out.push(id);
     for (const id of before.keys()) if (!after.has(id)) out.push(id);
     const order = (m: Map<string, string>, other: Map<string, string>) => [...m.keys()].filter((id) => other.has(id)).join();
-    if (key !== 'sounds' && order(before, after) !== order(after, before)) out.push(key === 'clips' ? 'clip order' : 'text order'); // the order of sounds says nothing
+    if ((key === 'clips' || key === 'texts') && order(before, after) !== order(after, before)) out.push(key === 'clips' ? 'clip order' : 'text order'); // the order of the others says nothing
   }
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (!lists.some((key) => key === k) && canon((a as Record<string, unknown>)[k]) !== canon((b as Record<string, unknown>)[k])) out.push(k);

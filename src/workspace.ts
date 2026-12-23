@@ -8,7 +8,9 @@ import {createContext, useContext, useEffect, useLayoutEffect, useMemo, useState
 export const LIBRARY = ['media', 'images', 'sounds', 'captions', 'text', 'overlays', 'effects', 'transitions', 'styles'] as const;
 export type LibraryTab = (typeof LIBRARY)[number];
 export type SoundsPart = 'effects' | 'music'; // of the library's Sounds
-export type Side = 'chat' | 'video' | 'item' | 'versions';
+const BASES = ['chat', 'video', 'comments'] as const;
+type Base = (typeof BASES)[number];
+export type Side = Base | 'item' | 'versions';
 
 export const read = (k: string): string | null => {
   try {
@@ -25,7 +27,7 @@ export const write = (k: string, v: string | null) => {
 };
 
 type State = {
-  base: 'chat' | 'video'; // the right panel with nothing selected in it
+  base: Base; // the right panel with nothing selected in it
   item: boolean; // the properties of what is selected are in front of it
   versions: boolean; // the saved versions are in front of both
   sideOpen: boolean;
@@ -38,6 +40,7 @@ export type Workspace = Omit<State, 'base' | 'item' | 'versions'> & {
   side: Side;
   showChat: () => void;
   showVideo: () => void;
+  showComments: () => void;
   // The properties of what is selected. asked: from a button that names them, so a hidden panel opens.
   // Otherwise something was selected: a hidden panel stays hidden, and only a text leaves a narrow window's library.
   showItem: (how: {asked?: boolean; text?: boolean}) => void;
@@ -64,7 +67,7 @@ export const setSideWidth = (px: number | null, keep = false) => {
 
 export function useWorkspaceState(): Workspace {
   const [state, setState] = useState<State>(() => ({
-    base: read('studio.side') === 'video' ? 'video' : 'chat',
+    base: BASES.find((base) => base === read('studio.side')) ?? 'chat',
     item: false,
     versions: false,
     sideOpen: read('studio.sideOpen') !== '0',
@@ -92,6 +95,7 @@ export function useWorkspaceState(): Workspace {
     return {
       showChat: () => set({...front, base: 'chat'}),
       showVideo: () => set({...front, base: 'video'}),
+      showComments: () => set({...front, base: 'comments'}),
       showItem: ({asked, text}: {asked?: boolean; text?: boolean}) => setState((s) => ({
         ...s, item: true, versions: false, sideOpen: asked || s.sideOpen, onLibrary: s.onLibrary && !asked && !text,
       })),

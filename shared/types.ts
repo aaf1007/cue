@@ -162,6 +162,17 @@ export type Sound = {
   note?: string; // never rendered
 };
 
+// A note on a moment of the cut, or on a place in its picture then.
+export type Comment = {
+  id: string;
+  text: string;
+  clip?: string; // stuck to this clip: it moves with it, and `start` counts from the clip's start
+  start?: number; // seconds after the clip starts, or after 0:00 without a clip. Default 0
+  x?: number; // the place it is about, as fractions of the frame. Both or neither
+  y?: number;
+  done?: boolean; // resolved
+};
+
 export type EditDoc = {
   version: 2;
   fps: number; // 30
@@ -173,6 +184,7 @@ export type EditDoc = {
   notes?: string; // brief, open corrections, decisions (not rendered)
   soundtrack?: Soundtrack; // music to time the cut to, in the MP4 only when included (shared/soundtrack.ts)
   sounds?: Sound[]; // sound effects, in any order (shared/sounds.ts)
+  comments?: Comment[]; // what is still to do, in any order. Never in the video (shared/comments.ts)
 };
 
 // Version 1, before texts[]: words were fields on clips and the doc. Only normalizeEdit() reads it.

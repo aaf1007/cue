@@ -83,6 +83,8 @@ export const IconOverlays: React.FC<P> = (p) => <Svg {...p}><rect x="2.2" y="2.2
 export const IconEffects: React.FC<P> = (p) => <Svg {...p}><circle cx="8" cy="5.7" r="3.6" /><circle cx="5.5" cy="10" r="3.6" /><circle cx="10.5" cy="10" r="3.6" /></Svg>;
 export const IconNone: React.FC<P> = (p) => <Svg {...p}><circle cx="8" cy="8" r="5.4" /><path d="m4.3 4.3 7.4 7.4" /></Svg>;
 export const IconStyle: React.FC<P> = (p) => <Solid {...p} d="M4.3 2h7.4A2.3 2.3 0 0 1 14 4.3v7.4a2.3 2.3 0 0 1-2.3 2.3H4.3A2.3 2.3 0 0 1 2 11.7V4.3A2.3 2.3 0 0 1 4.3 2Zm2.9 2.7-2.7 6.6h1.5l.5-1.4h3l.5 1.4h1.5L8.8 4.7ZM7 8.7l1-2.7 1 2.7Z" />;
+export const IconComment: React.FC<P> = (p) => <Solid {...p} d="M8 1.9a6.1 6.1 0 0 1 0 12.2H2.7a.8.8 0 0 1-.8-.8V8A6.1 6.1 0 0 1 8 1.9ZM5 5.9v1.2h6V5.9Zm0 2.5v1.2h3.9V8.4Z" />;
+export const IconPlace: React.FC<P> = (p) => <Svg {...p}><circle cx="8" cy="8" r="4.2" /><path d="M8 1.6v3M8 11.4v3M1.6 8h3M11.4 8h3" /></Svg>;
 export const IconChat: React.FC<P> = (p) => <Solid {...p} d="M4 2.6h8a2.3 2.3 0 0 1 2.3 2.3v4.3a2.3 2.3 0 0 1-2.3 2.3H8.2l-2.9 2.3c-.4.3-1 0-1-.5v-1.8H4a2.3 2.3 0 0 1-2.3-2.3V4.9A2.3 2.3 0 0 1 4 2.6ZM4.9 5.3v1.2h6.2V5.3Zm0 2.4v1.2h3.8V7.7Z" />;
 export const IconClip: React.FC<P> = (p) => <Svg {...p} fill><rect x="1.5" y="3.7" width="8.9" height="8.6" rx="2.1" /><path d="m11.4 7 2.2-1.6c.4-.3.9 0 .9.5v4.2c0 .5-.5.8-.9.5L11.4 9Z" /></Svg>;
 export const IconNotes: React.FC<P> = (p) => <Solid {...p} d="M5 1.9h6a2 2 0 0 1 2 2v8.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3.9a2 2 0 0 1 2-2Zm.5 3.2v1.2h5V5.1Zm0 2.5v1.2h5V7.6Zm0 2.5v1.2h2.8v-1.2Z" />;

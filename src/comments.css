@@ -1,0 +1,37 @@
+/* Comments: their panel, the pins over the video and the marks on the ruler (components/CommentsPanel.tsx). This loads
+   before styles.css, so a rule over one of the shared styles carries a second class. */
+.inspector.comments { display: flex; flex-direction: column; }
+.comments > h3 { flex: none; display: flex; align-items: center; height: 44px; }
+.comment-new { flex: none; margin-bottom: 16px; }
+.comment-new > textarea { display: block; width: 100%; resize: none; }
+.comment-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.comment-bar > .link { display: inline-flex; align-items: center; gap: 6px; }
+.comment-bar > .link.on { color: var(--accent-line); }
+.comment-list { flex: 1 0 auto; margin: 12px 0; }
+.comment { position: relative; padding: 10px; border-radius: var(--rm); }
+.comment:hover { background: var(--fill); }
+.comment.on { background: var(--fill-on); }
+.comment > .comment-at { display: flex; align-items: center; gap: 8px; min-height: 0; height: 20px; padding: 0; background: none; color: var(--muted); font-size: var(--size-s); font-weight: 400; font-variant-numeric: tabular-nums; }
+.comment-at > b { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--fill-on); color: var(--text); font-weight: 600; }
+.comment-at > b.pinned { border-bottom-left-radius: 2px; }
+.comment:not(.done) > .comment-at > b { background: var(--accent); color: var(--on-accent); }
+.comment > p { margin: 6px 0 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+.comment.done > p { color: var(--muted); }
+.comment > textarea { display: block; width: 100%; min-height: 0; margin-top: 6px; resize: none; field-sizing: content; }
+.comment-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; }
+.comment-acts > .icon-btn { width: 28px; height: 28px; min-height: 0; }
+.comment-acts > .icon-btn.on { color: var(--accent-line); }
+.comment:not(:hover, :focus-within, .on) > .comment-acts { opacity: 0; }
+.comments > .comment-ask { flex: none; width: 100%; }
+
+.comment-pins { position: absolute; inset: 0; pointer-events: none; }
+.comment-pins > .comment-pin { position: absolute; display: grid; place-items: center; min-width: 26px; width: auto; height: 26px; min-height: 0; padding: 0 6px; transform: translateY(-100%); border: 2px solid var(--of-ink); border-radius: 13px 13px 13px 2px; background: var(--accent); color: var(--on-accent); font-size: var(--size-s); font-weight: 600; box-shadow: var(--shadow-pop); pointer-events: auto; }
+.comment-pins > span.comment-pin { pointer-events: none; }
+.comment-pins > .comment-pin.on { z-index: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+.comment-place { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; }
+
+.ruler > .comment-mark { position: absolute; bottom: 2px; z-index: 1; width: 11px; height: 11px; min-height: 0; padding: 0; border-radius: 6px 6px 6px 1px; background: var(--accent); }
+.ruler > .comment-mark:hover { background: var(--accent-line); }
+.strip-count.calm { background: var(--accent); }
+.strip-btn.on > .strip-count.calm { background: var(--on-accent); color: var(--accent); }
+.comment > textarea:not(:focus) { padding: 0; border-color: transparent; background: none; }

@@ -5,7 +5,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
 import {
-  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconImages, IconMotion, IconNotes, IconOverlays, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
+  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconComment, IconFindText, IconImages, IconMotion, IconNotes, IconOverlays, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
   IconWords, IconZoomIn, IconZoomOut,
 } from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -137,11 +137,12 @@ type StripProps = {
   onClipTab: (tab: ClipTab) => void;
   onTextTab: (tab: TextTab) => void;
   onFind: () => void;
+  comments: number; // open ones
   warnings: number; // texts and sounds that need a look, on the Video button
   busy: boolean; // the assistant is at work, on the button that shows Chat
 };
 
-export const Strip: React.FC<StripProps> = ({ws, selected, laid, clipTab, textTab, onClipTab, onTextTab, onFind, warnings, busy}) => {
+export const Strip: React.FC<StripProps> = ({ws, selected, laid, clipTab, textTab, onClipTab, onTextTab, onFind, comments, warnings, busy}) => {
   const button = (name: string, icon: React.ReactNode, on: boolean, press: () => void, more?: React.ReactNode, title = name) => (
     <button key={name} type="button" className={`strip-btn ${on ? 'on' : ''}`} aria-label={name} aria-pressed={on} title={title} onClick={press}>{icon}{more}</button>
   );
@@ -160,6 +161,7 @@ export const Strip: React.FC<StripProps> = ({ws, selected, laid, clipTab, textTa
         <>
           {button('Chat', <IconChat size={20}/>, shows('chat'), ws.showChat, working, busy ? 'Chat · the assistant is working' : 'Chat')}
           <button type="button" className="strip-btn find-open" aria-haspopup="dialog" aria-keyshortcuts="/" aria-label="Find and replace text" title="Find and replace text (/)" onClick={onFind}><IconFindText size={20}/></button>
+          {button('Comments', <IconComment size={20}/>, shows('comments'), ws.showComments, comments ? <b className="strip-count calm">{comments}</b> : null, comments ? `Comments · ${comments} open (C for a new one)` : 'Comments (C for a new one)')}
           {button('Video', <IconNotes size={20}/>, shows('video'), ws.showVideo, warnings ? <b className="strip-count">{warnings}</b> : null,
             warnings ? `Video · ${warnings} to look at` : 'Video: brief, title and end card')}
         </>

@@ -2,13 +2,14 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
+import {commentName, findComment, orderComment, patchComment} from '../shared/comments.ts';
 import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
 import {checkEdit, deleteClip, normalizeEdit, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type CardName, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
+import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {validate} from './validate.ts';
 
@@ -208,7 +209,7 @@ export function planEdit({before, operations, selection, policy, media, pictures
   const words = (text: TextItem): string => (text.card ? CARDS[text.card].name.toLowerCase() : text.kind) + ' “' + (isLaid(text) ? textName(text) : text.text).replaceAll('*', '').replaceAll('\n', ' ').slice(0, 48) + '”';
   const describe = (fields: Fields): string => describeFields(fields, clipName);
   const newId = (id: string): string => {
-    if ([...edit.clips, ...edit.texts, ...(edit.sounds ?? [])].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
+    if ([...edit.clips, ...edit.texts, ...(edit.sounds ?? []), ...(edit.comments ?? [])].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
     return id;
   };
   // Later steps carry these same objects along, so a new box is still known after a trim or a split.
@@ -222,7 +223,8 @@ export function planEdit({before, operations, selection, policy, media, pictures
     const action = object(raw);
     const op = action.op;
     const id = op === 'order' || op === 'style' ? '' : requiredId(action.id);
-    if ((op !== 'text' && op !== 'clip' && op !== 'sound') || selection?.kind !== op || selection?.id !== id) automatic = false;
+    // A comment is not in the video: resolving or leaving one never needs a review of its own.
+    if (op !== 'comment' && op !== 'addComment' && ((op !== 'text' && op !== 'clip' && op !== 'sound') || selection?.kind !== op || selection?.id !== id)) automatic = false;
     switch (op) {
       case 'clip': {
         allowedKeys(action, ['op', 'id', 'set']);
@@ -317,6 +319,31 @@ export function planEdit({before, operations, selection, policy, media, pictures
         target ??= {kind: 'sound', id};
         const details = [old && next.src !== old.src ? 'now ' + soundName(next) : '', describe(fields)].filter(Boolean).join(', ');
         changes.push((old ? 'Change sound ' : 'Add sound ') + soundName(old ?? next) + (details ? ' · ' + details : ''));
+        break;
+      }
+      case 'comment':
+      case 'addComment': {
+        allowedKeys(action, ['op', 'id', 'set']);
+        const fields = object(action.set);
+        if (op === 'comment') {
+          allowedKeys(fields, ['done']);
+          const old = findComment(edit, id);
+          if (!old) throw new InvalidSuggestion('No such comment: ' + id);
+          if (typeof fields.done !== 'boolean') throw new InvalidSuggestion('Invalid done');
+          if (!!old.done === fields.done) break;
+          edit = patchComment(edit, id, {done: fields.done || undefined});
+          changes.push((fields.done ? 'Resolve' : 'Reopen') + ' comment “' + commentName(old).slice(0, 60) + '”');
+          break;
+        }
+        allowedKeys(fields, ['text', 'clip', 'start', 'x', 'y']);
+        const text = string(fields.text, 'comment').trim();
+        if (!text) throw new InvalidSuggestion('A comment needs words.');
+        const clip = fields.clip == null ? undefined : clipById(requiredId(fields.clip)).id;
+        const start = fields.start === undefined ? undefined : number(fields.start, 0, 1e5, 'start');
+        const place = fields.x === undefined && fields.y === undefined ? {} : {x: number(fields.x, 0, 1, 'x'), y: number(fields.y, 0, 1, 'y')};
+        const comment: Comment = orderComment({id: newId(id), text, clip, start, ...place});
+        edit = {...edit, comments: [...(edit.comments ?? []), comment]};
+        changes.push('Add comment “' + commentName(comment).slice(0, 60) + '”');
         break;
       }
       case 'addClip': {

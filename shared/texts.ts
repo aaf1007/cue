@@ -3,6 +3,7 @@
 import {cleanSoundtrack} from './soundtrack.ts';
 import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, splitSounds} from './sounds.ts';
 import {readBackdrop} from './backdrop.ts';
+import {cleanComments, dropComments, orderComment, splitComments} from './comments.ts';
 import {CARDS, cardOf, isPictureSrc, isRatio, pictureName, readCard, readEdge} from './cards.ts';
 import {readEffects} from './effects.ts';
 import {readFollow, readMotion} from './motion.ts';
@@ -120,8 +121,8 @@ export function orderText(t: TextItem): TextItem {
 
 // The doc as written to disk: known keys first, texts and sounds in key order.
 export function orderEdit(e: EditDoc): EditDoc {
-  const {version, fps, width, height, style, clips, texts, sounds, notes, ...rest} = e;
-  return {version, fps, width, height, ...(style !== undefined ? {style} : {}), clips, texts: texts.map(orderText), ...(sounds ? {sounds: sounds.map(orderSound)} : {}), ...(notes !== undefined ? {notes} : {}), ...rest};
+  const {version, fps, width, height, style, clips, texts, sounds, comments, notes, ...rest} = e;
+  return {version, fps, width, height, ...(style !== undefined ? {style} : {}), clips, texts: texts.map(orderText), ...(sounds ? {sounds: sounds.map(orderSound)} : {}), ...(comments ? {comments: comments.map(orderComment)} : {}), ...(notes !== undefined ? {notes} : {}), ...rest};
 }
 
 // ---------- version 1 docs ----------
@@ -505,7 +506,7 @@ function stringClipIds(doc: Record<string, unknown>, warnings: string[]): Record
   const clipOf = (t: unknown) => (t && typeof t === 'object' ? (t as {clip?: unknown}).clip : undefined);
   const isString = (id: unknown): id is string => typeof id === 'string';
   const taken = new Set(clips.map(idOf).filter(isString));
-  const lists = (['texts', 'sounds'] as const).flatMap((key) => (Array.isArray(doc[key]) ? [{key, items: doc[key] as unknown[]}] : []));
+  const lists = (['texts', 'sounds', 'comments'] as const).flatMap((key) => (Array.isArray(doc[key]) ? [{key, items: doc[key] as unknown[]}] : []));
   const named = new Set(lists.flatMap(({items}) => items.map(clipOf)).filter(isString));
   const as = new Map<unknown, string>();
   for (const id of ids) {
@@ -711,6 +712,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   doc = stringClipIds(doc, warnings);
   doc = cleanSoundtrack(doc, warnings);
   doc = cleanSounds(doc, warnings);
+  doc = cleanComments(doc, warnings);
   if (Array.isArray(doc.texts)) {
     const texts = cleanTexts(doc.texts, warnings);
     if (texts !== doc.texts) doc = {...doc, texts};
@@ -815,10 +817,10 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
       else texts.push(t);
     }
   }
-  return {...splitSounds(edit, clipId, offset, newClipId), clips, texts};
+  return {...splitComments(splitSounds(edit, clipId, offset, newClipId), clipId, offset, newClipId), clips, texts};
 }
 
-// Copy a clip right after itself, with copies of its texts and sounds. The cut between the two is a plain one.
+// Copy a clip right after itself, with copies of its texts and sounds but not of its comments. The cut between the two is a plain one.
 export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, newTextId: NewId): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;
@@ -832,9 +834,9 @@ export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, 
   return {...copySounds(edit, clipId, newClipId, newTextId), clips, texts};
 }
 
-// Delete a clip and the texts and sounds stuck to it.
+// Delete a clip and the texts, sounds and comments stuck to it.
 export function deleteClip(edit: EditDoc, clipId: string): EditDoc {
-  return {...dropSounds(edit, clipId), clips: edit.clips.filter((c) => c.id !== clipId), texts: edit.texts.filter((t) => !(isClipText(t) && t.clip === clipId))};
+  return {...dropComments(dropSounds(edit, clipId), clipId), clips: edit.clips.filter((c) => c.id !== clipId), texts: edit.texts.filter((t) => !(isClipText(t) && t.clip === clipId))};
 }
 
 export {textsOf as clipTexts};

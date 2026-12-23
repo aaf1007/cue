@@ -2,6 +2,7 @@ import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {commentFrame, findComment, openComments} from '../../shared/comments.ts';
 import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
 import {exportAudio} from '../../shared/soundtrack.ts';
 import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
@@ -46,6 +47,7 @@ import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {read, useWorkspace, write} from '../workspace.ts';
 import {useSendFrames} from './SendFrames.tsx';
+import {CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
 import {CanvasZoom, FrameMenu, SafeGuides, SideTabs, Strip, type ClipTab, type TextTab} from './WorkspaceChrome.tsx';
 
 // What the Inspector, the lane and the canvas act on.
@@ -137,7 +139,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // What shows around the video (workspace.ts): the panels below are always all here, in the same order, and
   // styles.css shows or hides them, so nothing remounts one.
   const ws = useWorkspace();
-  const {showItem, dropItem, closeVersions, showLibrary} = ws; // these stay the same functions
+  const {showItem, dropItem, closeVersions, showLibrary, showComments} = ws; // these stay the same functions
   const [clipTab, setClipTab] = useState<ClipTab>('video');
   const [textTab, setTextTab] = useState<TextTab>('text');
   const importVideos = useRef<(() => void) | null>(null);
@@ -150,6 +152,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   };
   const [guides, setGuides] = useState(() => read('studio.guides') === '1');
   const [zoom, setZoom] = useState(1); // the video on the stage: 1 fits it
+  const commenting = useCommenting();
   const [finding, setFinding] = useState(false); // find and replace is open
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
@@ -1097,6 +1100,23 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     playPart(span.from - around, span.from + span.len + around, Math.max(0, span.from));
   }, [playPart]);
 
+  // A new comment on this moment, and one that is there.
+  const {begin: beginComment, choose: chooseComment} = commenting;
+  const newComment = useCallback((): void => {
+    if (!editRef.current?.clips.length) return;
+    pausePlayback();
+    showComments();
+    beginComment();
+  }, [pausePlayback, showComments, beginComment]);
+  const openComment = useCallback((id: string): void => {
+    const e = editRef.current;
+    const comment = e && findComment(e, id);
+    const at = comment && commentFrame(e, comment);
+    showComments();
+    chooseComment(id);
+    if (at != null) jumpTo(at);
+  }, [showComments, chooseComment, jumpTo]);
+
   // Keyboard. Nothing here while focus is in a field or the typing box.
   const onKeysRef = useRef(onKeys);
   onKeysRef.current = onKeys;
@@ -1144,6 +1164,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         addCaptionAtPlayhead();
       } else if (e.key.toLowerCase() === 's' && !e.altKey) {
         splitAtPlayhead();
+      } else if (e.key.toLowerCase() === 'c' && !e.altKey) {
+        e.preventDefault();
+        newComment();
       } else if (e.key === '[' || e.key === ']') {
         trimTo(e.key === '[' ? 'start' : 'end');
       } else if (e.key.startsWith('Arrow') && e.altKey) {
@@ -1167,7 +1190,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTo, nudge, togglePlay, jumpTo, pick]);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, trimTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1415,6 +1438,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
                 style={{width: '100%', height: '100%'}}
               />
               {guides ? <SafeGuides /> : null}
+              {ws.side === 'comments' && ws.sideOpen ? <CommentPins edit={edit} frame={frame} commenting={commenting} /> : null}
             </CanvasUIContext.Provider>
             </div>
           ) : (
@@ -1432,9 +1456,13 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           )}
         </div>
         <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
-          onFind={() => setFinding(true)} warnings={checkEdit(edit).length} busy={assistantBusy} />
+          onFind={() => setFinding(true)} comments={openComments(edit).length} warnings={checkEdit(edit).length} busy={assistantBusy} />
       </section>
 
+      {ws.side === 'comments' ? (
+        <CommentsPanel edit={edit} frame={frame} commenting={commenting} update={update} endGroup={endGroup} onJump={jumpTo} busy={assistantBusy}
+          onAsk={() => ask('Go through my open comments, make the change each one asks for, and resolve the ones you did. Tell me which you left open and why.', {frames: false})} />
+      ) : (
       <Inspector
         revealAudio={revealAudio}
         project={project}
@@ -1453,6 +1481,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onAddText={addTextTo}
         onType={(id) => startTyping(id)}
       />
+      )}
       {comparing ? <VersionHistory key={comparing.opened} project={project} current={comparing.edit} media={media}
         base={savedHash.current} stale={comparing.edit !== edit || !!banner}
         onReopen={() => void openVersions()}
@@ -1488,6 +1517,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         update={update}
         endGroup={endGroup}
         onType={(id) => startTyping(id)}
+        onComment={openComment}
         onAddFootage={() => showLibrary('media')}
         onGesture={onGesture}
         flash={flashIds}
