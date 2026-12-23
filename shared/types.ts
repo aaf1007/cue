@@ -96,6 +96,28 @@ export type Soundtrack = {
   fadeOut?: number; // output seconds up to where the music stops
 };
 
+// The sounds Studio has. Their names and lengths are in sounds.ts, and server/soundMaker.ts makes them.
+export const SOUND_NAMES = ['whoosh', 'swipe', 'deep-whoosh', 'riser', 'boom', 'thud', 'pop', 'click', 'glitch', 'ding', 'chime', 'sparkle'] as const;
+export type SoundName = (typeof SOUND_NAMES)[number];
+
+// A sound at one moment of the cut, in the preview and in the MP4. It plays once, up to the cut's end at the latest.
+export type Sound = {
+  id: string; // stable
+  src: string; // one of SOUND_NAMES, or the project's own copy of a file, "sounds/<generated id>.flac"
+  name?: string; // a file: what it was called, for the editor
+  duration?: number; // a file: seconds of audio in it, measured on import
+  // When, in seconds of the finished video
+  clip?: string; // stick to this clip: it moves with it
+  start?: number; // seconds after the clip starts (below 0: before it); without clip, after 0:00
+  dur?: number; // seconds it plays; unset: to its own end
+  in?: number; // seconds into the sound to start from
+  muted?: boolean; // kept but not heard
+  volume?: number; // gain, linear 0..2 (1 = as it is, the default)
+  fadeIn?: number; // seconds from its start
+  fadeOut?: number; // seconds up to where it stops
+  note?: string; // never rendered
+};
+
 export type EditDoc = {
   version: 2;
   fps: number; // 30
@@ -106,6 +128,7 @@ export type EditDoc = {
   texts: TextItem[]; // later entries draw on top
   notes?: string; // brief, open corrections, decisions (not rendered)
   soundtrack?: Soundtrack; // music to time the cut to, in the MP4 only when included (shared/soundtrack.ts)
+  sounds?: Sound[]; // sound effects, in any order (shared/sounds.ts)
 };
 
 // Version 1, before texts[]: words were fields on clips and the doc. Only normalizeEdit() reads it.

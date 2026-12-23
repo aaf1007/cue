@@ -6,7 +6,7 @@ import {firstCutRequest} from '../newProject.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {savesOf, type EditorHandle} from './EditView.tsx';
 import {
-  IconCheck, IconChevron, IconClip, IconClose, IconCompose, IconCursor, IconFindText, IconImport, IconNotes, IconPlus, IconScissors, IconSend, IconSounds, IconSpeed, IconStop, IconStyle,
+  IconCheck, IconChevron, IconClip, IconClose, IconCompose, IconCursor, IconFindText, IconImport, IconNotes, IconPlus, IconScissors, IconSend, IconSounds, IconSpeaker, IconSpeed, IconStop, IconStyle,
   IconText, IconTiming, IconWords,
 } from './icons.tsx';
 import {useActivity} from './AgentActivity.tsx';
@@ -100,6 +100,7 @@ const OPENINGS = {
   advice: {ask: ['What should', 'I look at?'], starters: [[<IconClip/>, 'How strong is the hook?'], [<IconTiming/>, 'Check the text timing'], [<IconSpeed/>, 'Where could I cut faster?']]},
   text: {ask: ['How should', 'this text change?'], starters: [[<IconStyle/>, 'Make this 15% bigger'], [<IconWords/>, 'Shorten the wording'], [<IconFindText/>, 'Check readability']]},
   clip: {ask: ['How should', 'this clip change?'], starters: [[<IconScissors/>, 'Trim 0.2 s off the end'], [<IconText/>, 'Add a time label'], [<IconSounds/>, 'Fade the sound out']]},
+  sound: {ask: ['How should', 'this sound change?'], starters: [[<IconSpeaker/>, 'Make it quieter'], [<IconTiming/>, 'Move it onto the cut'], [<IconSounds/>, 'Try another sound here']]},
   cut: {ask: ['How should', 'this cut change?'], starters: [[<IconScissors/>, 'Tighten the opening'], [<IconText/>, 'Suggest a title'], [<IconSpeed/>, 'Review the pacing']]},
 } satisfies Record<string, Opening>;
 
@@ -451,7 +452,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
         {(currentItem || frames || team) && <div className="chat-context">
           {currentItem && <div className="chat-item">
             <button type="button" className="chat-target" title={'Jump to ' + currentItem.name} onClick={() => follow(currentItem.target)}>
-              {currentItem.poster ? <SourcePoster project={project} {...currentItem.poster}/> : <i><IconText/></i>}
+              {currentItem.poster ? <SourcePoster project={project} {...currentItem.poster}/> : <i>{currentItem.target.kind === 'sound' ? <IconSounds/> : <IconText/>}</i>}
               <span><b>{currentItem.name}</b><small>Selected{currentItem.when && ' · ' + currentItem.when}</small></span>
             </button>
             <button type="button" className="chat-drop" aria-label="Deselect" title="Deselect" onClick={() => getEditor()?.assistant?.deselect()}><IconClose size={14}/></button>

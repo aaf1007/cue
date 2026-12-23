@@ -30,6 +30,12 @@ test('cuts and the other texts that show pull, the dragged text itself does not'
   assert.deepEqual(snapTargets({...edit, clips: [], texts: [edit.texts[0]]}, 'mine'), []);
 });
 
+test('the sounds that are heard pull too', () => {
+  const doc: EditDoc = {...edit, texts: [], sounds: [{id: 'hit', src: 'thud', start: 1}, {id: 'off', src: 'pop', start: 0.2, muted: true}, {id: 'last', src: 'boom', clip: 'desk', start: 1}]};
+  assert.deepEqual(sorted(snapTargets(doc, 'mine')), [0, 30, 42, 60, 90, 105]);
+  assert.deepEqual(sorted(snapTargets(doc, 'hit')), [0, 60, 90, 105]);
+});
+
 test('the pull is the same few pixels at any zoom', () => {
   for (const pps of [15, 70, 200]) {
     const pulled = (px: number): number | undefined => snapTo(60 + (px / pps) * 30, rules({reach: snapReach(pps, 30)}))?.at;

@@ -87,6 +87,7 @@ try {
   await run('check-blur-render.mjs');
   await run('check-transitions.mjs');
   await run('check-text-motion.mjs');
+  await run('check-sounds.mjs');
   passed = true;
   console.log('Editor verification passed.');
 } finally {

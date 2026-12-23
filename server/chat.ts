@@ -5,8 +5,9 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {Response} from 'express';
 import {EFFORTS, MODELS, ROLES, targetFrame, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type Effort, type StudioModel} from '../shared/assistant.ts';
+import {SOUNDS, findSound} from '../shared/sounds.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, TRANSITION_SECONDS} from '../shared/transitions.ts';
-import {FONT_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {FONT_NAMES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
@@ -27,7 +28,7 @@ export function turnFile(project: string, turn: string, after = false): string {
 type Request = Partial<ChatOptions> & {message: string; context: string; project?: string; turn?: string};
 type Snapshot = {edit: EditDoc; media: MediaInfo[]};
 
-const editorInstructions = `Use JSON only. Return {"text":"short reply","title":"short proposed change","focus":{"kind":"clip" or "text","id":"existing id"},"operations":[]}. Omit focus if no specific item. For questions give advice and an empty operations array. For edits the reply describes the result, in at most three short sentences. Studio decides when to apply it, so never say that it is proposed, applied, saved or rendered.
+const editorInstructions = `Use JSON only. Return {"text":"short reply","title":"short proposed change","focus":{"kind":"clip" or "text" or "sound","id":"existing id"},"operations":[]}. Omit focus if no specific item. For questions give advice and an empty operations array. For edits the reply describes the result, in at most three short sentences. Studio decides when to apply it, so never say that it is proposed, applied, saved or rendered.
 Available operations, applied in order:
 {"op":"text","id":"existing text id","set":{"text":"...","scale":1.2}}
 {"op":"addText","id":"new id","set":{"kind":"caption","text":"...","clip":"existing clip id"}}
@@ -38,10 +39,12 @@ start in seconds relative to attached clip or absolute if free. dur in output se
 enter and exit are how a text comes on and goes: ${TEXT_MOTIONS.join(', ')}. none is at once, type goes letter by letter and words word by word. shake true makes it tremble all the while. Each kind already has a way that suits it, so leave these out unless asked. null goes back to it. A popup only has its own.
 {"op":"clip","id":"existing clip id","set":{"in":0.2,"out":2.4}}. Fields in, out (source seconds), speed (0.25–8), zoom {scale,x,y}, muted, volume (linear 0–2), fadeIn, fadeOut (output seconds), blur (array of {x,y,w,h} fractions), transition. Preserve privacy masks.
 transition {type, dur} is how a clip comes in from the one before it, over its own first moments, so the first clip has none and nothing moves in time. null is a plain cut. dur ${SHORTEST_TRANSITION}–${LONGEST_TRANSITION} seconds, ${TRANSITION_SECONDS} when left out. Types: ${TRANSITION_TYPES.join(', ')}. Most cuts are best plain: unless asked for more, keep transitions to a few that mark a change of place or time.
+{"op":"addSound","id":"new id","set":{"src":"whoosh","clip":"existing clip id","start":-0.35}} puts a sound effect in the video and its export. {"op":"sound","id":"existing sound id","set":{"volume":0.5}}. {"op":"deleteSound","id":"sound id"}. Fields src, clip (null detaches), start (as for text, and below 0 for before its clip), dur, in (seconds into the sound), volume (linear 0–2), fadeIn, fadeOut, muted.
+src is one of ${SOUND_NAMES.map(name => name + ' ' + SOUNDS[name].seconds + ' s').join(', ')}, or the src of an imported sound already in the cut. It plays once, whole unless dur or in says otherwise. whoosh, swipe and deep-whoosh peak near their middle, so start one half its length before the cut it goes with. riser peaks at its end, so start it its whole length before. Add sounds only when asked, and few.
 {"op":"addClip","id":"new id","src":"raw/file.mov","in":0,"out":1.5} appends media from the list. Use for first cuts.
 {"op":"order","ids":["id1","id2"]} lists ALL current clip ids exactly once. A free title stays at time zero unless you also explicitly attach it to a clip. Honor requests to keep words with their original shot.
 {"op":"split","id":"clip id","newId":"fresh id","frame":12} frame relative to the start of the clip.
-{"op":"deleteClip","id":"clip id"} also deletes its attached text. {"op":"deleteText","id":"text id"}. {"op":"style","style":"clean"} among ${STYLE_NAMES.join(', ')}.
+{"op":"deleteClip","id":"clip id"} also deletes its attached text and sounds. {"op":"deleteText","id":"text id"}. {"op":"style","style":"clean"} among ${STYLE_NAMES.join(', ')}.
 Avoid changing unrelated items. Use precise existing ids, never paths as ids. With no frames supplied, rely on the brief, notes, timing and text. Do not invent visual or audio observations.`;
 
 // A new project's title and end card are the ones every project starts with (emptyEdit).
@@ -54,7 +57,7 @@ const roles: Record<AgentRole, string> = {
   Director: 'Help with the story, shots, rhythm, sound and on-screen text.',
   Type: 'Focus on readable captions, placement, timing and typography.',
   Pacing: 'Focus on the hook, rhythm and cut points.',
-  Sound: 'Focus on camera audio, loudness and fades. You do not hear the sources.',
+  Sound: 'Focus on camera audio, sound effects, loudness and fades. You do not hear the sources.',
   'Team review': 'Review only.',
 };
 
@@ -88,7 +91,7 @@ function makePrompt(req: Request, role: AgentRole, data: Snapshot, samples: Samp
 function asTarget(value: unknown, edit: EditDoc): AgentTarget | undefined {
   if (!value || typeof value !== 'object') return;
   const {kind, id} = object(value);
-  if ((kind !== 'clip' && kind !== 'text') || typeof id !== 'string') return;
+  if ((kind !== 'clip' && kind !== 'text' && kind !== 'sound') || typeof id !== 'string') return;
   const target: AgentTarget = {kind, id};
   return targetFrame(edit, target) != null ? target : undefined;
 }
@@ -121,6 +124,8 @@ function stubReply(req: Request, role: AgentRole, data: Snapshot): Record<string
       })),
     };
   }
+  const sound = req.selection?.kind === 'sound' ? findSound(edit, req.selection.id) : undefined;
+  if (sound) return {text: 'Sandbox reply from ' + role, title: 'Example cut', focus: req.selection, operations: [{op: 'sound', id: sound.id, set: {volume: (sound.volume ?? 1) / 2}}]};
   const t = edit.texts.find(t => t.id === req.selection?.id) ?? edit.texts[0];
   const clip = edit.clips.find(c => c.id === req.selection?.id) ?? edit.clips[0];
   const focus = (role === 'Type' || req.selection?.kind === 'text') && t ? {kind: 'text', id: t.id} : {kind: 'clip', id: clip?.id};

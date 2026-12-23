@@ -1,7 +1,8 @@
 // Pieces of the properties panel: number fields, switches, the pad that places something in the frame, sections that
 // fold (each remembered per browser, per panel) and the "Add text" menu.
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {TextKind} from '../../shared/types.ts';
+import {clipAtFrame} from '../../shared/timing.ts';
+import type {EditDoc, TextKind} from '../../shared/types.ts';
 import {NumInput} from './NumInput.tsx';
 import {IconChevron, IconPlus} from './icons.tsx';
 
@@ -45,6 +46,24 @@ export const Check: React.FC<{label: string; checked: boolean; onChange: (checke
     <span>{label}</span>
     <input type="checkbox" className="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
   </label>
+);
+
+// Whether a text or a sound is stuck to a clip, and to which. Switched on, it takes the clip at the first of the frames `at`
+// that has one.
+export const StickTo: React.FC<{edit: EditDoc; clip?: string; missing: boolean; at: number[]; onChange: (clip: string | null) => void}> = ({edit, clip, missing, at, onChange}) => (
+  <>
+    <Check label="Stick to clip" checked={!!clip} onChange={(stick) => {
+      if (!stick) return onChange(null);
+      const found = at.map((frame) => clipAtFrame(edit, frame)).find(Boolean);
+      if (found) onChange(found.clip.id);
+    }} />
+    {clip ? (
+      <select className="insp-clip" aria-label="The clip it sticks to" value={clip} onChange={(e) => onChange(e.target.value)}>
+        {missing ? <option value={clip}>{clip} (missing)</option> : null}
+        {edit.clips.map((c, i) => <option key={c.id} value={c.id}>{i + 1} · {c.src.replace(/^raw\//, '')}</option>)}
+      </select>
+    ) : null}
+  </>
 );
 
 // The frame in small, with a handle on the point x, y of it (0 to 1). The fields beside it do the same by keyboard.

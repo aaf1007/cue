@@ -1,10 +1,12 @@
 import React from 'react';
 import {BlurTiming} from './BlurTiming.tsx';
+import {findSound, patchSound, removeSound} from '../../shared/sounds.ts';
 import {checkEdit, clipTexts, patchText, removeText, anchorText, clipAtFrame} from '../../shared/texts.ts';
 import {VOLUME_MAX, clipFadeIn, clipFadeOut, clipFrames, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo, type TextKind} from '../../shared/types.ts';
 import {plainName} from '../util.ts';
 import type {Sel, Update} from './EditView.tsx';
 import {SlipControl, SourcePicker, TrimStrip} from './ClipSource.tsx';
+import {SoundInspector} from './SoundInspector.tsx';
 import {TextInspector} from './TextInspector.tsx';
 import {IconPlus, IconTrash} from './icons.tsx';
 import {AddTextMenu, Check, Num, Pad, Section, type AddItem} from './InspectorParts.tsx';
@@ -25,6 +27,7 @@ type Props = {
   onAddText: (kind: TextKind, clipId?: string) => void;
   onType: (id: string) => void;
   onPlay: React.ComponentProps<typeof TextInspector>['onPlay'];
+  onPlaySound: (id: string) => void;
   revealAudio: React.Ref<() => void>;
 };
 
@@ -50,11 +53,13 @@ const TextList: React.FC<{edit: EditDoc; ids: string[]; onSelect: (s: Sel) => vo
   </div>
 );
 
-export const Inspector: React.FC<Props> = ({project, edit, media, selection, clipTab, textTab, frame, update, endGroup, onSelect, onAddText, onType, onPlay, revealAudio}) => {
+export const Inspector: React.FC<Props> = ({project, edit, media, selection, clipTab, textTab, frame, update, endGroup, onSelect, onAddText, onType, onPlay, onPlaySound, revealAudio}) => {
   // The zoom's focus point while its field is being typed in: "1.5" reads 1 (no zoom) on the way.
   const zoomFocus = React.useRef<{clip: string; x: number; y: number} | null>(null);
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
   if (text) return <TextInspector key={text.id} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} onPlay={onPlay} />;
+  const sound = selection?.kind === 'sound' ? findSound(edit, selection.id) : undefined;
+  if (sound) return <SoundInspector key={sound.id} project={project} edit={edit} sound={sound} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onPlay={onPlaySound} />;
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;
 
   const setClip = (patch: Partial<Clip>, group?: string) =>
@@ -92,11 +97,13 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, cli
                 <div key={i} className="warning">
                   <span>{w.msg}</span>
                   {w.textId ? <button className="link" onClick={() => onSelect({kind: 'text', id: w.textId!})}>select</button> : null}
+                  {w.soundId ? <button className="link" onClick={() => onSelect({kind: 'sound', id: w.soundId!})}>select</button> : null}
                   {w.fix === 'missing-clip' ? (
                     <>
-                      <button className="link" onClick={() => update((e) => removeText(e, w.textId!))}>delete it</button>
+                      <button className="link" onClick={() => update((e) => (w.soundId ? removeSound(e, w.soundId) : removeText(e, w.textId!)))}>delete it</button>
                       {at ? (
-                        <button className="link" onClick={() => update((e) => patchText(anchorText(e, w.textId!, null), w.textId!, {clip: at.clip.id, start: undefined, dur: undefined}))}>
+                        <button className="link" onClick={() => update((e) => (w.soundId ? patchSound(e, w.soundId, {clip: at.clip.id, start: undefined})
+                          : patchText(anchorText(e, w.textId!, null), w.textId!, {clip: at.clip.id, start: undefined, dur: undefined})))}>
                           stick to clip {edit.clips.findIndex((c) => c.id === at.clip.id) + 1}
                         </button>
                       ) : null}

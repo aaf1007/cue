@@ -516,7 +516,7 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 .tl-closed :is(.tl-scroll, .tl-resize) { display: none; }
 .tl-scroll { flex: 1; min-height: 0; overflow: auto; border-radius: 0 0 11px 11px; scroll-padding: 42px 12px 0 calc(var(--tl-head) + 12px); /* what is scrolled to clears the ruler and the track names, which stay put */ }
 .tl-scroll::-webkit-scrollbar-track:horizontal { margin: 0 8px 0 calc(var(--tl-head) + 8px); }
-.tl-grid { position: relative; min-height: 100%; display: grid; grid-template-rows: [ruler] 38px [text] auto [main] auto [fill] minmax(12px, 1fr); }
+.tl-grid { position: relative; min-height: 100%; display: grid; grid-template-rows: [ruler] 38px [text] auto [main] auto [sound] auto [fill] minmax(12px, 1fr); }
 /* The names stay put at the left, a line down their edge. */
 .tl-corner, .tl-heads, .tl-head-main, .tl-head-fill { grid-column: 1; position: sticky; left: 0; z-index: 6; width: var(--tl-head); background: var(--panel); border-right: 1px solid var(--line-strong); }
 .tl-corner { grid-row: ruler; top: 0; z-index: 9; border-color: transparent; }

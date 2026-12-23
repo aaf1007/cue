@@ -1,5 +1,6 @@
 import type {EditDoc} from './types.ts';
 import {settledFrame} from './motion.ts';
+import {findSound, soundSpan} from './sounds.ts';
 import {clipSpans, textSpan} from './texts.ts';
 import {transitionFrames} from './transitions.ts';
 
@@ -28,7 +29,7 @@ export const FRAMES = {cut: 18, clips: 40};
 
 export const ROLES = ['Director', 'Pacing', 'Type', 'Sound', 'Team review'] as const;
 export type AgentRole = (typeof ROLES)[number];
-export type AgentTarget = {kind: 'clip' | 'text'; id: string};
+export type AgentTarget = {kind: 'clip' | 'text' | 'sound'; id: string};
 export type EditPolicy = 'Hybrid' | 'Review' | 'Ask';
 export type ChatOptions = {
   model: ModelId;
@@ -60,6 +61,11 @@ export type AgentReply = {
 
 export function targetFrame(edit: EditDoc, target: AgentTarget): number | undefined {
   if (target.kind === 'clip') return clipSpans(edit).find(({clip}) => clip.id === target.id)?.from;
+  if (target.kind === 'sound') {
+    const sound = findSound(edit, target.id);
+    const from = sound && soundSpan(edit, sound)?.from;
+    return from === undefined ? undefined : Math.max(0, from);
+  }
   const text = edit.texts.find(t => t.id === target.id);
   return text ? textSpan(edit, text)?.from : undefined;
 }
@@ -71,6 +77,7 @@ export function focusFrame(edit: EditDoc, target: AgentTarget): number | undefin
     const span = clipSpans(edit).find(({clip}) => clip.id === target.id);
     return span && span.from + Math.min(span.len - 1, transitionFrames(edit, span.index));
   }
+  if (target.kind === 'sound') return targetFrame(edit, target);
   const text = edit.texts.find(t => t.id === target.id);
   const span = text && textSpan(edit, text);
   if (!span) return undefined;

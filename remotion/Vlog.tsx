@@ -4,7 +4,7 @@ import {clipSpans, normalizeEdit} from '../shared/texts.ts';
 import {boxOn, firstFrame} from '../shared/blur.ts';
 import {transitionAt, transitionFrames} from '../shared/transitions.ts';
 import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc, type TransitionType} from '../shared/types.ts';
-import {SoundtrackLayer} from './Soundtrack.tsx';
+import {SoundLayer, SoundtrackLayer} from './Soundtrack.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
 import {transitionLook} from './transitionLook.ts';
@@ -12,7 +12,7 @@ import {TransitionLayer, TransitionLight} from './transitions.tsx';
 
 export type VlogProps = {
   edit: EditDoc; // a version 1 doc also works: it is read through normalizeEdit()
-  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); soundtrack.src too
+  urls: Record<string, string>; // clip.src -> playable URL (proxy in the editor, original when rendering); the soundtrack's and the sounds' too
   hideText?: {id: string; part: string} | null; // editor only: the line being typed into, drawn without glyphs
   paused?: boolean; // editor only: the videos then move to the exact frame
 };
@@ -133,6 +133,7 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
         );
       })}
       <SoundtrackLayer edit={edit} urls={urls} />
+      <SoundLayer edit={edit} urls={urls} />
       <TextLayer edit={edit} look={look} hideText={hideText} />
     </AbsoluteFill>
   );

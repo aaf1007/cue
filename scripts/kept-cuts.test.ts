@@ -106,13 +106,13 @@ test('damaged and foreign files are left out, and a stamp cannot reach a path, a
   assert.deepEqual(await listKeptCuts('other'), {versions: [], skipped: 0});
 });
 
-test('a named file that lost its clips or words is damaged, never an empty cut', async () => {
+test('a named file that lost its clips, words or sounds is damaged, never an empty cut', async () => {
   const dir = folder('partial', '.studio/kept');
   const empty = await save('partial', emptyEdit());
   await assert.rejects(keepCut('partial', 'Nothing in it', empty), /Add a clip/);
   await mkdir(dir, {recursive: true});
   const {texts: _texts, ...wordless} = cut(2);
-  const damaged = [{}, {clips: []}, emptyEdit(), wordless, {...cut(2), clips: [null]}, {...cut(2), texts: [null]}];
+  const damaged = [{}, {clips: []}, emptyEdit(), wordless, {...cut(2), clips: [null]}, {...cut(2), texts: [null]}, {...cut(2), sounds: [null]}];
   for (const [i, edit] of damaged.entries()) {
     await writeFile(path.join(dir, `cut-${start + i}.json`), JSON.stringify({name: `Damaged ${i}`, edit}));
     await assert.rejects(getKeptCut('partial', String(start + i)), {status: 422});

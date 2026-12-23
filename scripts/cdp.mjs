@@ -17,13 +17,14 @@ const within = (promise, ms, what) => {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 };
 
-export async function launch({width = 1440, height = 900} = {}) {
+// autoplay: a page plays sound without a click first. Off, it needs one, as in a Chrome of your own.
+export async function launch({width = 1440, height = 900, autoplay = true} = {}) {
   const profile = mkdtempSync(path.join(tmpdir(), 'studio-cdp-'));
   // Port 0: Chrome picks a free port and writes it to DevToolsActivePort in the profile.
   const proc = spawn(CHROME, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--hide-scrollbars',
     '--disable-component-update', '--disable-background-networking', '--disable-sync',
-    '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check',
+    ...(autoplay ? ['--autoplay-policy=no-user-gesture-required'] : []), '--mute-audio', '--no-first-run', '--no-default-browser-check',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', `--window-size=${width},${height}`,
     'about:blank',
   ], {stdio: 'ignore'});

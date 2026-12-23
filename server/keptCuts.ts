@@ -60,11 +60,12 @@ async function findKept(project: string, stamp: string): Promise<string> {
 }
 
 // normalizeEdit fills in what an edit.json lacks. A kept file was whole when written, so one that has
-// lost its clips or words is damaged, not a shorter cut.
+// lost its clips, words or sounds is damaged, not a shorter cut.
 function parseKept(text: string): SavedFile {
   const saved = JSON.parse(text) as {name?: unknown; edit?: Partial<EditDoc>} | null;
   const edit = readEdit(saved?.edit);
-  if (!edit.clips.length || edit.clips.length !== saved?.edit?.clips?.length || edit.texts.length !== saved?.edit?.texts?.length) {
+  const whole = (['clips', 'texts', 'sounds'] as const).every(list => edit[list]?.length === saved?.edit?.[list]?.length);
+  if (!edit.clips.length || !whole) {
     throw new Error('Part of the cut is missing.');
   }
   return {name: cutName(saved?.name), edit, hash: editHash(text)};

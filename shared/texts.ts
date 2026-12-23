@@ -1,7 +1,9 @@
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
-// carry texts along. Shared by the composition, the editor, the server and the scripts.
+// carry texts and sounds along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
+import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, splitSounds} from './sounds.ts';
 import {readMotion} from './motion.ts';
+import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
 import {FONT_NAMES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 import type {Box} from './types.ts';
@@ -16,22 +18,7 @@ export const POPUP_AT = 0.25; // where a new popup starts on its clip, in second
 const OWN_SECONDS: Partial<Record<TextKind, number>> = {title: TITLE_SECONDS, popup: POPUP_SECONDS};
 export const hasOwnLength = (kind: TextKind) => OWN_SECONDS[kind] != null;
 
-export type ClipSpan = {clip: Clip; index: number; from: number; len: number}; // frames
-export type Span = {from: number; len: number}; // frames
-
-export function clipSpans(edit: {clips: Clip[]; fps: number}): ClipSpan[] {
-  let from = 0;
-  return edit.clips.map((clip, index) => {
-    const len = clipFrames(clip, edit.fps);
-    const s = {clip, index, from, len};
-    from += len;
-    return s;
-  });
-}
-
-const spanMap = (edit: {clips: Clip[]; fps: number}) => new Map(clipSpans(edit).map((s) => [s.clip.id, s]));
-// The sum of the clips, 0 when there are none (the end card then has nowhere to go).
-const clipsTotal = (edit: {clips: Clip[]; fps: number}) => edit.clips.reduce((n, c) => n + clipFrames(c, edit.fps), 0);
+export {clipAtFrame, clipSpans, secondsFor, type ClipSpan, type Span} from './timing.ts';
 
 // Stuck to a clip: anything but the end card, which always sits at the end.
 export const isClipText = (t: TextItem) => t.kind !== 'end' && !!t.clip;
@@ -103,15 +90,6 @@ export function textsAt(edit: EditDoc, frame: number): TextItem[] {
   });
 }
 
-// The shortest decimal number of seconds that rounds back to the same frame count.
-export function secondsFor(frames: number, fps: number): number {
-  for (let d = 0; d <= 6; d++) {
-    const x = Number((frames / fps).toFixed(d));
-    if (Math.round(x * fps) === frames) return x;
-  }
-  return frames / fps;
-}
-
 // One line describing a text, for lists, the timeline and Claude's context. A popup with no message is
 // named by its title bar and button as they show (their default words when unset), so a popup is never
 // "(empty)": its window always has words.
@@ -132,10 +110,10 @@ export function orderText(t: TextItem): TextItem {
   return out as TextItem;
 }
 
-// The doc as written to disk: known keys first, texts in key order.
+// The doc as written to disk: known keys first, texts and sounds in key order.
 export function orderEdit(e: EditDoc): EditDoc {
-  const {version, fps, width, height, style, clips, texts, notes, ...rest} = e;
-  return {version, fps, width, height, ...(style !== undefined ? {style} : {}), clips, texts: texts.map(orderText), ...(notes !== undefined ? {notes} : {}), ...rest};
+  const {version, fps, width, height, style, clips, texts, sounds, notes, ...rest} = e;
+  return {version, fps, width, height, ...(style !== undefined ? {style} : {}), clips, texts: texts.map(orderText), ...(sounds ? {sounds: sounds.map(orderSound)} : {}), ...(notes !== undefined ? {notes} : {}), ...rest};
 }
 
 // ---------- version 1 docs ----------
@@ -496,10 +474,10 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
 }
 
 // Clip ids are strings. A hand-written doc may number its clips (version 1 allowed it), or use true:
-// each such id becomes its string, and so does a text's `clip` that names one, so clip 0 reads as a
-// clip (not as "no clip") and the doc can be saved. When another clip already has that string (clip 1
-// beside clip "1"), the number gets the next free id ("1-2"), with a warning, so two clips stay two.
-// A free id is one no clip has and no text points at, so a text on a missing clip "1-2" stays missing.
+// each such id becomes its string, and so does a text's or a sound's `clip` that names one, so clip 0 reads
+// as a clip (not as "no clip") and the doc can be saved. When another clip already has that string (clip 1
+// beside clip "1"), the number gets the next free id ("1-2"), with a warning, so two clips stay two. A free
+// id is one no clip has and no text or sound points at, so a text on a missing clip "1-2" stays missing.
 function stringClipIds(doc: Record<string, unknown>, warnings: string[]): Record<string, unknown> {
   const idOf = (c: unknown) => (c && typeof c === 'object' ? (c as {id?: unknown}).id : undefined);
   const clips = doc.clips as unknown[];
@@ -509,7 +487,8 @@ function stringClipIds(doc: Record<string, unknown>, warnings: string[]): Record
   const clipOf = (t: unknown) => (t && typeof t === 'object' ? (t as {clip?: unknown}).clip : undefined);
   const isString = (id: unknown): id is string => typeof id === 'string';
   const taken = new Set(clips.map(idOf).filter(isString));
-  const named = new Set(Array.isArray(doc.texts) ? doc.texts.map(clipOf).filter(isString) : []);
+  const lists = (['texts', 'sounds'] as const).flatMap((key) => (Array.isArray(doc[key]) ? [{key, items: doc[key] as unknown[]}] : []));
+  const named = new Set(lists.flatMap(({items}) => items.map(clipOf)).filter(isString));
   const as = new Map<unknown, string>();
   for (const id of ids) {
     let s = String(id);
@@ -525,7 +504,7 @@ function stringClipIds(doc: Record<string, unknown>, warnings: string[]): Record
   return {
     ...doc,
     clips: clips.map((c) => (as.has(idOf(c)) ? {...(c as object), id: as.get(idOf(c))} : c)),
-    ...(Array.isArray(doc.texts) ? {texts: doc.texts.map((t) => (as.has(clipOf(t)) ? {...(t as object), clip: as.get(clipOf(t))} : t))} : {}),
+    ...Object.fromEntries(lists.map(({key, items}) => [key, items.map((t) => (as.has(clipOf(t)) ? {...(t as object), clip: as.get(clipOf(t))} : t))])),
   };
 }
 
@@ -706,6 +685,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   doc = clipNumbers(doc, warnings);
   doc = stringClipIds(doc, warnings);
   doc = cleanSoundtrack(doc, warnings);
+  doc = cleanSounds(doc, warnings);
   if (Array.isArray(doc.texts)) {
     const texts = cleanTexts(doc.texts, warnings);
     if (texts !== doc.texts) doc = {...doc, texts};
@@ -722,7 +702,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
 }
 
 // ---------- problems worth showing ----------
-export type EditWarning = {msg: string; textId?: string; clipId?: string; fix?: 'missing-clip'};
+export type EditWarning = {msg: string; textId?: string; clipId?: string; soundId?: string; fix?: 'missing-clip'};
 
 export function checkEdit(edit: EditDoc): EditWarning[] {
   const out: EditWarning[] = [];
@@ -748,10 +728,16 @@ export function checkEdit(edit: EditDoc): EditWarning[] {
       else if (s && s.from >= total) out.push({msg: `text ${t.id} starts after the video ends`, textId: t.id});
     }
   }
+  for (const sound of edit.sounds ?? []) {
+    const span = soundSpan(edit, sound, spans);
+    const what = `sound ${sound.id} (${soundName(sound)})`;
+    if (!span) out.push({msg: `${what} is stuck to clip ${sound.clip}, which doesn't exist`, soundId: sound.id, fix: 'missing-clip'});
+    else if (!sound.muted && total && (span.from >= total || span.from + span.len <= 0)) out.push({msg: `${what} is outside the video, so it never plays`, soundId: sound.id});
+  }
   return out;
 }
 
-// ---------- clip edits that carry texts ----------
+// ---------- clip edits that carry texts and sounds ----------
 const textsOf = (edit: EditDoc, clipId: string) => edit.texts.filter((t) => isClipText(t) && t.clip === clipId);
 // Runs to its clip's end: a label, caption or bubble without dur (from its start, or the whole clip).
 const toClipEnd = (t: TextItem) => t.dur == null && !hasOwnLength(t.kind);
@@ -768,8 +754,9 @@ const whole = (t: TextItem) => t.start == null && toClipEnd(t);
 // there (heldTexts), so it doesn't pop again. Both halves keep the volume; the fade-in stays on the first
 // half and the fade-out on the second, so the audio still fades in and out where it did (a fade longer
 // than its half now ends at the cut), and so does a transition: the new cut is a plain one. Both halves keep the same
-// blur boxes: those are timed by the footage.
-export function splitClip(edit: EditDoc, clipId: string, offset: number, newClipId: string, newTextId: (t: TextItem) => string): EditDoc {
+// blur boxes: those are timed by the footage. A sound goes to the half where it starts.
+type NewId = (item: {id: string}) => string; // for a copied text or sound
+export function splitClip(edit: EditDoc, clipId: string, offset: number, newClipId: string, newTextId: NewId): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;
   const c = edit.clips[i];
@@ -803,11 +790,11 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
       else texts.push(t);
     }
   }
-  return {...edit, clips, texts};
+  return {...splitSounds(edit, clipId, offset, newClipId), clips, texts};
 }
 
-// Copy a clip right after itself, with copies of its texts. The cut between the two is a plain one.
-export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, newTextId: (t: TextItem) => string): EditDoc {
+// Copy a clip right after itself, with copies of its texts and sounds. The cut between the two is a plain one.
+export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, newTextId: NewId): EditDoc {
   const i = edit.clips.findIndex((c) => c.id === clipId);
   if (i < 0) return edit;
   const clips = [...edit.clips];
@@ -817,24 +804,18 @@ export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, 
     texts.push(t);
     if (isClipText(t) && t.clip === clipId) texts.push(orderText({...t, id: newTextId(t), clip: newClipId}));
   }
-  return {...edit, clips, texts};
+  return {...copySounds(edit, clipId, newClipId, newTextId), clips, texts};
 }
 
-// Delete a clip and the texts stuck to it.
+// Delete a clip and the texts and sounds stuck to it.
 export function deleteClip(edit: EditDoc, clipId: string): EditDoc {
-  return {...edit, clips: edit.clips.filter((c) => c.id !== clipId), texts: edit.texts.filter((t) => !(isClipText(t) && t.clip === clipId))};
+  return {...dropSounds(edit, clipId), clips: edit.clips.filter((c) => c.id !== clipId), texts: edit.texts.filter((t) => !(isClipText(t) && t.clip === clipId))};
 }
 
 export {textsOf as clipTexts};
 
 // ---------- text edits (shared by the Inspector, the lane and the canvas) ----------
 export const LOOK_KEYS = ['x', 'y', 'w', 'align', 'scale', 'font', 'color', 'highlight'] as const;
-
-// The clip under a frame, and how far into it (null past the end).
-export function clipAtFrame(edit: {clips: Clip[]; fps: number}, frame: number): ClipSpan & {offset: number} | null {
-  for (const s of clipSpans(edit)) if (frame >= s.from && frame < s.from + s.len) return {...s, offset: frame - s.from};
-  return null;
-}
 
 // Change some fields of one text; a field set to undefined is removed.
 export function patchText(edit: EditDoc, id: string, patch: Partial<TextItem>): EditDoc {

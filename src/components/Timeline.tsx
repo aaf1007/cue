@@ -11,6 +11,7 @@ import {clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaI
 import type {PlayerRef} from '@remotion/player';
 import {ClipFilm, ClipWave, usePlayerMuted} from './TimelineMedia.tsx';
 import type {Sel, Update} from './EditView.tsx';
+import {SoundLane, useSoundRows} from './SoundLane.tsx';
 import {TextLane, useTextRows} from './TextLane.tsx';
 import {PlayTime, PreviewControls} from './Transport.tsx';
 import {TimelineSplitter} from './Splitter.tsx';
@@ -18,7 +19,7 @@ import {mutedHere, rememberMuted} from './muteMemory.ts';
 import {loadTextSnap, saveTextSnap} from './textSnap.ts';
 import {plainName, releaseFocus} from '../util.ts';
 import '../snapping.css';
-import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconPlus, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
+import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconPlus, IconSounds, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
 
 // dnd-kit's pointer sensor for reordering clips, but not on a ctrl-click (the Mac's right click): its
 // menu takes the release, and the clip would then follow the mouse with no button down.
@@ -172,9 +173,10 @@ const ClipBlock: React.FC<{
 export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, playing, onPlay, onJump, onSelect, onAudio, onSeek, update, endGroup, onType, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
   const playerMuted = usePlayerMuted(player);
   const texts = useTextRows(edit);
+  const sounds = useSoundRows(edit);
   const [pps, setPps] = useState(70); // pixels per second
   const [snap, setSnap] = useState(loadTextSnap);
-  const [guide, setGuide] = useState<number | null>(null); // the frame a dragged text is snapped to
+  const [guide, setGuide] = useState<number | null>(null); // the frame a dragged text or sound is snapped to
   const toggleSnap = (): void => {
     setSnap(!snap);
     saveTextSnap(!snap);
@@ -334,7 +336,9 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
     : nMuted ? `${nMuted} of ${edit.clips.length} clips muted · mute them all` : 'Mute every clip (camera audio)';
 
   const selectedRow = selection?.kind === 'text' ? texts.row.get(selection.id) : undefined;
+  const soundRow = selection?.kind === 'sound' ? sounds.row.get(selection.id) : undefined;
   const onMain = selection?.kind === 'clip' ? 'on' : '';
+  const lane = {edit, pps, pad: PAD, selection, frame, onSelect, update, endGroup, onGesture: gesture, snap, onGuide: setGuide, flash};
   return (
     <section className="timeline" ref={panel} aria-label="Timeline">
       <TimelineSplitter target={panel} />
@@ -343,7 +347,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
         <div className="tl-tools">
           <button className="icon-btn" onClick={onSplit} disabled={!edit.clips.length} title="Split the clip at the playhead (S)" aria-label="Split"><IconSplit size={18} /></button>
           <button className="icon-btn" onClick={onDuplicate} disabled={!selection} title="Duplicate the selection (⌘D)" aria-label="Duplicate"><IconCopy size={18} /></button>
-          <button className="icon-btn" onClick={onDelete} disabled={!canDelete} title="Delete the selection (⌫); a clip takes its texts with it" aria-label="Delete"><IconTrash size={18} /></button>
+          <button className="icon-btn" onClick={onDelete} disabled={!canDelete} title="Delete the selection (⌫); a clip takes its texts and sounds with it" aria-label="Delete"><IconTrash size={18} /></button>
         </div>
         <div className="spacer" />
         <button
@@ -351,8 +355,8 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
           onClick={toggleSnap}
           onKeyDown={keepPressKeys}
           aria-pressed={snap}
-          title="Snap dragged text to cuts, the playhead and other texts (hold ⌥ or Alt to move freely)"
-          aria-label="Snap text"
+          title="Snap dragged texts and sounds to cuts, the playhead and each other (hold ⌥ or Alt to move freely)"
+          aria-label="Snap texts and sounds"
         >
           <IconMagnet size={18} />
         </button>
@@ -382,24 +386,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
               <div key={r} className={`tl-head ${r === selectedRow ? 'on' : ''}`}>{name.startsWith('Captions') ? <IconCaptions /> : <IconText />}<span>{name}</span></div>
             ))}
           </div>
-          <TextLane
-            edit={edit}
-            rows={texts}
-            selectedRow={selectedRow}
-            pps={pps}
-            pad={PAD}
-            selection={selection}
-            frame={frame}
-            onSelect={onSelect}
-            onSeek={onSeek}
-            update={update}
-            endGroup={endGroup}
-            onType={onType}
-            onGesture={gesture}
-            snap={snap}
-            onGuide={setGuide}
-            flash={flash}
-          />
+          <TextLane {...lane} rows={texts} selectedRow={selectedRow} onSeek={onSeek} onType={onType} />
           <div className={`tl-head tl-head-main ${onMain}`}>
             <IconClip /><span>Main</span>
             <button className={`tl-mute ${nMuted ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); muteAll(); }} disabled={!edit.clips.length} aria-pressed={allMuted ? true : nMuted ? 'mixed' : false} title={muteTitle} aria-label={allMuted ? 'Unmute clips' : 'Mute all clips'}>
@@ -466,6 +453,12 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
               );
             })}
           </div>
+          {sounds.names.length ? (
+            <div className="tl-heads tl-heads-sound">
+              {sounds.names.map((name, r) => <div key={r} className={`tl-head ${r === soundRow ? 'on' : ''}`}><IconSounds /><span>{name}</span></div>)}
+            </div>
+          ) : null}
+          <SoundLane {...lane} project={project} rows={sounds} selectedRow={soundRow} />
           <div className="tl-head-fill" />
           <div className="tl-time-layer">
             <AgentPointers project={project} edit={edit} pad={PAD} pps={pps}

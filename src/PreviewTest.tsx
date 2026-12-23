@@ -1,12 +1,12 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Player, type PlayerRef} from '@remotion/player';
 import {totalFrames, type EditDoc, type MediaInfo, type StyleName} from '../shared/types.ts';
-import {api, mediaUrl} from './api.ts';
+import {api, cutUrls} from './api.ts';
 import {EditorCanvas} from './components/EditorCanvas.tsx';
 
 // Test page: the editor's player at 100% (1080x1920) on one frame, with the app's CSS loaded and the
 // same component the editor shows (EditorCanvas: Vlog plus the text overlay, which draws nothing here),
-// so scripts/preview-check.mjs and check-transition-render.mjs can compare it pixel by pixel with renderStill.
+// so scripts/preview-check.mjs and check-transitions.mjs can compare it pixel by pixel with renderStill.
 // /__test/preview?project=<name>&frame=<n>[&style=<look>], then __previewSeek(n) for another frame of it.
 const params = new URLSearchParams(location.search);
 const raf = () => new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -45,14 +45,7 @@ export const PreviewTest: React.FC = () => {
     );
   }, [project, style]);
 
-  const urls = useMemo(() => {
-    const u: Record<string, string> = {};
-    for (const c of data?.edit.clips ?? []) {
-      const m = data?.media.find((x) => x.src === c.src);
-      u[c.src] = mediaUrl(project, m?.proxy || c.src);
-    }
-    return u;
-  }, [data, project]);
+  const urls = useMemo(() => (data ? cutUrls(project, data.edit, data.media) : {}), [data, project]);
 
   useEffect(() => {
     if (!data) return;
@@ -93,6 +86,7 @@ export const PreviewTest: React.FC = () => {
         doubleClickToFullscreen={false}
         spaceKeyToPlayOrPause={false}
         overflowVisible
+        numberOfSharedAudioTags={0}
         acknowledgeRemotionLicense
         style={{width: edit.width, height: edit.height}}
       />

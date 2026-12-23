@@ -7,6 +7,7 @@ import {createContext, useContext, useEffect, useLayoutEffect, useMemo, useState
 
 export const LIBRARY = ['media', 'sounds', 'captions', 'text', 'transitions', 'styles'] as const;
 export type LibraryTab = (typeof LIBRARY)[number];
+export type SoundsPart = 'effects' | 'music'; // of the library's Sounds
 export type Side = 'chat' | 'video' | 'item' | 'versions';
 
 export const read = (k: string): string | null => {
@@ -24,11 +25,12 @@ export const write = (k: string, v: string | null) => {
 };
 
 type State = {
-  base: 'chat' | 'video'; // the right panel with no clip or text in it
-  item: boolean; // the selected clip's or text's properties are in front of it
+  base: 'chat' | 'video'; // the right panel with nothing selected in it
+  item: boolean; // the properties of what is selected are in front of it
   versions: boolean; // the saved versions are in front of both
   sideOpen: boolean;
   library: LibraryTab;
+  sounds: SoundsPart;
   onLibrary: boolean; // narrow windows: the library has the tabs' place, not the right panel
   timelineOpen: boolean; // else folded to its toolbar
 };
@@ -36,13 +38,14 @@ export type Workspace = Omit<State, 'base' | 'item' | 'versions'> & {
   side: Side;
   showChat: () => void;
   showVideo: () => void;
-  // The selected clip's or text's properties. asked: from a button that names them, so a hidden panel opens.
+  // The properties of what is selected. asked: from a button that names them, so a hidden panel opens.
   // Otherwise something was selected: a hidden panel stays hidden, and only a text leaves a narrow window's library.
   showItem: (how: {asked?: boolean; text?: boolean}) => void;
   dropItem: () => void; // nothing is selected any more
   showVersions: () => void;
   closeVersions: () => void;
   showLibrary: (tab?: LibraryTab) => void;
+  showSounds: (part: SoundsPart) => void;
   setSideOpen: (open: boolean) => void;
   setTimelineOpen: (open: boolean) => void;
 };
@@ -66,13 +69,15 @@ export function useWorkspaceState(): Workspace {
     versions: false,
     sideOpen: read('studio.sideOpen') !== '0',
     library: LIBRARY.find((tab) => tab === read('studio.assetTab')) ?? 'media',
+    sounds: read('studio.sounds') === 'music' ? 'music' : 'effects',
     onLibrary: false,
     timelineOpen: read('studio.timelineOpen') !== '0',
   }));
-  const {base, item, versions, sideOpen, library, onLibrary, timelineOpen} = state;
+  const {base, item, versions, sideOpen, library, sounds, onLibrary, timelineOpen} = state;
   useEffect(() => write('studio.side', base), [base]);
   useEffect(() => write('studio.sideOpen', sideOpen ? '1' : '0'), [sideOpen]);
   useEffect(() => write('studio.assetTab', library), [library]);
+  useEffect(() => write('studio.sounds', sounds), [sounds]);
   useEffect(() => write('studio.timelineOpen', timelineOpen ? '1' : '0'), [timelineOpen]);
 
   // The width kept from last time, before the first paint.
@@ -94,12 +99,13 @@ export function useWorkspaceState(): Workspace {
       showVersions: () => set({versions: true, sideOpen: true, onLibrary: false}),
       closeVersions: () => set({versions: false}),
       showLibrary: (tab?: LibraryTab) => setState((s) => ({...s, library: tab ?? s.library, onLibrary: true})),
+      showSounds: (sounds: SoundsPart) => set({library: 'sounds', sounds, onLibrary: true}),
       setSideOpen: (open: boolean) => set({sideOpen: open}),
       setTimelineOpen: (open: boolean) => set({timelineOpen: open}),
     };
   }, []);
   const side: Side = versions ? 'versions' : item ? 'item' : base;
-  return useMemo(() => ({side, sideOpen, library, onLibrary, timelineOpen, ...actions}), [side, sideOpen, library, onLibrary, timelineOpen, actions]);
+  return useMemo(() => ({side, sideOpen, library, sounds, onLibrary, timelineOpen, ...actions}), [side, sideOpen, library, sounds, onLibrary, timelineOpen, actions]);
 }
 
 // The classes on .app that styles.css lays the editor out by.

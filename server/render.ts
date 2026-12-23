@@ -3,7 +3,7 @@ import path from 'node:path';
 import {makeCancelSignal, renderMedia, selectComposition} from '@remotion/renderer';
 import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
-import {checkMusic} from './soundtrack.ts';
+import {checkMusic, checkSounds, soundUrl} from './soundtrack.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 import {explainRenderFailure} from './renderFailure.ts';
@@ -31,6 +31,7 @@ async function encode(project: string, edit: EditDoc, {signal, report, claimOutp
   const serveUrl = await untilAborted(cachedBundle(STUDIO), signal);
   const origin = `http://${HOST}:${PORT}`;
   const music = await checkMusic(project, edit);
+  const sounds = await checkSounds(project, edit);
   // Use a full-resolution mezzanine copy when present, otherwise the original recording.
   const urls: Record<string, string> = {};
   for (const c of edit.clips) {
@@ -38,6 +39,7 @@ async function encode(project: string, edit: EditDoc, {signal, report, claimOutp
     urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
   }
   if (music) urls[music.src] = mediaUrl(project, music.src, origin); // muted or preview-only music has no URL, so it is never fetched
+  for (const src of sounds) urls[src] = soundUrl(project, src, origin);
   const inputProps = {edit, urls};
   return withStartupRetry({signal, report, claimOutput}, attempt => renderVideo(project, serveUrl, inputProps, attempt));
 }

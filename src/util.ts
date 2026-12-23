@@ -21,20 +21,21 @@ export function sourceNames(media: readonly Pick<MediaInfo, 'src'>[]): (src: str
 // A text's name as it reads on the video, without the *stars* that mark its highlighted words.
 export const plainName = (t: TextItem): string => textName(t).replace(/\*([^*]+)\*/g, '$1');
 
-// What differs between two edits, in edit.json's words: the ids of texts and clips added, removed or
+// What differs between two edits, in edit.json's words: the ids of texts, clips and sounds added, removed or
 // changed, then 'clip order', 'text order' and any other top-level field (style, notes...).
 export function editChanges(a: EditDoc, b: EditDoc): string[] {
   const out: string[] = [];
-  for (const key of ['texts', 'clips'] as const) {
-    const before = new Map<string, string>(a[key].map((x) => [x.id, canon(x)]));
-    const after = new Map<string, string>(b[key].map((x) => [x.id, canon(x)]));
+  const lists = ['texts', 'clips', 'sounds'] as const;
+  for (const key of lists) {
+    const before = new Map<string, string>((a[key] ?? []).map((x) => [x.id, canon(x)]));
+    const after = new Map<string, string>((b[key] ?? []).map((x) => [x.id, canon(x)]));
     for (const [id, json] of after) if (before.get(id) !== json) out.push(id);
     for (const id of before.keys()) if (!after.has(id)) out.push(id);
     const order = (m: Map<string, string>, other: Map<string, string>) => [...m.keys()].filter((id) => other.has(id)).join();
-    if (order(before, after) !== order(after, before)) out.push(key === 'clips' ? 'clip order' : 'text order');
+    if (key !== 'sounds' && order(before, after) !== order(after, before)) out.push(key === 'clips' ? 'clip order' : 'text order'); // the order of sounds says nothing
   }
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (k !== 'texts' && k !== 'clips' && canon((a as Record<string, unknown>)[k]) !== canon((b as Record<string, unknown>)[k])) out.push(k);
+    if (!lists.some((key) => key === k) && canon((a as Record<string, unknown>)[k]) !== canon((b as Record<string, unknown>)[k])) out.push(k);
   }
   return out;
 }

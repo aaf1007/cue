@@ -1,13 +1,14 @@
 // What the checks that add things to a cut share: a project of their own on the sandbox server, the editor in a browser,
 // worked as a person would, and the editor's preview held against the export.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {openBrowser, renderStill, selectComposition} from '@remotion/renderer';
 import {cachedBundle} from '../server/bundle.ts';
 import {HOST, PORT, STUDIO, VIDEOS, checkStub} from '../server/paths.ts';
-import {emptyEdit} from '../shared/types.ts';
+import {emptyEdit, totalFrames} from '../shared/types.ts';
 import {CHROME, launch, sleep} from './cdp.mjs';
 import {diffShare, readRgb} from './img.mjs';
 
@@ -50,8 +51,10 @@ export async function together(projects, parts) {
 const q = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ')';
 
 // The editor open on the project. `work` gets the page and these; what the page looked like is kept when it throws.
-export async function inEditor({project}, assetTab, work) {
-  const page = await launch({width: 1319, height: 902});
+// autoplay: false makes it a page that needs a click before it may play sound. script runs before the page's own.
+export async function inEditor({project}, assetTab, work, {autoplay, script} = {}) {
+  const page = await launch({width: 1319, height: 902, autoplay});
+  if (script) await page.send('Page.addScriptToEvaluateOnNewDocument', {source: script});
   const at = async (selector) => {
     await page.waitFor(q(selector) + '?.offsetWidth > 0', {what: selector});
     return page.evaluate(`(() => {
@@ -94,6 +97,48 @@ export async function inEditor({project}, assetTab, work) {
   } finally {
     await page.close();
   }
+}
+
+// An audio file into the project as the editor sends one: to 'soundtrack' or 'sounds'. What comes back goes in the cut.
+export async function importAudio({api}, route, file) {
+  const answer = await fetch(`${api}/${route}?name=${encodeURIComponent(path.basename(file))}`, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: fs.readFileSync(file)});
+  const imported = await answer.json();
+  assert.ok(answer.ok, imported.error);
+  return imported;
+}
+
+// Exports the cut through the endpoints the editor uses. The left channel of the MP4's sound, as an array of samples.
+export const RATE = 48000;
+export async function exportSound({api, folder}, edit, limit = 240) {
+  const signal = AbortSignal.timeout(limit * 1000);
+  const saved = await fetch(api + '/edit', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(edit), signal});
+  assert.ok(saved.ok, 'the cut was not saved: ' + await saved.text());
+  const started = await fetch(api + '/render', {method: 'POST', signal}).then(r => r.json());
+  assert.equal(started.started, true, started.error);
+  let job;
+  do {
+    await sleep(250);
+    job = await fetch(api + '/render', {signal}).then(r => r.json());
+  } while (!['error', 'done'].includes(job?.stage));
+  assert.equal(job.stage, 'done', job.error);
+  const out = path.join(folder, job.out);
+  const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,nb_frames', '-of', 'json', out]));
+  assert.equal(Number(info.streams.find(s => s.codec_name === 'h264')?.nb_frames), totalFrames(edit));
+  assert.ok(info.streams.some(s => s.codec_name === 'aac'));
+  const raw = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', out, '-vn', '-af', 'pan=mono|c0=c0', '-ar', String(RATE), '-f', 'f32le', '-'], {maxBuffer: 2 ** 26});
+  return {out, pcm: new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length))};
+}
+
+// How loud one tone is `t` seconds in: a projection over the 0.1 s around it, so other tones add almost nothing.
+export function toneAt(pcm, t, hz, rate = RATE) {
+  const count = Math.round(rate / 10);
+  const begin = Math.round(t * rate) - count / 2;
+  let sin = 0, cos = 0;
+  for (let i = begin; i < begin + count; i++) {
+    sin += (pcm[i] ?? 0) * Math.sin(2 * Math.PI * hz * i / rate);
+    cos += (pcm[i] ?? 0) * Math.cos(2 * Math.PI * hz * i / rate);
+  }
+  return Math.hypot(sin, cos) / (count / 2);
 }
 
 // Pictures from the composition as an export draws it. still(edit, frame, file) draws one.

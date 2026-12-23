@@ -119,6 +119,42 @@ test('a transition is asked for by name, and never on the first shot', () => {
   }
 });
 
+test('sounds are asked for by name and kept to the file they play', () => {
+  const kettle = {src: 'sounds/0a1b2c3d-0000-4000-8000-0123456789ab.flac', name: 'kettle.wav', duration: 3};
+  const heard: EditDoc = {...before, sounds: [{id: 'hit', src: 'whoosh', clip: 'bus', start: -0.3, in: 0.1, dur: 0.4}, {id: 'boil', ...kettle}]};
+  const mine: AgentTarget = {kind: 'sound', id: 'hit'};
+  const ask = (from: EditDoc, ...operations: object[]) => planEdit({before: from, operations, selection: mine, policy: 'Hybrid', media});
+  const set = (fields: object) => ({op: 'sound', id: 'hit', set: fields});
+
+  const added = ask(before, {op: 'addSound', id: 'new', set: {src: 'riser', clip: 'bus', start: -2, volume: 0.6}})!;
+  assert.deepEqual(added.after.sounds, [{id: 'new', src: 'riser', clip: 'bus', start: -2, volume: 0.6}]);
+  assert.deepEqual(added.changes, ['Add sound Riser · on clip 2, starts at −2 s, volume 60%']);
+  assert.deepEqual([added.automatic, added.target], [false, {kind: 'sound', id: 'new'}]);
+
+  const quieter = ask(heard, set({volume: 0.5}))!;
+  assert.deepEqual([quieter.automatic, quieter.changes], [true, ['Change sound Whoosh · volume 50%']]);
+  const swapped = ask(heard, set({src: 'boom'}))!;
+  assert.deepEqual(swapped.after.sounds![0], {id: 'hit', src: 'boom', clip: 'bus', start: -0.3}, 'another sound plays whole');
+  assert.deepEqual(swapped.changes, ['Change sound Whoosh · now Boom']);
+  assert.deepEqual(ask(heard, set({src: kettle.src, dur: 1}))!.after.sounds![0], {id: 'hit', ...kettle, clip: 'bus', start: -0.3, dur: 1});
+  assert.deepEqual(ask(heard, {op: 'sound', id: 'boil', set: {src: 'pop'}})!.after.sounds![1], {id: 'boil', src: 'pop'});
+  const freed = ask(heard, set({clip: null, start: 1}))!;
+  assert.deepEqual([freed.after.sounds![0].clip, freed.automatic, freed.changes], [undefined, false, ['Change sound Whoosh · off its clip, starts at 1 s']]);
+  const gone = ask(heard, {op: 'deleteSound', id: 'hit'}, {op: 'deleteSound', id: 'boil'})!;
+  assert.ok(!('sounds' in gone.after));
+  assert.deepEqual([gone.changes, gone.automatic], [['Remove sound Whoosh', 'Remove sound kettle.wav'], false]);
+  assert.equal(ask(heard, set({src: 'whoosh'})), null, 'the sound it has already');
+  assert.deepEqual(ask(heard, {op: 'deleteClip', id: 'bus'})!.after.sounds, [heard.sounds![1]]);
+
+  for (const bad of [{src: 'explosion'}, {src: 'https://example.com/a.wav'}, {src: 'sounds/other.wav'}, {volume: 3}, {in: 5}, {dur: 0}, {clip: 'nowhere'}, {start: 60}, {muted: 'yes'}, {name: 'x'}]) {
+    assert.throws(() => ask(heard, set(bad)), InvalidSuggestion, JSON.stringify(bad));
+  }
+  assert.throws(() => ask(heard, {op: 'addSound', id: 'hit', set: {src: 'pop'}}), /Repeated id/);
+  assert.throws(() => ask(heard, {op: 'addText', id: 'boil', set: {kind: 'caption', text: 'x'}}), /Repeated id/);
+  assert.throws(() => ask(heard, {op: 'addSound', id: 'new', set: {clip: 'bus'}}), InvalidSuggestion);
+  assert.throws(() => ask(heard, {op: 'sound', id: 'nope', set: {volume: 1}}), InvalidSuggestion);
+});
+
 test('text animations are asked for by name, taken off with null, and left alone on a popup', () => {
   const popup = {id: 'ask', kind: 'popup' as const, text: 'Late again?'};
   const cutWithPopup = {...before, texts: [...before.texts, popup]};

@@ -1,5 +1,8 @@
-// The library, left: footage, music, captions, text presets, transitions and the video's text style, one tab each on a rail.
+// The library, left: footage, sounds and music, captions, text presets, transitions and the video's text style, one tab each
+// on a rail.
 import React from 'react';
+import type {SoundFile} from '../../shared/sounds.ts';
+import {withMusic} from '../../shared/soundtrack.ts';
 import {clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
 import {lookFor, type Look} from '../../remotion/styles.ts';
@@ -7,7 +10,8 @@ import type {SourceRange} from '../mediaEdit.ts';
 import type {LibraryTab, Workspace} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
 import {MediaBin} from './MediaBin.tsx';
-import {SoundtrackPanel, useMusicImport} from './SoundtrackPanel.tsx';
+import {SoundsPanel} from './SoundsPanel.tsx';
+import {SoundtrackPanel, useAudioImport} from './SoundtrackPanel.tsx';
 import {SubtitleFiles} from './SubtitleFiles.tsx';
 import {TransitionsPanel} from './TransitionsPanel.tsx';
 import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
@@ -39,6 +43,7 @@ type Props = {
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onAddCaption: () => void; // a caption at the playhead, typing open (the T key)
+  onAddSound: (file: SoundFile) => void; // at the playhead
   onStyle: (s: StyleName) => void;
   update: Update; // a subtitle file's captions, added in one step
   endGroup: () => void;
@@ -92,11 +97,13 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
-  const music = useMusicImport(project, update); // here, so another tab doesn't stop an import
+  // Here, so another tab doesn't stop an import.
+  const music = useAudioImport(project, 'soundtrack', (file) => update((doc) => withMusic(doc, file)));
+  const sounds = useAudioImport(project, 'sounds', onAddSound);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
   const atClip = at ? `on clip ${edit.clips.findIndex((c) => c.id === at.clip.id) + 1}` : '';
@@ -141,8 +148,12 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
         </div>
         {tab === 'sounds' ? (
           <div className="presets">
-            <h3>Music</h3>
-            <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={music} />
+            <div className="seg sound-parts" role="group" aria-label="Sounds">
+              <button type="button" aria-pressed={ws.sounds === 'effects'} onClick={() => ws.showSounds('effects')}>Sound effects</button>
+              <button type="button" aria-pressed={ws.sounds === 'music'} onClick={() => ws.showSounds('music')}>Music</button>
+            </div>
+            {ws.sounds === 'music' ? <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={music} />
+              : <SoundsPanel project={project} edit={edit} imports={sounds} onAdd={onAddSound} />}
           </div>
         ) : tab === 'captions' ? (
           <div className="presets">

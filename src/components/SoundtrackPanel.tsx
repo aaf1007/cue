@@ -1,17 +1,19 @@
-// The cut's one music track: its controls (Sounds, in the library), its import, and the alert a preview shows
-// when the file can't be played.
+// The cut's one music track: its controls (Sounds, in the library), the import of music and sounds, and the alert a preview
+// shows when one of the files can't be played.
 import React, {useEffect, useId, useRef, useState} from 'react';
-import {audibleSoundtrack, exportedSoundtrack, lastMusicStart, soundtrackClip, withMusic, type MusicFile} from '../../shared/soundtrack.ts';
+import {isStudioSound, playedSounds, soundName} from '../../shared/sounds.ts';
+import {audibleSoundtrack, exportedSoundtrack, lastMusicStart, soundtrackClip, type MusicFile} from '../../shared/soundtrack.ts';
 import {VOLUME_MAX, clipFrames, totalFrames, type EditDoc, type Soundtrack} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
+import type {SoundsPart} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
 import {Check, Num} from './InspectorParts.tsx';
 import '../soundtrack.css';
 
-type MusicImport = {busy: boolean; error: string; start: (file: File) => Promise<void>};
+export type AudioImport = {busy: boolean; error: string; start: (file: File) => Promise<void>};
 
-// Closing the project stops the upload, and the server then drops the partial file.
-export function useMusicImport(project: string, update: Update): MusicImport {
+// `use` puts the imported file in the cut. Closing the project stops the upload, and the server then drops the partial file.
+export function useAudioImport(project: string, route: 'soundtrack' | 'sounds', use: (file: MusicFile) => void): AudioImport {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const upload = useRef<AbortController | null>(null);
@@ -22,12 +24,12 @@ export function useMusicImport(project: string, update: Update): MusicImport {
     setBusy(true);
     setError('');
     try {
-      const response = await fetch('/api/project/' + encodeURIComponent(project) + '/soundtrack?name=' + encodeURIComponent(file.name), {
+      const response = await fetch('/api/project/' + encodeURIComponent(project) + '/' + route + '?name=' + encodeURIComponent(file.name), {
         method: 'POST', body: file, headers: {'Content-Type': 'application/octet-stream'}, signal,
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Import failed.');
-      if (!signal.aborted) update(edit => withMusic(edit, result as MusicFile));
+      if (!signal.aborted) use(result as MusicFile);
     } catch (failure) {
       if (!signal.aborted) setError(file.name + ' · ' + (failure instanceof Error ? failure.message : String(failure)));
     }
@@ -63,7 +65,7 @@ type Props = {
   edit: EditDoc;
   update: Update;
   endGroup: () => void;
-  music: MusicImport;
+  music: AudioImport;
 };
 
 export function SoundtrackPanel({project, edit, update, endGroup, music}: Props): React.ReactElement {
@@ -133,34 +135,58 @@ export function SoundtrackPanel({project, edit, update, endGroup, music}: Props)
   );
 }
 
-// Beside every preview of a cut. The browser is asked for the file itself: a missing one would otherwise
-// just be silence.
-export function SoundtrackAlert({project, edit, onOpen}: {project: string; edit: EditDoc; onOpen?: () => void}): React.ReactElement | null {
-  const track = audibleSoundtrack(edit);
-  const url = track ? mediaUrl(project, track.src) : null;
-  const [failed, setFailed] = useState<string | null>(null);
+// The addresses of these the browser can't play. It is asked for the files themselves: a missing one would otherwise just be
+// silence.
+function useUnplayable(urls: string[]): ReadonlySet<string> {
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (!url) return;
-    const probe = new Audio();
-    probe.preload = 'metadata';
-    probe.onloadedmetadata = () => setFailed(null);
-    probe.onerror = () => setFailed(url);
-    probe.src = url;
-    return () => {
+    const probes = urls.map(url => {
+      const probe = new Audio();
+      const found = (bad: boolean) => () => setFailed(before => {
+        const next = new Set(before);
+        return bad ? next.add(url) : next.delete(url) ? next : before;
+      });
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = found(false);
+      probe.onerror = found(true);
+      probe.src = url;
+      return probe;
+    });
+    return () => probes.forEach(probe => {
       probe.onloadedmetadata = null;
       probe.onerror = null;
       probe.removeAttribute('src');
       probe.load();
-    };
-  }, [url]);
-  if (!track || failed !== url) return null;
+    });
+  }, [urls.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  return failed;
+}
+
+// Beside every preview of a cut. `onOpen` shows the library's Sounds, on the part that needs a look.
+export function SoundAlert({project, edit, onOpen}: {project: string; edit: EditDoc; onOpen?: (part: SoundsPart) => void}): React.ReactElement | null {
+  const track = audibleSoundtrack(edit);
+  const sounds = new Map(playedSounds(edit).filter(({sound}) => !isStudioSound(sound.src)).map(({sound}) => [mediaUrl(project, sound.src), soundName(sound)]));
+  const music = track ? mediaUrl(project, track.src) : '';
+  const failed = useUnplayable([...(music ? [music] : []), ...sounds.keys()]);
+  const lost = [...sounds].flatMap(([url, name]) => (failed.has(url) ? ['“' + name + '”'] : []));
+  const many = lost.length > 1;
   const next = exportedSoundtrack(edit)
     ? ' To export, choose the file again and include it, or turn off “Include music in MP4”.'
     : ' You can still export: the MP4 doesn’t use it.';
   return (
-    <div className="banner error" role="alert" data-soundtrack-missing>
-      <span>This preview has no music: “{track.name}” is missing or can’t be read.{onOpen ? next : ''}</span>
-      {onOpen ? <button type="button" onClick={onOpen}>Open Sounds</button> : null}
-    </div>
+    <>
+      {track && failed.has(music) ? (
+        <div className="banner error" role="alert" data-soundtrack-missing>
+          <span>This preview has no music: “{track.name}” is missing or can’t be read.{onOpen ? next : ''}</span>
+          {onOpen ? <button type="button" onClick={() => onOpen('music')}>Open Sounds</button> : null}
+        </div>
+      ) : null}
+      {lost.length ? (
+        <div className="banner error" role="alert" data-sounds-missing>
+          <span>This preview plays without {lost.join(', ')}: {many ? 'they are' : 'it is'} missing or can’t be read.{onOpen ? ` To export, take ${many ? 'them' : 'it'} off the timeline. You can import ${many ? 'them' : 'it'} again.` : ''}</span>
+          {onOpen ? <button type="button" onClick={() => onOpen('effects')}>Open Sounds</button> : null}
+        </div>
+      ) : null}
+    </>
   );
 }

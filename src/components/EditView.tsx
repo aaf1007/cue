@@ -2,12 +2,13 @@ import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
 import {exportAudio} from '../../shared/soundtrack.ts';
 import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
 import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
 import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
 import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
-import {HttpError, api, mediaUrl, onEvent} from '../api.ts';
+import {HttpError, api, cutUrls, onEvent} from '../api.ts';
 import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
@@ -15,7 +16,7 @@ import {AssetPanel} from './AssetPanel.tsx';
 import {IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FindText} from './FindText.tsx';
-import {SoundtrackAlert} from './SoundtrackPanel.tsx';
+import {SoundAlert} from './SoundtrackPanel.tsx';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlots} from './slots.ts';
 import type {FrameCut} from './FrameExport.tsx';
@@ -42,12 +43,13 @@ import {useSendFrames} from './SendFrames.tsx';
 import {CanvasZoom, FrameMenu, SafeGuides, SideTabs, Strip, type ClipTab, type TextTab} from './WorkspaceChrome.tsx';
 
 // What the Inspector, the lane and the canvas act on.
-export type Sel = {kind: 'clip' | 'text'; id: string} | null;
+export type Sel = AgentTarget | null;
 // Every change goes through update(). Consecutive updates with the same group are one undo step
 // (one drag, one typing session, one focused field); endGroup() closes the group.
 export type Update = (fn: (e: EditDoc) => EditDoc, opts?: {group?: string}) => void;
 
-const exists = (e: EditDoc, s: Sel) => !!s && (s.kind === 'clip' ? e.clips.some((c) => c.id === s.id) : e.texts.some((t) => t.id === s.id));
+const LISTS = {clip: 'clips', text: 'texts', sound: 'sounds'} as const;
+const exists = (e: EditDoc, s: Sel) => !!s && !!e[LISTS[s.kind]]?.some((one) => one.id === s.id);
 
 // What a failed preview shows. It reports the failure from its own first commit, the one in which the
 // Player caught it: a Player that fails on its first draw does so before its ref (and so any listener)
@@ -286,7 +288,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }, ms);
   }, []);
 
-  // The texts and clips that differ between two versions flash on the canvas and the timeline for 2 s.
+  // The texts, clips and sounds that differ between two versions flash on the canvas and the timeline for 2 s.
   const flashChanges = useCallback((a: EditDoc, b: EditDoc) => {
     const changed: ReadonlySet<string> = new Set(editChanges(a, b));
     setFlashIds(changed);
@@ -648,15 +650,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }, [edit, revivePlayer]);
 
   const mediaBySrc = useMemo(() => Object.fromEntries(media.map((m) => [m.src, m])), [media]);
-  const music = edit?.soundtrack?.src;
-  const urls = useMemo(() => {
-    const u: Record<string, string> = {};
-    for (const c of edit?.clips || []) {
-      u[c.src] = mediaUrl(project, mediaBySrc[c.src] || c.src);
-    }
-    if (music) u[music] = mediaUrl(project, music);
-    return u;
-  }, [edit?.clips, music, mediaBySrc, project]);
+  const urls = useMemo(() => (edit ? cutUrls(project, edit, media) : {}), [edit, media, project]);
   // Same object until the edit, the media or the typed-into line changes: a new selection or a new
   // playhead position re-renders the editor, not the video.
   const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
@@ -898,22 +892,24 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setSelection({kind: 'clip', id});
   }, [update, project]);
 
-  // A clip goes with its texts (one undo step); a text goes alone.
+  // A clip goes with its texts and sounds (one undo step); a text or a sound goes alone.
   const deleteSelected = useCallback(() => {
     const s = selRef.current;
     const cut = cutRef.current;
     if (!s && cut) update((e) => setTransition(e, undefined, cut));
     if (!s) return;
-    update((e) => (s.kind === 'clip' ? deleteClip(e, s.id) : removeText(e, s.id)));
+    const remove = {clip: deleteClip, text: removeText, sound: removeSound}[s.kind];
+    update((e) => remove(e, s.id));
     setSelection(null);
   }, [update]);
 
   const duplicateSelected = useCallback(() => {
     const s = selRef.current;
     if (!s) return;
-    const id = newId(s.kind === 'clip' ? 'c' : 't');
+    const id = newId(s.kind[0]);
     if (s.kind === 'clip' && editRef.current) copyMuted(project, editRef.current, s.id, id);
-    update((e) => (s.kind === 'clip' ? duplicateClip(e, s.id, id, () => newId('t')) : duplicateText(e, s.id, id)));
+    const copy = {clip: (e: EditDoc) => duplicateClip(e, s.id, id, () => newId('t')), text: (e: EditDoc) => duplicateText(e, s.id, id), sound: (e: EditDoc) => duplicateSound(e, s.id, id)}[s.kind];
+    update(copy);
     setSelection({kind: s.kind, id});
   }, [update, project]);
 
@@ -939,6 +935,14 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     pick({kind: 'text', id});
   }, [update, pick]);
 
+  // From the library: at the playhead, stuck to the clip there.
+  const addSoundHere = useCallback((file: SoundFile) => {
+    if (!editRef.current?.clips.length) return;
+    const id = newId('s');
+    update((e) => addSound(e, id, file, Math.min(frameRef.current, totalFrames(e) - 1)));
+    pick({kind: 'sound', id});
+  }, [update, pick]);
+
   // ⌥ + arrows: nudge the selected text 1 px (10 with Shift), as one undo step per run of nudges.
   const nudge = useCallback((dx: number, dy: number) => {
     const s = selRef.current;
@@ -952,17 +956,23 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     }, {group: `nudge:${s.id}`});
   }, [update]);
 
-  // [ and ]: the selected text starts / ends at the playhead (the playhead's frame included).
-  const trimTextTo = useCallback((side: 'start' | 'end') => {
+  // [ and ]: the selected text or sound starts / ends at the playhead (the playhead's frame included). A sound goes no
+  // further than its file does.
+  const trimTo = useCallback((side: 'start' | 'end') => {
     const s = selRef.current;
     const e = editRef.current;
     const t = s?.kind === 'text' ? e?.texts.find((x) => x.id === s.id) : undefined;
-    if (!e || !t) return;
-    const w = laneSpan(e, t);
+    const sound = s?.kind === 'sound' && e ? findSound(e, s.id) : undefined;
+    const w = e && t ? laneSpan(e, t) : e && sound ? soundSpan(e, sound) : null;
+    if (!e || !w) return;
     const end = w.from + Math.max(1, w.len);
     const f = frameRef.current;
-    if (side === 'start' && f < end) update((ed) => retimeText(ed, t.id, f, end - f));
-    if (side === 'end' && f >= w.from) update((ed) => retimeText(ed, t.id, w.from, f - w.from + 1));
+    if (side === 'start' ? f >= end : f < w.from) return;
+    const starts = side === 'start';
+    if (t) return update((ed) => retimeText(ed, t.id, starts ? f : w.from, starts ? end - f : f - w.from + 1));
+    const first = w.from - skippedFrames(sound!, e.fps); // where its file would begin
+    const from = starts ? Math.max(f, first) : w.from;
+    update((ed) => retimeSound(ed, sound!.id, from, starts ? end - from : f - from + 1, starts ? from - first : undefined));
   }, [update]);
 
   // A jump (↑ ↓ Home End, or a time typed in the transport) pauses there. Only the playhead moves.
@@ -1004,6 +1014,16 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     if (part === 'enter') playPart(w.from - around, rest + around, rest);
     else if (part === 'exit') playPart(w.from + lastFullFrame(t, w.len, e.fps) - around, w.from + w.len + around, rest);
     else playPart(rest, rest + 3 * around, rest);
+  }, [playPart]);
+
+  // From a little before a sound to a little after it, and back to its start.
+  const playSound = useCallback((id: string): void => {
+    const e = editRef.current;
+    const sound = e && findSound(e, id);
+    const span = sound && soundSpan(e, sound);
+    if (!span || span.from >= totalFrames(e)) return;
+    const around = Math.round(e.fps * 0.5);
+    playPart(span.from - around, span.from + span.len + around, Math.max(0, span.from));
   }, [playPart]);
 
   // Keyboard. Nothing here while focus is in a field or the typing box.
@@ -1054,7 +1074,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       } else if (e.key.toLowerCase() === 's' && !e.altKey) {
         splitAtPlayhead();
       } else if (e.key === '[' || e.key === ']') {
-        trimTextTo(e.key === '[' ? 'start' : 'end');
+        trimTo(e.key === '[' ? 'start' : 'end');
       } else if (e.key.startsWith('Arrow') && e.altKey) {
         e.preventDefault();
         const n = e.shiftKey ? 10 : 1;
@@ -1076,7 +1096,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTextTo, nudge, togglePlay, jumpTo, pick]);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1250,7 +1270,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           </div>
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
-        <SoundtrackAlert project={project} edit={edit} onOpen={() => showLibrary('sounds')} />
+        <SoundAlert project={project} edit={edit} onOpen={ws.showSounds} />
         {toast ? <div className={toastWarn ? 'toast warn' : 'toast'}>{toast}</div> : null}
       </div>
       {/* The chat's place: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}
@@ -1281,6 +1301,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         }}
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
+        onAddSound={addSoundHere}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
         update={update}
         endGroup={endGroup}
@@ -1306,6 +1327,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
                 doubleClickToFullscreen={false}
                 spaceKeyToPlayOrPause={false}
                 overflowVisible
+                numberOfSharedAudioTags={0} // no limit to the sounds at one moment: with some shared, one more than those stops the preview
                 acknowledgeRemotionLicense
                 /* Keep the audio output awake once the page has had a click or a key (Remotion's own option), as
                    editors do. Otherwise each play first waits for it to wake (about 0.45 s on Bluetooth
@@ -1344,6 +1366,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         clipTab={clipTab}
         textTab={textTab}
         onPlay={playText}
+        onPlaySound={playSound}
         frame={frame}
         update={update}
         endGroup={endGroup}

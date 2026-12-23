@@ -19,7 +19,7 @@ import {HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
-import {importMusic} from './soundtrack.ts';
+import {importAudio, studioSound} from './soundtrack.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
@@ -304,9 +304,16 @@ app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
   res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
 }));
 
-app.post('/api/project/:name/soundtrack', wrap(async (req, res) => {
-  if (!req.is('application/octet-stream')) throw new Error('Upload a music file.');
-  res.json(await importMusic(String(req.params.name), String(req.query.name ?? ''), req));
+for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound']] as const) {
+  app.post(`/api/project/:name/${route}`, wrap(async (req, res) => {
+    if (!req.is('application/octet-stream')) throw new Error(`Upload a ${kind} file.`);
+    res.json(await importAudio(String(req.params.name), kind, String(req.query.name ?? ''), req));
+  }));
+}
+
+app.get('/api/sounds/:name.flac', wrap(async (req, res) => {
+  const {root, file} = await studioSound(String(req.params.name));
+  res.sendFile(file, {root});
 }));
 
 app.post('/api/project/:name/proxies', wrap(async (req, res) => {
@@ -330,8 +337,9 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   }
   const source = JSON.parse(raw);
   const {edit} = normalizeEdit(source);
-  // Reading a hand-written edit.json leaves out music it can't use. An export must not do that quietly.
-  if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Soundtrack, then export.');
+  // Reading a hand-written edit.json leaves out music and sounds it can't use. An export must not do that quietly.
+  if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Sounds, then export.');
+  if (Array.isArray(source.sounds) && source.sounds.length > (edit.sounds?.length ?? 0)) throw new Error('A sound in edit.json is neither one of Studio’s nor imported into this project. Take it out or import it in Sounds, then export.');
   validate(edit);
   await requireRenderInputs(project, edit, renderStatus);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));

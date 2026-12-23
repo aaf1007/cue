@@ -2,6 +2,8 @@
 .music-file { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-bottom: 8px; padding: 6px 12px; border-radius: var(--rm); background: var(--field); }
 .music-file > b { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 
-/* The missing-music alert over a version or proposal preview. The editor's sits in its column of notices. */
-.review-player:has(> .banner) { position: relative; }
-.review-player > .banner.error { top: 10px; width: max-content; max-width: calc(100% - 20px); padding-right: 12px; }
+/* The alerts about missing music and sounds, stacked over a version or proposal preview. The editor's sit in its column of
+   notices. */
+.review-player:has(> .player-notices) { position: relative; }
+.player-notices { position: absolute; inset: 10px 10px auto; z-index: 20; display: grid; justify-items: center; gap: 6px; pointer-events: none; }
+.player-notices > .banner.error { position: static; transform: none; padding-right: 12px; pointer-events: auto; }

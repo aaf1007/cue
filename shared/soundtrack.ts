@@ -1,5 +1,6 @@
 // The optional music track: what edit.json may say about it, the part of it a cut plays, and what an
 // export will sound like. Shared by the composition, the editor and the server.
+import {playedSounds} from './sounds.ts';
 import {VOLUME_MAX, totalFrames, type Clip, type EditDoc, type Soundtrack} from './types.ts';
 
 export type MusicFile = Pick<Soundtrack, 'src' | 'name' | 'duration'>;
@@ -88,9 +89,10 @@ export function withMusic(edit: EditDoc, file: MusicFile): EditDoc {
 export function exportAudio(edit: EditDoc): {silent: boolean; label: string} {
   const camera = edit.clips.some(clip => !clip.muted && clip.volume !== 0);
   const music = !!exportedSoundtrack(edit);
-  if (camera && music) return {silent: false, label: 'Export MP4 with camera audio and music.'};
-  if (music) return {silent: false, label: 'Export MP4 with music only. All camera audio is muted.'};
-  const left = audibleSoundtrack(edit) ? ' The music is for the preview only.' : edit.soundtrack ? ' The music is muted.' : '';
-  if (camera) return {silent: false, label: 'Export MP4 with camera audio.' + left};
-  return {silent: edit.clips.length > 0, label: 'All camera audio is muted.' + left + ' This MP4 will be silent.'};
+  const heard = [camera && 'camera audio', music && 'music', playedSounds(edit).length > 0 && 'sound effects'].filter(name => name !== false);
+  const muted = camera ? '' : ' All camera audio is muted.';
+  const left = music || !edit.soundtrack ? '' : audibleSoundtrack(edit) ? ' The music is for the preview only.' : ' The music is muted.';
+  if (!heard.length) return {silent: edit.clips.length > 0, label: muted.trim() + left + ' This MP4 will be silent.'};
+  const names = heard.length > 1 ? heard.slice(0, -1).join(', ') + ' and ' + heard.at(-1) : heard[0] + (camera ? '' : ' only');
+  return {silent: false, label: 'Export MP4 with ' + names + '.' + muted + left};
 }

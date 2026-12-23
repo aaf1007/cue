@@ -5,7 +5,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
 import {
-  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconMotion, IconNotes, IconPanel, IconPosition, IconSafe, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
+  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconMotion, IconNotes, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
   IconWords, IconZoomIn, IconZoomOut,
 } from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -107,7 +107,7 @@ export const SideResizer: React.FC = () => {
   );
 };
 
-// What the inspector shows of a clip and of a text, one of them at a time.
+// What the inspector shows of a clip and of a text, one of them at a time. A sound's properties are all on one.
 export type ClipTab = 'video' | 'transform' | 'speed' | 'audio' | 'blur' | 'words';
 export type TextTab = 'text' | 'position' | 'motion' | 'timing';
 type Tab<T> = [id: T, name: string, icon: React.ReactNode];
@@ -125,16 +125,17 @@ const TEXT_TABS: Tab<TextTab>[] = [
   ['motion', 'Animation', <IconMotion size={20}/>],
   ['timing', 'Timing', <IconTiming size={20}/>],
 ];
+const SOUND_TABS: Tab<'sound'>[] = [['sound', 'Sound', <IconSounds size={20}/>]];
 
 type StripProps = {
   ws: Workspace;
-  selected?: 'clip' | 'text';
+  selected?: 'clip' | 'text' | 'sound';
   clipTab: ClipTab;
   textTab: TextTab;
   onClipTab: (tab: ClipTab) => void;
   onTextTab: (tab: TextTab) => void;
   onFind: () => void;
-  warnings: number; // texts that need a look, on the Video button
+  warnings: number; // texts and sounds that need a look, on the Video button
   busy: boolean; // the assistant is at work, on the button that shows Chat
 };
 
@@ -151,7 +152,7 @@ export const Strip: React.FC<StripProps> = ({ws, selected, clipTab, textTab, onC
       {ws.side === 'item' && selected ? (
         <>
           <button type="button" className="strip-btn strip-back" aria-label="Back to Chat" title={busy ? 'Back to Chat · the assistant is working' : 'Back to Chat'} onClick={ws.showChat}><IconBack size={18}/>{working}</button>
-          {selected === 'clip' ? tabs(CLIP_TABS, clipTab, onClipTab) : tabs(TEXT_TABS, textTab, onTextTab)}
+          {selected === 'clip' ? tabs(CLIP_TABS, clipTab, onClipTab) : selected === 'text' ? tabs(TEXT_TABS, textTab, onTextTab) : tabs(SOUND_TABS, 'sound', () => {})}
         </>
       ) : (
         <>

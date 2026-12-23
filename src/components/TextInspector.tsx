@@ -1,5 +1,5 @@
 import React from 'react';
-import {LOOK_KEYS, anchorText, clipAtFrame, hasOwnLength, moveText, patchText, textSpan} from '../../shared/texts.ts';
+import {LOOK_KEYS, anchorText, hasOwnLength, moveText, patchText, textSpan} from '../../shared/texts.ts';
 import {FONT_NAMES, TEXT_KINDS, type EditDoc, type FontName, type TextAlign, type TextItem, type TextKind} from '../../shared/types.ts';
 import {POPUP_WORDS, lookFor, placementOf} from '../../remotion/styles.ts';
 import type {Sel, Update} from './EditView.tsx';
@@ -8,7 +8,7 @@ import {plainName} from '../util.ts';
 import {CopyToOthers, kindName} from './CopyToOthers.tsx';
 import {TextMotion} from './TextMotion.tsx';
 import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconCursor} from './icons.tsx';
-import {Check, OptNum, Pad, Section} from './InspectorParts.tsx';
+import {Check, OptNum, Pad, Section, StickTo} from './InspectorParts.tsx';
 import type {TextTab} from './WorkspaceChrome.tsx';
 
 type Props = {
@@ -179,19 +179,7 @@ export const TextInspector: React.FC<Props> = ({tab, edit, text: t, frame, updat
     timing: (
       <Section panel="text" title="Timing">
         {isClipKind(t.kind) ? (
-          <>
-            <Check label="Stick to clip" checked={!!t.clip} onChange={(stick) => {
-              const target = stick ? (clipAtFrame(edit, span?.from ?? frame) ?? clipAtFrame(edit, frame))?.clip.id : null;
-              if (stick && !target) return;
-              update((ed) => anchorText(ed, t.id, target ?? null));
-            }} />
-            {t.clip ? (
-              <select className="insp-clip" aria-label="The clip it sticks to" value={t.clip} onChange={(e) => update((ed) => anchorText(ed, t.id, ed.clips.find((c) => String(c.id) === e.target.value)?.id ?? e.target.value))}>
-                {missing ? <option value={t.clip}>{t.clip} (missing)</option> : null}
-                {edit.clips.map((c, i) => <option key={c.id} value={c.id}>{i + 1} · {c.src.replace(/^raw\//, '')}</option>)}
-              </select>
-            ) : null}
-          </>
+          <StickTo edit={edit} clip={t.clip} missing={missing} at={[span?.from ?? frame, frame]} onChange={(clip) => update((ed) => anchorText(ed, t.id, clip))} />
         ) : null}
         <div className="row">
           {t.kind !== 'end' ? (

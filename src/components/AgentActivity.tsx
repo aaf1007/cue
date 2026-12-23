@@ -1,5 +1,6 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import {focusFrame, targetFrame, type AgentRole, type AgentTarget} from '../../shared/assistant.ts';
+import {findSound, soundName, soundSpan} from '../../shared/sounds.ts';
 import {clipSpans, textSpan} from '../../shared/texts.ts';
 import type {EditDoc, MediaInfo} from '../../shared/types.ts';
 import {plainName} from '../util.ts';
@@ -7,7 +8,7 @@ import {IconCursor} from './icons.tsx';
 import {clock} from './projectList.ts';
 
 export type Activity = {role: AgentRole; target: AgentTarget; pending: boolean};
-// The clip or text that goes with a message. when: its time in the video, '' while it isn't in it.
+// The clip, text or sound that goes with a message. when: its time in the video, '' while it isn't in it.
 type Attached = {target: AgentTarget; project: string; name: string; when: string; poster?: {src: string; at: number; media?: MediaInfo}};
 type ActivityState = {
   project?: string;
@@ -33,8 +34,9 @@ export function useAssistantSelection({project, edit, media, target}: {project: 
   const clips = edit?.clips.length;
   const clip = target?.kind === 'clip' ? edit?.clips.find(c => c.id === target.id) : undefined;
   const text = target?.kind === 'text' ? edit?.texts.find(t => t.id === target.id) : undefined;
-  const span = !edit ? undefined : clip ? clipSpans(edit).find(s => s.clip.id === clip.id) : text ? textSpan(edit, text) : undefined;
-  const name = clip ? clip.src.split('/').at(-1)! : text ? plainName(text) : '';
+  const sound = target?.kind === 'sound' && edit ? findSound(edit, target.id) : undefined;
+  const span = !edit ? undefined : clip ? clipSpans(edit).find(s => s.clip.id === clip.id) : text ? textSpan(edit, text) : sound ? soundSpan(edit, sound) : undefined;
+  const name = clip ? clip.src.split('/').at(-1)! : text ? plainName(text) : sound ? soundName(sound) : '';
   const [from, to] = edit && span && span.len > 0 ? [clock(span.from / edit.fps), clock((span.from + span.len) / edit.fps)] : [];
   const when = !from ? '' : from === to ? (span!.len / edit!.fps).toFixed(2) + ' s' : from + '–' + to;
   const src = clip?.src;
