@@ -1,0 +1,11 @@
+/* Only what differs from the recovery dialog this shares its look with. */
+.cue-modal.cue-removal {
+  & li { flex-wrap: wrap; }
+  & li > div { flex: 1 1 200px; }
+  & li small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+  & li p { margin-top: 4px; }
+  & .cue-removal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 400px) {
+  .cue-modal.cue-removal li > div { flex-basis: auto; }
+}
