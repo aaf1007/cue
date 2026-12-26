@@ -1,6 +1,6 @@
-import {MODELS, targetFrame, type AgentReply, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
+import {MODELS, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
-import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
+import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
@@ -12,6 +12,7 @@ type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' |
 export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   date: number;
   answer: string;
+  regenerate?: string;
   target?: AgentTarget;
   plan?: Pick<Suggestion, 'title' | 'summary' | 'changes'>;
   status?: 'proposed' | 'dismissed' | 'applied' | 'undone';
@@ -33,6 +34,7 @@ function validChats(video: string, chats: Chat[]): boolean {
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
         MODELS.some(model => model.id === turn.model) &&
         typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
+        (turn.regenerate === undefined || typeof turn.regenerate === 'string' && !turn.target && !turn.plan && !turn.status) &&
         (!turn.plan || typeof turn.plan.title === 'string' && Array.isArray(turn.plan.changes) &&
           turn.plan.changes.every(change => typeof change === 'string') &&
           (turn.plan.summary === undefined || typeof turn.plan.summary === 'string'))));
@@ -98,11 +100,12 @@ export class ChatBook {
     if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
   }
 
-  receive(request: DesktopRequest, reply: AgentReply): Turn {
+  receive(request: DesktopRequest, reply: DesktopReply): Turn {
     const {project, conversation, turn, base, range, selection, model, message} = request;
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
     const item: Turn = {project, conversation, turn, base, range, selection, model, message, date:Date.now(), answer:reply.text};
-    if (matchesRequest(request, reply.suggestion)) {
+    if (reply.regenerate !== undefined) item.regenerate = reply.regenerate;
+    else if (matchesRequest(request, reply.suggestion)) {
       const {title, summary, changes, target} = reply.suggestion;
       item.plan = {title, summary, changes};
       item.target = target ?? reply.target;
@@ -112,14 +115,18 @@ export class ChatBook {
     return item;
   }
 
-  mark(item: Turn, status: Turn['status'], target = item.target): void {
+  mark(item: Turn, status: Turn['status'], applied?: Pick<Turn, 'base' | 'selection' | 'range' | 'target'>): void {
     const chat = this.videos.get(item.project)!.chats.find(chat => chat.id === item.conversation)!;
-    this.change(item.project, item.conversation, {turns:chat.turns.map(turn => turn.turn === item.turn ? {...turn, status, target} : turn)});
+    this.change(item.project, item.conversation, {turns:chat.turns.map(turn => turn.turn === item.turn ? {...turn, status, ...applied} : turn)});
   }
 
-  restoreDraft(request: DesktopRequest): void {
+  cancel(request: DesktopRequest): void {
     const chat = this.videos.get(request.project)?.chats.find(chat => chat.id === request.conversation);
-    if (chat && !chat.draft) this.change(request.project, chat.id, {draft:request.message});
+    if (!chat) return;
+    // Stop can arrive after the answer, while the editor is checking an automatic edit.
+    const turns = chat.turns.map(item => item.turn === request.turn && item.status === 'proposed'
+      ? {...item, status:'dismissed' as const, target:undefined} : item);
+    this.change(request.project, chat.id, {draft:chat.draft || request.message, turns});
   }
 }
 
@@ -127,22 +134,35 @@ export type ChatInput = Pick<DesktopRequest, 'model' | 'policy' | 'selection' | 
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
 
-export function chatRequest({video, chat, model, policy, selection, range, base, sharing, guidance, allowFrames, allowTranscript}: ChatInput): DesktopRequest {
+export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
+  const frames = input.allowFrames && choices.frames;
+  const transcript = input.allowTranscript && choices.transcript;
+  const notes = !input.range && choices.details && transcript && choices.notes;
+  const history = notes && frames && choices.history && input.chat.turns.length > 0;
+  return {details:choices.details, frames, transcript, notes, history};
+}
+
+export function chatRequest(input: ChatInput): DesktopRequest {
+  const {video, chat, model, policy, selection, range, base, guidance} = input;
+  const sharing = allowedSharing(input, input.sharing);
   const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-50).flatMap(item => [
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    model, policy, selection, range, base, history, guidance:sharing.notes ? guidance : undefined,
-    sharing:{...sharing, frames:allowFrames && sharing.frames, transcript:allowTranscript && sharing.transcript}};
+    model, policy, selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined};
 }
 
 export class ChatError extends Error {}
+export class MaskConflict extends ChatError {}
 
 export function checkPreview(request: DesktopRequest, preview: RequestPreview): void {
   if (!Number.isFinite(preview.expiresAt) || Date.now() >= preview.expiresAt) {
     throw new ChatError('This preview expired. Review your request again.');
   }
-  if (request.model !== preview.model || !preview.id || !preview.prompt ||
+  const {omitted} = preview;
+  const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
+    typeof item?.kind !== 'string' || !item.kind.trim() || typeof item.reason !== 'string' || !item.reason.trim()));
+  if (request.model !== preview.model || !preview.id || !preview.prompt || invalidOmissions ||
     (!request.sharing.frames && preview.frames.length) || preview.frames.some(frame => !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
     throw new ChatError('Couldn’t verify the outgoing request. Nothing was sent.');
   }
@@ -152,9 +172,9 @@ function matchesRequest(request: DesktopRequest, plan?: Suggestion): plan is Sug
   return !!plan && request.policy !== 'Ask' && plan.project === request.project && plan.turn === request.turn;
 }
 
-export function mayApplySmall(request: DesktopRequest, reply: AgentReply): boolean {
+export function mayApplySmall(request: DesktopRequest, reply: DesktopReply): boolean {
   const plan = reply.suggestion;
-  return request.policy === 'Hybrid' && !!request.selection && matchesRequest(request, plan) &&
+  return reply.regenerate === undefined && request.policy === 'Hybrid' && !!request.selection && matchesRequest(request, plan) &&
     plan.automatic === true && canon(request.selection) === canon(plan.target);
 }
 
@@ -183,25 +203,35 @@ export function appliedTarget(before: EditDoc, after: EditDoc, target?: AgentTar
   if (shot) return {kind:'clip', id:shot.clip.id};
 }
 
-type Review = {
-  request: Scope; project: string; base: string; selection: AgentTarget | null; range?: DesktopRequest['range'];
+type CutScope = Omit<Scope, 'turn'>;
+
+export function sameCut(request: CutScope, live: CutScope): boolean {
+  return request.project === live.project && request.conversation === live.conversation && request.base === live.base &&
+    canon(request.selection) === canon(live.selection) && canon(request.range) === canon(live.range);
+}
+
+type Review = CutScope & {
+  request: Scope;
   before: EditDoc; after: EditDoc | null; edit: EditDoc; disk: EditDoc; hash: string; sources: string[];
   localRules?: readonly SourceRule[]; savedRules?: readonly SourceRule[];
 };
 
 export function checkReview(review: Review): EditDoc {
-  const {request, project, base, selection, range, before, after, edit, disk, hash, sources, localRules, savedRules} = review;
-  if (request.project !== project || request.base !== base || base !== hash || canon(before) !== canon(edit) || canon(before) !== canon(disk)) {
+  const {request, project, conversation, base, before, after, edit, disk, hash, sources, localRules, savedRules} = review;
+  if (request.project !== project || request.conversation !== conversation || request.base !== base ||
+    base !== hash || canon(before) !== canon(edit) || canon(before) !== canon(disk)) {
     throw new ChatError('The cut changed. Your edits are safe. Ask again using the current cut.');
   }
-  if (canon(request.selection) !== canon(selection) || canon(request.range) !== canon(range)) {
+  if (!sameCut(request, review)) {
     throw new ChatError('Your selection changed. Restore it or ask again with the new selection.');
   }
   if (!after || !Array.isArray(savedRules) || !Array.isArray(localRules)) throw new ChatError('Couldn’t verify this comparison. Reopen the video and try again.');
   if ([...before.clips, ...after.clips].some(clip => !sources.includes(clip.src))) throw new ChatError('Relink missing footage before comparing cuts.');
   // A protection on either version applies to the other side of the comparison too.
   const rules = [...localRules, ...savedRules, ...sourceRulesForEdit(before), ...sourceRulesForEdit(after)];
-  const problem = sourcePrivacyProblem(before, rules) ?? sourcePrivacyProblem(after, rules);
-  if (problem) throw new ChatError(problem);
+  for (const [side, cut] of [['Current', before], ['Proposed', after]] as const) {
+    const problem = sourcePrivacyProblem(cut, rules);
+    if (problem) throw new MaskConflict(side + ' cut · ' + problem + ' Open the timeline to adjust the mask or remove the range locally.');
+  }
   return after;
 }

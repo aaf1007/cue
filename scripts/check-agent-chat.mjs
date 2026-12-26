@@ -35,14 +35,14 @@ const fixture = `
     get project() {return props.video.id}, canLeave:()=>true, flush:async()=>{},
     current:()=>({edit:state.edit,base:state.hash}),
     assistant:{selection:()=>state.selection, sourceRules:()=>state.localRules,pause:()=>{},
-      focus:target=>actions.push(['focus',target.id]), deselect:()=>{state.selection=null; render({revision:props.revision+1})},
+      focus:target=>{actions.push(['focus',target.id]);state.selection=target;render({revision:props.revision+1})}, deselect:()=>{state.selection=null; render({revision:props.revision+1})},
       apply:async (old,edit,selection,signal)=>{
         signal.throwIfAborted(); actions.push(['apply',editor.project,edit.clips[0].in,selection?.id]);
         state.edit=edit; state.hash=edit.clips[0].in?'after':'first'; render({revision:props.revision+1});
       }}
   };
   window.state = {edit:before,hash:'first',selection:{kind:'clip',id:'same'},localRules:[],savedRules:[],rules,
-    availability:{Codex:'missing',Claude:'ready'},one,two,ref,checks:0,players:0};
+    availability:{Codex:'missing',Claude:'ready'},one,two,before,after,ref,checks:0,players:0};
   window.actions=[]; window.requests=[]; window.revoked=[]; window.sent=[];
   window.render=changes=>{
     Object.assign(props,changes);
@@ -52,6 +52,7 @@ const fixture = `
   };
   const preview = (id,req)=>({id,model:req.model,prompt:'Exact outgoing text — '+req.message+(req.sharing.details?' with selection':''),
     frames:req.sharing.frames?[{description:'Selected frame',url:document.createElement('canvas').toDataURL('image/jpeg')}]:[],
+    omitted:req.sharing.transcript?[{kind:'Transcript',reason:'No cached speech for this clip.'}]:[],
     expiresAt:Date.now()+60000});
   Object.assign(desktopApi,{
     agents:async()=>{state.checks++;return {...state.availability}},
@@ -61,11 +62,15 @@ const fixture = `
       return preview(id,req);
     },
     revoke:async id=>revoked.push(id),
-    send:async id=>{
+    send:async (id,signal)=>{
+      state.sendSignal=signal;
       sent.push(id);
       const req=requests[Number(id.split('-')[1])-1];
       if (state.expired) throw new Error('Sign in to Codex in Terminal');
       const target=state.noTarget?undefined:{kind:'clip',id:'same'};
+      if (state.regenerate || state.advice) return new Promise(resolve=>state.reply=()=>resolve({
+        type:'studio_reply',role:'Director',text:'Keep the last beat.',regenerate:state.regenerate,
+        target:state.advice?target:undefined}));
       return new Promise(resolve=>state.reply=()=>resolve({type:'studio_reply',role:'Director',text:'The laugh stays in.', target,
         suggestion:{turn:req.turn,project:req.project,target,title:'Trim the opening',changes:['Remove the first 0.25 s'],automatic:true,
           posters:[{src:'raw/forbidden.jpg',at:0}]}}));
@@ -156,6 +161,8 @@ try {
   await review();
   assert.deepEqual(await evaluate('requests[0].sharing'),{details:false,transcript:false,frames:false,notes:false,history:false});
   assert.deepEqual(await evaluate('requests[0].range'),{from:3,to:60});
+  await text('Cue’s message to Codex');
+  await text('may add its own instructions');
   await check('Edit details');
   await text('with selection');
   await check('Still frames');
@@ -215,9 +222,13 @@ try {
   await evaluate('document.querySelector("dialog[open] button[data-chat]").click()');
   await text('The laugh stays in.');
   await shot('conversation');
-  await evaluate('state.savedRules=state.rules');
+  await evaluate('state.holdTurn=true');
   await click('Watch change');
+  await wait('!!state.readTurn');
+  await evaluate('state.savedRules=state.rules;state.holdTurn=false;state.readTurn();state.readTurn=null');
   await text('protected footage');
+  await click('Edit timeline');
+  assert.deepEqual(await evaluate('actions.splice(0)'),['manual']);
   assert.equal(await evaluate('state.players'),0);
   await evaluate('state.savedRules=[]');
   await click('Watch change');
@@ -268,6 +279,8 @@ try {
   await evaluate('state.ref.current.send("Please trim this clip.")');
   await review();
   await check('Transcript');
+  await text('No cached speech for this clip.');
+  await text('Not included');
   await click('Send to Codex');
   await wait('sent.length===5');
   await evaluate('render({allowTranscript:false})');
@@ -283,8 +296,7 @@ try {
   await wait('!document.querySelector("dialog[open]")');
   await evaluate('state.reply()');
   await text('The cut or selection changed');
-  await click('Watch change');
-  await text('Your edits are safe');
+  assert.equal(await evaluate('document.querySelectorAll(".cue-watch:enabled").length'),0);
   assert.deepEqual(await evaluate('actions'),[]);
   await click('Dismiss');
   await evaluate('state.hash="first"; state.holdTurn=true;state.ref.current.send("Another small edit")');
@@ -310,6 +322,7 @@ try {
   await wait('!document.body.innerText.includes("Applying…")');
   assert.deepEqual(await evaluate('actions'),[]);
   assert.equal(await evaluate(draft+'.value'),'Cancel this edit');
+  assert.ok(await evaluate('!document.querySelector(".cue-chat-answer:last-of-type .cue-watch")'));
   await evaluate('state.holdTurn=false;render({policy:"Review"})');
   await click('New chat');
   await evaluate('state.ref.current.send("a".repeat(16000))');
@@ -325,7 +338,7 @@ try {
   await wait(draft+'.value.length===16000 && '+draft+'.checkVisibility()');
   assert.equal(await evaluate('sent.length'),8);
   await click('New chat');
-  await evaluate('state.noTarget=true;state.ref.current.send("Reorder the shots")');
+  await evaluate('state.noTarget=true;state.selection=null;state.ref.current.send("Reorder the shots")');
   await review();
   await click('Send to Codex');
   await wait('sent.length===9');
@@ -335,7 +348,11 @@ try {
   await click('Apply');
   await text('Applied');
   await click('Watch change');
-  assert.deepEqual(await evaluate('actions.splice(0)'),[['apply','one',0.25,'same'],['focus','same']]);
+  await wait('actions.length===2');
+  assert.deepEqual(await evaluate('actions.splice(0)'),[['apply','one',0.25,null],['focus','same']]);
+  await click('Undo');
+  await text('Undone');
+  assert.deepEqual(await evaluate('actions.splice(0)'),[['apply','one',0,'same']]);
   await evaluate('render({allowFrames:true});state.ref.current.send("Check the crop")');
   await review();
   await check('Still frames');
@@ -343,6 +360,106 @@ try {
   await evaluate('state.localRules=state.rules;render({})');
   await wait('!document.images.length && !document.querySelector("dialog[open]") && revoked.includes("prepared-"+requests.length)');
   assert.equal(await evaluate('sent.length'),9);
+  // A first cut can use source aliases and durations without a transcript or stills.
+  await click('New chat');
+  await evaluate('state.localRules=[];state.selection=null;state.edit={...state.before,clips:[]};render({range:undefined,allowTranscript:true,guidance:"Private style instructions"})');
+  await click('Suggest a first cut');
+  await review();
+  await check('Source aliases & durations');
+  await wait('requests.at(-1).sharing.details');
+  assert.equal(await evaluate('JSON.stringify(requests.at(-1)).includes("Private style instructions")'),false);
+  await check('Transcript');
+  await check('Notes & style guidance');
+  await wait('requests.at(-1).guidance==="Private style instructions"');
+  await check('Transcript');
+  await wait('!requests.at(-1).guidance && !requests.at(-1).sharing.notes');
+  await key('Escape');
+
+  // A settings change invalidates even a delayed local preview.
+  await evaluate('state.delay=true;state.release=null');
+  await evaluate(draft+'.focus()');
+  await key('Enter');
+  await wait('!!state.release');
+  await evaluate('render({model:"claude-opus-5-5"})');
+  await wait('!document.querySelector("dialog[open]")');
+  await evaluate('state.delay=false;state.release()');
+  await wait('revoked.includes("prepared-"+requests.length)');
+  assert.equal(await evaluate('sent.length'),9);
+  await review();
+  await text('Cue’s message to Claude Code');
+  await click('Send to Claude Code');
+  await wait('sent.length===10');
+  await evaluate('render({model:"gpt-6-luna"})');
+  await wait('state.sendSignal.aborted && revoked.includes(sent.at(-1))');
+  await evaluate('state.reply()');
+  await wait(draft+'.value==="Suggest a first cut"');
+  assert.equal(await evaluate('document.querySelectorAll(".cue-chat-answer").length'),0);
+  await review();
+  await click('Send to Codex');
+  await wait('sent.length===11');
+  await evaluate('render({policy:"Ask"})');
+  await wait('state.sendSignal.aborted && revoked.includes(sent.at(-1))');
+  await evaluate('state.reply()');
+  await wait(draft+'.value==="Suggest a first cut"');
+
+  // The server returned the paid answer after the cut changed. Save only the text
+  // in its original conversation, even if the user has gone elsewhere.
+  await evaluate('state.edit=state.before;state.hash="first";state.noTarget=false;state.selection={kind:"clip",id:"same"};state.regenerate="The saved cut changed while waiting.";render({policy:"Hybrid"})');
+  await review();
+  await click('Send to Codex');
+  await wait('sent.length===12');
+  await click('New chat');
+  await wait(draft+'.value===""');
+  await evaluate('state.hash="trimmed";render({video:state.two})');
+  await wait(draft+'.value==="A different story"');
+  await evaluate('state.reply()');
+  await wait('localStorage["cue.chats.one"].includes("Keep the last beat.")');
+  assert.ok(!await evaluate('document.body.innerText.includes("Keep the last beat.")'));
+  await evaluate('render({video:state.one})');
+  await wait(draft+'.value===""');
+  assert.ok(!await evaluate('document.body.innerText.includes("Keep the last beat.")'));
+  await click('Previous chats');
+  await wait('!!document.querySelector("dialog[open] button[data-chat]")');
+  await evaluate('document.querySelector("dialog[open] button[data-chat]").click()');
+  await text('The saved cut changed while waiting.');
+  await text('Keep the last beat.');
+  assert.equal(await evaluate('document.querySelectorAll(".cue-watch").length'),0);
+  await evaluate('state.ref.current.send("Save this draft")');
+  await wait(draft+'.value==="Save this draft"');
+  await click('Ask again');
+  await wait(draft+'.value==="Save this draft\\nSuggest a first cut" && !document.querySelector("dialog[open]")');
+  await click('Ask again');
+  assert.equal(await evaluate(draft+'.value'),'Save this draft\nSuggest a first cut');
+  assert.equal(await evaluate('sent.length'),12);
+  await review();
+  assert.ok(await evaluate('Object.values(requests.at(-1).sharing).every(value=>!value)'));
+  await key('Escape');
+
+  // Even if a selection changes before React redraws, old advice cannot focus it.
+  await click('New chat');
+  await evaluate('state.regenerate=undefined;state.advice=true;state.ref.current.send("Where should I trim?")');
+  await review();
+  await click('Send to Codex');
+  await wait('sent.length===13');
+  await evaluate('state.reply()');
+  await text('Show clip');
+  await evaluate('state.selection=null');
+  await click('Show clip');
+  await text('selection changed');
+  assert.deepEqual(await evaluate('actions'),[]);
+  await evaluate('state.selection={kind:"clip",id:"same"};render({range:{from:2,to:10}})');
+  await wait('!document.querySelector(".cue-watch:enabled")');
+  await click('Ask again');
+  await wait(draft+'.value==="Where should I trim?"');
+  assert.equal(await evaluate('sent.length'),13);
+  await review();
+  await evaluate('state.edit=state.after');
+  await click('Send to Codex');
+  await wait('revoked.includes("prepared-"+requests.length)');
+  assert.equal(await evaluate('sent.length'),13);
+  await evaluate('state.ref.current.send("x".repeat(16000))');
+  await wait(draft+'.value.length>16000 && '+label('Review request')+'.disabled');
+  await text('16,000 characters');
   assert.deepEqual(external,[]);
   assert.deepEqual(page.errors,[]);
   console.log('Desktop agent chat passed.', screenshots || '');

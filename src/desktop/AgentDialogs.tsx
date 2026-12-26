@@ -6,7 +6,7 @@ import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts'
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {CutPlayer} from '../components/CutPlayer.tsx';
 import {IconClose} from '../components/icons.tsx';
-import {chatRequest, checkPreview, initialReviewMoment, noSharing, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
+import {allowedSharing, chatRequest, checkPreview, initialReviewMoment, noSharing, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
 import {desktopApi} from './api.ts';
 
 export const providerName = (model: StudioModel): string => model.provider === 'Claude' ? 'Claude Code' : 'Codex';
@@ -38,7 +38,7 @@ export function ChatDialog({title, onClose, children, className = '', busy}: Dia
 
 export type Outgoing = {request: DesktopRequest; preview: RequestPreview};
 type RequestProps = {
-  input: ChatInput;
+  input: ChatInput & {firstCut: boolean};
   model: StudioModel;
   onClose: () => void;
   onSend: (outgoing: Outgoing) => void;
@@ -51,6 +51,7 @@ export function RequestDialog({input, model, onClose, onSend}: RequestProps): Re
   const sent = useRef(false);
   const prompt = useRef<HTMLPreElement>(null);
   const provider = providerName(model);
+  const heading = 'Cue’s message to ' + provider;
   useLayoutEffect(() => {
     // The provider instructions come first. Start at the message and included context.
     if (prompt.current) prompt.current.scrollTop = prompt.current.scrollHeight;
@@ -88,17 +89,14 @@ export function RequestDialog({input, model, onClose, onSend}: RequestProps): Re
   }, [input, sharing]);
 
   const choices: [keyof Sharing, string, boolean?][] = [
-    ['details', 'Edit details'],
+    ['details', input.firstCut ? 'Source aliases & durations' : 'Edit details'],
     ['transcript', 'Transcript', !input.allowTranscript],
     ['frames', 'Still frames', !input.allowFrames],
     ['notes', 'Notes & style guidance', !!input.range || !sharing.details || !sharing.transcript],
     ['history', 'Previous messages', !!input.range || !input.chat.turns.length || !sharing.notes || !sharing.frames],
   ];
   const change = (key: keyof Sharing, checked: boolean): void => {
-    const next = {...sharing, [key]:checked};
-    if (!next.details || !next.transcript) next.notes = false;
-    if (!next.notes || !next.frames) next.history = false;
-    setSharing(next);
+    setSharing(allowedSharing(input, {...sharing, [key]:checked}));
   };
   return <ChatDialog title="Review request" onClose={onClose}>
     <div className="cue-request-content">
@@ -110,17 +108,26 @@ export function RequestDialog({input, model, onClose, onSend}: RequestProps): Re
           <label key={key}><input type="checkbox" checked={sharing[key]} aria-label={label}
             disabled={disabled} onChange={event => change(key, event.target.checked)}/>{label}</label>)}</div>
       </fieldset>
-      <p className="cue-chat-caption">Edit details include the selection and timing.
+      <p className="cue-chat-caption">
+        {input.firstCut
+          ? 'For a first cut, share source aliases and durations so ' + provider + ' can refer to recordings by number. Stills and transcripts are optional.'
+          : 'Edit details include source aliases, durations, selection and timing.'}
         {input.range ? ' A range excludes notes and previous messages.' :
-          ' Notes require details and transcript. Previous messages also require notes and stills.'}
+          ' Notes require ' + (input.firstCut ? 'source aliases' : 'edit details') + ' and transcript. Previous messages also require notes and stills.'}
         {(!input.allowFrames || !input.allowTranscript) && ' Enable ' +
           [!input.allowFrames && 'still frames', !input.allowTranscript && 'transcripts'].filter(Boolean).join(' and ') +
           ' in Settings → Agent → Footage sharing.'}
       </p>
       {problem ? <p className="cue-chat-error" role="alert">{problem}</p> : ready ?
         <section className="cue-outgoing" aria-label="Outgoing content">
-          <b>Exact prompt · {ready.preview.frames.length} still{ready.preview.frames.length === 1 ? '' : 's'}</b>
-          <pre tabIndex={0} aria-label="Exact prompt" ref={prompt}>{ready.preview.prompt}</pre>
+          {!!ready.preview.omitted?.length && <div className="cue-omissions" role="status">
+            <b>Not included</b>
+            <ul>{ready.preview.omitted.map(({kind, reason}, index) =>
+              <li key={index}><b>{kind}</b> · {reason}</li>)}</ul>
+          </div>}
+          <b>{heading} · {ready.preview.frames.length} still{ready.preview.frames.length === 1 ? '' : 's'}</b>
+          <p className="cue-chat-caption">The {provider} CLI may add its own instructions.</p>
+          <pre tabIndex={0} aria-label={heading} ref={prompt}>{ready.preview.prompt}</pre>
           {ready.preview.frames.length > 0 && <div className="cue-request-frames">
             {ready.preview.frames.map(({description,url}, index) =>
               <figure key={index}><img src={url} alt={description}/><figcaption>{description}</figcaption></figure>)}

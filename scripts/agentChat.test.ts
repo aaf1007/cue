@@ -68,6 +68,31 @@ test('late replies survive reopening and stay with the originating video and cha
   assert.equal(reopened.forVideo(video).chats[0].id, first.id);
 });
 
+test('a regenerate reply saves only its safe text and explanation in the original chat', () => {
+  const storage = memory();
+  const local = new ChatBook(storage);
+  const original = local.forVideo(video).chats[0];
+  const sent = chatRequest({...input, video, chat:original});
+  local.change(video.id, original.id, {draft:'Keep this newer draft'});
+  local.open(video.id);
+  local.forVideo(sibling);
+  const late = {...replyFor(sent), target:selection, regenerate:'Your cut changed while waiting.'};
+  local.receive(sent, late);
+  const reopened = new ChatBook(storage);
+  const [active, previous] = reopened.forVideo(video).chats;
+  assert.deepEqual(active.turns, []);
+  assert.deepEqual(reopened.forVideo(sibling).chats[0].turns, []);
+  assert.equal(previous.draft, 'Keep this newer draft');
+  const [item] = previous.turns;
+  assert.equal(item.answer, late.text);
+  assert.equal(item.message, sent.message);
+  assert.equal(item.regenerate, late.regenerate);
+  assert.equal(item.status, undefined);
+  assert.equal(item.plan, undefined);
+  assert.equal(item.target, undefined);
+  assert.equal(mayApplySmall(sent, late), false);
+});
+
 test('storage failure keeps new work available locally and retry can save it', () => {
   const storage = memory();
   let full = true;
@@ -110,7 +135,7 @@ test('an unreadable timestamp cannot crash the conversation on reopen', () => {
   assert.ok(new ChatBook(storage).forVideo(video).warning);
 });
 
-test('history and guidance require an explicit choice and settings cap per-message sharing', () => {
+test('history and guidance require an explicit choice', () => {
   const book = new ChatBook(memory());
   const req = chatRequest({...input, video, chat:book.forVideo(video).chats[0]});
   book.receive(req, replyFor(req));
@@ -122,13 +147,44 @@ test('history and guidance require an explicit choice and settings cap per-messa
   assert.notEqual(next.turn, req.turn);
   assert.equal(next.conversation, req.conversation);
   assert.deepEqual(next.range, {from:5,to:45});
-  const shared = chatRequest({...input, video, chat, allowFrames:false, allowTranscript:false,
+  const shared = chatRequest({...input, video, chat, range:undefined,
     sharing:{details:true, frames:true, transcript:true, notes:true, history:true}});
-  assert.equal(shared.sharing.frames, false);
-  assert.equal(shared.sharing.transcript, false);
+  assert.equal(shared.sharing.frames, true);
+  assert.equal(shared.sharing.transcript, true);
   assert.equal(shared.guidance, 'Style notes');
   assert.deepEqual(shared.history, [{role:'user', text:'First cut'}, {role:'assistant', text:'A tighter cut'}]);
 });
+
+test('turning off frame sharing also withholds replies that may describe stills', () => {
+  const local = new ChatBook(memory());
+  const sent = chatRequest({...input, video, chat:local.forVideo(video).chats[0]});
+  local.receive(sent, replyFor(sent));
+  const next = chatRequest({...input, video, chat:local.forVideo(video).chats[0], range:undefined, allowFrames:false,
+    sharing:{details:true, frames:true, transcript:true, notes:true, history:true}});
+  assert.equal(next.sharing.frames, false);
+  assert.equal(next.sharing.history, false);
+  assert.deepEqual(next.history, []);
+  assert.equal(next.guidance, 'Style notes');
+});
+
+for (const [reason, overrides] of Object.entries({
+  'selected range':{range:input.range}, 'disabled transcript':{allowTranscript:false},
+  'unchecked transcript':{transcript:false}, 'unchecked details':{details:false}, 'unchecked notes':{notes:false},
+})) {
+  test('no editor guidance or conversation history for ' + reason, () => {
+    const local = new ChatBook(memory());
+    const sent = chatRequest({...input, video, chat:local.forVideo(video).chats[0]});
+    local.receive(sent, replyFor(sent));
+    const {range, allowTranscript = true, ...choices} = {range:undefined, allowTranscript:true, ...overrides};
+    const next = chatRequest({...input, video, chat:local.forVideo(video).chats[0], range, allowTranscript,
+      sharing:{details:true, frames:true, transcript:true, notes:true, history:true, ...choices}});
+    assert.equal(next.guidance, undefined);
+    assert.deepEqual(next.history, []);
+    assert.equal(next.sharing.notes, false);
+    assert.equal(next.sharing.history, false);
+    if (!allowTranscript) assert.equal(next.sharing.transcript, false);
+  });
+}
 
 const book = new ChatBook(memory());
 const request = chatRequest({...input, video, chat:book.forVideo(video).chats[0]});
@@ -140,6 +196,7 @@ test('a current preview and eligible small edit are accepted', () => {
 });
 for (const [name, change] of Object.entries({
   'provider mismatch': {model:'claude-opus-5-5' as const}, expired:{expiresAt:0},
+  'unreadable omission': {omitted:[{kind:'Transcript', reason:''}]},
   'unrequested stills': {frames:[{description:'Take 1', url:'data:image/jpeg;base64,AAAA'}]},
 })) {
   test('do not present or send a preview with ' + name, () => {
@@ -172,14 +229,14 @@ const before: EditDoc = {version:2, fps:30, width:1080, height:1920, clips:[clip
 const after: EditDoc = {...before, clips:[{...clip, out:3.5}]};
 const masked = {...before, clips:[{...clip, blur:[{x:0,y:0,w:.5,h:.5}]}]};
 const protectedRules = sourceRulesForEdit(masked);
-const review = {request, project:video.id, base:'first', selection, range:input.range, before, after,
+const review = {request, project:video.id, conversation:request.conversation, base:'first', selection, range:input.range, before, after,
   edit:before, disk:before, hash:'first', sources:[clip.src], localRules:[], savedRules:[]};
 test('verified current and proposed edits can be compared', () => {
   checkReview(review);
   checkReview({...review, before:masked, after:masked, disk:masked, edit:masked, savedRules:protectedRules});
 });
 for (const [name, change] of Object.entries({
-  'wrong video':{project:sibling.id}, 'new selection':{selection:null}, 'range moved':{range:{from:2,to:45}},
+  'wrong video':{project:sibling.id}, 'wrong chat':{conversation:'elsewhere'}, 'new selection':{selection:null}, 'range moved':{range:{from:2,to:45}},
   'new saved revision':{hash:'new'}, 'new editor revision':{base:'new'}, 'trim on screen':{edit:after},
   'disk changed':{disk:after}, 'missing proposal':{after:null}, 'unavailable recording':{sources:[]},
   'missing ledger':{savedRules:undefined}, 'editor unverified':{localRules:undefined},
@@ -188,4 +245,13 @@ for (const [name, change] of Object.entries({
   'new proposal protects the current cut':{after:masked},
 })) {
   test('block unsafe comparison and application for ' + name, () => assert.throws(() => checkReview({...review, ...change})));
+}
+
+for (const [side, change] of [
+  ['Current', {after:masked}],
+  ['Proposed', {before:masked, edit:masked, disk:masked}],
+] as const) {
+  test(side + ' privacy conflict identifies the affected side and gives a local repair path', () => {
+    assert.throws(() => checkReview({...review, ...change}), new RegExp(side + ' cut.*protected footage.*timeline', 'i'));
+  });
 }

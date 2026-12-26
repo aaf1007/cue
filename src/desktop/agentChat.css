@@ -214,6 +214,9 @@ html[data-theme="dark"] .cue-desktop .cue-chat { background: var(--cue-glass); }
   & .cue-choices label:has(:checked) { background: var(--accent-soft); }
   & .cue-choices input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
   & .cue-request-content > :last-child { margin-top: 16px; }
+  & .cue-omissions { padding: 10px 13px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 12px; font-size: 13px; }
+  & .cue-omissions ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted); }
+  & .cue-omissions li + li { margin-top: 4px; }
   & .cue-outgoing pre {
     max-height: 29dvh;
     white-space: pre-wrap;
