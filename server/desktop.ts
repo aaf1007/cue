@@ -77,7 +77,7 @@ export function desktopHost(app: Express): (server: Server) => void {
 
 export async function serveDesktopUI(app: Express): Promise<void> {
   const ui = path.join(STUDIO, 'ui');
-  const page = await readFile(path.join(ui, 'index.html'), 'utf8');
+  const page = (await readFile(path.join(ui, 'index.html'), 'utf8')).replace('<title>Studio</title>', '<title>Cue</title>');
   const html = process.platform === 'darwin' ? page.replace('<html', '<html data-desktop="mac"') : page;
   // Allow the bundled first-paint theme script by digest, without allowing arbitrary inline scripts.
   const hashes = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),

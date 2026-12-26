@@ -165,7 +165,7 @@ test('desktop server and protocol agree on a private, temporary loopback listene
   await writeFile(path.join(dir, 'shot one.mp4'), '0123456789');
   await writeFile(path.join(dir, '../edit.json'), JSON.stringify(emptyEdit()));
   await mkdir(path.join(root, 'ui', 'assets'), {recursive: true});
-  await writeFile(path.join(root, 'ui', 'index.html'), '<html lang="en"><script>document.title="Cue"</script></html>');
+  await writeFile(path.join(root, 'ui', 'index.html'), '<html lang="en"><title>Studio</title><script>void 0</script></html>');
   await writeFile(path.join(root, 'ui', 'assets', 'ui.js'), 'export default "Cue"');
   // Node stands in for the Electron utility process. Inspect the render URL here only, over test IPC.
   const child = spawn(process.execPath, ['--input-type=module', '-e', `
@@ -216,6 +216,7 @@ test('desktop server and protocol agree on a private, temporary loopback listene
     const response = await ask('');
     assert.equal(response.status, 200);
     const html = await response.text();
+    assert.match(html, /<title>Cue<\/title>/);
     if (process.platform === 'darwin') assert.match(html, /<html[^>]*data-desktop="mac"/);
     const policy = response.headers.get('content-security-policy') ?? '';
     assert.match(policy, /script-src [^;]*'sha256-/);
