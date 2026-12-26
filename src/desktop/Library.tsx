@@ -21,6 +21,7 @@ type Props = {
   initialProjectId?: string;
   onNew: (projectId: string, media: DesktopMedia[]) => void;
   onRefresh: () => Promise<void>;
+  onRecover?: (project: DesktopProject) => void;
   revision: number;
 };
 
@@ -149,7 +150,7 @@ export function Library(props: Props): React.ReactElement {
   return <LibraryView key={props.initialProjectId ?? ''} {...props}/>;
 }
 
-function LibraryView({library, initialProjectId, onNew, onRefresh, revision}: Props): React.ReactElement {
+function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, revision}: Props): React.ReactElement {
   const [projectId, setProject] = useState(initialProjectId ?? '');
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState(loadFavorites);
@@ -162,6 +163,10 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, revision}: Pr
   const [drag, setDrag] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const projects = library.projects.filter(project => !projectId || project.id === projectId);
+  const available = projects.filter(project => !project.damage);
+  const affected = new Set(library.videos.filter(video => video.damage).map(video => video.projectId));
+  const needsRecovery = projects.filter(project => project.damage || affected.has(project.id));
+  const unavailable = projectId ? [] : library.unavailable ?? [];
   const reload = useCallback((message = '') => {
     setNotice(message);
     setGeneration(n => n + 1);
@@ -196,7 +201,7 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, revision}: Pr
   }, []);
 
   // A changed project set or privacy revision must retire every old player, word and request in the same commit.
-  const scope = JSON.stringify([projectId, projects.map(p => p.id), revision, generation]);
+  const scope = JSON.stringify([projectId, available.map(p => p.id), revision, generation]);
   return <>
     <header className="cue-bar cl-header">
       <h1>Library</h1><span aria-hidden="true">/</span>
@@ -239,15 +244,25 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, revision}: Pr
         </div>
       </div>
       {notice && <div className="cl-notice" role="alert">{notice}<button className="cue-icon" aria-label="Dismiss" onClick={() => setNotice('')}><IconClose/></button></div>}
+      {(needsRecovery.length > 0 || unavailable.length > 0) && <section className="cl-damage" aria-label="Project recovery">
+        {needsRecovery.map(project => <div className="cl-notice" key={project.id}>
+          <span><strong>{project.title}</strong> · {project.damage?.message ?? 'A video needs recovery. Other videos are available.'}</span>
+          {onRecover && <button className="cue-pill" onClick={() => onRecover(project)}>Review recovery</button>}
+        </div>)}
+        {unavailable.map(({id, damage}) => <div className="cl-notice" key={id}>
+          <span><strong>{id}</strong> · {damage.message}</span>
+        </div>)}
+      </section>}
       {projectId && !projects.length ? <div className="cl-empty"><strong>Project unavailable</strong>
         <button className="cue-pill" onClick={() => choose('')}>Show all projects</button></div> :
+        projects.length > 0 && !available.length ? <div className="cl-empty">Footage is closed until recovery.</div> :
         <div className="cl-shelf" key={scope}>
-          <Shelf projects={projects} query={query.trim()} sort={sort} list={list} favorites={favorites}
+          <Shelf projects={available} query={query.trim()} sort={sort} list={list} favorites={favorites}
             onlyFavorites={onlyFavorites} onFavorite={toggleFavorite} clearFilters={clearFilters} onNew={onNew}
             onImport={nextImport} onRelink={missing => setTarget({missing, files: []})} busy={!!target} retry={reload} changed={changed}/>
         </div>}
-      {target && <ImportSheet key={target.missing ? 'relink-' + scope : 'import'} target={target} projectId={projectId}
-        projects={library.projects} close={() => setTarget(undefined)} done={imported}/>}
+      {target && <ImportSheet key={target.missing ? 'relink-' + scope : 'import'} target={target} projectId={available[0]?.id === projectId ? projectId : ''}
+        projects={library.projects.filter(project => !project.damage)} close={() => setTarget(undefined)} done={imported}/>}
       {drag && <div className="cl-drop">Drop clips to import</div>}
     </main>
   </>;

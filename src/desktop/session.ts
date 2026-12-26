@@ -1,10 +1,20 @@
-import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
+import type {DesktopLibrary, DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {Preferences} from './preferences.ts';
 
 export type Screen = 'new' | 'agent' | 'timeline' | 'library' | 'styles' | 'settings';
 export type Location = {view: Screen; videoId: string};
 export type FrameRange = {from: number; to: number};
 export type VideoRange = FrameRange & {videoId: string};
+
+// Damaged items stay visible in Library, outside every automatic open and media picker.
+export function usableLibrary(library: DesktopLibrary): DesktopLibrary {
+  const projects = library.projects.filter(project => !project.damage);
+  const visible = new Set(projects.map(project => project.id));
+  const videos = library.videos.filter(video => !video.damage && visible.has(video.projectId));
+  if (videos.length === library.videos.length && projects.length === library.projects.length && !library.unavailable?.length)
+    return library;
+  return {projects, videos};
+}
 
 export function initialScreen({prefs, videos, lastId, reloadView}: {
   prefs: Preferences; videos: DesktopVideo[]; lastId: string; reloadView?: string;

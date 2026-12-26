@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {boundRange, initialScreen, previewClock, scopedSelection, selectedFootage} from '../src/desktop/session.ts';
+import {boundRange, initialScreen, previewClock, scopedSelection, selectedFootage, usableLibrary} from '../src/desktop/session.ts';
 import {DEFAULT_PREFERENCES} from '../src/desktop/preferences.ts';
 import type {DesktopMedia, DesktopVideo} from '../shared/desktopLibrary.ts';
 
@@ -16,6 +16,23 @@ test('remembered view belongs to the video being reloaded, cold opens use the cr
   assert.deepEqual(initialScreen({prefs:DEFAULT_PREFERENCES,videos:[video],lastId:'gone'}), {view:'new',videoId:''});
   assert.deepEqual(initialScreen({prefs:{...DEFAULT_PREFERENCES,startup:'library'},videos:[video],lastId:'v1'}), {view:'library',videoId:''});
   assert.deepEqual(initialScreen({prefs:DEFAULT_PREFERENCES,videos:[video],lastId:'v1',reloadView:'timeline'}), {view:'timeline',videoId:'v1'});
+});
+
+test('damaged videos stay out of startup and creation without hiding a healthy sibling or an empty project', () => {
+  const damage = {message:'Check this cut.'};
+  const first = {id:'p1',title:'Talk',createdAt:1};
+  const empty = {...first,id:'empty'};
+  const broken = {projects:[first,empty,{...first, id:'other', damage}],
+    videos:[video, {...video,id:'problem',damage}, {...video,id:'locked',projectId:'other'}],
+    unavailable:[{id:'orphan',damage}]};
+  const usable = usableLibrary(broken);
+  assert.deepEqual(usable, {projects:[first,empty],videos:[video]});
+  for (const lastId of ['problem','locked']) {
+    assert.deepEqual(initialScreen({prefs:DEFAULT_PREFERENCES, videos:usable.videos, lastId, reloadView:'timeline'}),
+      {view:'new',videoId:''});
+  }
+  assert.equal(broken.videos.length, 3);
+  assert.equal(usableLibrary(usable), usable);
 });
 
 test('a selection cannot follow a switch, and a changed transcript range is exclusive at its end', () => {

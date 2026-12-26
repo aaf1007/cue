@@ -1,4 +1,4 @@
-import React, {lazy, Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import React, {lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {STARTER_STYLES, type DesktopStyle} from '../../shared/desktopStyle.ts';
 import {api, onEvent, type ProjectSummary} from '../api.ts';
@@ -12,7 +12,7 @@ import {Navigation} from './Navigation.tsx';
 import {NewVideo} from './NewVideo.tsx';
 import {readPreferences, writePreferences, type Preferences} from './preferences.ts';
 import {ProjectDialog, type NameTarget} from './ProjectDialog.tsx';
-import {initialScreen, type Location, type Screen} from './session.ts';
+import {initialScreen, usableLibrary, type Location, type Screen} from './session.ts';
 import {loadStyles, saveStyle} from './styleBook.ts';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
 import {ExportTray} from './ExportTray.tsx';
@@ -23,6 +23,7 @@ const Library = lazy(async () => ({default: (await import('./Library.tsx')).Libr
 const Settings = lazy(async () => ({default: (await import('./Settings.tsx')).Settings}));
 const Styles = lazy(async () => ({default: (await import('./Styles.tsx')).Styles}));
 const ImportProject = lazy(async () => ({default: (await import('./ImportProject.tsx')).ImportProject}));
+const Recovery = lazy(async () => ({default: (await import('./Recovery.tsx')).Recovery}));
 const VideoWorkspace = lazy(async () => ({default: (await import('./VideoWorkspace.tsx')).VideoWorkspace}));
 
 type DraftEntry = {initialProjectId?: string; initialMedia?: DesktopMedia[]; initialStyleId?: string};
@@ -41,7 +42,12 @@ function readStyles(): {styles: DesktopStyle[]; issue?: string} {
 function initialLocation(library: DesktopLibrary): Location {
   let reloadView: string | undefined;
   try { reloadView = sessionStorage.getItem('cue.editor.view') ?? undefined; } catch { /* Cold opens use preferences. */ }
-  return initialScreen({prefs: readPreferences(), videos: library.videos, lastId: read('cue.last') ?? '', reloadView});
+  const lastId = read('cue.last') ?? '';
+  const usable = usableLibrary(library);
+  const prefs = readPreferences();
+  if ((prefs.startup === 'last' || reloadView) && library.videos.some(video => video.id === lastId)
+    && !usable.videos.some(video => video.id === lastId)) return {view:'library', videoId:''};
+  return initialScreen({prefs, videos: usable.videos, lastId, reloadView});
 }
 
 export function DesktopApp(): React.ReactElement {
@@ -50,6 +56,8 @@ export function DesktopApp(): React.ReactElement {
   const [book, setBook] = useState(readStyles);
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
+  const available = useMemo(() => data && usableLibrary(data.library), [data?.library]);
+  const [recovery, setRecovery] = useState<DesktopProject>();
   const [location, setLocation] = useState<Location>();
   const [collapsed, setCollapsed] = useState(() => read('cue.collapsed') === 'true');
   const [nameTarget, setNameTarget] = useState<NameTarget>();
@@ -117,7 +125,7 @@ export function DesktopApp(): React.ReactElement {
     }
   }
 
-  if (!data || !location) return <div className="cue-desktop cue-loading">
+  if (!data || !available || !location) return <div className="cue-desktop cue-loading">
     {issue ? <><p role="alert">{issue}</p><button className="cue-pill" onClick={reload}>Retry</button></> :
       <p role="status">Opening Cue…</p>}
   </div>;
@@ -125,7 +133,7 @@ export function DesktopApp(): React.ReactElement {
   const {view, videoId} = location;
   const {library, summaries} = data;
   const {styles} = book;
-  const video = library.videos.find(item => item.id === videoId);
+  const video = available.videos.find(item => item.id === videoId);
   const project = library.projects.find(item => item.id === video?.projectId);
   const active = editing(view);
   const snapshot = preview?.project === videoId ? preview : undefined;
@@ -134,7 +142,7 @@ export function DesktopApp(): React.ReactElement {
     if (editor.current && id !== videoId && !editor.current.canLeave()) return;
     editor.current?.assistant?.pause();
     if (next === 'settings' && view !== 'settings') setBack(view);
-    if (next !== 'styles') setPreview(undefined);
+    if (next !== 'styles' && next !== 'settings') setPreview(undefined);
     setLocation({view: next, videoId: id});
   }
 
@@ -143,6 +151,12 @@ export function DesktopApp(): React.ReactElement {
     navigate('new');
   }
   function open(id: string, mode = prefs.view): void {
+    const target = library.videos.find(row => row.id === id);
+    const owner = target && library.projects.find(row => row.id === target.projectId);
+    if (owner && (target?.damage || owner.damage)) {
+      setRecovery(owner);
+      return;
+    }
     navigate(mode, id);
   }
   function created(item: DesktopVideo, manual: boolean): void {
@@ -196,7 +210,7 @@ export function DesktopApp(): React.ReactElement {
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
     {draft && <div className="cue-surface" hidden={view !== 'new'}>
-      <NewVideo library={library} {...draft} styles={styles} defaultStyleId={prefs.defaultStyleId}
+      <NewVideo library={available} {...draft} styles={styles} defaultStyleId={prefs.defaultStyleId}
         model={prefs.model} onModel={model => configure({model})} onCreated={created} onRefresh={refresh}/>
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
@@ -208,20 +222,22 @@ export function DesktopApp(): React.ReactElement {
     </Suspense>
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
       {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
-        onNew={newVideo} onRefresh={refresh} revision={revision}/>}
+        onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
         onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
       {view === 'styles' && <Styles styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
         onBack={() => open(videoId,lastEdit)} onSave={style => setBook({styles: saveStyle(style)})}
         onNew={style => newVideo(project?.id, undefined, style)} onApply={applyStyle}/>}
-      {importing && <ImportProject onClose={() => setImporting(false)} onImported={id => {
+      {recovery && <Recovery projectId={recovery.id} title={recovery.title} onClose={() => setRecovery(undefined)}
+        onRefresh={refresh} onOpen={id => {setRecovery(undefined); navigate(prefs.view, id);}}/>}
+      {importing && <ImportProject onClose={() => {setImporting(false); reload();}} onImported={id => {
         setImporting(false);
         open(id);
         reload();
       }}/>}
     </Suspense>
     {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
-    <ExportTray videos={library.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
+    <ExportTray videos={available.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
     {issue && <div className="cue-app-notice" role="alert"><span>{issue}</span>
       <button className="cue-icon" onClick={() => setIssue('')} aria-label="Dismiss"><IconClose/></button></div>}
   </div>;

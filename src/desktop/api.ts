@@ -1,4 +1,4 @@
-import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo, NewVideoInput} from '../../shared/desktopLibrary.ts';
+import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopRecovery, DesktopVideo, NewVideoInput, RecoveryRequest} from '../../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../../shared/captions.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {ProviderAvailability} from '../../shared/providers.ts';
@@ -12,6 +12,10 @@ type VideoChange = Partial<Pick<DesktopVideo, 'title' | 'mediaIds'>>;
 
 export const desktopApi = {
   library: (): Promise<DesktopLibrary> => req('GET', '/api/desktop/library'),
+  recovery: (id: string, signal?: AbortSignal): Promise<DesktopRecovery> =>
+    req('GET', projectPath(id) + '/recovery', undefined, {}, {signal}),
+  repair: (id: string, input: RecoveryRequest): Promise<DesktopRecovery> =>
+    req('POST', projectPath(id) + '/recovery', input),
   createProject: (title: string): Promise<DesktopProject> => req('POST', '/api/desktop/projects', {title}),
   updateProject: (id: string, change: ProjectChange): Promise<DesktopProject> => req('PATCH', projectPath(id), change),
   createVideo: (input: NewVideoInput): Promise<DesktopVideo> => req('POST', '/api/desktop/videos', input),

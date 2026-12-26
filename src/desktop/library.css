@@ -112,6 +112,10 @@
   font-size: 13px; overflow-wrap: anywhere; max-height: 24%; overflow: auto;
 }
 .cue-desktop .cl-notice > button { margin-left: auto; }
+.cue-desktop .cl-damage { flex: none; max-height: 30%; overflow: auto; }
+.cue-desktop .cl-damage .cl-notice { max-height: none; gap: 10px; flex-wrap: wrap; }
+.cue-desktop .cl-damage .cl-notice span { flex: 1 1 220px; }
+.cue-desktop .cl-damage .cl-notice button { flex: none; }
 .cue-desktop .cl-notice svg { flex: none; }
 .cue-desktop .cl-drop, .cue-desktop .cl-empty {
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; height: 100%;
