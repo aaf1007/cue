@@ -1,14 +1,18 @@
-import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore} from 'react';
+import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore} from 'react';
 import {MODELS, targetFrame, type AgentTarget, type EditPolicy, type ModelId, type StudioModel} from '../../shared/assistant.ts';
 import {canon} from '../../shared/comparison.ts';
 import type {DesktopRequest} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
+import type {EditDoc} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import type {EditorHandle} from '../components/EditView.tsx';
 import {IconCheck, IconChevron, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconStop} from '../components/icons.tsx';
-import {ChatBook, ChatError, MaskConflict, appliedTarget, checkPreview, checkReview, mayApplySmall, noSharing, sameCut, type ChatInput, type Turn} from './agentChat.ts';
+import {
+  ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, checkPreview, checkRestore, checkReview, checkWatch,
+  mayApplySmall, noSharing, sameCut, selectionAvailable, type ChatInput, type Turn,
+} from './agentChat.ts';
 import {ChatDialog, ComparisonDialog, RequestDialog, messageOf, policyNames, providerName, revoke, type Comparison, type Outgoing} from './AgentDialogs.tsx';
 import {desktopApi} from './api.ts';
 import './agentChat.css';
@@ -27,6 +31,7 @@ type Props = {
   onFind?: () => void;
   onStyles: () => void;
   range?: DesktopRequest['range'];
+  setRange: (value?: DesktopRequest['range']) => void;
   guidance?: string;
   allowFrames: boolean;
   allowTranscript: boolean;
@@ -59,15 +64,19 @@ function Setup({model, status, onCheck, onManual}: {
   </div>;
 }
 
-function Answer({item, disabled, stale, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
-  item: Turn; disabled: boolean; stale: boolean; onFocus: () => void;
+function Answer({item, disabled, stale, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
+  item: Turn; disabled: boolean; stale: boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
   onReview: () => void; onDismiss: () => void; onRepeat: () => void; onUndo: () => void;
 }): React.ReactElement {
   const model = MODELS.find(m => m.id === item.model)!;
   const proposed = !!item.plan && item.status === 'proposed';
   const applied = !!item.plan && item.status === 'applied';
   const advice = !item.plan && !!item.target;
-  const outdated = stale && (proposed || applied || advice);
+  // Resolving the focus frame of a drawing can inspect every caption. Skip it while typing.
+  const watch = useMemo(() => applied && !!edit && !!item.target && canFocus(edit, item.target), [applied, edit, item]);
+  const available = useMemo(() => proposed && stale && !!edit && selectionAvailable(edit, item), [proposed, stale, edit, item]);
+  const restore = available && onRestore;
+  const outdated = (stale && (proposed || advice)) || (applied && !watch);
   const retry = item.regenerate !== undefined || outdated;
   return <>
     <div className="cue-chat-user">{item.message}</div>
@@ -76,18 +85,21 @@ function Answer({item, disabled, stale, onFocus, onReview, onDismiss, onRepeat, 
         <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true" stroke="currentColor" strokeLinecap="round" strokeWidth="2">
           <path d="M3 8v4m4-9v14m4-12v10m4-8v6m3-4v2"/>
         </svg>
-        <b title={model.label}>{providerName(model)}</b>
+        <b title={item.policy ? model.label + ' · ' + policyNames[item.policy] : model.label}>{providerName(model)}</b>
         <time dateTime={new Date(item.date).toISOString()}>{new Date(item.date).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>
       </div>
       <div className="cue-answer-text">{item.answer}</div>
       {proposed && item.plan && <div className="cue-plan-label">{item.plan.title}{item.plan.summary && ' · ' + item.plan.summary}</div>}
-      {retry && <p className="cue-chat-caption">{item.regenerate || 'The cut or selection changed. Ask again to use the current cut.'}</p>}
+      {retry && <p className="cue-chat-caption">{item.regenerate || (restore
+        ? 'Restore the original selection' + (item.range && edit ? ' (' + time(item.range.from, edit.fps) + '–' + time(item.range.to, edit.fps) + ')' : '') + ' to review this suggestion.'
+        : 'The cut or selection changed. Select a new moment and ask again.')}</p>}
       {(proposed || applied || advice || retry) && <div className="cue-chat-actions">
         {applied && <span><IconCheck size={14}/>Applied</span>}
+        {restore && <button disabled={disabled} onClick={restore}>Restore selection</button>}
         {!retry && (proposed || item.target) && <button disabled={disabled} className="cue-watch" onClick={proposed ? onReview : onFocus}>
           <IconPlay size={13}/>{advice ? 'Show ' + item.target?.kind : 'Watch change'}
         </button>}
-        {!retry && applied && <button disabled={disabled} onClick={onUndo}>Undo</button>}
+        {!stale && applied && <button disabled={disabled} onClick={onUndo}>Undo</button>}
         {(retry || proposed) && <button disabled={disabled} onClick={onRepeat}>Ask again</button>}
         {proposed && <button disabled={disabled} onClick={onDismiss}>Dismiss</button>}
       </div>}
@@ -105,8 +117,6 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const tooLong = chat.draft.length > messageLimit;
   const [agents, setAgents] = useState<ProviderAvailability>();
   const [check, checkAgain] = useReducer(count => count + 1, 0);
-  const selected = MODELS.find(m => m.id === model)!;
-  const status = agents?.[selected.provider];
   const [history, setHistory] = useState(false);
   const [request, setRequest] = useState<ChatInput & {protections: string; firstCut: boolean; cut: string}>();
   const [comparison, setComparison] = useState<Comparison & {protections: string}>();
@@ -118,6 +128,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     setProblems(values => ({...values, [options.key ?? address]:{message, repair:options.repair}}));
   const [sending, setSending] = useState<Dispatch[]>([]);
   const active = sending.find(job => job.request.project === video.id && job.request.conversation === chat.id);
+  const selected = MODELS.find(m => m.id === (active?.request.model ?? model))!;
+  const selectedPolicy = active?.request.policy ?? policy;
+  const status = agents?.[selected.provider];
   const busy = !!active || !!working;
   const canReview = !tooLong && !!chat.draft.trim() && !!video.mediaIds.length && status === 'ready' && !busy;
   const list = useRef<HTMLDivElement>(null);
@@ -166,10 +179,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   useLayoutEffect(() => {
     for (const job of sending) {
       const {sharing} = job.request;
-      if (job.request.model !== model || job.request.policy !== policy ||
-        sharing.frames && !allowFrames || sharing.transcript && !allowTranscript) cancel(job);
+      if (sharing.frames && !allowFrames || sharing.transcript && !allowTranscript) cancel(job);
     }
-  }, [sending, model, policy, allowFrames, allowTranscript]);
+  }, [sending, allowFrames, allowTranscript]);
 
   useEffect(() => onBusy(busy), [busy, onBusy]);
   useLayoutEffect(() => {
@@ -196,7 +208,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     return {...live, assistant:live.assistant};
   };
 
-  const review = async (item: Turn, action: 'compare' | 'apply' | 'undo' | 'focus', options: {viewed?: Comparison; automatic?: Dispatch} = {}): Promise<void> => {
+  const review = async (item: Turn, action: 'compare' | 'apply' | 'undo' | 'focus' | 'restore', options: {viewed?: Comparison; automatic?: Dispatch} = {}): Promise<void> => {
     if (hidden || item.regenerate !== undefined || item.project !== video.id || item.conversation !== book.forVideo(video).chats[0].id) return;
     const {viewed, automatic} = options;
     const lifetime = scope.current.signal;
@@ -205,7 +217,8 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     report('');
     try {
       const origin = requireEditor();
-      const proposal = item.plan ? await api.turn(item.project, item.turn) : undefined;
+      const watching = action === 'focus' && item.status === 'applied';
+      const proposal = item.plan && !watching ? await api.turn(item.project, item.turn) : undefined;
       signal.throwIfAborted();
       // Read the privacy rules last. A sibling can protect footage while the proposal loads.
       const disk = await api.project(item.project);
@@ -219,20 +232,35 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       const {edit, base} = live.current()!;
       const target = live.assistant.selection();
       const localRules = live.assistant.sourceRules();
+      const snapshot = {
+        request:item, project:live.project, conversation:book.forVideo(video).chats[0].id, base, selection:target, range,
+        edit, disk:disk.edit, hash:disk.hash, sources:disk.media.filter(media => !media.missing).map(media => media.src),
+        localRules, savedRules:disk.sourceRules,
+      };
+      if (watching) {
+        const cue = checkWatch(snapshot);
+        live.assistant.focus(cue);
+        // Only an already valid Undo can follow a selection change made by Watch itself.
+        if (sameCut(item, snapshot) && canon(cue) !== canon(target)) {
+          book.mark(item, 'applied', {base, selection:cue, range, target:cue});
+        }
+        return;
+      }
       const undo = action === 'undo';
       const before = item.status === 'applied' ? record.after : record.before;
-      const after = checkReview({
-        request:item, project:live.project, conversation:book.forVideo(video).chats[0].id, base, selection:target, range,
-        edit, before, after:undo ? record.before : record.after, disk:disk.edit, hash:disk.hash,
-        sources:disk.media.filter(media => !media.missing).map(media => media.src), localRules, savedRules:disk.sourceRules,
-      });
+      const comparison = {...snapshot, before, after:undo ? record.before : record.after};
+      if (action === 'restore') {
+        checkRestore(comparison);
+        if (canon(selection) !== canon(target)) throw new ChatError('Your selection changed. Try restoring it again.');
+        if (item.selection) live.assistant.focus(item.selection);
+        else live.assistant.deselect();
+        props.setRange(item.range);
+        return;
+      }
+      const after = checkReview(comparison);
       if (action === 'focus') {
         if (!item.target || targetFrame(edit, item.target) == null) throw new ChatError('This item is no longer in the cut. Ask again.');
         live.assistant.focus(item.target);
-        // Watching an applied change selects its target. Keep Undo bound to that deliberate selection.
-        if (item.status === 'applied' && canon(item.target) !== canon(target)) {
-          book.mark(item, 'applied', {base, selection:item.target, range, target:item.target});
-        }
         return;
       }
       if (action === 'compare') {
@@ -240,7 +268,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         setComparison({item, media:disk.media, before, after, protections:JSON.stringify(localRules)});
         return;
       }
-      if (!undo && policy === 'Ask') throw new ChatError('Advice only is on. Change edit approval to apply this suggestion.');
+      if (!undo && (policy === 'Ask' || item.policy === 'Ask')) throw new ChatError('Advice only is on. Change edit approval to apply this suggestion.');
       const cue = undo ? undefined : appliedTarget(before, after, item.target);
       await live.assistant.apply(before, after, target, signal);
       const saved = live.current();
@@ -364,12 +392,15 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
               'Tighten the opening' : 'Suggest a first cut')}>{current?.edit.clips.length ? 'Tighten the opening' : 'Suggest a first cut'}</button>}
           </>}
         </div>}
-        {chat.turns.map(item => <Answer key={item.turn} item={item} disabled={busy}
-          stale={!current || !sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range})}
-          onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={() => book.mark(item, 'dismissed')}
-          onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>)}
+        {chat.turns.map(item => {
+          const stale = !current || !sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range});
+          return <Answer key={item.turn} item={item} disabled={busy} stale={stale} edit={current?.edit}
+            onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
+            onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={() => book.mark(item, 'dismissed')}
+            onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
+        })}
         {active && chat.turns.at(-1)?.turn !== active.request.turn && <><div className="cue-chat-user">{active.request.message}</div>
-          <div role="status">{providerName(MODELS.find(m => m.id === active.request.model)!)} is working…</div></>}
+          <div role="status">{providerName(selected)} is working…</div></>}
         {!active && status !== 'ready' && <Setup model={selected} status={status} onCheck={checkAgain} onManual={props.onManual}/>}
         {working && <div role="status">{working}</div>}
         {problem?.message && <div role="alert" className="cue-chat-error">{problem.message}
@@ -394,13 +425,13 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         <button type="button" className="cue-icon" aria-label="Add media" title="Add media" onClick={props.onMedia}><IconPlus size={17}/></button>
         <label className="cue-chat-select" title={providerName(selected) + ' · ' + selected.label}>
           <span>{selected.provider} {selected.label}</span><IconChevron size={13}/>
-          <select aria-label="Model" value={model} disabled={busy} onChange={event => props.onModel(event.target.value as ModelId)}>
+          <select aria-label="Model" value={selected.id} disabled={busy} onChange={event => props.onModel(event.target.value as ModelId)}>
             {MODELS.map(item => <option key={item.id} value={item.id}>{providerName(item)} · {item.label} · {agents ? statusNames[agents[item.provider]] : 'Checking…'}</option>)}
           </select>
         </label>
-        <label className="cue-chat-select" title={policyNames[policy]}>
-          <span>{policyNames[policy]}</span><IconChevron size={13}/>
-          <select aria-label="Edit approval" value={policy} disabled={busy} onChange={event => props.onPolicy(event.target.value as EditPolicy)}>
+        <label className="cue-chat-select" title={policyNames[selectedPolicy]}>
+          <span>{policyNames[selectedPolicy]}</span><IconChevron size={13}/>
+          <select aria-label="Edit approval" value={selectedPolicy} disabled={busy} onChange={event => props.onPolicy(event.target.value as EditPolicy)}>
             {Object.entries(policyNames).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>

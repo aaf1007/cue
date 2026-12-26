@@ -149,7 +149,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       <AgentChat ref={chat} video={video} hidden={!active} getEditor={getEditor} onBusy={setBusy}
         model={prefs.model} policy={prefs.policy} onModel={model => configure({model})} onPolicy={policy => configure({policy})}
         onManual={() => onMode('timeline')} onMedia={showMedia} onFind={find} onStyles={onStyles}
-        range={selected} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
+        range={selected} setRange={desktop.setRange} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
         allowTranscript={prefs.allowTranscript} revision={revision}/>
       {!agent && <SideResizer/>}
       {keys && <KeyboardGuide onClose={() => setKeys(false)}/>}

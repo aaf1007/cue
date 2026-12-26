@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import type {AgentReply} from '../shared/assistant.ts';
+import type {AgentReply, AgentTarget} from '../shared/assistant.ts';
 import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
-import {ChatBook, chatRequest, checkPreview, checkReview, mayApplySmall, noSharing} from '../src/desktop/agentChat.ts';
+import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApplySmall, noSharing} from '../src/desktop/agentChat.ts';
 
 const video: DesktopVideo = {id:'v1', projectId:'p', mediaIds:[], brief:'First cut', createdAt:1, title:'Duplicate'};
 const sibling = {...video, id:'v2', brief:'Other story'};
@@ -63,6 +63,8 @@ test('late replies survive reopening and stay with the originating video and cha
   assert.equal(previous.draft, '');
   assert.equal(previous.turns[0].answer, 'A tighter cut');
   assert.equal(previous.turns[0].status, 'proposed');
+  assert.equal(previous.turns[0].model, request.model);
+  assert.equal(previous.turns[0].policy, request.policy);
   assert.doesNotMatch([...storage.data.values()].join(''), /never.jpg|Style notes|sharing|automatic/);
   reopened.open(video.id, first.id);
   assert.equal(reopened.forVideo(video).chats[0].id, first.id);
@@ -253,5 +255,55 @@ for (const [side, change] of [
 ] as const) {
   test(side + ' privacy conflict identifies the affected side and gives a local repair path', () => {
     assert.throws(() => checkReview({...review, ...change}), new RegExp(side + ' cut.*protected footage.*timeline', 'i'));
+  });
+}
+
+const proposal = book.receive(request, reply);
+const restoring = {...review, request:proposal, selection:null, range:undefined};
+test('restore can return to the reviewed selection without authorizing an edit', () => {
+  assert.equal(checkRestore(restoring), undefined);
+  assert.throws(() => checkReview(restoring), /selection changed/);
+});
+for (const [name, change] of Object.entries({
+  'another video':{project:sibling.id}, 'another conversation':{conversation:'other'},
+  'saved trim':{base:'later', hash:'later', edit:after, disk:after}, 'unsaved trim':{edit:after},
+  'deleted target':{request:{...proposal, selection:{...selection,id:'gone'}}},
+  'invalid range':{request:{...proposal, range:{from:1,to:121}}},
+  'dismissal':{request:{...proposal, status:'dismissed' as const}},
+  'missing footage':{sources:[]}, 'new protection':{savedRules:protectedRules},
+})) {
+  test('cannot restore a selection after ' + name, () => assert.throws(() => checkRestore({...restoring, ...change})));
+}
+
+const watching = {...review, request:{...proposal,status:'applied' as const}, edit:after, disk:after,
+  base:'later', hash:'later', selection:null, range:undefined};
+test('an applied change can cue its surviving target without authorizing Undo on a later revision', () => {
+  assert.deepEqual(checkWatch(watching), selection);
+  assert.throws(() => checkReview(watching), /cut changed/);
+});
+for (const [name, change] of Object.entries({
+  'unapplied suggestion':{request:proposal}, 'sibling':{project:sibling.id}, 'other chat':{conversation:'else'},
+  'missing target':{request:{...watching.request, target:{...selection,id:'gone'}}},
+  'missing source':{sources:[]}, 'unverified rules':{savedRules:undefined}, 'protected cut':{localRules:protectedRules},
+  'save in progress':{hash:'older'}, 'unsaved change':{edit:before},
+})) {
+  test('Watch refuses ' + name, () => assert.throws(() => checkWatch({...watching, ...change})));
+}
+
+for (const [name, target, changes] of [
+  ['caption', {kind:'text',id:'title'}, {texts:[{kind:'caption',id:'title',text:'Intro',clip:'same',start:1}]}],
+  ['sound', {kind:'sound',id:'ding'}, {sounds:[{id:'ding',src:'ding',clip:'same',start:1}]}],
+] satisfies [string, AgentTarget, Partial<EditDoc>][]) {
+  test('Watch follows a moved ' + name + ' on the current cut', () => {
+    const edit: EditDoc = {...after, ...changes, clips:[{...clip,id:'inserted'}, ...after.clips]};
+    assert.deepEqual(checkWatch({...watching, request:{...watching.request,target}, edit, disk:edit}), target);
+  });
+}
+
+for (const start of [-3, 5]) {
+  test('Watch refuses a sound outside the cut at ' + start + ' seconds', () => {
+    const edit = {...after, sounds:[{id:'ding',src:'ding',start}]};
+    const request = {...watching.request,target:{kind:'sound',id:'ding'} as const};
+    assert.throws(() => checkWatch({...watching, request, edit, disk:edit}));
   });
 }

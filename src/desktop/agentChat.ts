@@ -1,8 +1,9 @@
-import {MODELS, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
+import {MODELS, focusFrame, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
+import {findSound, soundSpan} from '../../shared/sounds.ts';
 import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
 import type {EditDoc} from '../../shared/types.ts';
 
@@ -10,6 +11,7 @@ export type Sharing = DesktopRequest['sharing'];
 export const noSharing: Sharing = {details:false, transcript:false, frames:false, notes:false, history:false};
 type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' | 'range' | 'selection'>;
 export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
+  policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
   date: number;
   answer: string;
   regenerate?: string;
@@ -33,6 +35,7 @@ function validChats(video: string, chats: Chat[]): boolean {
         turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
         MODELS.some(model => model.id === turn.model) &&
+        (turn.policy === undefined || ['Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
         typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
         (turn.regenerate === undefined || typeof turn.regenerate === 'string' && !turn.target && !turn.plan && !turn.status) &&
         (!turn.plan || typeof turn.plan.title === 'string' && Array.isArray(turn.plan.changes) &&
@@ -101,9 +104,9 @@ export class ChatBook {
   }
 
   receive(request: DesktopRequest, reply: DesktopReply): Turn {
-    const {project, conversation, turn, base, range, selection, model, message} = request;
+    const {project, conversation, turn, base, range, selection, model, policy, message} = request;
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
-    const item: Turn = {project, conversation, turn, base, range, selection, model, message, date:Date.now(), answer:reply.text};
+    const item: Turn = {project, conversation, turn, base, range, selection, model, policy, message, date:Date.now(), answer:reply.text};
     if (reply.regenerate !== undefined) item.regenerate = reply.regenerate;
     else if (matchesRequest(request, reply.suggestion)) {
       const {title, summary, changes, target} = reply.suggestion;
@@ -210,28 +213,83 @@ export function sameCut(request: CutScope, live: CutScope): boolean {
     canon(request.selection) === canon(live.selection) && canon(request.range) === canon(live.range);
 }
 
-type Review = CutScope & {
-  request: Scope;
-  before: EditDoc; after: EditDoc | null; edit: EditDoc; disk: EditDoc; hash: string; sources: string[];
+type CurrentCut = CutScope & {
+  edit: EditDoc; disk: EditDoc; hash: string; sources: string[];
   localRules?: readonly SourceRule[]; savedRules?: readonly SourceRule[];
 };
+type Review = CurrentCut & {request: Scope; before: EditDoc; after: EditDoc | null};
 
-export function checkReview(review: Review): EditDoc {
-  const {request, project, conversation, base, before, after, edit, disk, hash, sources, localRules, savedRules} = review;
-  if (request.project !== project || request.conversation !== conversation || request.base !== base ||
-    base !== hash || canon(before) !== canon(edit) || canon(before) !== canon(disk)) {
+export function canFocus(edit: EditDoc, target: AgentTarget): boolean {
+  if (target.kind === 'sound') {
+    // The editor clamps negative sound starts to zero, even when the entire sound has moved off the cut.
+    const sound = findSound(edit, target.id);
+    const span = sound && soundSpan(edit, sound);
+    return !!span && span.from + span.len > 0 && span.from < clipsTotal(edit);
+  }
+  const frame = focusFrame(edit, target);
+  return frame !== undefined && frame >= 0 && frame < clipsTotal(edit);
+}
+
+export function selectionAvailable(edit: EditDoc, {selection, range}: Scope): boolean {
+  if (selection !== null && (!selection || !canFocus(edit, selection))) return false;
+  return range === undefined || !!range && Number.isSafeInteger(range.from) && Number.isSafeInteger(range.to) &&
+    range.from >= 0 && range.from < range.to && range.to <= clipsTotal(edit);
+}
+
+function checkSaved({request, project, conversation, base, hash, edit, disk}: CurrentCut & {request: Scope}): void {
+  if (request.project !== project || request.conversation !== conversation || base !== hash || canon(edit) !== canon(disk)) {
+    throw new ChatError('The cut changed. Wait for it to save and try again.');
+  }
+}
+
+function checkPlayback({edit, sources, localRules, savedRules}: CurrentCut, after?: EditDoc): void {
+  if (!Array.isArray(savedRules) || !Array.isArray(localRules)) throw new ChatError('Couldn’t verify privacy rules. Reopen the video and try again.');
+  const cuts = [edit];
+  if (after) cuts.push(after);
+  if (cuts.some(cut => cut.clips.some(clip => !sources.includes(clip.src)))) throw new ChatError('Relink missing footage before playback.');
+  // A protection on either version applies to the other side of the comparison too.
+  const rules = [...localRules, ...savedRules, ...cuts.flatMap(cut => sourceRulesForEdit(cut))];
+  for (const [index, cut] of cuts.entries()) {
+    const problem = sourcePrivacyProblem(cut, rules);
+    if (problem) throw new MaskConflict((index ? 'Proposed' : 'Current') + ' cut · ' + problem + ' Open the timeline to adjust the mask or remove the range locally.');
+  }
+}
+
+// Playback follows the target in the current cut. It grants no permission to restore an older edit.
+export function checkWatch(live: CurrentCut & {request: Turn}): AgentTarget {
+  checkSaved(live);
+  const {request, edit} = live;
+  if (request.status !== 'applied' || !request.plan || !request.target || !canFocus(edit, request.target)) {
+    throw new ChatError('This change is no longer in the cut. Select a new moment and ask again.');
+  }
+  checkPlayback(live);
+  return request.target;
+}
+
+function checkComparison(review: Review): EditDoc {
+  const {request, base, before, after, edit} = review;
+  checkSaved(review);
+  if (request.base !== base || canon(before) !== canon(edit)) {
     throw new ChatError('The cut changed. Your edits are safe. Ask again using the current cut.');
   }
-  if (!sameCut(request, review)) {
-    throw new ChatError('Your selection changed. Restore it or ask again with the new selection.');
+  if (!after) throw new ChatError('This suggestion is incomplete. Ask again.');
+  checkPlayback(review, after);
+  return after;
+}
+
+// Restoring only moves the selection. Opening a comparison and applying it each require a fresh strict check.
+export function checkRestore(review: Review & {request: Turn}): void {
+  const {request, edit} = review;
+  if (request.status !== 'proposed' || !request.plan || !selectionAvailable(edit, request)) {
+    throw new ChatError('The original selection is unavailable. Select a new moment and ask again.');
   }
-  if (!after || !Array.isArray(savedRules) || !Array.isArray(localRules)) throw new ChatError('Couldn’t verify this comparison. Reopen the video and try again.');
-  if ([...before.clips, ...after.clips].some(clip => !sources.includes(clip.src))) throw new ChatError('Relink missing footage before comparing cuts.');
-  // A protection on either version applies to the other side of the comparison too.
-  const rules = [...localRules, ...savedRules, ...sourceRulesForEdit(before), ...sourceRulesForEdit(after)];
-  for (const [side, cut] of [['Current', before], ['Proposed', after]] as const) {
-    const problem = sourcePrivacyProblem(cut, rules);
-    if (problem) throw new MaskConflict(side + ' cut · ' + problem + ' Open the timeline to adjust the mask or remove the range locally.');
+  checkComparison(review);
+}
+
+export function checkReview(review: Review): EditDoc {
+  const after = checkComparison(review);
+  if (!sameCut(review.request, review)) {
+    throw new ChatError('Your selection changed. Restore it or ask again with the new selection.');
   }
   return after;
 }
