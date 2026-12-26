@@ -105,6 +105,10 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     }
   }
   const edit = editor.current?.project === video.id ? editor.current.current()?.edit : undefined;
+  useLayoutEffect(() => {
+    // Undo can restore the exact same object. A picker invalidated by an edit must stay closed.
+    if (footage?.kind === 'find' && footage.edit !== edit) closed();
+  }, [footage, edit, closed]);
   const selected = scopedSelection(range, video.id, edit?.clips.length ? totalFrames(edit) : 0);
   const workspace = agent && ws.side !== 'versions' && ws.side !== 'comments' ? 'side-chat' : workspaceClasses(ws);
   const showMedia = (): void => {void openFootage('media');};

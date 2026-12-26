@@ -87,6 +87,13 @@ async function run() {
   const clip = await page.evaluate('__studio.edit.clips[0]');
   assert.equal(clip.in,5);
   assert.equal(clip.out,13);
+  await page.key('z',4);
+  await page.waitFor('__studio.edit.clips.length === 0 && ' + clean);
+  assert.equal(await page.evaluate('!!document.querySelector("dialog.cue-moments[open]")'),false,'Undo reopened Find a moment');
+  await page.key('z',12);
+  await page.waitFor('__studio.edit.clips.length === 1 && ' + clean + ' && ' + preview);
+  assert.deepEqual(await page.evaluate('__studio.edit.clips[0]'),clip);
+  console.log('ok    Moment approval is a single undo step and the picker stays closed');
   await page.evaluate('__studio.player.seekTo(56); window.originalPlayer = __studio.player; true');
   await page.waitFor('__studio.frame === 56');
   await shot('agent');
