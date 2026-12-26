@@ -3,7 +3,7 @@
 // Only the test process sees the temporary files. All editor actions go through cue://app/.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFile, readdir, rename, rm, stat} from 'node:fs/promises';
+import {readFile, readdir, rename, rm, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {MODELS} from '../shared/assistant.ts';
@@ -276,6 +276,15 @@ async function checkPublication(a, b, original) {
   return {masked, hash};
 }
 
+// A local speech cache for the synthetic recording. Check both a marked time and one
+// outside it so suppression has to apply to the whole recording, even after a relink.
+const interview = [{from:0.1, to:0.2, text:'fixture-intro'}, {from:0.9, to:1.05, text:'fixture-private'}];
+async function cacheInterview({projectId, src}) {
+  const info = await stat(folder(projectId, src));
+  const key = 'raw:' + info.size + ':' + info.mtimeMs;
+  await writeFile(folder(projectId, '.studio/speech.json'), JSON.stringify({[src]: {key, words:interview}}));
+}
+
 // Inspect only the local consent preview. No provider or send route participates.
 async function checkPreview(b, {protectedSource, uncovered = false}) {
   const endpoint = '/api/desktop/requests';
@@ -294,7 +303,7 @@ async function checkPreview(b, {protectedSource, uncovered = false}) {
   assert.deepEqual(await api(endpoint + '/' + preview.id, {method: 'DELETE'}), {ok: true});
   assert.match(preview.prompt, /Review locally/);
   assert.doesNotMatch(preview.prompt, /prior-reply-B|notes-A|comment-A|caption-A|Numbered\.mp4/);
-  for (const field of ['caption-B', 'comment-B', 'notes-B', 'guidance-B']) {
+  for (const field of ['caption-B', 'comment-B', 'notes-B', 'guidance-B', ...interview.map(word => word.text)]) {
     assert.equal(preview.prompt.includes(field), !protectedSource, field);
   }
   if (protectedSource) assert.deepEqual(preview.frames, []);
@@ -323,6 +332,7 @@ async function checkPrivateMedia({a, b, media, recording, prepared, cache}) {
   }
   assert.ok((await api('/api/projects')).every(row => !row.cover));
   assert.match((await api(recording + '/words', {status: 409})).error, /protected/i);
+  assert.deepEqual(await post(recording + '/local-words', {action:'cached'}), {words:interview});
 }
 
 async function checkBlocked(id, base, frame, reason = /protected footage/i) {
@@ -350,7 +360,6 @@ async function checkRelink({a, b, media, recording, prepared}, bytes, coveredHas
   assert.equal((await media()).missing, true);
   const linked = await api(recording + '/relink', {method: 'POST', bytes});
   assert.deepEqual([linked.id, linked.src, linked.protected, linked.thumb], [id, src, true, null]);
-  await post(editor(b.id) + '/proxies');
   const refreshed = await waitFor('relinked proxy', media, row => row.proxy && row.revision !== prepared.revision);
   assert.equal(refreshed.proxy, proxy);
   assert.deepEqual((await readdir(folder(projectId, 'raw'))).sort(), originals.sort());
@@ -425,6 +434,8 @@ async function checkIsolation() {
   console.log('ok    One recording, two videos, distinct named cuts and readable previews');
   const recording = mediaPath + '/' + mediaId;
   assert.deepEqual(await api(recording + '/words'), {words: []});
+  await cacheInterview(prepared);
+  assert.deepEqual(await api(recording + '/words'), {words: interview});
   assert.deepEqual(await post('/api/desktop/sharing', {allowFrames:true, allowTranscript:true}), {ok:true});
   await checkPreview(b, {protectedSource: false});
 
@@ -436,6 +447,7 @@ async function checkIsolation() {
   await checkPrivateMedia(context);
   await checkPreview(b, {protectedSource: true, uncovered: true});
   await checkRelink(context, bytes, hash);
+  await cacheInterview(prepared);
   await checkPrivateMedia(context);
   console.log('ok    Protected caches, local request preview, missing media and verified relink');
 
