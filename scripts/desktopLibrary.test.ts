@@ -525,3 +525,17 @@ test('an explicit style or no style overrides the project default without changi
     assert.equal(JSON.parse(await fs.readFile(projectPath(item.id, 'edit.json'), 'utf8')).style, style);
   }
 });
+
+test('a personal look is frozen into the first edit and malformed or unrelated presets cannot create videos', async () => {
+  const {STARTER_STYLES} = await import('../shared/desktopStyle.ts');
+  const {id: projectId} = await project();
+  const preset = {...STARTER_STYLES[0], id: 's-' + crypto.randomUUID(), title: 'My yellow', version: 3, color:'#ffff00'};
+  const input = {projectId, title:'Pinned', mediaIds:[], styleId:preset.id, style:preset.style, preset};
+  const created = await api<DesktopVideo>('videos', input);
+  const edit = JSON.parse(await fs.readFile(projectPath(created.id, 'edit.json'), 'utf8'));
+  assert.deepEqual(edit.preset,preset);
+  for (const bad of [{...preset,id:'other'}, {...preset,color:'url(file)'}, {...preset,unknown:'secret'}]) {
+    assert.equal((await request('videos',{...input,preset:bad})).status,400);
+  }
+  assert.equal((await desktopLibrary()).videos.filter(v => v.projectId === projectId).length,1);
+});

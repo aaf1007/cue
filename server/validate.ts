@@ -1,6 +1,7 @@
 // What a saved edit.json must be: a version 2 doc the composition can draw. The editor's PUT is
 // refused otherwise (a tab from before the update still holds a version 1 doc).
 import {readSoundtrack} from '../shared/soundtrack.ts';
+import {validateDesktopStyle} from '../shared/desktopStyle.ts';
 import {readSound} from '../shared/sounds.ts';
 import {readComment} from '../shared/comments.ts';
 import {isPictureSrc, isRatio} from '../shared/cards.ts';
@@ -23,6 +24,7 @@ export function validate(e: EditDoc) {
     if (t.kind === 'picture' && (!isPictureSrc(t.src) || (t.ratio !== undefined && !isRatio(t.ratio)) || (t.whole && !isPictureSrc(t.whole.src)))) throw new Error(`bad picture ${t.id}: needs one imported into this project`);
   }
   requireMotionSupport(e, 'save');
+  if (e.preset !== undefined) validateDesktopStyle(e.preset);
   if (e.sounds !== undefined) {
     if (!Array.isArray(e.sounds)) throw new Error('bad sounds: needs a list');
     for (const sound of e.sounds) {

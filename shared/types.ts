@@ -2,6 +2,7 @@
 // Documented for agents in /CLAUDE.md. Bump `version` on breaking changes.
 
 import type {CaptionMotion} from './motionDesign.ts';
+import type {DesktopStyle} from './desktopStyle.ts';
 
 // Text look for the whole video. Fonts and positions live in remotion/styles.ts.
 export const STYLE_NAMES = ['bold', 'clean', 'serif', 'typewriter', 'pixel', 'handwritten'] as const;
@@ -183,6 +184,7 @@ export type EditDoc = {
   width: number; // 1080
   height: number; // 1920
   style?: StyleName; // default "clean"
+  preset?: DesktopStyle; // The version applied to this cut, independent of later edits in Styles.
   clips: Clip[]; // play in array order
   texts: TextItem[]; // later entries draw on top
   notes?: string; // brief, open corrections, decisions (not rendered)

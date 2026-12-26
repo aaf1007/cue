@@ -1,4 +1,5 @@
 import type {MediaInfo, StyleName} from './types.ts';
+import type {DesktopStyle} from './desktopStyle.ts';
 
 export type DesktopProject = {
   id: string;
@@ -33,4 +34,5 @@ export type DesktopMedia = MediaInfo & {
 export type NewVideoInput = Pick<DesktopVideo, 'projectId' | 'title' | 'mediaIds' | 'brief' | 'styleId'> & {
   style?: StyleName;
   format?: 'portrait';
+  preset?: DesktopStyle;
 };

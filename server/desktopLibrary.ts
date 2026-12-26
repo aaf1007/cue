@@ -8,6 +8,7 @@ import type {Express, Request, Response} from 'express';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit} from '../shared/texts.ts';
+import {pinDesktopStyle, validateDesktopStyle} from '../shared/desktopStyle.ts';
 import {matteOf} from './mattes.ts';
 import {VIDEO_EXT, asSource, copyPath, importMedia, isCurrent, listMedia, readClaims, readProbes, renderSource} from './media.ts';
 import {DESKTOP, VIDEOS, UnknownLibraryMember, desktopPath, isDesktopId, isLibraryName, mediaOwner, projectPath, setDesktopMediaOwners} from './paths.ts';
@@ -527,7 +528,7 @@ async function createProject(input: unknown): Promise<DesktopProject> {
 }
 
 async function createVideo(input: unknown): Promise<DesktopVideo> {
-  fields(input, ['projectId', 'title', 'mediaIds', 'brief', 'styleId', 'style', 'format']);
+  fields(input, ['projectId', 'title', 'mediaIds', 'brief', 'styleId', 'style', 'format', 'preset']);
   const {manifest} = storedProject(input.projectId);
   requireValid(input.format === undefined || input.format === 'portrait', 'Choose portrait format.');
   const video: DesktopVideo = {
@@ -539,7 +540,16 @@ async function createVideo(input: unknown): Promise<DesktopVideo> {
   if (chosen !== undefined) video.styleId = styleId(chosen);
   const style = STYLE_NAMES.find(name => name === (input.style ?? chosen));
   requireValid(input.style === undefined || input.style === style, 'Unknown text style.');
-  const edit: EditDoc = {version: 2, width: 1080, height: 1920, fps: 30, clips: [], texts: [], style};
+  let edit: EditDoc = {version: 2, width: 1080, height: 1920, fps: 30, clips: [], texts: [], style};
+  if ('preset' in input) {
+    try {
+      validateDesktopStyle(input.preset);
+    } catch (error) {
+      throw new LibraryError('Check the selected style before creating this video.', {cause: error});
+    }
+    requireValid(input.preset.id === chosen && input.preset.style === style, 'The selected style changed.');
+    edit = pinDesktopStyle(edit, input.preset);
+  }
   return newFolder(video.id, async folder => {
     await fs.mkdir(path.join(folder, '.studio'));
     await fs.writeFile(desktopPath(video.id, MEMBERSHIP), JSON.stringify({id: video.id, projectId: video.projectId}), {flag: 'wx', flush: true});
