@@ -30,9 +30,26 @@ test('reading available words never requests transcription and cancelling surviv
     calls.push(init.method + ' ' + url);
     return Response.json({words: []});
   });
-  assert.deepEqual(await desktopApi.transcript('p', 'm', false, ctl.signal), []);
-  await desktopApi.transcript('p', 'm', true, ctl.signal);
+  assert.deepEqual(await desktopApi.transcript('p', 'm', {action:'cached', signal:ctl.signal}), []);
+  await desktopApi.transcript('p', 'm', {action:'transcribe', signal:ctl.signal});
   assert.deepEqual(calls, ['GET /api/desktop/projects/p/media/m/words', 'POST /api/desktop/projects/p/media/m/words']);
+});
+
+test('an explicit protected word lookup posts only the chosen action, separately from ordinary transcript requests', async t => {
+  const {signal} = new AbortController();
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(init.signal, signal);
+    assert.equal(init.method, 'POST');
+    assert.equal(url, '/api/desktop/projects/p%201/media/m%202/local-words');
+    calls.push(String(init.body));
+    return Response.json({words: [{from:0, to:1, text:'one'}]});
+  });
+  for (const action of ['cached','transcribe'] as const) {
+    const result = await desktopApi.localWords('p 1','m 2',{action,signal});
+    assert.equal(result[0].text, 'one');
+  }
+  assert.deepEqual(calls,['{"action":"cached"}','{"action":"transcribe"}']);
 });
 
 test('a failed create carries the original actionable error to the draft', async t => {

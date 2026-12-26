@@ -16,6 +16,8 @@ type ProjectChange = {title?: string} & (
 );
 type VideoChange = Partial<Pick<DesktopVideo, 'title' | 'mediaIds'>>;
 
+type WordRequest = {action: 'cached' | 'transcribe'; signal?: AbortSignal};
+
 class SharingError extends Error {}
 
 // A new renderer must replace the previous window's permissions. Never send in
@@ -77,8 +79,13 @@ export const desktopApi = {
   relink: async (project: string, media: string, file: File): Promise<void> => {
     await sendFile(mediaPath(project, media) + '/relink', file);
   },
-  transcript: async (project: string, media: string, transcribe = false, signal?: AbortSignal): Promise<SpokenWord[]> => {
-    const {words} = await req<{words: SpokenWord[]}>(transcribe ? 'POST' : 'GET', mediaPath(project, media) + '/words', undefined, {}, {signal});
+  transcript: async (project: string, media: string, {action, signal}: WordRequest): Promise<SpokenWord[]> => {
+    const method = action === 'transcribe' ? 'POST' : 'GET';
+    const {words} = await req<{words: SpokenWord[]}>(method, mediaPath(project, media) + '/words', undefined, {}, {signal});
+    return words;
+  },
+  localWords: async (project: string, media: string, {action, signal}: WordRequest): Promise<SpokenWord[]> => {
+    const {words} = await req<{words: SpokenWord[]}>('POST', mediaPath(project, media) + '/local-words', {action}, {}, {signal});
     return words;
   },
   agents: (signal?: AbortSignal): Promise<ProviderAvailability> => req('GET', '/api/agents', undefined, {}, {signal}),

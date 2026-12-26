@@ -144,6 +144,7 @@
 .cue-desktop .cl-sheet form :is(input,select) { height: 36px; font: inherit; font-weight: 400; }
 .cue-desktop .cl-sheet .cl-files { margin: 20px 0 5px; color: var(--muted); font-size: 13px; }
 .cue-desktop .cl-sheet [role=alert] { color: var(--danger); }
+.cue-desktop .cl-sheet .cl-search { width: 100%; }
 .cue-desktop .cl-order-row { padding: 6px 0; border-top: 1px solid var(--line); }
 .cue-desktop .cl-order-row span { margin-right: auto; }
 .cue-desktop .cl-player { width: 100%; height: min(36vh, 316px); display: block; background: black; border-radius: 12px; }
@@ -153,7 +154,8 @@
 .cue-desktop .cl-sheet h3 { margin: 16px 0 7px; font-weight: 550; font-size: 14px; }
 .cue-desktop .cl-lines { overflow-y: auto; max-height: min(21vh, 174px); padding: 3px; }
 .cue-desktop .cl-lines .cl-match { margin: 0; background: transparent; }
-.cue-desktop .cl-lines .cl-match:hover { background: var(--hover); }
+.cue-desktop .cl-lines button.cl-match:hover { background: var(--hover); }
+.cue-desktop .cl-lines div.cl-match { flex-wrap: wrap; gap: 4px 12px; user-select: text; }
 .cue-desktop .cl-lines .cl-match[aria-pressed=true] { background: var(--accent-soft); }
 .cue-desktop .cl-speech { font-size: 13px; color: var(--muted); }
 

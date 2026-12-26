@@ -25,6 +25,9 @@ const projects = [{id: 'one', title: 'Off Script'}, {id: 'two', title: 'Other'}]
 window.rows = {one: [clip('Interview'), clip('Take'), {...clip('Private'), protected: true}, {...clip('Missing'), missing: true}],
   two: [clip('Interview', 'two')]};
 window.calls = [];
+window.localCalls = [];
+const privateWords = [{text:'Before',from:0,to:.3}, {text:'Juniper!',from:1.25,to:1.6},
+  {text:'after.',from:2,to:2.4}, {text:'Juniper.',from:6,to:6.8}];
 const words = [{text:'Hello!',from:1,to:1.3}, {text:'Hello.',from:4,to:4.2}];
 Object.assign(desktopApi, {
   media: async (id, signal) => {
@@ -32,13 +35,22 @@ Object.assign(desktopApi, {
     if (window.fail === id) throw new Error('Inaccessible');
     return structuredClone(rows[id]);
   },
-  transcript: async (project, id, transcribe, signal) => {
-    calls.push([project, id, !!transcribe]);
+  transcript: async (project, id, {action, signal}) => {
+    calls.push([project, id, action]);
     if (window.defer && project === 'one' && id === 'Interview') await new Promise(resolve => {
       window.release = resolve;
       signal.addEventListener('abort', () => window.aborted = true);
     });
-    return (project === 'one' && id === 'Interview') || transcribe ? words : [];
+    return (project === 'one' && id === 'Interview') || action === 'transcribe' ? words : [];
+  },
+  localWords: async (project, id, {action, signal}) => {
+    localCalls.push([project,id,action]);
+    if (window.deferLocal) await new Promise(resolve => {
+      window.releaseLocal = resolve;
+      signal.addEventListener('abort', () => window.localAborted = true);
+    });
+    if (window.localFailure) throw new Error('Speech model unavailable');
+    return window.emptyCache && action === 'cached' ? [] : privateWords;
   },
   createProject: async title => {const project = {id:'new', title}; projects.push(project); rows.new = []; return project;},
   importMedia: async (id, file, signal) => {
@@ -94,6 +106,8 @@ try {
   assert.deepEqual(await run("window.manage"), ['one','Take']);
   await run("press('Select Take.mov');");
   await wait("document.body.innerText.includes('1 selected')");
+  const hasLocalSearch = "all('button').some(b=>b.textContent.trim()==='Search words locally')";
+  assert.equal(await run(hasLocalSearch), false);
   await run("all('[aria-label=\"Select Interview.mov\"]').at(-1).click()");
   assert.equal(await run("all('article button[aria-pressed=true]').length"), 1);
   await run("press('Select Interview.mov')");
@@ -104,6 +118,53 @@ try {
   await run("press('Clear selection')");
   await run("press('Select Private.mov')");
   await wait("document.body.innerText.includes('empty timeline')");
+  assert.equal(await run(hasLocalSearch), true);
+  await run("press('Select Take.mov')");
+  assert.equal(await run(hasLocalSearch), false);
+  await run("press('Select Take.mov')");
+  assert.deepEqual(await run('localCalls'), []);
+  await run("press('Search words locally')");
+  await wait("!!$('dialog input[type=search]')");
+  await run("$('dialog input').focus()");
+  await type('juniper');
+  await wait("all('dialog mark').length===2");
+  assert.deepEqual(await run('localCalls'), [['one','Private','cached']]);
+  assert.equal(await run("!!$('dialog :is(video,audio,img,source)')"), false);
+  assert.match(await run("$('dialog').innerText"), /Before Juniper! after\./);
+  assert.deepEqual(await run("all('dialog time').map(el=>el.textContent)"), ['00:01.25 – 00:01.60','00:06.00 – 00:06.80']);
+  assert.equal(await run("$('header input').value"), '');
+  assert.doesNotMatch(await run('JSON.stringify([localStorage,sessionStorage])'), /juniper/i);
+  await type(' missing');
+  await wait("$('dialog').innerText.includes('No matches') && !$('dialog mark')");
+  await run("press('Close')");
+  await wait("!$('dialog')");
+  await run("$('header input').focus()");
+  await type('juniper');
+  await wait("document.body.innerText.includes('No matching clips') && !document.body.innerText.includes('Searching available')");
+  assert.equal(await run('localCalls.length'), 1);
+  await run("press('Clear search');window.emptyCache=true;press('Search words locally')");
+  await wait("$('dialog')?.innerText.includes('Apple may download a language model')");
+  assert.equal(await run('localCalls.at(-1)[2]'), 'cached');
+  await run("window.localFailure=true;press('Transcribe on this Mac')");
+  await wait("!!$('dialog [role=alert]')");
+  assert.match(await run("$('dialog [role=alert]').innerText"), /Speech model unavailable/);
+  await run("window.localFailure=false;press('Transcribe on this Mac')");
+  await wait("!!$('dialog input[type=search]')");
+  assert.equal(await run("$('dialog input').value"), '');
+  assert.deepEqual(await run('localCalls.at(-1)'), ['one','Private','transcribe']);
+  await run("press('Clear selection')");
+  await wait("!$('dialog')");
+  await run("window.emptyCache=false;press('Select Private.mov')");
+  await run("window.deferLocal=true;press('Search words locally')");
+  await wait("!!window.releaseLocal");
+  await run("refresh()");
+  await wait("window.localAborted && !$('dialog') && all('article').length===5");
+  await run("window.deferLocal=false;releaseLocal();press('Select Private.mov')");
+  assert.equal(await run("!!$('dialog') || document.body.innerText.includes('Juniper')"), false);
+  await run("window.fail='one';press('New video')");
+  await wait("document.body.innerText.includes('Inaccessible')");
+  assert.equal(await run("document.body.innerText.includes('Footage changed')"), false);
+  await run("window.fail=''");
   await run("press('New video')");
   await wait("handoff[1][0]==='Private'");
   await run("press('Clear selection');press('Favorite Take.mov')");
@@ -117,9 +178,9 @@ try {
   await run("press('Preview Take.mov')");
   await wait("$('dialog video')?.readyState>=2");
   assert.equal(await run("all('video').length"), 1);
-  assert.ok(!(await run('calls.some(c=>c[2])')));
+  assert.ok(await run("calls.filter(c=>c[0]!=='file').every(c=>c[2]==='cached')"));
   await run("press('Transcribe on this Mac')");
-  await wait("calls.some(c=>c[2]===true)");
+  await wait("calls.some(c=>c[2]==='transcribe')");
   await key('Escape');
   await run("$('input[type=search]').focus()");
   await type('hello');

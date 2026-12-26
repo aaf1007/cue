@@ -37,7 +37,8 @@ window.live = structuredClone(rows);
 Object.assign(desktopApi,{
   media:async id=>id==='project'?structuredClone(live):[],
   library:async()=>({videos:[video]}),
-  transcript:async(project,id,transcribe,signal)=>{
+  transcript:async(project,id,{action,signal})=>{
+    const transcribe=action==='transcribe';
     calls.push([project,id,transcribe]);
     if (window.delay===id) await new Promise(resolve=>{
       window.release=resolve; signal.addEventListener('abort',()=>window.aborted=true);

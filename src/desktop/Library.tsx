@@ -14,6 +14,7 @@ import {
   canPreview, canSelect, clipKey, currentSelection, displayTime, filename, findMoments,
   libraryResults, MediaChanged, previewRange, verifiedMedia, type ClipResult, type Moment, type Selection, type Sort,
 } from './library.ts';
+import {usableWords} from './moments.ts';
 import './library.css';
 
 function libraryUrl(media: DesktopMedia, asset?: string): string {
@@ -337,7 +338,9 @@ function Shelf(props: ShelfProps): React.ReactElement {
 }
 
 // Read only available words. Recheck the source set before requesting text and before displaying any response.
-function useTranscripts(clips: DesktopMedia[], searching: boolean, changed: () => void) {
+function useTranscripts(clips: DesktopMedia[], searching: boolean, changed: () => void): {
+  words: Words; status: string; update: () => void;
+} {
   const [words, setWords] = useState<Words>(new Map());
   const [status, setStatus] = useState('');
   const [version, setVersion] = useState(0);
@@ -365,7 +368,7 @@ function useTranscripts(clips: DesktopMedia[], searching: boolean, changed: () =
         for (const clip of group) {
           signal.throwIfAborted();
           try {
-            const result = await desktopApi.transcript(clip.projectId, clip.id, false, signal);
+            const result = await desktopApi.transcript(clip.projectId, clip.id, {action: 'cached', signal});
             if (result.length) next.set(clipKey(clip), result);
           } catch {
             failed = true;
@@ -394,8 +397,9 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
   const [keys, setKeys] = useState<Selection>([]);
   const [skim, setSkim] = useState('');
   const [inspect, setInspect] = useState<DesktopMedia>();
-  const [panel, setPanel] = useState<'help' | 'order'>();
+  const [panel, setPanel] = useState<'help' | 'order' | 'words'>();
   const [checking, setChecking] = useState(false);
+  const [handoffError, setHandoffError] = useState('');
   const pending = useRef<AbortController | null>(null);
   useLayoutEffect(() => () => pending.current?.abort(), []);
   const transcript = useTranscripts(clips, !!query, changed);
@@ -407,9 +411,12 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
   const project = selected[0]?.projectId;
   const projectCount = new Set(results.map(r => r.clip.projectId)).size;
   const hasProtected = selected.some(clip => clip.protected);
+  const localClip = selected.length === 1 && selected[0].protected && canSelect(selected[0]) ? selected[0] : undefined;
   const enabled = (clip: DesktopMedia): boolean => !checking && canSelect(clip) && (!project || project === clip.projectId);
   const toggle = (clip: DesktopMedia): void => {
     if (!enabled(clip)) return;
+    if (panel === 'words') setPanel(undefined);
+    setHandoffError('');
     const key = clipKey(clip);
     setKeys(old => old.includes(key) ? old.filter(id => id !== key) : [...old, key]);
   };
@@ -423,23 +430,29 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
     if (pending.current || !selected.length) return;
     const {signal} = pending.current = new AbortController();
     setChecking(true);
+    setHandoffError('');
     try {
       const current = await fresh(selected, signal, 'attach');
       if (!signal.aborted) onNew(project, current);
-    } catch {
-      if (!signal.aborted) changed();
+    } catch (cause) {
+      if (signal.aborted) return;
+      if (cause instanceof MediaChanged) changed();
+      else setHandoffError(cause instanceof Error ? cause.message : 'Couldn’t check the selected footage. Try again.');
     } finally {
       pending.current = null;
       if (!signal.aborted) setChecking(false);
     }
   }
 
-  const clear = (): void => {setPanel(undefined); setKeys([]);};
+  const clear = (): void => {setPanel(undefined); setKeys([]); setHandoffError('');};
   const filtered = !!query || onlyFavorites;
   return <>
     {transcript.status && <div className="cl-notice" role="status">{transcript.status}</div>}
+    {handoffError && <div className="cl-notice" role="alert">{handoffError}</div>}
     {hasProtected && <div className="cl-notice" role="status"><SymbolIcon name="lock"/>
-      Protected footage attaches by name only. Start with an empty timeline and cover protected frames in the editor.</div>}
+      Protected footage attaches by name only. Start with an empty timeline and cover protected frames in the editor.
+      {localClip && <button className="cue-pill" disabled={checking} onClick={() => setPanel('words')}>Search words locally</button>}
+    </div>}
     <div className="cl-scroll" key={JSON.stringify([query, onlyFavorites, sort])}>
       {results.length ? <div className={list ? 'cl-grid cl-list' : 'cl-grid'}>
         {results.map(result => {
@@ -470,6 +483,7 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
         <button className="cue-icon" aria-label="Library help" onClick={() => setPanel('help')}><SymbolIcon name="info"/></button>
       </>}
     </footer>
+    {panel === 'words' && localClip && <LocalWords clip={localClip} changed={changed} close={() => setPanel(undefined)}/>}
     {panel === 'help' && <Sheet title="Browse your footage" close={() => setPanel(undefined)}>
       <p>Move across a clip or focus it and use ← and → to skim. Press Space or click its name to preview.</p>
       <p>Click clips or press Enter to select them in order. Each video uses one project. Click the selection count to change the order.</p>
@@ -525,8 +539,78 @@ function Skim({clip, changed, at}: PreviewProps & {at: number}): React.ReactElem
     onLoadedMetadata={event => {event.currentTarget.currentTime = at;}} onError={event => {event.currentTarget.hidden = true;}}/>;
 }
 
-function Excerpt({hit}: {hit: Moment}): React.ReactElement {
-  return <><time>{displayTime(hit.from)}</time><span>{hit.before} <mark>{hit.text}</mark> {hit.after}</span></>;
+function Excerpt({hit, range}: {hit: Moment; range?: boolean}): React.ReactElement {
+  return <><time>{range ? displayTime(hit.from, 'precise') + ' – ' + displayTime(hit.to, 'precise') : displayTime(hit.from)}</time>
+    <span>{hit.before} <mark>{hit.text}</mark> {hit.after}</span></>;
+}
+
+const speechDisclosure = 'Optional English transcription requires Apple silicon and macOS 26 or later. Apple may download a language model. The recording stays on this Mac.';
+
+// Keep protected words and the query inside this sheet, separate from Library search and video creation.
+function LocalWords({clip, changed, close}: PreviewProps & {close: () => void}): React.ReactElement {
+  const [words, setWords] = useState<SpokenWord[]>([]);
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(60);
+  const [action, setAction] = useState<'cached' | 'transcribe'>('cached');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const pending = useRef<AbortController | null>(null);
+
+  async function load(request: 'cached' | 'transcribe'): Promise<void> {
+    pending.current?.abort();
+    const {signal} = pending.current = new AbortController();
+    setAction(request);
+    setLoading(true);
+    setError('');
+    try {
+      await fresh([clip], signal);
+      signal.throwIfAborted();
+      const result = await desktopApi.localWords(clip.projectId, clip.id, {action: request, signal});
+      signal.throwIfAborted();
+      await fresh([clip], signal);
+      if (signal.aborted) return;
+      const timed = usableWords(result, clip.duration);
+      if (result.length && !timed.length) setError('The word times are unreliable. Check the recording in the editor.');
+      setWords(timed);
+    } catch (cause) {
+      if (signal.aborted) return;
+      if (cause instanceof MediaChanged) changed();
+      else setError(cause instanceof Error ? cause.message : 'Couldn’t read words. Check speech support and try again.');
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }
+
+  useLayoutEffect(() => {
+    void load('cached');
+    return () => pending.current?.abort();
+  }, [clip]);
+
+  const matches = useMemo(() => findMoments(words, query), [words, query]);
+  return <Sheet title={'Search words locally · ' + filename(clip)} close={close}>
+    <p className="cl-facts">Protected recording · Text only. These words stay out of chat and Library search.</p>
+    {loading ? <p role="status">{action === 'cached' ? 'Reading available words…' : 'Transcribing on this Mac…'}</p> :
+      words.length ? <>
+        <label className="cl-search"><IconSearch size={18}/>
+          <input type="search" aria-label="Search spoken words" placeholder="Search spoken words" autoFocus
+            autoComplete="off" spellCheck={false} autoCorrect="off" value={query}
+            onChange={event => {setQuery(event.target.value); setLimit(60);}}/>
+        </label>
+        <p role="status">{!query.trim() ? 'Search for a word or phrase to see source times.' :
+          !matches.length ? 'No matches. Try another phrase.' :
+          matches.length + (matches.length === 1 ? ' match' : ' matches') + ' · Source times'}</p>
+        <div className="cl-lines" key={query}>{matches.slice(0, limit).map((hit, i) =>
+          <div className="cl-match" key={i}><Excerpt hit={hit} range/></div>)}
+          {matches.length > limit && <button className="cue-pill" onClick={() => setLimit(limit + 60)}>Show more</button>}
+        </div>
+      </> : <div className="cl-speech">
+        {error ? <p role="alert">{error}</p> :
+          <p role="status">{action === 'cached' ? 'No saved words for this recording.' : 'No timed words found. You can still edit manually.'}</p>}
+        {error && action === 'cached' ? <button className="cue-pill" onClick={() => void load('cached')}>Retry</button> :
+          <><p>{speechDisclosure}</p>
+            <button className="cue-pill" onClick={() => void load('transcribe')}>Transcribe on this Mac</button></>}
+      </div>}
+  </Sheet>;
 }
 
 type CardProps = {
@@ -636,13 +720,13 @@ function Inspector({clip, projectTitle, selected, enabled, query, changed, onTra
     setRange(previewRange(clip.duration, hit));
   }
 
-  async function transcript(source: DesktopMedia, action: 'read' | 'transcribe'): Promise<void> {
+  async function transcript(source: DesktopMedia, action: 'cached' | 'transcribe'): Promise<void> {
     const {signal} = pending.current = new AbortController();
-    setState(action === 'read' ? 'reading' : 'working');
+    setState(action === 'cached' ? 'reading' : 'working');
     try {
       if (action === 'transcribe') await fresh([source], signal);
       signal.throwIfAborted();
-      const result = await desktopApi.transcript(source.projectId, source.id, action === 'transcribe', signal);
+      const result = await desktopApi.transcript(source.projectId, source.id, {action, signal});
       signal.throwIfAborted();
       await fresh([source], signal);
       if (signal.aborted) return;
@@ -659,7 +743,7 @@ function Inspector({clip, projectTitle, selected, enabled, query, changed, onTra
   }
 
   useLayoutEffect(() => {
-    if (media) void transcript(media, 'read');
+    if (media) void transcript(media, 'cached');
     return () => pending.current?.abort();
   }, [media]);
 
@@ -723,7 +807,7 @@ function Inspector({clip, projectTitle, selected, enabled, query, changed, onTra
         <div className="cl-speech">
           {state === 'failed' && <p role="alert">Speech unavailable. Check speech support and language downloads, or mark a range manually.</p>}
           {state === 'silent' && <p role="status">No timed words found. You can still mark a range by ear.</p>}
-          <p>Optional English transcription requires Apple silicon and macOS 26 or later. Apple may download a language model. The recording stays on this Mac.</p>
+          <p>{speechDisclosure}</p>
           <button className="cue-pill" onClick={() => void transcript(media, 'transcribe')}>Transcribe on this Mac</button>
         </div>}
       <footer><span>{enabled ? 'Preview only. New video uses the full source.' : 'Clear the current selection to change projects.'}</span>

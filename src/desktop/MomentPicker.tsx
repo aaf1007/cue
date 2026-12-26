@@ -28,7 +28,8 @@ const changed = 'The cut or footage changed, or access couldn’t be verified. C
 function snapshot(props: Props): MomentScope | null {
   try {
     return {video:props.video, sources:momentSources(props)};
-  } catch {
+  } catch (error) {
+    if (!(error instanceof MediaChanged)) throw error;
     return null;
   }
 }
@@ -41,9 +42,9 @@ async function verify(scope: MomentScope, signal: AbortSignal): Promise<void> {
 }
 
 // The project transcript route knows no video selection. Check both sides of each read before showing words.
-async function readWords(source: DesktopMedia, action: 'cache' | 'transcribe', signal: AbortSignal): Promise<Transcript> {
+async function readWords(source: DesktopMedia, action: 'cached' | 'transcribe', signal: AbortSignal): Promise<Transcript> {
   try {
-    const result = await desktopApi.transcript(source.projectId,source.id,action === 'transcribe',signal);
+    const result = await desktopApi.transcript(source.projectId, source.id, {action, signal});
     const words = usableWords(result, source.duration);
     if (words.length) return {words};
     if (result.length) return {words, problem:'Unreliable word times. Mark the range manually.'};
@@ -132,7 +133,7 @@ function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProp
       const results = new Map<string, Transcript>();
       for (const source of sources) {
         signal.throwIfAborted();
-        results.set(source.id, await readWords(source,'cache',signal));
+        results.set(source.id, await readWords(source,'cached',signal));
       }
       await verify(scope,signal);
       setTranscripts(results);
