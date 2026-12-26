@@ -10,13 +10,13 @@ import express from 'express';
 import type {Request, Response} from 'express';
 import {desktopHost, desktopMediaAllowed, reportDesktopExport, serveDesktopUI} from './desktop.ts';
 import {allowDesktopMedia, editorMedia, readSpeech, registerDesktopRoutes, validateRecordingChanges} from './desktopRoutes.ts';
-import {DesktopDamageError, desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {DesktopDamageError, desktopLibrary, importDesktopMedia, isImportedEdit, onDesktopRestriction, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
 import {withProjectWrite} from './desktopWrites.ts';
 import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
 import {DesktopExportConflict, desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
 import {registerDesktopTransfer} from './desktopTransfer.ts';
-import {assertSourcePrivacy, onProtectionChange, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
+import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
 import type {ExportFile} from '../shared/exports.ts';
@@ -39,7 +39,7 @@ import {importAudio, studioSound} from './soundtrack.ts';
 import {dictated} from './speech.ts';
 import {downloadVoices, readAloud, voiceModel} from './voices.ts';
 import {validate} from './validate.ts';
-import {assertShareableExport, exportFiles, listExports} from './exports.ts';
+import {assertShareableExport, exportFiles, listExports, watchExportAccess} from './exports.ts';
 import {currentShare, startShare, stopShare} from './share.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
@@ -87,7 +87,7 @@ app.get('/api/events', (req, res) => {
   req.on('close', () => clients.delete(res));
 });
 setInterval(() => broadcast({type: 'ping'}), 25000).unref();
-if (DESKTOP) onProtectionChange(project => broadcast({type: 'protection', project}));
+if (DESKTOP) onDesktopRestriction(project => broadcast({type: 'protection', project}));
 
 
 // One task at a time per key (a file, a project's history): the next starts when the last settles.
@@ -590,13 +590,19 @@ app.get('/media/:project/*path', async (req, res) => {
     if (DESKTOP) {
       res.set('Cache-Control', 'no-store');
       const cut = res.locals.render === true || req.query.view === 'cut';
-      if (rel.startsWith('out/')) await assertShareableExport(String(req.params.project), rel);
+      if (rel.startsWith('out/')) {
+        const video = String(req.params.project);
+        const stop = watchExportAccess(video, () => res.destroy());
+        res.once('close', stop);
+        await assertShareableExport(video, rel);
+      }
       const library = !cut && req.query.view === 'library';
       if (!await desktopMediaAllowed(file) || !await allowDesktopMedia(String(req.params.project), rel, cut, {library})) {
         res.status(403).end();
         return;
       }
     }
+    if (res.destroyed) return;
     res.sendFile(file, {dotfiles: 'deny'}, (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });

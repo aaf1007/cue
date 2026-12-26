@@ -10,7 +10,7 @@ import {STYLE_NAMES, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import {pinDesktopStyle, validateDesktopStyle} from '../shared/desktopStyle.ts';
 import type {ImportedProject} from '../shared/desktopMigration.ts';
-import {initializeSourcePrivacy, registerSourceAlias} from './sourcePrivacy.ts';
+import {initializeSourcePrivacy, onProtectionChange, registerSourceAlias} from './sourcePrivacy.ts';
 import {matteOf} from './mattes.ts';
 import {VIDEO_EXT, asSource, copyPath, importMedia, isCurrent, listMedia, readClaims, readProbes, renderSource} from './media.ts';
 import {DESKTOP, VIDEOS, UnknownLibraryMember, desktopPath, isDesktopId, isLibraryName, mediaOwner, projectPath, setDesktopMediaOwners} from './paths.ts';
@@ -609,12 +609,26 @@ function storedProject(id: unknown): Stored {
   return project;
 }
 
+const lockListeners = new Set<(owner: string) => void>();
+
+// Losing access to a project's saved cuts is as consequential for an in-flight
+// download as discovering a new privacy mask in one of them.
+export function onDesktopRestriction(listener: (owner: string) => void): () => void {
+  const stop = onProtectionChange(listener);
+  lockListeners.add(listener);
+  return () => {
+    stop();
+    lockListeners.delete(listener);
+  };
+}
+
 // Set only by desktopRecovery.ts, once it has checked the project's saved cuts. Replaces what it found before.
 export function setDesktopDamage(projectId: string, videos: ReadonlyMap<string, DesktopDamage>, project?: DesktopDamage): void {
   for (const {id} of projects.get(projectId)?.manifest.videos ?? []) damagedVideos.delete(id);
   for (const [id, damage] of videos) damagedVideos.set(id, damage);
   if (project) lockedProjects.set(projectId, project);
   else lockedProjects.delete(projectId);
+  if (project || videos.size) for (const notify of lockListeners) notify(projectId);
 }
 
 function storedVideo(id: string): DesktopVideo {

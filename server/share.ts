@@ -9,10 +9,9 @@ import {networkInterfaces} from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import {exportName, type Share} from '../shared/exports.ts';
-import {assertShareableExport} from './exports.ts';
+import {assertShareableExport, watchExportAccess} from './exports.ts';
 import {macTool, type MacTool} from './macTool.ts';
-import {DESKTOP, mediaOwner, projectPath} from './paths.ts';
-import {onProtectionChange} from './sourcePrivacy.ts';
+import {DESKTOP, projectPath} from './paths.ts';
 
 const LASTS = 60 * 60 * 1000;
 export const QR: MacTool = {
@@ -66,7 +65,6 @@ export function stopShare(): void {
 
 // host: where it listens, for the checks. lasts: ms.
 export async function startShare(project: string, file: string, {host = lanAddress(), lasts = LASTS}: {host?: string; lasts?: number} = {}): Promise<Share> {
-  const owner = DESKTOP ? mediaOwner(project) : undefined;
   await assertShareableExport(project, file);
   if (!host) throw new Error('This Mac is not on a network. Join the Wi-Fi your phone is on, then try again.');
   const token = randomBytes(18).toString('base64url');
@@ -112,8 +110,8 @@ export async function startShare(project: string, file: string, {host = lanAddre
   }
   stopShare();
   // Even a range request authorized before a sibling save can still be streaming.
-  const unsubscribe = owner ? onProtectionChange(changed => {
-    if (changed === owner && open?.server === server) stopShare();
+  const unsubscribe = DESKTOP ? watchExportAccess(project, () => {
+    if (open?.server === server) stopShare();
   }) : undefined;
   open = {share: {project, file, url, ...(qr ? {qr} : {}), until: Date.now() + lasts}, server,
     unsubscribe, timer: setTimeout(() => open?.server === server && stopShare(), lasts)};

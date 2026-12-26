@@ -75,6 +75,44 @@ test('the project list stays usable when a sibling project needs mask recovery',
   assert.equal(await fs.readFile(path.join(history,'edit-1700000000000.json'),'utf8'), '');
 });
 
+for (const cause of ['damaged sibling', 'new mask']) test('a ' + cause + ' interrupts Save a Copy before it finishes', {timeout: 30000}, async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-save-copy-')));
+  t.after(() => fs.rm(root, {force: true, recursive: true}));
+  await fs.mkdir(path.join(root, 'ui'));
+  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
+  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
+  const {ask, json, stop} = await start(root);
+  t.after(stop);
+  const {id} = await json<DesktopProject>('api/desktop/projects', 'POST', {title: 'Off Script'});
+  const create = (): Promise<DesktopVideo> => json('api/desktop/videos', 'POST', {projectId: id, title: 'Story', mediaIds: []});
+  const [video, sibling] = await Promise.all([create(), create()]);
+  const out = path.join(root, 'videos', video.id, 'out');
+  const bytes = 64 * 1024 ** 2;
+  await fs.mkdir(out, {recursive: true});
+  await fs.writeFile(path.join(out, 'Story.mp4'), 'fixture');
+  await fs.truncate(path.join(out, 'Story.mp4'), bytes);
+  const url = 'media/' + video.id + '/out/Story.mp4';
+  const response = await ask(url);
+  assert.equal(response.status, 200);
+  const reader = response.body!.getReader();
+  const first = await reader.read();
+  assert.ok(!first.done && first.value.length > 0);
+  const history = path.join(root, 'videos', sibling.id, '.studio/history');
+  await fs.mkdir(history, {recursive: true});
+  const masked: EditDoc = {version: 2, width: 1080, height: 1920, fps: 30, texts: [], clips: [{
+    id: 'shot', src: 'raw/Guest.mp4', in: 0, out: 2, blur: [{x: .1, y: .1, w: .6, h: .5, from: 0, to: 2}],
+  }]};
+  await fs.writeFile(path.join(history, 'edit-1700000000000.json'), cause === 'new mask' ? JSON.stringify(masked) : '');
+  await json('api/desktop/projects/' + id + '/recovery');
+  let copied = first.value.length;
+  await assert.rejects(async () => {
+    for (let result = await reader.read(); !result.done; result = await reader.read()) copied += result.value.length;
+  });
+  assert.ok(copied < bytes);
+  assert.equal((await ask(url)).status, 403);
+  assert.equal((await fs.stat(path.join(out, 'Story.mp4'))).size, bytes);
+});
+
 test('an imported project keeps Library browsing separate from its original video', {timeout: 30000}, async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-import-selection-')));
   t.after(() => fs.rm(root, {force: true, recursive: true}));

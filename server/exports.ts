@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {ExportFile} from '../shared/exports.ts';
 import {sourcePrivacyProblem} from '../shared/sourcePrivacy.ts';
-import {DESKTOP, projectPath} from './paths.ts';
+import {DESKTOP, mediaOwner, projectPath} from './paths.ts';
+import {onDesktopRestriction, requireDesktopVideo} from './desktopLibrary.ts';
 import {publishedCoverage} from './desktopExports.ts';
 import {sourcePrivacyRules} from './sourcePrivacy.ts';
 
@@ -49,8 +50,17 @@ async function exportReview(project: string, files: string[]): Promise<(file: st
 }
 
 export async function assertShareableExport(project: string, file: string): Promise<void> {
+  if (DESKTOP) requireDesktopVideo(project);
   const item = (await listExports(project)).find(row => row.file === file);
+  if (DESKTOP) requireDesktopVideo(project);
   if (!item) throw new Error('That export is not in this project any more. Export again, then share it.');
   if (item.review) throw new Error('Review the privacy masks and export again before sharing. Cue cannot recall copies already shared.');
   if (DESKTOP) projectPath(project, file);
+}
+
+export function watchExportAccess(video: string, revoke: () => void): () => void {
+  const project = mediaOwner(video);
+  return onDesktopRestriction(changed => {
+    if (changed === project) revoke();
+  });
 }
