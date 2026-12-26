@@ -46,13 +46,14 @@ for (const [name, frame, image, error] of [
   test('rejects ' + name + ' even on identical preview and MP4', () => assert.throws(() => checkScene(frame, image), error));
 }
 
-test('allows the measured Display P3 blend without accepting a one-frame shift', () => {
-  const display = flat([134,114,90]);
+test('an sRGB dissolve rejects the old wide-gamut shift and a one-frame timing error', () => {
+  const display = flat([118,110,85]);
   const encoded = flat([108,103,78]);
-  assert.ok(compareScene(7, display, encoded) < 18);
+  assert.equal(compareScene(7, display, encoded), 8);
+  assert.throws(() => compareScene(7, flat([134,114,90]), encoded), /dissolve|mean channel error/);
   assert.throws(() => checkScene(8, display), /dissolve/);
   assert.throws(() => checkScene(6, encoded), /dissolve/);
-  assert.throws(() => checkScene(7, flat([133,90,80])), /blend/);
+  assert.throws(() => checkScene(7, flat([125,91,80])), /blend/);
 });
 
 test('rejects damage elsewhere in a frame that passes every patch', () => {

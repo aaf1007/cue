@@ -22,6 +22,8 @@ mkdirSync(storage.userData, {recursive: true});
 app.setPath('userData', storage.userData);
 app.setPath('sessionData', storage.userData);
 
+// Remotion composites the MP4 in sRGB. Use the same blending space on wide-gamut displays.
+app.commandLine.appendSwitch('force-color-profile', 'srgb');
 app.enableSandbox();
 protocol.registerSchemesAsPrivileged([{
   scheme: 'cue', privileges: {standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true},

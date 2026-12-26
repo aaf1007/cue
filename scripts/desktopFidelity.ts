@@ -59,12 +59,10 @@ export function checkScene(frame: number, image: Uint8Array): void {
     for (let row = y - 6; row < y + 6; row++) for (let col = x - 6; col < x + 6; col++) {
       for (let c = 0; c < 3; c++) mean[c] += image[(row * 270 + col) * 3 + c] / 144;
     }
-    assert.ok(mean.every((value, c) => Math.abs(value - rgb[c]) < (name === 'dissolve' && c === 0 ? 27 : 16)),
+    assert.ok(mean.every((value, c) => Math.abs(value - rgb[c]) < 16),
       name + ' at frame ' + frame + ' expected ' + rgb + ', got ' + mean.map(Math.round));
     if (name !== 'dissolve') return;
-    // Display P3 compositing can lift the midpoint's red channel by 24.
-    // Red minus green goes from 144 to -128. A 7% mix error allows
-    // the observed 5.3% drift, less than half the smallest sampled step.
+    // Red minus green goes from 144 to -128. Check timing independently of brightness.
     const mixError = Math.abs((mean[0] - mean[1]) - (rgb[0] - rgb[1])) / 272;
     assert.ok(mixError < .07, 'dissolve blend at frame ' + frame + ' off by ' + mixError.toFixed(3));
   }
@@ -122,9 +120,8 @@ export function compareScene(frame: number, preview: Uint8Array, actual: Uint8Ar
   let error = 0;
   for (let i = 0; i < preview.length; i++) error += Math.abs(preview[i] - actual[i]);
   const mean = error / preview.length;
-  // Differences measured on a P3 display after profile conversion peak
-  // at 16.33 in the dissolve, 9.14 in mono and 7.19 elsewhere (of 255).
-  const limit = frame >= 6 && frame <= 10 ? 18 : frame >= 18 && frame < 24 ? 11 : 9;
+  // With the same sRGB compositor as export, the measured peak is 8/255 across all scenes.
+  const limit = 9;
   assert.ok(mean < limit, 'frame ' + frame + ' mean channel error ' + mean.toFixed(2) + ' (limit ' + limit + ')');
   return mean;
 }
