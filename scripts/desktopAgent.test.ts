@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
-import type {AddressInfo} from 'node:net';
+import {request} from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
@@ -11,7 +11,7 @@ import {after, beforeEach, test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import express from 'express';
 import {MODELS, type AgentReply} from '../shared/assistant.ts';
-import type {DesktopRequest, RequestPreview} from '../shared/desktopAgent.ts';
+import type {DesktopReply, DesktopRequest, RequestPreview} from '../shared/desktopAgent.ts';
 import type {DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {EditDoc} from '../shared/types.ts';
 
@@ -63,13 +63,22 @@ const app = express();
 app.use(express.json());
 await registerDesktopLibrary(app);
 registerDesktopAgent(app);
-const server = app.listen(0, '127.0.0.1');
+const socket = path.join(root, 'agent.sock');
+const server = app.listen(socket);
 after(() => { server.close(); server.closeAllConnections(); });
 await once(server, 'listening');
-const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api/desktop/';
-
-async function post(route: string, body?: unknown, method = 'POST'): Promise<Response> {
-  return fetch(url + route, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+// Exercise the actual HTTP routes without opening a network port.
+function post(route: string, body?: unknown, method = 'POST', socketPath = socket): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const req = request({socketPath, path: '/api/desktop/' + route, method, headers: {'Content-Type': 'application/json'}}, res => {
+      const chunks: Buffer[] = [];
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('error', reject);
+      res.on('end', () => resolve(new Response(Buffer.concat(chunks), {status: res.statusCode, headers: res.headers as HeadersInit})));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
 }
 
 async function api<T>(route: string, body?: unknown): Promise<T> {
@@ -164,13 +173,11 @@ test('a conversation stays with its original video across a fresh router and ide
   const reopened = express();
   reopened.use(express.json());
   registerDesktopAgent(reopened);
-  const other = reopened.listen(0, '127.0.0.1');
+  const otherSocket = path.join(root, 'reopened.sock');
+  const other = reopened.listen(otherSocket);
   await once(other, 'listening');
   try {
-    const response = await fetch('http://127.0.0.1:' + (other.address() as AddressInfo).port + '/api/desktop/requests', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...sibling, conversation: source.conversation}),
-    });
+    const response = await post('requests', {...sibling, conversation: source.conversation}, 'POST', otherSocket);
     assert.equal(response.status, 409);
   } finally {
     other.close();
@@ -188,8 +195,12 @@ test('preview expires without starting either tool', async t => {
   assert.deepEqual(await calls(), []);
 });
 
-const sample = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x96:d=2:r=30',
-  '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
+function recordingSample(color: string): Buffer {
+  return execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=' + color + ':s=64x96:d=2:r=30',
+    '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
+}
+const sample = recordingSample('black');
+const otherSample = recordingSample('blue');
 
 async function footage() {
   const owner = await project();
@@ -290,8 +301,48 @@ for (const provider of ['codex', 'claude'] as const) {
   });
 }
 
+test('an uncovered sibling mask blocks preparation before billing and explains how to repair locally', async () => {
+  const {body, file, protect} = await footage();
+  await install();
+  await protect();
+  for (const sharing of [none, all]) {
+    const response = await post('requests', {...body, sharing});
+    assert.equal(response.status, 409);
+    const {error} = await response.json();
+    assert.match(error, /protected footage/i);
+    assert.match(error, /editor|edit timeline/i);
+    assert.match(error, /mask|blur/i);
+    assert.doesNotMatch(error, /Secret/);
+  }
+  assert.equal(editHash(await fs.readFile(file, 'utf8')), body.base);
+  assert.deepEqual(await calls(), []);
+});
+
+function checkOmission(preview: RequestPreview, kind: RegExp, reason: RegExp): void {
+  assert.doesNotMatch(JSON.stringify(preview.omitted ?? []), /Secret/);
+  assert.ok(preview.omitted?.some(item => kind.test(item.kind) && reason.test(item.reason)),
+    JSON.stringify({kind: String(kind), reason: String(reason), omitted: preview.omitted}));
+}
+
+test('preview explains sharing dependencies and unverified, out-of-range or unavailable context', async () => {
+  const {body} = await footage();
+  const limited = await preview({...body, sharing: {...all, transcript: false, frames: false}});
+  for (const kind of [/notes/i, /guidance/i, /caption/i, /history/i]) checkOmission(limited, kind, /transcript/i);
+  const noFrames = await preview({...body, sharing: {...all, frames: false}});
+  checkOmission(noFrames, /history/i, /frames/i);
+  const unverified = await preview({...body, sharing: all});
+  checkOmission(unverified, /history/i, /verif/i);
+  const range = await preview({...body, sharing: all, range: {from: 15, to: 20}});
+  for (const kind of [/notes/i, /guidance/i, /caption/i, /history/i]) checkOmission(range, kind, /range/i);
+  checkOmission(range, /transcript/i, /words/i);
+  assert.doesNotMatch(range.prompt, /Secret/);
+  const empty = await preview({...await draft((await video((await project()).id)).id), sharing: all});
+  for (const kind of [/frames/i, /transcript/i]) checkOmission(empty, kind, /footage|recording/i);
+  assert.deepEqual(await calls(), []);
+});
+
 test('a mask in a sibling suppresses the recording and all free-form derived context even after history was authorized', async () => {
-  const {body, protect} = await footage();
+  const {body, protect, file, edit} = await footage();
   await install({reply: {text: 'HistorySecret'}});
   const first = await preview({...body, sharing: all});
   await api(dispatch(first.id));
@@ -300,7 +351,12 @@ test('a mask in a sibling suppresses the recording and all free-form derived con
   assert.match(before.prompt, /HistorySecret/);
   await protect();
   assert.equal((await post(dispatch(before.id))).status, 409);
-  const protectedPreview = await preview(follow);
+  edit.clips[0].blur = [{x: 0, y: 0, w: 1, h: 1}];
+  await fs.writeFile(file, JSON.stringify(edit));
+  const protectedPreview = await preview({...follow, base: editHash(JSON.stringify(edit))});
+  for (const kind of [/notes/i, /guidance/i, /history/i, /caption/i, /transcript/i, /frames/i]) {
+    checkOmission(protectedPreview, kind, /protect|mask/i);
+  }
   assert.deepEqual(protectedPreview.frames, []);
   assert.doesNotMatch(protectedPreview.prompt, /Secret/);
   await api(dispatch(protectedPreview.id));
@@ -439,7 +495,7 @@ function untilReleased(file: string, action: string): string {
   }, 10); setTimeout(() => process.exit(1), 10000).unref();`;
 }
 
-for (const change of ['mask', 'trim', 'detach', 'cancel'] as const) {
+for (const change of ['mask', 'trim', 'detach', 'sibling', 'cancel'] as const) {
   test(change + ' during status prevents any dispatch, including a stale retry', async () => {
     const {body, file, owner, source, protect} = await footage();
     const released = path.join(root, randomUUID());
@@ -450,6 +506,7 @@ for (const change of ['mask', 'trim', 'detach', 'cancel'] as const) {
     await waitForCalls(1);
     if (change === 'cancel') assert.ok((await cancel(id)).ok);
     if (change === 'mask') await protect();
+    if (change === 'sibling') await video(owner.id);
     if (change === 'trim') await fs.appendFile(file, ' ');
     if (change === 'detach') assert.ok((await post('videos/' + req.project, {mediaIds: []}, 'PATCH')).ok);
     await fs.writeFile(released, '');
@@ -460,9 +517,9 @@ for (const change of ['mask', 'trim', 'detach', 'cancel'] as const) {
   });
 }
 
-for (const action of ['timeout', 'cancel', 'late'] as const) {
+for (const action of ['timeout', 'cancel'] as const) {
   test(action + ' after dispatch never saves a proposal for a stale or stopped turn', async t => {
-    const {body, file} = await footage();
+    const {body} = await footage();
     const released = path.join(root, randomUUID());
     const answer = {text: 'Muted', operations: [{op: 'clip', id: 'clip1', set: {muted: true}}]};
     const event = {type: 'item.completed', item: {type: 'agent_message', text: JSON.stringify(answer)}};
@@ -473,10 +530,6 @@ for (const action of ['timeout', 'cancel', 'late'] as const) {
     const [, sent] = await waitForCalls(2);
     if (action === 'timeout') t.mock.timers.tick(241_000);
     if (action === 'cancel') assert.ok((await cancel(id)).ok);
-    if (action === 'late') {
-      await fs.appendFile(file, ' ');
-      await fs.writeFile(released, '');
-    }
     const response = await sending;
     assert.equal(response.ok, false);
     if (action === 'timeout') assert.match(await response.text(), /took too long/i);
@@ -546,13 +599,17 @@ test('cancelling while the local proposal finishes leaves neither turn file behi
   const {body} = await footage();
   await install({reply: {text: 'Muted', operations: [{op: 'clip', id: 'clip1', set: {muted: true}}]}});
   const {id} = await preview({...body, sharing: {...none, details: true}});
-  const rename = fs.rename;
-  t.mock.method(fs, 'rename', async (from: string, to: string) => {
-    if (to.includes('/agent-conversations/')) assert.ok((await cancel(id)).ok);
-    return rename(from, to);
+  const write = fs.writeFile;
+  t.mock.method(fs, 'writeFile', async (...args: Parameters<typeof write>) => {
+    await write(...args);
+    if (String(args[0]).includes('/agent-conversations/') && !String(args[0]).endsWith('.json')) {
+      assert.ok((await cancel(id)).ok);
+    }
   });
   const response = await post(dispatch(id));
   assert.equal(response.status, 409);
+  const fresh = await preview({...body, turn: randomUUID(), sharing: all, history: [{role: 'assistant', text: 'Muted'}]});
+  assert.doesNotMatch(fresh.prompt, /Muted/);
   for (const after of [true, false]) await assert.rejects(fs.stat(turnFile(body.project, body.turn, after)), {code: 'ENOENT'});
 });
 
@@ -563,4 +620,163 @@ test('a comment accompanying a small selected change must still be reviewed on d
   ]}});
   const {id} = await preview({...body, sharing: {...none, details: true}, policy: 'Hybrid'});
   assert.equal((await api<AgentReply>(dispatch(id))).suggestion?.automatic, false);
+});
+
+const muted = {
+  text: 'Paid response', focus: {kind: 'clip', id: 'clip1'},
+  operations: [{op: 'clip', id: 'clip1', set: {muted: true}}],
+};
+
+async function whileWaiting(body: DesktopRequest, change: () => Promise<void>, answer: object = muted): Promise<DesktopReply> {
+  const released = path.join(root, randomUUID());
+  const event = {type: 'item.completed', item: {type: 'agent_message', text: JSON.stringify(answer)}};
+  await install({send: untilReleased(released, 'console.log(JSON.stringify(' + JSON.stringify(event) + '))')});
+  const {id} = await preview({...body, sharing: all, policy: 'Hybrid'});
+  const sending = post(dispatch(id));
+  await waitForCalls(2);
+  try {
+    await change();
+  } finally {
+    await fs.writeFile(released, '');
+  }
+  const response = await sending;
+  const reply = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(reply));
+  assert.equal((await calls()).length, 2);
+  assert.equal((await post(dispatch(id))).status, 410);
+  return reply;
+}
+
+async function assertStale(body: DesktopRequest, reply: DesktopReply): Promise<void> {
+  assert.equal(reply.text, muted.text);
+  assert.equal(reply.target, undefined);
+  assert.equal(reply.suggestion, undefined);
+  assert.match(reply.regenerate ?? '', /changed|verify/i);
+  assert.match(reply.regenerate ?? '', /regenerate/i);
+  for (const after of [true, false]) await assert.rejects(fs.stat(turnFile(body.project, body.turn, after)), {code: 'ENOENT'});
+}
+
+for (const change of ['create', 'rename', 'import', 'unrelated mask', 'manifest timestamp'] as const) {
+  test(change + ' elsewhere after dispatch keeps the proposal on the originating cut', async () => {
+    const {body, file, owner, edit} = await footage();
+    const sibling = await video(owner.id);
+    const reply = await whileWaiting(body, async () => {
+      if (change === 'create') await video(owner.id);
+      if (change === 'rename') assert.ok((await post('videos/' + sibling.id, {title: 'Renamed'}, 'PATCH')).ok);
+      if (change === 'manifest timestamp') await fs.utimes(projectPath(owner.id, '.studio/library.json'), 1, 1);
+      if (change === 'import') await importDesktopMedia(owner.id, 'Unrelated.mp4', Readable.from([otherSample]));
+      if (change === 'unrelated mask') {
+        const source = await importDesktopMedia(sibling.id, 'Other.mp4', Readable.from([otherSample]));
+        const clips = [{...edit.clips[0], src: source.src, blur: [{x: 0, y: 0, w: 1, h: 1}]}];
+        await registerSourcePrivacy(sibling.id, {...edit, clips});
+      }
+    });
+    assert.equal(reply.text, muted.text);
+    assert.equal(reply.regenerate, undefined);
+    assert.deepEqual(reply.target, body.selection);
+    assert.equal(reply.suggestion?.project, body.project);
+    assert.equal(reply.suggestion?.turn, body.turn);
+    assert.equal(editHash(await fs.readFile(file, 'utf8')), body.base);
+    await assert.rejects(fs.stat(turnFile(sibling.id, body.turn)), {code: 'ENOENT'});
+  });
+}
+
+for (const change of ['trim', 'mask', 'detach in-use recording', 'source timestamp', 'missing source', 'revision'] as const) {
+  test(change + ' after dispatch retains only the answer without authorizing it as future history', async () => {
+    const {body, edit, file, protect, source} = await footage();
+    const original = await fs.readFile(file, 'utf8');
+    const recording = projectPath(body.project, source.src);
+    const reply = await whileWaiting(body, async () => {
+      if (change === 'trim') {
+        edit.clips[0].out = 1;
+        await fs.writeFile(file, JSON.stringify(edit));
+      }
+      if (change === 'revision') await fs.appendFile(file, ' ');
+      if (change === 'mask') await protect();
+      if (change === 'source timestamp') await fs.utimes(recording, 1, 1);
+      if (change === 'missing source') await fs.unlink(recording);
+      if (change === 'detach in-use recording') assert.ok((await post('videos/' + body.project, {mediaIds: []}, 'PATCH')).ok);
+    });
+    await assertStale(body, reply);
+    if (change === 'trim') assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).clips[0].out, 1);
+    if (change === 'trim' || change === 'revision') {
+      await fs.writeFile(file, original);
+      const fresh = await preview({...body, turn: randomUUID(), sharing: all, history: [{role: 'assistant', text: reply.text}]});
+      assert.doesNotMatch(fresh.prompt, /Paid response/);
+    }
+  });
+}
+
+test('advice with a focus loses its target when the cut changes', async () => {
+  const {body, file} = await footage();
+  const reply = await whileWaiting(body, () => fs.appendFile(file, ' '), {...muted, operations: []});
+  await assertStale(body, reply);
+});
+
+test('a trim during local proposal storage also withdraws both snapshots and the focus', async t => {
+  const {body, file} = await footage();
+  await install({reply: muted});
+  const {id} = await preview({...body, sharing: all, policy: 'Hybrid'});
+  const open = fs.open;
+  t.mock.method(fs, 'open', async (name: string, flags: string) => {
+    if (name === turnFile(body.project, body.turn, true)) await fs.appendFile(file, ' ');
+    return open(name, flags);
+  });
+  await assertStale(body, await api<DesktopReply>(dispatch(id)));
+});
+
+test('masked clips make order unavailable in instructions and reject a partial reorder', async () => {
+  const {body, edit, file} = await footage();
+  const other = await importDesktopMedia(body.project, 'Other.mp4', Readable.from([otherSample]));
+  edit.clips.push({id: 'private', src: other.src, in: 0, out: 1, blur: [{x: 0, y: 0, w: 1, h: 1}]});
+  await fs.writeFile(file, JSON.stringify(edit));
+  await install({reply: {text: 'Reordered', operations: [{op: 'order', ids: ['clip1']}]}});
+  const result = await preview({...body, sharing: all, base: editHash(JSON.stringify(edit))});
+  assert.doesNotMatch(result.prompt, /"op":"order"|NoteSecret|GuidanceSecret|SpokenSecret|clip2/);
+  assert.match(result.prompt, /order.*unavailable/i);
+  assert.equal(result.frames.length, 1);
+  for (const kind of [/transcript/i, /frames/i]) checkOmission(result, kind, /protect|mask/i);
+  assert.equal((await post(dispatch(result.id))).status, 422);
+  await assert.rejects(fs.stat(turnFile(body.project, body.turn)), {code: 'ENOENT'});
+});
+
+test('a mask on the same recording outside the cut revokes the plan and any future history', async () => {
+  const {body, owner, edit, source} = await footage();
+  const sibling = await video(owner.id, [source.mediaId]);
+  const reply = await whileWaiting(body, async () => {
+    const clips = [{...edit.clips[0], in: 1.9, out: 2, blur: [{x: 0, y: 0, w: 1, h: 1}]}];
+    await registerSourcePrivacy(sibling.id, {...edit, clips});
+  });
+  await assertStale(body, reply);
+  const fresh = await preview({...body, turn: randomUUID(), sharing: all, history: [{role: 'assistant', text: reply.text}]});
+  assert.doesNotMatch(fresh.prompt, /Paid response|Secret/);
+  assert.deepEqual(fresh.frames, []);
+  checkOmission(fresh, /history/i, /protect/i);
+});
+
+test('a complete clip list still permits reordering under review', async () => {
+  const {body, edit, file} = await footage();
+  edit.clips.push({...edit.clips[0], id: 'second'});
+  await fs.writeFile(file, JSON.stringify(edit));
+  await install({reply: {text: 'Reordered', operations: [{op: 'order', ids: ['clip2', 'clip1']}]}});
+  const result = await preview({...body, sharing: all, policy: 'Hybrid', base: editHash(JSON.stringify(edit))});
+  assert.match(result.prompt, /"op":"order"/);
+  const reply = await api<DesktopReply>(dispatch(result.id));
+  assert.equal(reply.suggestion?.automatic, false);
+  const saved: EditDoc = JSON.parse(await fs.readFile(turnFile(body.project, body.turn, true), 'utf8'));
+  assert.deepEqual(saved.clips.map(clip => clip.id), ['second', 'ClipSecret']);
+});
+
+test('the preview explains partial transcript coverage and a truncated history', async () => {
+  const {body, edit, file} = await footage();
+  const other = await importDesktopMedia(body.project, 'Silent.mp4', Readable.from([otherSample]));
+  edit.clips.push({id: 'silent', src: other.src, in: 0, out: 1});
+  await fs.writeFile(file, JSON.stringify(edit));
+  const result = await preview({...body, sharing: all, base: editHash(JSON.stringify(edit)),
+    history: Array.from({length: 16}, () => ({role: 'assistant', text: 'UnverifiedSecret'}))});
+  assert.match(result.prompt, /CachedSecret/);
+  assert.doesNotMatch(result.prompt, /UnverifiedSecret/);
+  checkOmission(result, /transcript/i, /words/i);
+  checkOmission(result, /history/i, /14/);
+  checkOmission(result, /history/i, /verif/i);
 });

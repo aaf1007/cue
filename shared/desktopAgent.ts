@@ -1,4 +1,4 @@
-import type {AgentTarget, EditPolicy, ModelId} from './assistant.ts';
+import type {AgentReply, AgentTarget, EditPolicy, ModelId} from './assistant.ts';
 
 export type DesktopRequest = {
   project: string; // The active video ID, as in edit and turn storage.
@@ -19,6 +19,10 @@ export type RequestPreview = {
   id: string;
   prompt: string;
   frames: {description: string; url: string}[];
+  omitted?: {kind: string; reason: string}[];
   model: ModelId;
   expiresAt: number;
 };
+
+// A stale answer stays in its chat, without a target or actionable suggestion.
+export type DesktopReply = AgentReply & {regenerate?: string};

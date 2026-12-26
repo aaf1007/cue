@@ -1,7 +1,6 @@
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo, NewVideoInput} from '../../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../../shared/captions.ts';
-import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
-import type {AgentReply} from '../../shared/assistant.ts';
+import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {ProviderAvailability} from '../../shared/providers.ts';
 import {req, sendFile} from '../api.ts';
 
@@ -32,7 +31,7 @@ export const desktopApi = {
   agents: (signal?: AbortSignal): Promise<ProviderAvailability> => req('GET', '/api/agents', undefined, {}, {signal}),
   prepare: (input: DesktopRequest, signal?: AbortSignal): Promise<RequestPreview> =>
     req('POST', '/api/desktop/requests', input, {}, {signal}),
-  send: (id: string, signal?: AbortSignal): Promise<AgentReply> =>
+  send: (id: string, signal?: AbortSignal): Promise<DesktopReply> =>
     req('POST', '/api/desktop/requests/' + encodeURIComponent(id) + '/send', undefined, {}, {signal}),
   revoke: async (id: string): Promise<void> => {
     await req('DELETE', '/api/desktop/requests/' + encodeURIComponent(id));
