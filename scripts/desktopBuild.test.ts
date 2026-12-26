@@ -79,6 +79,28 @@ test('build inputs cannot resolve through ancestor node_modules', () => {
 const project = path.resolve(import.meta.dirname, '..');
 const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64';
 
+test('Cue ships its own multi-resolution Finder icon with a transparent margin and a readable mark', {skip: !appleSilicon}, async () => {
+  const {buildMacIcon} = await import('./desktopIcon.ts');
+  const icon = buildMacIcon(root);
+  const unpacked = path.join(root, 'unpacked.iconset');
+  execFileSync('/usr/bin/iconutil', ['-c', 'iconset', '-o', unpacked, icon]);
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const name = `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`;
+      const png = readFileSync(path.join(unpacked, name));
+      assert.equal(png.readUInt32BE(16), size * scale, name);
+      assert.equal(png.readUInt32BE(20), size * scale, name);
+    }
+  }
+  const pixels = execFileSync(path.join(project, 'node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg'),
+    ['-v', 'error', '-i', path.join(unpacked, 'icon_32x32.png'), '-pix_fmt', 'rgba', '-f', 'rawvideo', '-']);
+  const channel = (x: number, y: number, offset: number): number => pixels[4 * (y * 32 + x) + offset];
+  assert.equal(channel(0, 0, 3), 0);
+  assert.equal(channel(16, 16, 3), 255);
+  // Check the separate bars and arrow at Dock scale, including the gap between them.
+  for (const x of [9, 14, 21]) assert.ok(channel(x, 16, 0) - channel(17, 16, 0) > 90, 'mark contrast at ' + x);
+});
+
 test('the moved renderer loads with no checkout, dev dependencies or other platform binaries', {skip: !appleSilicon}, async () => {
   const stage = path.join(root, 'stage');
   await stageRenderer(project, stage);

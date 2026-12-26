@@ -1,5 +1,6 @@
 import React, {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary} from '../../shared/desktopLibrary.ts';
+import {cueMark} from '../../shared/cueMark.ts';
 import type {ProjectSummary} from '../../shared/types.ts';
 import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch} from '../components/icons.tsx';
 import {navigationItems, searchNavigation, type VideoLink} from './navigation.ts';
@@ -40,9 +41,7 @@ export function Brand({collapsed, onToggle}: Pick<Props, 'collapsed' | 'onToggle
   return <div className="cue-brand" data-collapsed={collapsed}>
     {!collapsed && <div className="cue-wordmark">
       <svg width="22" height="22" viewBox="0 0 28 28" fill="currentColor" aria-hidden="true">
-        <rect x="1" y="5.7" width="5.2" height="16.6" rx="2.6" />
-        <rect x="9" y="2.2" width="5.2" height="23.6" rx="2.6" />
-        <path d="M17 6.9c0-1.6 1.7-2.4 3-1.4l6.2 6.6c1 1 1 2.7 0 3.8L20 22.5c-1.2 1.1-3 .3-3-1.4Z" />
+        <path d={cueMark} />
       </svg>
       Cue
     </div>}

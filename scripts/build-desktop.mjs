@@ -4,6 +4,7 @@ import path from 'node:path';
 import {ensureBrowser} from '@remotion/renderer';
 import {buildMarker, checkBuildInput, DesktopBuildError, withDesktopBuild} from './desktopBuild.ts';
 import {buildComposition, buildNodeCode, buildUI} from './desktopBuildCode.ts';
+import {buildMacIcon} from './desktopIcon.ts';
 import {browserRevision, checkStage, stageBrowser, stageMediaTools, stageNotices, stageRenderer} from './desktopBuildRuntime.ts';
 
 const args = process.argv.slice(2);
@@ -50,6 +51,7 @@ await withDesktopBuild(root, {packageApp}, async (stage, work) => {
   const [output] = await packager({
     dir: stage, out: work, tmpdir: work, name: 'Cue', appBundleId: 'com.aaf1007.cue',
     platform: 'darwin', arch: 'arm64', electronVersion: devDependencies.electron,
+    icon: buildMacIcon(work),
     asar: false, prune: false, derefSymlinks: false, ignore: name => name === '/' + buildMarker,
     extendInfo: {NSMicrophoneUsageDescription: 'Cue uses the microphone when you dictate a message.'},
   });
