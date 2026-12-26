@@ -114,12 +114,17 @@ export const mediaUrl = (project: string, rel: string | MediaInfo, revision?: st
 export const soundUrl = (project: string, src: string): string => (isStudioSound(src) ? `/api/sounds/${src}.flac` : mediaUrl(project, src));
 
 // Where a preview of a cut finds each of its files.
-export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Record<string, string> {
+export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[],
+  {desktop = typeof document !== 'undefined' && document.documentElement.dataset.desktop === 'mac'} = {}): Record<string, string> {
   const files = new Map(media.map((file) => [file.src, file]));
   const {clips, soundtrack, sounds = [], texts} = edit;
+  const composition = (rel: string | MediaInfo): string => {
+    const url = mediaUrl(project, rel);
+    return desktop ? url + (url.includes('?') ? '&' : '?') + 'view=cut' : url;
+  };
   return Object.fromEntries([
-    ...clips.map(({src}) => [src, mediaUrl(project, files.get(src) ?? src)]),
-    ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), mediaUrl(project, files.get(src)!.matte!)]] : [])),
+    ...clips.map(({src}) => [src, composition(files.get(src) ?? src)]),
+    ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), composition(files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
     ...sounds.map(({src}) => [src, soundUrl(project, src)]),
     ...picturesOf(texts).map(({src}) => [src, mediaUrl(project, src)]),
