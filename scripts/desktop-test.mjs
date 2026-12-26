@@ -32,35 +32,48 @@ export function shortDesktopSample(recording) {
 }
 
 export function verifyCut(file) {
-  const streams = JSON.parse(execFileSync(binary('ffprobe'), ['-v','error','-of','json','-show_streams', file])).streams;
-  const video = streams.find(s => s.codec_type === 'video');
-  assert.equal(video.width, 1080);
-  assert.equal(video.height, 1920);
-  assert.equal(video.avg_frame_rate, '30/1');
-  assert.equal(video.nb_frames, '450');
-  const rgb = ffmpeg(['-i', file, '-vf', 'crop=16:16:16:16,scale=1:1,format=rgb24', '-f','rawvideo','-']);
-  assert.equal(rgb.length, 450 * 3);
-  for (let f = 0; f < 450; f++) {
-    const channels = Array.from(rgb.subarray(3*f,3*f+3));
-    const expected = f < 120 ? 0 : f < 360 ? 1 : 2;
-    assert.ok(channels[expected] > 100 && channels.every((c,i) => i === expected || c < 110),
-      'Wrong source at frame ' + f + ', RGB ' + channels.join(', '));
-  }
+  verifyNumberedShots(file, [
+    {frames: 120, channel: 0, hz: 420},
+    {frames: 240, channel: 1, hz: 640},
+    {frames: 90, channel: 2, hz: 850},
+  ]);
   const textFrame = ffmpeg(['-ss','1','-i',file,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-']);
   let turquoise = 0;
   for (let i = 0; i < textFrame.length; i += 3) {
     if (textFrame[i] < 100 && textFrame[i+1] > 180 && textFrame[i+2] > 175) turquoise++;
   }
   assert.ok(turquoise > 100, 'Custom path missing at 1 s');
+}
+
+export function verifyNumberedShots(file, shots) {
+  const frames = shots.flatMap(shot => Array(shot.frames).fill(shot));
+  const streams = JSON.parse(execFileSync(binary('ffprobe'), ['-v','error','-of','json','-show_streams', file])).streams;
+  const video = streams.find(s => s.codec_type === 'video');
+  assert.equal(video.codec_name, 'h264');
+  assert.equal(streams.find(s => s.codec_type === 'audio')?.codec_name, 'aac');
+  assert.equal(video.width, 1080);
+  assert.equal(video.height, 1920);
+  assert.equal(video.avg_frame_rate, '30/1');
+  assert.equal(video.nb_frames, String(frames.length));
+  const rgb = ffmpeg(['-i', file, '-vf', 'crop=16:16:16:16,scale=1:1,format=rgb24', '-f','rawvideo','-']);
+  assert.equal(rgb.length, frames.length * 3);
+  for (let f = 0; f < frames.length; f++) {
+    const channels = Array.from(rgb.subarray(3*f,3*f+3));
+    const expected = frames[f].channel;
+    assert.ok(channels[expected] > 100 && channels.every((c,i) => i === expected || c < 110),
+      'Wrong source at frame ' + f + ', RGB ' + channels.join(', '));
+  }
   const audio = ffmpeg(['-i',file,'-map','0:a:0','-ac','1','-ar','48000','-f','s16le','-']);
-  assert.ok(Math.abs(audio.length / 2 - 15*48000) < 1600, 'Audio duration drifted by a frame');
-  // Count rising zero crossings for the frame on each side of both cuts.
-  for (const [frame, hz] of [[119,420], [120,640], [359,640], [360,850]]) {
+  assert.ok(Math.abs(audio.length / 2 - frames.length*1600) < 1600, 'Audio duration drifted by a frame');
+  // Check the tone on every frame, including both sides of each cut.
+  for (const [frame, {hz}] of frames.entries()) {
     let rises = 0;
-    for (let i = frame * 1600; i < (frame + 1) * 1600; i++) {
-      if (audio.readInt16LE(i*2) <= 0 && audio.readInt16LE(i*2+2) > 0) rises++;
+    const samples = audio.subarray(frame * 3200, (frame + 1) * 3200);
+    for (let i = 2; i < samples.length; i += 2) {
+      if (samples.readInt16LE(i-2) <= 0 && samples.readInt16LE(i) > 0) rises++;
     }
-    assert.ok(Math.abs(rises*30-hz) <= 60, 'Wrong audio at frame ' + frame + ': ' + rises*30 + ' Hz');
+    const measured = rises * 48000 / (samples.length / 2);
+    assert.ok(Math.abs(measured - hz) <= 60, 'Wrong audio at frame ' + frame + ': ' + measured + ' Hz');
   }
 }
 
@@ -83,6 +96,37 @@ export async function stageCue(root) {
 }
 
 export const defaultApp = 'dist/Cue-darwin-arm64/Cue.app';
+
+export function desktopControls(page) {
+  const point = async selector => {
+    const el = 'document.querySelector(' + JSON.stringify(selector) + ')';
+    await page.waitFor(el + '?.offsetWidth > 0 && !' + el + '.disabled');
+    const result = await page.evaluate('(() => {const el = ' + el +
+      ';el.scrollIntoView({block:"nearest",inline:"nearest"});const r = el.getBoundingClientRect();' +
+      'const x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,covered:!el.contains(document.elementFromPoint(x,y))}})()');
+    assert.equal(result.covered,false,selector + ' is covered');
+    return result;
+  };
+  const press = async selector => {
+    const {x,y} = await point(selector);
+    await page.click(x,y);
+  };
+  const choose = async (selector,file) => {
+    await page.send('Page.setInterceptFileChooserDialog',{enabled:true});
+    let chooser;
+    const stop = page.on('Page.fileChooserOpened', e => { chooser = e; });
+    try {
+      await press(selector);
+      for (let i=0; !chooser && i<100; i++) await sleep(30);
+      assert.ok(chooser?.backendNodeId, 'No file chooser opened for ' + selector);
+      await page.send('DOM.setFileInputFiles',{files:[file],backendNodeId:chooser.backendNodeId});
+    } finally {
+      stop();
+      await page.send('Page.setInterceptFileChooserDialog',{enabled:false});
+    }
+  };
+  return {...page, point, press, choose};
+}
 
 export async function startCue({root, staged = false, offline = false, app = defaultApp}) {
   if (offline) await (await import('./desktopMetrics.ts')).assertDisconnected();
@@ -138,34 +182,7 @@ export async function startCue({root, staged = false, offline = false, app = def
     await page.waitFor('document.documentElement.dataset.desktop === "mac" && document.querySelector("#root button") !== null');
     const launchMs = Math.round(performance.now() - start);
     console.log('ok    Usable Cue window in', launchMs, 'ms');
-    const point = async selector => {
-      const el = 'document.querySelector(' + JSON.stringify(selector) + ')';
-      await page.waitFor(el + '?.offsetWidth > 0 && !' + el + '.disabled');
-      const result = await page.evaluate('(() => {const el = ' + el +
-        ';el.scrollIntoView({block:"nearest",inline:"nearest"});const r = el.getBoundingClientRect();' +
-        'const x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,covered:!el.contains(document.elementFromPoint(x,y))}})()');
-      assert.equal(result.covered,false,selector + ' is covered');
-      return result;
-    };
-    const press = async selector => {
-      const {x,y} = await point(selector);
-      await page.click(x,y);
-    };
-    const choose = async (selector,file) => {
-      await page.send('Page.setInterceptFileChooserDialog',{enabled:true});
-      let chooser;
-      const stop = page.on('Page.fileChooserOpened', e => { chooser = e; });
-      try {
-        await press(selector);
-        for (let i=0; !chooser && i<100; i++) await sleep(30);
-        assert.ok(chooser?.backendNodeId, 'No file chooser opened for ' + selector);
-        await page.send('DOM.setFileInputFiles',{files:[file],backendNodeId:chooser.backendNodeId});
-      } finally {
-        stop();
-        await page.send('Page.setInterceptFileChooserDialog',{enabled:false});
-      }
-    };
-    return {...page, point, press, choose, pid: proc.pid, launchMs};
+    return {...desktopControls(page), pid: proc.pid, launchMs};
   } catch (error) {
     console.error(log.slice(-2500));
     await discard();

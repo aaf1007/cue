@@ -51,6 +51,9 @@ The following checks use temporary profiles and synthetic recordings. The agent 
 npm run verify:desktop
 # Test a standalone copy by passing --app followed by its path.
 # npm run verify:desktop -- --app "/path/to/Cue.app"
+# Launch Services, simulated CLI discovery, and the eight-second manual practice export.
+# Pass the path to a standalone Cue.app as the optional first argument.
+node scripts/check-desktop-launch.mjs
 node scripts/check-desktop-workspace.mjs
 node scripts/check-desktop-removal.mjs
 # Requires the US English Apple speech model to be installed already.
