@@ -6,6 +6,7 @@ import type {EditorHandle} from '../components/EditView.tsx';
 import {IconClose} from '../components/icons.tsx';
 import {releaseFocusAfterMouse} from '../focusRelease.ts';
 import {draftUsesRecording} from '../reloadRecovery.ts';
+import {retainedHistoryOwner} from '../undoMemory.ts';
 import {useTheme} from '../theme.ts';
 import {read, write} from '../workspace.ts';
 import {desktopApi} from './api.ts';
@@ -250,10 +251,22 @@ export function DesktopApp(): React.ReactElement {
       if (!handle.canLeave()) throw new Error('Check the open video and resolve the save conflict first.');
       await handle.flush();
     }
+  }
+  function localRemovalBlocker(): string | null {
+    if (!management?.recording) return null;
     const {project, recording} = management;
-    if (!recording) return;
-    const sibling = library.videos.find(row => row.projectId === project.id && draftUsesRecording(row.id, recording.src));
-    if (sibling) throw new Error('Open “' + sibling.title + '” and check its unsaved work before removing this recording.');
+    const handle = editor.current;
+    const retained = retainedHistoryOwner(recording.src);
+    for (const video of library.videos) {
+      if (video.projectId !== project.id) continue;
+      if (draftUsesRecording(video.id, recording.src)) {
+        return 'Open “' + video.title + '” and check its unsaved work before removing this recording.';
+      }
+      if (retained === video.id || (handle?.project === video.id && handle.historyUses?.(recording.src))) {
+        return 'Undo or Redo in “' + video.title + '” needs this recording. Keep it until you’re finished with that editing session.';
+      }
+    }
+    return null;
   }
   async function refreshRecordings(): Promise<void> {
     bump(count => count + 1);
@@ -294,7 +307,7 @@ export function DesktopApp(): React.ReactElement {
       {recovery && <Recovery projectId={recovery.id} title={recovery.title} onClose={() => setRecovery(undefined)}
         onRefresh={refresh} onOpen={id => {setRecovery(undefined); navigate(prefs.view, id);}}/>}
       {management && <RecordingRemoval {...management} onClose={() => setManagement(undefined)}
-        onFlush={saveBeforeRemoval} onRefresh={refreshRecordings}/>}
+        onFlush={saveBeforeRemoval} localBlocker={localRemovalBlocker} onRefresh={refreshRecordings}/>}
       {importing && <ImportProject onClose={() => {setImporting(false); reload();}} onImported={id => {
         setImporting(false);
         open(id);

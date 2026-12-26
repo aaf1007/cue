@@ -2,6 +2,7 @@
 // clear it. The next load of a project here takes it, if the cut it shows is the one that was left. Best effort:
 // storage can be off or full, and no choice waits on it.
 import type {EditDoc} from '../shared/types.ts';
+import {foldSourceName} from '../shared/sourcePrivacy.ts';
 import {canon} from './util.ts';
 
 export type Steps = {past: EditDoc[]; future: EditDoc[]}; // the next undo and the next redo are last
@@ -34,6 +35,26 @@ const isCut = (value: unknown): boolean => {
   const {version, clips, texts} = (value ?? {}) as Partial<EditDoc>;
   return version === 2 && Array.isArray(clips) && Array.isArray(texts);
 };
+
+export function stepsUseRecording(steps: Steps, src: string): boolean {
+  const source = foldSourceName(src);
+  const uses = (doc: EditDoc): boolean => doc.clips.some(clip => foldSourceName(clip.src) === source);
+  return steps.past.some(uses) || steps.future.some(uses);
+}
+
+// On reload the Library can open before the editor has reclaimed its steps.
+// Looking up a use must not consume the step that can still bring it back.
+export function retainedHistoryOwner(src: string): string | undefined {
+  try {
+    const text = sessionStorage.getItem(KEY);
+    if (!text) return;
+    const kept = JSON.parse(text) as Steps & {project: string};
+    if (stepsUseRecording(kept, src)) return kept.project;
+  } catch {
+    // An unreadable session can't be restored by takeSteps either.
+    return;
+  }
+}
 
 // The steps kept for this cut, or null. They are only for the first cut opened after the load, so they go either way.
 export function takeSteps(project: string, edit: EditDoc): Steps | null {

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyEdit, type EditDoc} from '../shared/types.ts';
-import {keepSteps, takeSteps} from '../src/undoMemory.ts';
+import {keepSteps, retainedHistoryOwner, stepsUseRecording, takeSteps} from '../src/undoMemory.ts';
 
 const stored = new Map<string, string>();
 let full = false;
@@ -15,6 +15,22 @@ Object.defineProperty(globalThis, 'sessionStorage', {configurable: true, value: 
   removeItem: (key: string) => stored.delete(key),
 }});
 const cut = (notes: string): EditDoc => ({...emptyEdit(), notes});
+
+for (const direction of ['past','future'] as const) {
+  test('removal notices ' + direction + ' recordings in memory and after reload without consuming the steps', () => {
+    const edit = cut('now');
+    const withTake = {...cut('take'), clips:[{id:'a',src:'raw/Café.MOV',in:0,out:1}]};
+    const steps = {past:[cut('before')], future:[cut('after')], [direction]:[withTake]};
+    const src = 'raw/cafe\u0301.mov';
+    assert.equal(stepsUseRecording(steps, src), true);
+    assert.equal(stepsUseRecording(steps, 'raw/other.mov'), false);
+    keepSteps('coffee', edit, steps);
+    assert.equal(retainedHistoryOwner('raw/other.mov'), undefined);
+    assert.equal(retainedHistoryOwner(src), 'coffee');
+    assert.deepEqual(takeSteps('coffee', edit), steps);
+    assert.equal(retainedHistoryOwner(src), undefined);
+  });
+}
 
 test('the history comes back once, for the same cut only', () => {
   const steps = {past: [cut('a'), cut('b')], future: [cut('d')]};

@@ -48,7 +48,7 @@ import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
 import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, savedDraft, stashClosed, stashRecovery, trackDraft, type Draft} from '../reloadRecovery.ts';
 import {onStay} from '../startOver.ts';
-import {keepSteps, takeSteps} from '../undoMemory.ts';
+import {keepSteps, stepsUseRecording, takeSteps} from '../undoMemory.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import type {SourceRule} from '../../shared/sourcePrivacy.ts';
@@ -84,6 +84,7 @@ const MaskCorrections = lazy(async () => ({default: (await import('../desktop/Ma
 
 export type EditorHandle = {
   assistant?: AssistantEditor;
+  historyUses?: (src: string) => boolean;
   snapshot?: () => EditorSnapshot | undefined;
   refreshMedia?: () => Promise<void>;
   project: string;
@@ -893,6 +894,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
 
   useEffect(() => {
     register({project, assistant, flush, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null),
+      historyUses: src => stepsUseRecording({past:past.current, future:future.current}, src),
       snapshot: () => editRef.current ? {project, edit:editRef.current, media:mediaRef.current} : undefined,
       refreshMedia, restore, canLeave, catchUp});
     return () => register(null);

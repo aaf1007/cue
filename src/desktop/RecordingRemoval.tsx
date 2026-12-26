@@ -15,6 +15,7 @@ const client: RemovalClient = desktopApi;
 
 type Callbacks = {
   onFlush: () => Promise<void>; // saves open edits, so that a check sees them
+  localBlocker: () => string | null;
   onRefresh: () => Promise<void>;
   onClose: () => void;
 };
@@ -36,6 +37,7 @@ const progress = {
 type Step = keyof typeof progress;
 type Task = {
   signal: AbortSignal;
+  localBlocker: () => string | null;
   show: (step: Step) => void;
   save: () => Promise<void>;
   commit: <T>(step: Step, change: () => Promise<T>) => Promise<T>;
@@ -75,6 +77,7 @@ function useWork(callbacks: Callbacks): Work {
     const show = (next: Step): void => { if (!signal.aborted) setStep(next); };
     const task: Task = {
       signal, show,
+      localBlocker: () => latest.current.localBlocker(),
       save: async () => {
         show('saving');
         try {
@@ -163,15 +166,16 @@ function Modal({work, heading, subtitle, status, children, actions}: {
 function RemoveRecording({project, recording, ...callbacks}: Props & {recording: DesktopMedia}): React.ReactElement {
   const work = useWork(callbacks);
   const [usage, setUsage] = useState<RecordingUsage>();
+  const [localUse, setLocalUse] = useState<string | null>(null);
   const [removed, setRemoved] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const name = filename(recording);
-  const request = usage && removalRequest(usage, accepted);
-  const removable = usage && removalRequest(usage, true);
+  const request = !localUse && usage && removalRequest(usage, accepted);
+  const removable = !localUse && usage && removalRequest(usage, true);
   useEffect(() => { void check(); }, []);
 
   function check(): Promise<void> {
-    return work.run(async ({signal, show, save}) => {
+    return work.run(async ({signal, show, save, localBlocker}) => {
       setUsage(undefined);
       setAccepted(false);
       await save();
@@ -179,6 +183,7 @@ function RemoveRecording({project, recording, ...callbacks}: Props & {recording:
       const review = await reviewRecording(client, project.id, recording.id, signal);
       if (signal.aborted) return {changed: false};
       setRemoved(review.removed);
+      setLocalUse(localBlocker());
       if (!review.removed) setUsage(review.usage);
       return {changed: review.removed};
     });
@@ -186,9 +191,14 @@ function RemoveRecording({project, recording, ...callbacks}: Props & {recording:
 
   function remove(): Promise<void> | undefined {
     if (!request) return;
-    return work.run(async ({signal, save, commit}) => {
+    return work.run(async ({signal, save, commit, localBlocker}) => {
       setAccepted(false);
       await save();
+      const blocker = localBlocker();
+      if (blocker) {
+        setLocalUse(blocker);
+        return {changed: false};
+      }
       const result = await commit('removing', () => submitRemoval(client, project.id, recording.id, request, signal));
       if (!signal.aborted) {
         setUsage(result.usage);
@@ -207,7 +217,7 @@ function RemoveRecording({project, recording, ...callbacks}: Props & {recording:
     actions={!removed && (removable ? <button type="button" className="cue-pill cue-primary" disabled={!request}
       onClick={() => void remove()}>Remove recording</button> :
       <button type="button" className="cue-pill" onClick={() => void check()}>Check again</button>)}>
-    {usage && !removed && (removable ? <Confirm usage={usage} accepted={accepted} onAccept={setAccepted}/> : <Blocked usage={usage}/>)}
+    {usage && !removed && (removable ? <Confirm usage={usage} accepted={accepted} onAccept={setAccepted}/> : <Blocked usage={usage} localUse={localUse}/>)}
   </Modal>;
 }
 
@@ -232,10 +242,11 @@ function Confirm({usage, accepted, onAccept}: {
   </>;
 }
 
-function Blocked({usage}: {usage: RecordingUsage}): React.ReactElement {
+function Blocked({usage, localUse}: {usage: RecordingUsage; localUse: string | null}): React.ReactElement {
   return <>
     <section className="cue-recovery-warning">
       <strong>Why it stays in the project</strong>
+      {localUse && <p>{localUse}</p>}
       {usage.blockers.map(blocker => <p key={blocker}>{REMOVAL_BLOCKERS[blocker]}</p>)}
     </section>
     <Videos rows={describeVideos(usage.videos)} detailed/>

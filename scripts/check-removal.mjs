@@ -49,13 +49,14 @@ Object.assign(desktopApi, {
 // As in DesktopApp: every refresh renders the parent again with new objects and callbacks.
 const render = () => root.render(<div className="cue-desktop"><RecordingRemoval project={{...window.project}}
   recording={window.source && {id: 'm', projectId: 'p', src: 'raw/' + window.source}}
-  onFlush={() => answer('flush')} onRefresh={async () => {render(); await answer('refresh');}}
+  onFlush={() => answer('flush')} localBlocker={() => window.localUse}
+  onRefresh={async () => {render(); await answer('refresh');}}
   onClose={() => {window.closes++; root.render(<div className="cue-desktop"/>);}}/></div>);
 window.start = (replies, options = {}) => {
   root?.unmount();
   root = createRoot(document.querySelector('#root'));
   Object.assign(window, {project: {id: 'p', title: 'Off Script', createdAt: 1}, source: 'Take.mov', hold: '',
-    replies: {removed: [], ...replies}, calls: [], posts: [], aborted: [], closes: 0, ...options});
+    replies: {removed: [], ...replies}, localUse: null, calls: [], posts: [], aborted: [], closes: 0, ...options});
   render();
 };
 window.rerender = render;
@@ -121,6 +122,20 @@ try {
   assert.match(await run('text()'), /recovery folder for “Off Script”/);
   assert.deepEqual(await run('labels()'), ['Close']);
   await shot('removed');
+
+  // A quick Undo can leave a shot only in Redo, out of sight of the saved-cut scan.
+  const held = 'Undo or Redo in “First cut” needs this recording.';
+  await run(`start({usage: usage([video('a')])}, {localUse: ${JSON.stringify(held)}})`);
+  await wait('calls.includes("usage") && !document.querySelector("dialog progress")');
+  assert.ok((await run('text()')).includes(held), 'Show the video with an in-memory use');
+  assert.ok((await run('text()')).includes('Video a'));
+  assert.equal(await run("!!button('Remove recording')"), false);
+  await run("localUse=null; replies.usage=usage(); press('Check again')");
+  await ready(REMOVE);
+  await run(`localUse=${JSON.stringify(held)}; press('Remove recording')`);
+  await wait('calls.at(-1)==="flush" && !document.querySelector("dialog progress")');
+  assert.deepEqual(await run('posts'), []);
+  assert.ok((await run('text()')).includes(held));
 
   // Unsaved edits stop both the review and the removal.
   await run("start({usage: usage(), flush: failure('Disk full')})");
