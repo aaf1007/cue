@@ -4,11 +4,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type {Provider, ProviderAvailability, ProviderStatus} from '../shared/providers.ts';
-import {DESKTOP} from './paths.ts';
+import {DESKTOP, STATE, VIDEOS} from './paths.ts';
 
 type CommandName = 'claude' | 'codex' | 'node';
 type Executable = {file: string; dir: string; identity: string};
-type Tool = {provider: Provider; cli: Executable; node?: Executable; env: NodeJS.ProcessEnv};
+type Tool = {provider: Provider; cli: Executable; node?: Executable; env: NodeJS.ProcessEnv; profile?: string};
 type Command = {cwd: string; signal: AbortSignal; timeout: number};
 type Result = {code: number | null; stdout: string; stderr: string};
 
@@ -138,6 +138,39 @@ async function findExecutable(name: CommandName, home: string, bins: string[]): 
   return status;
 }
 
+// --ignore-user-config leaves global instructions enabled in Codex. Keep sign-in
+// in the CLI's own profile, but deny access to personal instructions and Cue's
+// data. The only project material it needs is on stdin or in the turn folder.
+export function providerProfile({home, config, videos, state}: {
+  home: string; config: string; videos: string; state: string;
+}): string {
+  const profile = path.dirname(state);
+  const privatePaths = [
+    videos, state, ...['Local Storage','IndexedDB','Session Storage'].map(dir => path.join(profile, dir)),
+    path.join(home, '.agents', 'skills'), path.join(config, 'skills'), path.join(config, 'commands'),
+    ...['AGENTS.md','AGENTS.override.md','CLAUDE.md','CLAUDE.local.md'].map(name => path.join(config, name)),
+  ];
+  const denied = new Set<string>();
+  for (const file of privatePaths) {
+    denied.add(file);
+    try {
+      denied.add(realpathSync.native(file));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  const filters = [...denied].map(file => '(subpath ' + JSON.stringify(file) + ')');
+  return '(version 1)(allow default)(deny file-read* file-write* ' + filters.join(' ') + ')';
+}
+
+export function codexArgs(task: 'chat' | 'picture'): string[] {
+  const disabled = ['shell_tool', 'apps', 'memories', 'plugins', 'browser_use'];
+  if (DESKTOP) disabled.push('view_image', 'computer_use');
+  return ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--no-subagents',
+    '--sandbox', 'read-only', ...disabled.flatMap(name => ['--disable', name]),
+    task === 'picture' ? '--enable' : '--disable', 'image_generation', '-c', 'web_search="disabled"'];
+}
+
 async function resolveTool(provider: Provider): Promise<Tool> {
   if (provider !== 'Claude' && provider !== 'Codex') throw new Error('Choose a supported agent.');
   const requestedHome = sandbox() ?? os.homedir();
@@ -158,7 +191,11 @@ async function resolveTool(provider: Provider): Promise<Tool> {
   for (const key of ['USER', 'LOGNAME', 'LANG', 'TMPDIR', ...(sandbox() ? [] : [config])]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  return {provider, cli, node, env};
+  const directory = env[config] ?? path.join(home, provider === 'Claude' ? '.claude' : '.codex');
+  const profile = process.platform === 'darwin'
+    ? providerProfile({home, config: path.resolve(directory), videos: VIDEOS, state: STATE})
+    : undefined;
+  return {provider, cli, node, env, profile};
 }
 
 function execute(tool: Tool, args: string[], {cwd, signal, timeout, input}: Command & {input?: string}): Promise<Result> {
@@ -168,7 +205,9 @@ function execute(tool: Tool, args: string[], {cwd, signal, timeout, input}: Comm
       throw new ProviderError(tool.provider, 'unknown');
     }
     // npm wrappers can spawn the native CLI. Stop the whole process group together.
-    const child = spawn(tool.cli.file, args, {cwd, env: tool.env, detached: true, stdio: 'pipe'});
+    const command = tool.profile ? '/usr/bin/sandbox-exec' : tool.cli.file;
+    const launchArgs = tool.profile ? ['-p', tool.profile, tool.cli.file, ...args] : args;
+    const child = spawn(command, launchArgs, {cwd, env: tool.env, detached: true, stdio: 'pipe'});
     let stdout = '';
     let stderr = '';
     let stopped = false;

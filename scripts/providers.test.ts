@@ -57,7 +57,12 @@ beforeEach(async () => {
     return realpath(file);
   });
   mock.method(childProcess, 'spawn', (file: string, args: string[], options: childProcess.SpawnOptions) => {
-    assert.ok(file.startsWith(root + '/'), 'unexpected launch: ' + file);
+    // On macOS Cue restricts the child before exec. The executable must still
+    // be one of this test's temporary installations.
+    if (file === '/usr/bin/sandbox-exec') {
+      assert.equal(args[0], '-p');
+      assert.ok(args[2].startsWith(root + '/'), 'unexpected CLI launch');
+    } else assert.ok(file.startsWith(root + '/'), 'unexpected launch: ' + file);
     return originalSpawn(file, args, options);
   });
   syncBuiltinESMExports();
@@ -145,6 +150,39 @@ for (const [provider, name] of [['Claude', 'claude'], ['Codex', 'codex']] as con
       for (const key of ['CUE_TEST_SECRET', ...Object.keys(browserEnv)]) assert.equal(attempt.env.includes(key), false, key);
     }
   });
+
+  test(provider + ' sees its prompt but cannot read Cue files or pull personal instructions into that prompt',
+    {skip: process.platform !== 'darwin'}, async () => {
+      const {VIDEOS, STATE} = await import('../server/paths.ts');
+      for (const dir of [VIDEOS, STATE]) assert.ok(dir.startsWith(root + '/'));
+      const config = path.join(home, 'Provider settings (custom)');
+      process.env[provider === 'Codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'] = config;
+      const files = [
+        path.join(VIDEOS,'project','edit.json'), path.join(STATE,'context'),
+        path.join(path.dirname(STATE),'Local Storage','history'),
+        path.join(config,'skills','agent','SKILL.md'), path.join(home,'.agents','skills','local','SKILL.md'),
+        path.join(config,'AGENTS.override.md'), path.join(config,'AGENTS.md'), path.join(config,'CLAUDE.md'),
+      ];
+      for (const file of files) {
+        await fs.mkdir(path.dirname(file),{recursive:true});
+        await fs.writeFile(file,'outside the reviewed message');
+      }
+      const check = `
+        for (const file of ${JSON.stringify(files)}) {
+          try { fs.readFileSync(file); process.exit(31); }
+          catch (error) { if (!['EPERM','EACCES'].includes(error.code)) throw error; }
+        }
+      `;
+      const ready = name === 'claude' ? 'console.log(JSON.stringify({loggedIn:true}))' : 'console.error("Logged in")';
+      await install(name,{status:check + ready, send:check + 'console.log(JSON.stringify(' + JSON.stringify(reply[name]) + '))'});
+      assert.equal(await ask(provider), name + ' answer');
+      const records = await calls();
+      assert.equal(records[1].input, prompt + '\n');
+      if (name === 'codex') {
+        const args = records[1].args;
+        for (const feature of ['view_image', 'computer_use']) assert.ok(args.some((arg,i) => arg === '--disable' && args[i+1] === feature));
+      }
+    });
 
   test('a missing ' + provider + ' never sends to the other agent', async () => {
     await install(name === 'claude' ? 'codex' : 'claude');

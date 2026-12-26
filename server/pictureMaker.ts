@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {SHAPES, type PictureFile, type Shape} from '../shared/cards.ts';
-import {codexHome, runCli} from './providers.ts';
+import {codexArgs, codexHome, runCli} from './providers.ts';
 import {importPicture} from './pictures.ts';
 
 const ASKED: Record<Shape, string> = {square: 'square', tall: 'upright, twice as high as it is wide at most', wide: 'wide, twice as wide as it is high at most'};
@@ -35,8 +35,7 @@ export async function makePicture(project: string, asked: unknown, shape: unknow
 The picture is ${ASKED[shape as Shape]}. It goes on top of a short vertical video. It has no watermark, no logo and no company name, and no words unless the description asks for them.
 What it shows, in the creator's words:
 ${words}`;
-    const thread = await runCli('Codex', ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--no-subagents', '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'apps',
-      '--disable', 'memories', '--disable', 'plugins', '--disable', 'browser_use', '--enable', 'image_generation', '-c', 'web_search="disabled"', '--json', '-'], prompt, {cwd, signal, timeout: 300_000, label: 'Codex', answer: threadOf});
+    const thread = await runCli('Codex', [...codexArgs('picture'), '--json', '-'], prompt, {cwd, signal, timeout: 300_000, label: 'Codex', answer: threadOf});
     const file = /^[\w-]+$/.test(thread) ? await newest(path.join(codexHome(), 'generated_images', thread)) : undefined;
     if (!file) throw new Error('Codex answered without a picture. Describe it another way, then try again.');
     return await importPicture(project, words.split(/\s+/).slice(0, 5).join(' ') + '.png', createReadStream(file));

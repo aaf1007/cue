@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {FRAMES, type Effort, type StudioModel} from '../shared/assistant.ts';
 import type {Clip, MediaInfo} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
-import {runCli} from './providers.ts';
+import {codexArgs, runCli} from './providers.ts';
 import {protectedSources} from './privacy.ts';
 
 const run = promisify(execFile);
@@ -99,10 +99,7 @@ export async function runProvider({model, effort, prompt, samples, signal, befor
     const args = claude
       ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id,
           ...(effort ? ['--effort', effort] : [])]
-      : ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--no-subagents',
-          '--sandbox', 'read-only', '--disable', 'shell_tool', '--disable', 'apps', '--disable', 'memories',
-          '--disable', 'plugins', '--disable', 'browser_use', '--disable', 'image_generation', '-c', 'web_search="disabled"',
-          '--model', model.id, '--json'];
+      : [...codexArgs('chat'), '--model', model.id, '--json'];
     let input = prompt;
     const attachments: {file: string; jpeg: Buffer}[] = [];
     if (samples.length && claude) {
