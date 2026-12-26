@@ -1,6 +1,7 @@
 // The words spoken in a recording or a sound, with the time of each: read on this Mac by Apple's own speech recognition, so
-// nothing is uploaded. Kept per file in .studio/speech.json until the file changes.
+// nothing is uploaded. Desktop shares recording transcripts but keeps sound transcripts in the video.
 import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,15 +12,15 @@ import {promisify} from 'node:util';
 import type {SpokenWord} from '../shared/captions.ts';
 import {macTool, type MacTool} from './macTool.ts';
 import {renderSource} from './media.ts';
-import {projectPath} from './paths.ts';
+import {DESKTOP, projectPath} from './paths.ts';
 
 const run = promisify(execFile);
 
 // Prints the words as JSON. The model for a language is Apple's own and is fetched by the system if this Mac lacks it.
-const LISTEN: MacTool = {
+export const LISTEN: MacTool = {
   name: 'listen',
   needs: 'macOS 26 or later',
-  source: `
+  source: process.env.CUE_PREBUILT_TOOLS === '1' ? '' : `
 import AVFoundation
 import Speech
 
@@ -95,20 +96,49 @@ async function listen(file: string): Promise<SpokenWord[]> {
 type Kept = Record<string, {key: string; words: SpokenWord[]}>;
 let turn: Promise<unknown> = Promise.resolve(); // one file at a time, whatever asks
 
+type Recording = {file: string; key: string; store: string; kept: Kept; cached?: SpokenWord[]};
+
+async function recording(project: string, src: string): Promise<Recording> {
+  if (!/^(raw|sounds)\/(?!\.{1,2}$)[^/\\\0]+$/i.test(src)) throw new Error('That is not a recording or a sound of this project.');
+  const file = projectPath(project, await renderSource(project, src));
+  const stat = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    throw new Error(`${path.basename(src)} is missing.`);
+  });
+  if (!stat.isFile()) throw new Error(`${path.basename(src)} is missing.`);
+  const key = `${path.basename(path.dirname(file))}:${stat.size}:${stat.mtimeMs}`;
+  const store = projectPath(project, DESKTOP && /^sounds\//i.test(src) ? '.studio/sound-speech.json' : '.studio/speech.json');
+  const json = await fs.readFile(store, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return '{}';
+  });
+  const kept = JSON.parse(json) as Kept;
+  const entry = kept[src];
+  const data = {file, key, store, kept};
+  if (entry?.key !== key || !Array.isArray(entry.words)) return data;
+  if (entry.words.some(word => !word || typeof word.text !== 'string' || !Number.isFinite(word.from) ||
+      !Number.isFinite(word.to) || word.from < 0 || word.to < word.from)) return data;
+  return {...data, cached: entry.words.map(({text, from, to}) => ({text, from, to}))};
+}
+
+// Search and the consent screen must never trigger an Apple model download.
+export async function cachedSpeech(project: string, src: string): Promise<SpokenWord[]> {
+  return (await recording(project, src)).cached ?? [];
+}
+
 export function speechIn(project: string, src: string): Promise<SpokenWord[]> {
-  if (!/^(raw|sounds)\/[^/]+$/i.test(src)) return Promise.reject(new Error('That is not a recording or a sound of this project.'));
   const next = turn.then(async () => {
-    const file = projectPath(project, await renderSource(project, src)); // what an export plays
-    const stat = await fs.stat(file).catch(() => null);
-    if (!stat?.isFile()) throw new Error(`${path.basename(src)} is missing.`);
-    const key = `${path.basename(path.dirname(file))}:${stat.size}:${stat.mtimeMs}`;
-    const store = projectPath(project, '.studio/speech.json');
-    const kept = await fs.readFile(store, 'utf8').then((text) => JSON.parse(text) as Kept, () => ({} as Kept));
-    if (kept[src]?.key === key) return kept[src].words;
+    const {file, key, store, kept, cached} = await recording(project, src);
+    if (cached) return cached;
     const words = await listen(file);
     await fs.mkdir(path.dirname(store), {recursive: true});
-    await fs.writeFile(store + '.tmp', JSON.stringify({...kept, [src]: {key, words}}));
-    await fs.rename(store + '.tmp', store);
+    const temporary = store + '.' + randomUUID();
+    try {
+      await fs.writeFile(temporary, JSON.stringify({...kept, [src]: {key, words}}), {flag: 'wx'});
+      await fs.rename(temporary, store);
+    } finally {
+      await fs.rm(temporary, {force: true});
+    }
     return words;
   });
   turn = next.catch(() => {});

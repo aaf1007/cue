@@ -12,10 +12,11 @@ import {renderSource} from './media.ts';
 import {mediaUrl, projectPath} from './paths.ts';
 
 // Prints how far it is, from 0 to 1, and at the end the largest share of a frame that is a person.
-const FIND: MacTool = {
+export const FIND: MacTool = {
   name: 'find-person',
   needs: 'macOS 14 or later',
-  source: `
+  // matteName keys its cache by source. Bump the packaged revision when this program changes.
+  source: process.env.CUE_PREBUILT_TOOLS === '1' ? 'find-person-v1' : `
 import AVFoundation
 import CoreImage
 import Vision

@@ -13,10 +13,10 @@ import {totalFrames, type EditDoc} from '../shared/types.ts';
 import {macTool, type MacTool} from './macTool.ts';
 import {mediaUrl, projectPath} from './paths.ts';
 
-const READ: MacTool = {
+export const READ: MacTool = {
   name: 'read-picture',
   needs: 'macOS 14 or later',
-  source: `
+  source: process.env.CUE_PREBUILT_TOOLS === '1' ? '' : `
 import CoreImage
 import Foundation
 import ImageIO

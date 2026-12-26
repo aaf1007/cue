@@ -14,10 +14,10 @@ import {macTool, type MacTool} from './macTool.ts';
 import {projectPath} from './paths.ts';
 
 const LASTS = 60 * 60 * 1000;
-const QR: MacTool = {
+export const QR: MacTool = {
   name: 'draw-qr',
   needs: 'macOS 14 or later',
-  source: `
+  source: process.env.CUE_PREBUILT_TOOLS === '1' ? '' : `
 import CoreImage
 import Foundation
 

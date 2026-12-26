@@ -8,7 +8,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import type {MediaInfo} from '../shared/types.ts';
 import {matteOf} from './mattes.ts';
-import {VIDEOS, projectPath} from './paths.ts';
+import {VIDEOS, mediaOwner, projectPath} from './paths.ts';
 
 const run = promisify(execFile);
 export const VIDEO_EXT = /\.(mov|mp4|m4v|mkv|webm)$/i;
@@ -356,7 +356,7 @@ type Report = (msg: string, done: number, total: number) => void;
 
 // Stream into a private temporary file and probe it before publishing in raw/.
 // Reserve the stem as well as the extension, since proxy and mezzanine paths share it.
-export async function importMedia(project: string, filename: string, stream: Readable): Promise<string> {
+export async function importMedia(project: string, filename: string, stream: Readable, reservedSources: readonly string[] = []): Promise<string> {
   if (!VIDEO_EXT.test(filename) || /[\\/\x00-\x1f]/.test(filename) || filename.startsWith('.') || !base(filename).trim() || Buffer.byteLength(filename) > 220) {
     throw new Error('Choose a MOV, MP4, M4V, MKV or WebM video with a valid filename.');
   }
@@ -368,7 +368,8 @@ export async function importMedia(project: string, filename: string, stream: Rea
   try {
     await pipeline(stream, createWriteStream(tmp, {flags: 'wx'}));
     await probe(tmp, filename).catch(() => {throw new Error('This file has no readable video track.');});
-    const existing = new Set<string>();
+    // Keep missing originals' names free for an explicit relink, even after clearing all previews.
+    const existing = new Set(reservedSources.map(src => fold(base(src))));
     for (const folder of ['raw', 'mezz', 'proxies', 'thumbs']) {
       const files = await fs.readdir(projectPath(project, folder)).catch(() => []);
       for (const file of files) if (file !== BY_SOURCE) existing.add(fold(base(file)));
@@ -391,10 +392,11 @@ export async function importMedia(project: string, filename: string, stream: Rea
 }
 
 export async function makeProxies(project: string, onProgress: Report, only?: string): Promise<void> {
-  const previous = queues.get(project) ?? Promise.resolve();
+  const owner = mediaOwner(project);
+  const previous = queues.get(owner) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(() => prepare(project, onProgress, only));
-  queues.set(project, next);
-  try {await next;} finally {if (queues.get(project) === next) queues.delete(project);}
+  queues.set(owner, next);
+  try {await next;} finally {if (queues.get(owner) === next) queues.delete(owner);}
 }
 
 
