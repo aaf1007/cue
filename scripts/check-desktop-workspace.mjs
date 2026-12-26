@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {desktopSample, makeCueRoot, startCue} from './desktop-test.mjs';
+import {desktopSample, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
 
 const root = await makeCueRoot();
 const keep = process.argv.includes('--keep');
@@ -11,19 +11,8 @@ const file = desktopSample(root);
 const html = name => JSON.stringify(name);
 const view = name => 'document.querySelector(".cue-desktop")?.dataset.view === ' + html(name);
 const clean = '!__studio.dirty && !__studio.saving';
-const byText = (scope, text) => `Array.from(document.querySelectorAll(${html(scope)})).find(b=>b.offsetWidth && b.innerText.trim()===${html(text)})`;
 let page;
-async function button(scope, text) {
-  const expression = byText(scope,text);
-  const point = await page.waitFor(`(() => {
-    const item = ${expression};
-    if (!item || item.disabled) return;
-    item.scrollIntoView({block:'nearest'});
-    const r = item.getBoundingClientRect(), x = r.left+r.width/2, y = r.top+r.height/2;
-    if (item.contains(document.elementFromPoint(x,y))) return {x, y};
-  })()`, {what:scope + ' ' + text});
-  await page.click(point.x, point.y);
-}
+const button = (scope, text) => pressText(page,scope,text);
 async function shot(name) {
   await page.evaluate('document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true)))))');
   const width = await page.evaluate('document.documentElement.scrollWidth-innerWidth');
@@ -81,6 +70,13 @@ async function run() {
   await page.press('.cm-source');
   await type('[aria-label="In seconds"]','5');
   await type('[aria-label="Out seconds"]','13');
+  await page.press('.cm-play button');
+  await page.waitFor(`(() => {
+    const audition = document.querySelector('.cm-audition video');
+    return audition?.readyState >= 2 && !audition.paused && !audition.seeking &&
+      audition.currentTime > 5.15 && audition.currentTime < 13;
+  })()`, {what:'Play range starts inside the selected source interval'});
+  await page.evaluate('document.querySelector(".cm-audition video").pause()');
   await shot('find');
   await page.press('.cm-audition .cue-primary');
   await page.waitFor('__studio.edit.clips.length === 1 && ' + clean + ' && ' + preview);

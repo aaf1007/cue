@@ -52,6 +52,7 @@ npm run verify:desktop
 # Test a standalone copy by passing --app followed by its path.
 # npm run verify:desktop -- --app "/path/to/Cue.app"
 node scripts/check-desktop-workspace.mjs
+node scripts/check-desktop-removal.mjs
 node scripts/check-desktop-creation.mjs
 node scripts/check-desktop-agent.mjs --packaged --export-cuts
 node scripts/check-desktop-isolation.mjs --packaged

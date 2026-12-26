@@ -6,7 +6,7 @@ import {constants} from 'node:fs';
 import {cp, lstat, readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
-import {cueRequest, defaultApp, desktopSample, makeCueRoot, startCue} from './desktop-test.mjs';
+import {cueRequest, defaultApp, desktopSample, makeCueRoot, shortDesktopSample, startCue} from './desktop-test.mjs';
 import {fingerprint} from './desktopIsolationImport.mjs';
 
 const {values:{previous, app = defaultApp}} = parseArgs({options:{previous:{type:'string'},app:{type:'string'}}});
@@ -67,9 +67,7 @@ async function run(root, build, exercise) {
 async function seed(root) {
   const file = desktopSample(root);
   const source = await readFile(file);
-  const spare = execFileSync('node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg',[
-    '-nostdin','-v','error','-i',file,'-t','1','-c','copy','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1',
-  ]);
+  const spare = shortDesktopSample(file);
   return run(root,previous,async ({api,post,save,page}) => {
     const project = await post('/api/desktop/projects',{title:'Original interview'});
     const upload = (name,bytes) => api(editor(project.id)+'/import?scope=project&name='+name+'.mp4',

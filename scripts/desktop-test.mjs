@@ -26,6 +26,11 @@ export function desktopSample(root) {
   return file;
 }
 
+// Same interview, different bytes and duration, for testing independent file identities.
+export function shortDesktopSample(recording) {
+  return ffmpeg(['-i',recording,'-t','1','-c','copy','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
+}
+
 export function verifyCut(file) {
   const streams = JSON.parse(execFileSync(binary('ffprobe'), ['-v','error','-of','json','-show_streams', file])).streams;
   const video = streams.find(s => s.codec_type === 'video');
@@ -188,4 +193,17 @@ export async function cueRequest(page, url, {status = 200, ...options} = {}) {
   assert.equal(response.status, status, `${options.method ?? 'GET'} ${url} returned ${response.status} ${JSON.stringify(response.data).slice(0, 300)}`);
   if (status === 200) assert.match(response.cache, /no-store/);
   return response.data;
+}
+
+const byText = (scope, text) => `Array.from(document.querySelectorAll(${JSON.stringify(scope)})).find(b=>b.offsetWidth && b.innerText.trim()===${JSON.stringify(text)})`;
+export async function pressText(page, scope, text) {
+  const expression = byText(scope,text);
+  const point = await page.waitFor(`(() => {
+    const item = ${expression};
+    if (!item || item.disabled) return;
+    item.scrollIntoView({block:'nearest'});
+    const r = item.getBoundingClientRect(), x = r.left+r.width/2, y = r.top+r.height/2;
+    if (item.contains(document.elementFromPoint(x,y))) return {x, y};
+  })()`, {what:scope + ' ' + text});
+  await page.click(point.x, point.y);
 }
