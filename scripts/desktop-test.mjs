@@ -167,3 +167,25 @@ export async function startCue({root, staged = false, offline = false, app = def
     throw error;
   }
 }
+
+// Evaluated in the sandbox. Keep binary responses in the renderer and report only their size.
+async function request(url, {method, body, bytes, base, binary}) {
+  if (!location.href.startsWith('cue://app/') || !/^\/(api|media)\//.test(url)) throw new Error('Unexpected request destination');
+  const headers = {};
+  if (base) headers['X-Base-Hash'] = base;
+  if (bytes) headers['Content-Type'] = 'application/octet-stream';
+  else if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(url, {method, headers,
+    body: bytes ? Uint8Array.fromBase64(bytes) : JSON.stringify(body)});
+  const data = binary || !response.headers.get('content-type')?.includes('application/json')
+    ? {size: (await response.arrayBuffer()).byteLength, type: response.headers.get('content-type')}
+    : await response.json();
+  return {status: response.status, cache: response.headers.get('cache-control'), data};
+}
+
+export async function cueRequest(page, url, {status = 200, ...options} = {}) {
+  const response = await page.evaluate(`(${request})(${JSON.stringify(url)},${JSON.stringify(options)})`);
+  assert.equal(response.status, status, `${options.method ?? 'GET'} ${url} returned ${response.status} ${JSON.stringify(response.data).slice(0, 300)}`);
+  if (status === 200) assert.match(response.cache, /no-store/);
+  return response.data;
+}

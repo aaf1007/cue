@@ -19,13 +19,21 @@ Frame and transcript sharing start off. Enable either in **Settings → Agent �
 
 ### Library, recovery and migration
 
-The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles. Include both the library and app profile in backups. Make a backup before testing another app version.
+The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles.
 
 To bring in an older project, save and close browser Studio, choose **Settings → Storage → Import a copy**, then select the folder containing `edit.json`. Review the import counts and any warnings before opening the copy. The original stays in place. Browser chats, drafts and preferences stay in the browser.
 
 If a recording goes missing, relink the original in **Library**. Cue checks its contents. A recording already missing at import has no verified copy to compare against. Import a replacement and swap that shot manually. Removing unused footage moves the managed copy to the project's recovery folder. It still takes up disk space and can be restored from **Removed recordings**.
 
 A failed save leaves your cut open for **Retry**. If the app offers a recovered draft or a saved version, check the video and review the mask warning before restoring. A damaged cut can lock its project because videos share protections. Other projects remain available.
+
+### Back up before changing versions
+
+1. Finish imports and exports, check the saved status, then quit Cue. Keep a copy of the current app.
+2. In Finder, use **Go → Go to Folder** to copy both `~/Movies/Cue Desktop` and `~/Library/Application Support/Cue` into a dated backup. Keep them together. The second folder holds the app profile.
+3. To roll back, quit Cue and move both newer folders aside together so later work survives. Copy both matching backup folders back to their original locations, then open the previous app. Check the projects and their footage before resuming edits.
+
+Some older builds cannot read projects that track removed recordings or unverified missing originals. They can list the project as unavailable. Always roll back with the matching backup. Avoid mixing files across versions or editing Cue’s internal records.
 
 ### Build and check the Mac app
 
@@ -50,6 +58,8 @@ node scripts/check-desktop-isolation.mjs --packaged
 node scripts/check-desktop-isolation.mjs --packaged --migrated
 node scripts/check-desktop-corrections.mjs --packaged
 node scripts/check-desktop-recovery.mjs
+# Test a version change using two different builds that support isolated profiles.
+# node scripts/check-desktop-upgrade.mjs --previous "/path/to/older/Cue.app"
 node scripts/check-desktop-fidelity.mjs --packaged
 node scripts/check-offline-render.mjs
 ```
