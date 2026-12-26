@@ -3,6 +3,7 @@
 // place, so no retry overlaps it) until its work has stopped and cleaned up.
 import {randomUUID} from 'node:crypto';
 import {canCancelRender, isRendering, type RenderStatus} from '../shared/types.ts';
+import {desktopExportJobs, type DesktopExport} from './desktopExports.ts';
 
 type Notify = (status: RenderStatus) => void;
 // cancel reaches the renderer through its listeners, so it is dropped when the work ends. Only the status stays.
@@ -15,9 +16,10 @@ export type RenderTask = {
 
 // One export per project. A returning tab can pick up a job during bundling or after its last event.
 const latest = new Map<string, Job>();
-export const renderStatus = (project: string): RenderStatus | null => latest.get(project)?.status ?? null;
+export const renderStatus = (project: string): RenderStatus | null =>
+  latest.get(project)?.status ?? desktopExportJobs(project)[0]?.status ?? null;
 
-export function runRender(project: string, work: (task: RenderTask) => Promise<string>, notify: Notify): {
+export function runRender(project: string, work: (task: RenderTask) => Promise<string>, notify: Notify, desktop?: DesktopExport): {
   started: boolean; status: RenderStatus;
 } {
   const current = renderStatus(project);
@@ -33,8 +35,10 @@ export function runRender(project: string, work: (task: RenderTask) => Promise<s
   };
   const publish = (status: RenderStatus): void => {
     job.status = status;
+    desktop?.update(status);
     notify(status);
   };
+  desktop?.begin(job.status);
   latest.set(project, job);
   publish(job.status);
   void work({

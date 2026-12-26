@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {ExportFile} from '../shared/exports.ts';
-import {projectPath} from './paths.ts';
+import {DESKTOP, projectPath} from './paths.ts';
+import {exportReview} from './desktopExports.ts';
+import {sourcePrivacyRules} from './sourcePrivacy.ts';
 
 // Leaves out dot files, partial copies, blank names and characters a media URL shouldn't carry.
 const isExportName = (name: string): boolean => name.endsWith('.mp4') && !!name.slice(0, -4).trim()
@@ -20,7 +22,8 @@ export async function exportFiles(folder: string): Promise<ExportFile[]> {
   }
   const files = await Promise.all(names.map(async (name): Promise<ExportFile | null> => {
     const stats = await fs.lstat(path.join(folder, name)).catch(() => null);
-    return stats?.isFile() && stats.size > 0 ? {file: `out/${name}`, at: stats.mtimeMs, size: stats.size} : null;
+    return stats?.isFile() && stats.size > 0 && (!DESKTOP || stats.nlink === 1)
+      ? {file: `out/${name}`, at: stats.mtimeMs, size: stats.size} : null;
   }));
   // Cue's names end in a timestamp, so the later name comes first when the times are equal.
   return files.filter(item => item !== null).sort((a, b) => b.at - a.at || (a.file < b.file ? 1 : -1));
@@ -28,5 +31,15 @@ export async function exportFiles(folder: string): Promise<ExportFile[]> {
 
 // The caller names a project, never a path.
 export async function listExports(project: string): Promise<ExportFile[]> {
-  return exportFiles(projectPath(project, 'out'));
+  const files = await exportFiles(projectPath(project, 'out'));
+  if (!DESKTOP || !files.length) return files;
+  const review = await sourcePrivacyRules(project).then(rules => exportReview(project, rules)).catch(() => () => true);
+  return files.map(item => ({...item, review: review(item.file)}));
+}
+
+export async function assertShareableExport(project: string, file: string): Promise<void> {
+  const item = (await listExports(project)).find(row => row.file === file);
+  if (!item) throw new Error('That export is not in this project any more. Export again, then share it.');
+  if (item.review) throw new Error('Review the privacy masks and export again before sharing. Cue cannot recall copies already shared.');
+  if (DESKTOP) projectPath(project, file);
 }

@@ -11,12 +11,14 @@ import {desktopHost, desktopMediaAllowed, reportDesktopExport, serveDesktopUI} f
 import {allowDesktopMedia, editorMedia, readSpeech, registerDesktopRoutes, validateRecordingChanges} from './desktopRoutes.ts';
 import {desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
+import {desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
+import {registerDesktopTransfer} from './desktopTransfer.ts';
 import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
-import type {ProjectSummary} from '../shared/types.ts';
+import type {ProjectSummary, RenderStatus} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, frameTimes, importMedia, isSetAside, makeProxies} from './media.ts';
@@ -27,14 +29,14 @@ import {cutOut, importPicture, listPictures} from './pictures.ts';
 import {discoverProviders, shutdownProviders} from './providers.ts';
 import {requireRenderInputs} from './renderInputs.ts';
 import {DESKTOP, HOST, PORT, STUDIO, VIDEOS, checkPort, mediaOwner, projectPath} from './paths.ts';
-import {startRender} from './render.ts';
+import {startDesktopRender, startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {importAudio, studioSound} from './soundtrack.ts';
 import {dictated} from './speech.ts';
 import {downloadVoices, readAloud, voiceModel} from './voices.ts';
 import {validate} from './validate.ts';
-import {exportFiles, listExports} from './exports.ts';
+import {assertShareableExport, exportFiles, listExports} from './exports.ts';
 import {currentShare, startShare, stopShare} from './share.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
@@ -59,7 +61,11 @@ if (!DESKTOP) {
   });
 }
 app.use(express.json({limit: '5mb'}));
-if (DESKTOP) await registerDesktopRoutes(app);
+if (DESKTOP) {
+  await registerDesktopRoutes(app);
+  registerDesktopTransfer(app);
+  for (const {id} of (await desktopLibrary()).videos) recoverDesktopExports(id);
+}
 
 // ---------- live events (SSE) ----------
 const clients = new Set<Response>();
@@ -462,6 +468,10 @@ app.get('/api/project/:name/render', (req, res) => {
   res.set('Cache-Control', 'no-store').json(renderStatus(req.params.name));
 });
 
+if (DESKTOP) app.get('/api/project/:name/render/history', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({jobs: desktopExportJobs(String(req.params.name))});
+}));
+
 app.post('/api/project/:name/render', wrap(async (req, res) => {
   const project = String(req.params.name);
   // Render exactly the cut the editor just saved, even if another tab edits it a moment later.
@@ -482,10 +492,13 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   await registerSourcePrivacy(project, edit);
   await assertSourcePrivacy(project, edit);
   await requireRenderInputs(project, edit, renderStatus);
-  res.json(startRender(project, edit, status => {
+  const notify = (status: RenderStatus): void => {
     if (DESKTOP) reportDesktopExport(status);
     broadcast({type: 'render', project, ...status});
-  }));
+  };
+  res.json(DESKTOP
+    ? await startDesktopRender(project, edit, notify, {revision: hash(raw), options: req.body})
+    : startRender(project, edit, notify));
 }));
 
 app.post('/api/project/:name/render/:id/cancel', (req, res) => {
@@ -532,6 +545,7 @@ app.get('/api/project/:name/turn/:turn', wrap(async (req, res) => {
 registerTimelineMedia(app);
 
 // ---------- media (range requests via sendFile) ----------
+if (DESKTOP) app.use('/media', frozenExportMedia);
 app.get('/media/:project/*path', async (req, res) => {
   try {
     const rel = ([] as string[]).concat(req.params.path as unknown as string[]).join('/');
@@ -539,6 +553,7 @@ app.get('/media/:project/*path', async (req, res) => {
     if (DESKTOP) {
       res.set('Cache-Control', 'no-store');
       const cut = res.locals.render === true || req.query.view === 'cut';
+      if (rel.startsWith('out/')) await assertShareableExport(String(req.params.project), rel);
       if (!await desktopMediaAllowed(file) || !await allowDesktopMedia(String(req.params.project), rel, cut)) {
         res.status(403).end();
         return;

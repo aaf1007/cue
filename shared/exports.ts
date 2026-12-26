@@ -3,6 +3,7 @@ export type ExportFile = {
   file: string; // "out/x.mp4", as mediaUrl takes it
   at: number; // ms: when it was last written
   size: number; // bytes
+  review?: boolean; // desktop cannot verify this file against the current privacy masks
 };
 
 // One of them, open to phones on the same network (server/share.ts).

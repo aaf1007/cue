@@ -9,7 +9,7 @@ import {networkInterfaces} from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import {exportName, type Share} from '../shared/exports.ts';
-import {listExports} from './exports.ts';
+import {assertShareableExport} from './exports.ts';
 import {macTool, type MacTool} from './macTool.ts';
 import {projectPath} from './paths.ts';
 
@@ -64,7 +64,7 @@ export function stopShare(): void {
 
 // host: where it listens, for the checks. lasts: ms.
 export async function startShare(project: string, file: string, {host = lanAddress(), lasts = LASTS}: {host?: string; lasts?: number} = {}): Promise<Share> {
-  if (!(await listExports(project)).some((one) => one.file === file)) throw new Error('That export is not in this project any more. Export again, then share it.');
+  await assertShareableExport(project, file);
   if (!host) throw new Error('This Mac is not on a network. Join the Wi-Fi your phone is on, then try again.');
   const token = randomBytes(18).toString('base64url');
   const name = exportName(file);
@@ -82,7 +82,14 @@ export async function startShare(project: string, file: string, {host = lanAddre
     if (!req.path.endsWith('/')) return res.redirect(`/${token}/`); // its links are beside it
     res.set('Content-Security-Policy', "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'").type('html').send(page(name));
   });
-  app.get(`/${token}/video.mp4`, (req, res) => {
+  app.get(`/${token}/video.mp4`, async (req, res) => {
+    try {
+      await assertShareableExport(project, file);
+    } catch {
+      res.status(404).end();
+      if (open?.server === server) stopShare();
+      return;
+    }
     if ('save' in req.query) res.attachment(name);
     res.sendFile(name, {root: folder, dotfiles: 'deny'}, (error) => {
       if (error && !res.headersSent) res.status(404).end();
@@ -93,6 +100,13 @@ export async function startShare(project: string, file: string, {host = lanAddre
   await new Promise<void>((resolve, reject) => server.once('error', reject).listen(0, host, resolve));
   const url = `http://${host}:${(server.address() as AddressInfo).port}/${token}/`;
   const qr = await macTool(QR, [url], {timeout: 30_000}).then((dots) => dots.trim().split('\n'), () => undefined); // without it, the link does
+  try {
+    await assertShareableExport(project, file);
+  } catch (error) {
+    server.close();
+    server.closeAllConnections();
+    throw error;
+  }
   stopShare();
   open = {share: {project, file, url, ...(qr ? {qr} : {}), until: Date.now() + lasts}, server, timer: setTimeout(() => open?.server === server && stopShare(), lasts)};
   open.timer.unref();

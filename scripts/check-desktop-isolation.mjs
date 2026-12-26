@@ -76,7 +76,7 @@ async function api(url, {status = 200, ...options} = {}) {
 }
 
 async function launch() {
-  page = await startCue({root, staged: true});
+  page = await startCue({root, staged: !process.argv.includes('--packaged')});
   assert.deepEqual(await page.evaluate('[location.origin, typeof window.require, typeof window.process]'),
     ['cue://app', 'undefined', 'undefined']);
   assert.equal((await api('/api/desktop/storage')).location, root);
@@ -102,6 +102,7 @@ async function createCut(projectId, {mediaId, src}, label, first) {
   const video = await post('/api/desktop/videos', {projectId, mediaIds: [mediaId], title: 'Same title', brief: 'Draft ' + label});
   const {id} = video;
   assert.match(id, /^v-[a-f0-9-]+$/);
+  assert.deepEqual(await api(render(id) + '/history'), {jobs: []});
   const initial = await api(editor(id));
   assert.deepEqual(initial.edit.clips, []);
   assert.deepEqual(initial.edit.texts, []);
@@ -144,11 +145,13 @@ async function checkOutputs(id, expected) {
   });
   assert.deepEqual(files.sort(), expected.map(item => path.basename(item.file)).sort(), 'Partial or unexpected output');
   assert.deepEqual(exports.map(item => item.file).sort(), expected.map(item => item.file).sort());
-  for (const {file, bytes} of expected) {
+  for (const {file, bytes, review = false} of expected) {
     const row = exports.find(item => item.file === file);
     assert.equal(row.size, bytes.length);
     assert.ok(bytes.equals(await readFile(folder(id, file))), file + ' changed');
-    assert.equal((await api(mediaURL(id, file), {binary: true})).size, bytes.length);
+    assert.equal(!!row.review, review, 'Wrong privacy state on ' + file);
+    if (review) await api(mediaURL(id, file), {status: 403});
+    else assert.equal((await api(mediaURL(id, file), {binary: true})).size, bytes.length);
   }
 }
 
@@ -180,7 +183,7 @@ async function checkFrozenRevision(a, b) {
   const original = await completed(b.id, running, {first: 15, count: 45});
   await checkOutputs(a.id, []);
   await checkOutputs(b.id, [original]);
-  await api(mediaURL(a.id, original.file), {status: 404});
+  await api(mediaURL(a.id, original.file), {status: 403});
   assert.deepEqual((await api(editor(b.id))).edit, b.edit);
   console.log('ok    Cancelled A, restored B mid-encode, decoded B’s original 45 frames');
   return {original, shifted};
@@ -194,6 +197,7 @@ async function checkPublication(a, b, original) {
   const {hash} = await save(a.id, masked, a.hash);
   const stopped = await waitForJob(b.id, job, 'error');
   assert.match(stopped.error, /protected footage/i);
+  original.review = true;
   await checkOutputs(b.id, [original]);
   assert.equal((await api(editor(b.id))).hash, b.hash, 'A’s mask changed B');
   console.log('ok    Saved A’s mask at B progress', progress.progress, 'and blocked publication without leftovers');
@@ -306,10 +310,12 @@ async function checkReopened(cut, {current, history, outputs}) {
   assert.deepEqual(previous, [...history, cut.empty], 'Wrong automatic restore targets for ' + id);
   await checkOutputs(id, outputs);
   const job = await api(render(id));
-  if (job) {
-    assert.ok(['done', 'cancelled', 'error'].includes(job.stage), 'Phantom active job after restart');
-    if (job.stage === 'done') assert.ok(outputs.some(item => item.file === job.out));
-  }
+  const {jobs} = await api(render(id) + '/history');
+  assert.deepEqual(jobs[0].status, job);
+  assert.ok(jobs.every(record => ['done', 'cancelled', 'error'].includes(record.status.stage)), 'Phantom active job after restart');
+  assert.deepEqual(jobs.filter(record => record.status.stage === 'done').map(record => record.status.out).sort(),
+    outputs.map(output => output.file).sort());
+  assert.ok(jobs.some(record => record.status.stage === (cut.video.brief === 'Draft A' ? 'cancelled' : 'error')));
 }
 
 async function checkIsolation() {
@@ -355,6 +361,7 @@ async function checkIsolation() {
 
   const aOutput = await completed(a.id, await queue(a.id, hash), {first: 6, count: 45, masked: true});
   const {cropped, repaired, output} = await checkRepair(a, b, hash);
+  aOutput.review = true;
   const restored = await save(a.id, await readKept(a), hash);
   assert.equal(restored.hash, a.hash);
   await checkBlocked(a.id, restored.hash, 18);
