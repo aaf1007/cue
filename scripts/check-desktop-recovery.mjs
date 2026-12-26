@@ -1,9 +1,9 @@
 // node scripts/check-desktop-recovery.mjs [--staged]
 import assert from 'node:assert/strict';
-import {readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {chmod, readdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {desktopSample, makeCueRoot, startCue} from './desktop-test.mjs';
+import {desktopSample, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
 
 const staged = process.argv.includes('--staged');
 const root = await makeCueRoot();
@@ -39,19 +39,7 @@ async function close() {
   page = undefined;
 }
 
-// Resolve labels to visible buttons and send real pointer events, including in modal dialogs.
-async function button(scope, name) {
-  const point = await page.waitFor(`(() => {
-    const button = [...document.querySelectorAll(${quote(scope + ' button')})]
-      .find(b => b.offsetWidth && !b.disabled && b.innerText.trim() === ${quote(name)});
-    if (!button) return;
-    button.scrollIntoView({block: 'nearest'});
-    const {left, top, width, height} = button.getBoundingClientRect();
-    const x = left + width / 2, y = top + height / 2;
-    if (button.contains(document.elementFromPoint(x, y))) return {x, y};
-  })()`, {what: scope + ' · ' + name});
-  await page.click(point.x, point.y);
-}
+const button = (scope, name) => pressText(page, scope + ' button', name);
 
 async function type(selector, text) {
   await page.press(selector);
@@ -239,6 +227,38 @@ async function repair(fixture, {fromDraft, expected, before}) {
   console.log('ok    ' + reason + ' edit restored with fresh mask consent, sibling locked during repair, independent project open');
 }
 
+// Refuse real file creation only inside this disposable video's directory.
+// A failed write must leave both the saved bytes and the newer local draft available.
+async function retryDeniedSave(video) {
+  const folder = path.dirname(editPath(video));
+  const previous = await disk(video);
+  const mode = (await stat(folder)).mode & 0o777;
+  const note = 'Keep the last reaction';
+  if (await page.evaluate('document.querySelector(".cue-desktop").dataset.view === "timeline"')) {
+    await page.press('[aria-label="Back to Agent"]');
+  }
+  await button('.cue-range-tools', 'Comment here');
+  await type('.comment-new textarea', note);
+  try {
+    await chmod(folder, mode & ~0o222);
+    await page.key('Enter', 4);
+    await page.waitFor('document.querySelector(".save-failure button")?.offsetWidth > 0', {what: 'Retry after a refused write'});
+    const message = await page.evaluate('document.querySelector(".save-failure").innerText');
+    assert.ok(!message.includes(root) && !message.includes(video.id), message);
+    assert.equal(await disk(video), previous);
+    assert.equal(await page.evaluate(draft(video) + '.edit.comments.at(-1).text'), note);
+    await page.press('.cue-nav-footer .cue-nav-link');
+    await page.waitFor('document.querySelector(".hidden-save-problem")?.offsetWidth > 0');
+  } finally {
+    await chmod(folder, mode);
+  }
+  await button('.hidden-save-problem', 'Open video');
+  await button('.save-failure', 'Retry');
+  await page.waitFor(`${clean} && !${draft(video)} && !document.querySelector(".save-failure")`);
+  assert.equal(JSON.parse(await disk(video)).comments.at(-1).text, note);
+  console.log('ok    A real write denial preserved the draft and saved bytes, stayed visible in Settings and recovered with Retry');
+}
+
 async function run() {
   await launch();
   const fixture = await setup();
@@ -272,6 +292,9 @@ async function run() {
   assert.equal(await page.evaluate(draft(video)), null);
   assert.equal(await disk(sibling), siblingsEdit);
   assert.equal(await disk(healthy), healthyEdit);
+  await retryDeniedSave(video);
+  // Open video in the off-screen save warning takes us to the timeline.
+  await page.press('[aria-label="Back to Agent"]');
   await page.press(recent(sibling));
   await editor(sibling);
   assert.deepEqual(await page.evaluate('__studio.edit'), JSON.parse(siblingsEdit));
