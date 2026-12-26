@@ -69,6 +69,8 @@ export async function startDesktopRender(
       }
     }
     return await publishWithSourcePrivacy(video, edit, () => {
+      requireDesktopVideo(video);
+      desktop.check();
       const raw = readFileSync(projectPath(video, 'edit.json'), 'utf8');
       if (editHash(raw) !== revision || !isDeepStrictEqual(normalizeEdit(JSON.parse(raw)).edit, snapshot)) {
         throw new DesktopExportError('The cut changed. Check the current edit before exporting again.');

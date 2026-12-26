@@ -20,7 +20,7 @@ import {desktopLibrary, requireDesktopVideo, videoMedia} from './desktopLibrary.
 import {motionInstruction} from './motionInstruction.ts';
 import {DESKTOP, STATE, mediaOwner, projectPath} from './paths.ts';
 import {ProviderFailure} from './providers.ts';
-import {sourcePrivacyRules} from './sourcePrivacy.ts';
+import {protectionGeneration, sourcePrivacyRules} from './sourcePrivacy.ts';
 import {cachedSpeech} from './speech.ts';
 import {validate} from './validate.ts';
 
@@ -115,7 +115,7 @@ function fileIdentity(file: string): string | undefined {
 
 type Snapshot = {
   edit: EditDoc; media: MediaInfo[]; rules: SourceRule[]; protected: (src: unknown) => boolean;
-  files: string; protections: string; scope: string;
+  files: string; protections: number; scope: string;
 };
 
 // File identities close the gap between asynchronous media discovery and launch.
@@ -136,6 +136,7 @@ async function snapshotFor(req: DesktopRequest): Promise<Snapshot> {
   const {project, selection, range} = req;
   try { requireDesktopVideo(project); } catch { throw new RequestError(400, 'Open a video first.'); }
   const initial = identities(req, []);
+  const protections = protectionGeneration(project);
   const raw = await fs.readFile(projectPath(project, 'edit.json'), 'utf8');
   if (req.base !== editHash(raw)) throw new RequestError(409, changed);
   const {edit} = normalizeEdit(JSON.parse(raw));
@@ -154,13 +155,15 @@ async function snapshotFor(req: DesktopRequest): Promise<Snapshot> {
   const problem = sourcePrivacyProblem(edit, saved);
   if (problem) throw new RequestError(409, problem + ' Fix this in the editor before asking the agent.');
   const rules = [...saved, ...sourceRulesForEdit(edit)];
-  if (initial !== identities(req, []) || files !== identities(req, media)) throw new RequestError(409, changed);
+  if (protections !== protectionGeneration(project) || initial !== identities(req, []) ||
+      files !== identities(req, media)) throw new RequestError(409, changed);
+  requireDesktopVideo(project);
   const hidden = protectedSource(rules);
   const relevant = sourceRulesForMedia(rules, media.flatMap(m => m.proxy ? [m.src, m.proxy] : [m.src]));
   const scope = digest(JSON.stringify([video.projectId, video.mediaIds, relevant, media.map(m => [
     m.src, m.duration, m.proxy, m.revision, fileIdentity(projectPath(project, m.src)), m.proxy && hidden(m.proxy),
   ])]));
-  return {edit, media, protected: hidden, files, protections: JSON.stringify(saved), scope, rules};
+  return {edit, media, protected: hidden, files, protections, scope, rules};
 }
 
 async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void> {

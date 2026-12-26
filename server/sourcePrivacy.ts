@@ -43,6 +43,18 @@ export function maskCorrectionGeneration(id: string): number {
   return projects.get(mediaOwner(id))?.correctionGeneration ?? 0;
 }
 
+// Even if a correction removes the last mark, the creator needs to review
+// the changed protection before an older render can leave Cue.
+export function guardMaskCorrections(id: string): () => void {
+  if (!DESKTOP) return () => {};
+  const generation = maskCorrectionGeneration(id);
+  return () => {
+    if (maskCorrectionGeneration(id) !== generation) {
+      throw new SourcePrivacyError('Privacy masks changed. Review the cut and export again.');
+    }
+  };
+}
+
 const listeners = new Set<(owner: string) => void>();
 
 // Stop live transfers before a new mask reaches disk. A failed write also leaves

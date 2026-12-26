@@ -9,6 +9,7 @@ import {
 } from '../shared/desktopExports.ts';
 import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {DESKTOP, mediaUrl, projectPath, renderOrigin} from './paths.ts';
+import {guardMaskCorrections} from './sourcePrivacy.ts';
 
 const directory = '.studio/exports';
 const journalName = /^[a-f0-9-]{36}\.json$/;
@@ -233,11 +234,13 @@ export class DesktopExport {
   readonly revision: string;
   readonly sources = new Map<string, string>();
   private readonly inputs = new Map<string, string>();
+  private readonly checkMasks: () => void;
   private readonly copies = new Map<string, Snapshot>();
   private receipt!: Receipt;
   private completed?: {identity: string; sha256: string};
 
   constructor(video: string, options: DesktopExportOptions, revision: string) {
+    this.checkMasks = guardMaskCorrections(video);
     this.video = video;
     this.options = options;
     this.revision = revision;
@@ -248,6 +251,7 @@ export class DesktopExport {
   }
 
   check(): void {
+    this.checkMasks();
     try {
       for (const [rel, stamp] of this.inputs) if (identity(this.video, rel) !== stamp) throw new DesktopExportError(changed);
       for (const {video, rel, stamp} of this.copies.values()) if (identity(video, rel) !== stamp) throw new DesktopExportError(changed);

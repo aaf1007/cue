@@ -59,10 +59,16 @@ const {projectPath} = await import('../server/paths.ts');
 const {editHash, turnFile} = await import('../server/chat.ts');
 const {registerSourcePrivacy} = await import('../server/sourcePrivacy.ts');
 const {registerDesktopAgent} = await import('../server/desktopAgent.ts');
+const {registerMaskCorrections} = await import('../server/maskCorrections.ts');
 const app = express();
 app.use(express.json());
 await registerDesktopLibrary(app);
 registerDesktopAgent(app);
+app.use('/api/desktop/videos/:id/mask-corrections', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+registerMaskCorrections(app);
 const socket = path.join(root, 'agent.sock');
 const server = app.listen(socket);
 after(() => { server.close(); server.closeAllConnections(); });
@@ -233,6 +239,19 @@ async function footage() {
   };
   return {body, owner, edit, file, source, protect};
 }
+
+test('a confirmed correction to the original mask state still invalidates a prepared request', async () => {
+  const {body, edit} = await footage();
+  await install();
+  const pending = await preview(body);
+  await registerSourcePrivacy(body.project, {...edit, clips: [{...edit.clips[0], blur: [{x: 0, y: 0, w: 1, h: 1}]}]});
+  const path = 'videos/' + body.project + '/mask-corrections/';
+  const {choices} = await api<{choices: {token: string}[]}>(path + 'review', {base: body.base});
+  await api(path + 'confirm', {base: body.base, token: choices[0].token, confirm: true});
+  assert.equal((await post(dispatch(pending.id))).status, 409);
+  assert.deepEqual(await calls(), []);
+  await preview(body);
+});
 
 test('details disclose only safe aliases and typed fields despite word echoes in every free-form field', async () => {
   const {body} = await footage();

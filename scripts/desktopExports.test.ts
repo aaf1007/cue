@@ -65,7 +65,8 @@ const {startDesktopRender} = await import('../server/render.ts');
 const {cancelRender, renderStatus} = await import('../server/renderJobs.ts');
 const {desktopExportJobs, frozenExportMedia, recoverDesktopExports} = await import('../server/desktopExports.ts');
 const {assertShareableExport, listExports} = await import('../server/exports.ts');
-const {registerSourcePrivacy} = await import('../server/sourcePrivacy.ts');
+const {registerSourcePrivacy, withMaskCorrections} = await import('../server/sourcePrivacy.ts');
+const {registerFrameExport} = await import('../server/frameExport.ts');
 const raw = JSON.stringify(cut);
 const revision = editHash(raw);
 const masked: EditDoc = {...cut, clips: [{...cut.clips[0], blur: [{x: 0, y: 0, w: 1, h: 1}]}]};
@@ -77,7 +78,8 @@ after(() => { server.close(); server.closeAllConnections(); });
 await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
 for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
-  'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged']) {
+  'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged',
+  'correcting', 'still']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
@@ -187,6 +189,40 @@ test('a recovery lock taken while encoding prevents the finished file from being
   });
   assert.equal((await job.finished).stage, 'error');
   assert.deepEqual(await listExports('damaged'), []);
+});
+
+// The exact same cut and rule set surround the correction. A final comparison of
+// the current rules alone would miss the creator's decision during the render.
+async function correctMask(id: string): Promise<void> {
+  await registerSourcePrivacy(id, masked);
+  await withMaskCorrections({id, edit: cut, videos: [id], checkCurrent() {}, decide(choices) {
+    assert.equal(choices.length, 1);
+    return {result: undefined, confirmed: choices[0]};
+  }});
+}
+
+test('a mask correction during an encode requires a new export', async () => {
+  const job = await begin('correcting', async input => {
+    await write(input);
+    await correctMask('correcting');
+  });
+  const result = await job.finished;
+  assert.equal(result.stage, 'error');
+  assert.match(result.error, /mask/i);
+  assert.deepEqual(await listExports('correcting'), []);
+  assert.equal((await (await begin('correcting')).finished).stage, 'done');
+});
+
+test('a mask correction before the PNG response keeps that frame local', async () => {
+  app.use(express.json());
+  registerFrameExport(app, async project => {
+    await correctMask(project);
+    return Buffer.from('do not send');
+  });
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api/project/still/frame';
+  const answer = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Base-Hash': revision}, body: '{"frame":0}'});
+  assert.equal(answer.status, 409);
+  assert.match((await answer.json()).error, /mask/i);
 });
 
 test('late protections prevent publication, including any subsequent stale retry', async () => {

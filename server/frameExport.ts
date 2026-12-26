@@ -15,7 +15,7 @@ import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
 import {DESKTOP, mediaUrl, projectPath, renderOrigin} from './paths.ts';
 import {validate} from './validate.ts';
-import {assertSourcePrivacy, publishWithSourcePrivacy, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
+import {assertSourcePrivacy, guardMaskCorrections, publishWithSourcePrivacy, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 
 export type DrawFrame = (project: string, edit: EditDoc, frame: number, signal: AbortSignal) => Promise<Buffer>;
 
@@ -77,7 +77,9 @@ export function registerFrameExport(app: Express, draw: DrawFrame = drawFrame): 
     const left = new AbortController(); // the editor closed or switched project: no need to go on
     res.once('close', () => left.abort());
     let cut: {edit: EditDoc; frame: number};
+    let checkMasks: () => void;
     try {
+      checkMasks = guardMaskCorrections(project);
       cut = await savedCut(project, req.get('X-Base-Hash'), req.body?.frame);
     } catch (error) {
       res.status(error instanceof Refused || error instanceof SourcePrivacyError ? error.status : 400)
@@ -93,6 +95,7 @@ export function registerFrameExport(app: Express, draw: DrawFrame = drawFrame): 
       const png = await draw(project, cut.edit, cut.frame, left.signal);
       await withProjectWrite(project, () => publishWithSourcePrivacy(project, cut.edit, () => {
         if (DESKTOP) requireDesktopVideo(project);
+        checkMasks();
         if (!left.signal.aborted) res.set('Cache-Control', 'no-store').type('png').send(png);
       }, cut.frame));
     } catch (error) {
