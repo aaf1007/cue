@@ -3,6 +3,7 @@ import type {DesktopMedia} from '../../shared/desktopLibrary.ts';
 import {foldSourceName, sourceKey} from '../../shared/sourcePrivacy.ts';
 
 export type Selection = string[];
+export type MediaUse = 'preview' | 'attach' | 'words';
 export type Moment = SpokenWord & {before: string; after: string; sentenceEnd: number};
 export type ClipResult = {clip: DesktopMedia; moments: Moment[]};
 export type Sort = 'newest' | 'oldest' | 'name' | 'longest';
@@ -54,7 +55,7 @@ export function canSelect(clip: DesktopMedia): boolean {
 
 // Re-resolve the whole selection in one fresh project response. Never silently drop or substitute a clip.
 export function currentSelection(
-  keys: Selection, current: DesktopMedia[], previous?: DesktopMedia[], purpose: 'preview' | 'attach' = 'preview',
+  keys: Selection, current: DesktopMedia[], previous?: DesktopMedia[], purpose: MediaUse = 'preview',
 ): DesktopMedia[] {
   if (!keys.length || new Set(keys).size !== keys.length || !current.length) throw new MediaChanged();
   if (previous && previous.length !== keys.length) throw new MediaChanged();
@@ -69,7 +70,7 @@ export function currentSelection(
         !!clip.protected !== !!prior.protected) {
       throw new MediaChanged();
     }
-    // Attaching an ID to a blank cut doesn't consume the preview. The proxy may have finished meanwhile.
+    // Attaching a source or reading its words does not use its playback proxy.
     if ((purpose === 'preview' || !clip.sourceRevision) && clip.revision !== prior.revision) throw new MediaChanged();
     return clip;
   });

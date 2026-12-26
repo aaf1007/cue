@@ -52,8 +52,11 @@ test('freshness check rejects stale sources before previewing', () => {
   const prepared = {...original, revision: 'v2'};
   assert.throws(() => currentSelection([clipKey(original)], [prepared], [original]));
   assert.deepEqual(currentSelection([clipKey(original)], [prepared], [original], 'attach'), [prepared]);
+  assert.deepEqual(currentSelection([clipKey(original)], [prepared], [original], 'words'), [prepared]);
+  assert.throws(() => currentSelection([clipKey(scene)], [{...scene,revision:'v2'}], [scene], 'words'));
   for (const change of [{sourceRevision: 'replaced'}, {protected: true}, {missing: true}]) {
     assert.throws(() => currentSelection([clipKey(original)], [{...prepared, ...change}], [original], 'attach'));
+    assert.throws(() => currentSelection([clipKey(original)], [{...prepared, ...change}], [original], 'words'));
   }
   assert.throws(() => currentSelection(selected, [take, {...scene, revision: 'v2'}], [take, scene]));
 });

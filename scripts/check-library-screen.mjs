@@ -20,7 +20,8 @@ import {desktopApi} from './src/desktop/api.ts';
 
 const root = createRoot(document.querySelector('#root'));
 const clip = (id, projectId = 'one') => ({id, projectId, src: 'raw/' + id + '.mov', width: 320, height: 180,
-  duration: 8, rotation: 0, hdr: false, thumb: 'thumbs/' + id + '.jpg', proxy: 'proxies/' + id + '.mp4', revision: '1'});
+  duration: 8, rotation: 0, hdr: false, thumb: 'thumbs/' + id + '.jpg', proxy: 'proxies/' + id + '.mp4',
+  revision: '1', sourceRevision: 'original-' + id});
 const projects = [{id: 'one', title: 'Off Script'}, {id: 'two', title: 'Other'}];
 window.rows = {one: [clip('Interview'), clip('Take'), {...clip('Private'), protected: true}, {...clip('Missing'), missing: true}],
   two: [clip('Interview', 'two')]};
@@ -32,6 +33,7 @@ const words = [{text:'Hello!',from:1,to:1.3}, {text:'Hello.',from:4,to:4.2}];
 Object.assign(desktopApi, {
   media: async (id, signal) => {
     window.mediaRevision = revision;
+    window.previewsRead = previewRevision;
     if (window.fail === id) throw new Error('Inaccessible');
     return structuredClone(rows[id]);
   },
@@ -61,12 +63,14 @@ Object.assign(desktopApi, {
   },
   relink: async (project, id) => {rows[project].find(m => m.id === id).missing = false;}
 });
-let revision = 0;
-window.refresh = () => root.render(<div className="cue-desktop" data-view="library" data-collapsed="false">
-  <Library library={{projects, videos:[]}} revision={++revision} onNew={(id, media)=> window.handoff=[id,media.map(c=>c.id)]}
+let revision = 0, previewRevision = 0;
+const render = () => root.render(<div className="cue-desktop" data-view="library" data-collapsed="false">
+  <Library library={{projects, videos:[]}} revision={revision} previewRevision={previewRevision} onNew={(id, media)=> window.handoff=[id,media.map(c=>c.id)]}
     onManage={(project, media)=> window.manage=[project.id, media?.id ?? null]}
     onRefresh={async () => refresh()}/>
 </div>);
+window.refresh = () => { revision++; render(); };
+window.previewReady = () => { previewRevision++; render(); };
 window.$ = selector => document.querySelector(selector);
 window.all = selector => Array.from(document.querySelectorAll(selector));
 window.press = label => all('button').find(b => b.getAttribute('aria-label') === label || b.textContent.trim() === label).click();
@@ -87,8 +91,8 @@ try {
         if (args.importer.endsWith('/Library.tsx')) return {path: 'fixture', namespace: 'footage'};
       });
       builder.onLoad({filter: /.*/, namespace: 'footage'}, () => ({contents: `
-        export const mediaUrl = (id, source) => {
-          window.calls.push(['file', typeof source === 'string' ? source : source.src]);
+        export const mediaUrl = (id, source, version) => {
+          window.calls.push(['file', typeof source === 'string' ? source : source.src, version]);
           return typeof source === 'string' ? './still.jpg' : './take.webm';
         };`}));
     }}],
@@ -128,6 +132,10 @@ try {
   await run("$('dialog input').focus()");
   await type('juniper');
   await wait("all('dialog mark').length===2");
+  await run("rows.one[0].revision = '2'; previewReady()");
+  await wait("calls.some(call => call[1]==='thumbs/Interview.jpg' && call[2]==='2')", {timeout:2000,what:'new poster after proxy completion'});
+  assert.equal(await run("$('dialog input[type=search]')?.value"), 'juniper');
+  assert.equal(await run("all('dialog mark').length"), 2);
   assert.deepEqual(await run('localCalls'), [['one','Private','cached']]);
   assert.equal(await run("!!$('dialog :is(video,audio,img,source)')"), false);
   assert.match(await run("$('dialog').innerText"), /Before Juniper! after\./);
@@ -157,10 +165,21 @@ try {
   await run("window.emptyCache=false;press('Select Private.mov')");
   await run("window.deferLocal=true;press('Search words locally')");
   await wait("!!window.releaseLocal");
+  await run("rows.one[2].revision = '2'; previewReady()");
+  await wait("previewsRead === 2");
+  assert.equal(await run("!!$('dialog') && !window.localAborted"), true);
   await run("refresh()");
   await wait("window.localAborted && !$('dialog') && all('article').length===5");
   await run("window.deferLocal=false;releaseLocal();press('Select Private.mov')");
   assert.equal(await run("!!$('dialog') || document.body.innerText.includes('Juniper')"), false);
+  // A nominal poster refresh that also discovers an original replacement
+  // must retire both the private results and their selection.
+  await run("press('Search words locally')");
+  await wait("!!$('dialog input[type=search]')");
+  await run("rows.one[2].sourceRevision='replacement'; previewReady()");
+  await wait("previewsRead === 3 && !$('dialog') && !document.body.innerText.includes('1 selected')");
+  assert.equal(await run(hasLocalSearch), false);
+  await run("press('Select Private.mov')");
   await run("window.fail='one';press('New video')");
   await wait("document.body.innerText.includes('Inaccessible')");
   assert.equal(await run("document.body.innerText.includes('Footage changed')"), false);

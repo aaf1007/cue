@@ -73,6 +73,7 @@ export function DesktopApp(): React.ReactElement {
   const [draftVersion, nextDraft] = useState(0);
   const [createdInBackground, setCreatedInBackground] = useState<DesktopVideo>();
   const [revision, bump] = useState(0);
+  const [previewRevision, refreshPosters] = useState(0);
   const [preview, setPreview] = useState<EditorSnapshot>();
   const [back, setBack] = useState<Screen>('new');
   const [lastEdit, setLastEdit] = useState<'agent'|'timeline'>(prefs.view);
@@ -120,7 +121,7 @@ export function DesktopApp(): React.ReactElement {
         setPreview(previous => previous && {...previous, media: []});
         bump(count => count + 1);
       } else if (event.type === 'proxy' && event.done === event.total) {
-        bump(count => count + 1);
+        refreshPosters(count => count + 1);
       } else if (event.type !== 'file' && !(event.type === 'render' && event.stage === 'done')) return;
       clearTimeout(timer);
       timer = setTimeout(reload, 150);
@@ -297,7 +298,7 @@ export function DesktopApp(): React.ReactElement {
     </Suspense>
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
       {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
-        onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision}
+        onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision} previewRevision={previewRevision}
         onManage={(project, recording) => setManagement({project, recording})}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
         onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}

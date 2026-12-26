@@ -12,7 +12,7 @@ import {read, write} from '../workspace.ts';
 import {desktopApi} from './api.ts';
 import {
   canPreview, canSelect, clipKey, currentSelection, displayTime, filename, findMoments,
-  libraryResults, MediaChanged, previewRange, verifiedMedia, type ClipResult, type Moment, type Selection, type Sort,
+  libraryResults, MediaChanged, previewRange, verifiedMedia, type ClipResult, type MediaUse, type Moment, type Selection, type Sort,
 } from './library.ts';
 import {usableWords} from './moments.ts';
 import './library.css';
@@ -30,6 +30,7 @@ type Props = {
   onRecover?: (project: DesktopProject) => void;
   onManage: (project: DesktopProject, recording?: DesktopMedia) => void;
   revision: number;
+  previewRevision: number;
 };
 
 const icons = {
@@ -157,7 +158,7 @@ export function Library(props: Props): React.ReactElement {
   return <LibraryView key={props.initialProjectId ?? ''} {...props}/>;
 }
 
-function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, onManage, revision}: Props): React.ReactElement {
+function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, onManage, revision, previewRevision}: Props): React.ReactElement {
   const [projectId, setProject] = useState(initialProjectId ?? '');
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState(loadFavorites);
@@ -270,7 +271,7 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, on
         <button className="cue-pill" onClick={() => choose('')}>Show all projects</button></div> :
         projects.length > 0 && !available.length ? <div className="cl-empty">Footage is closed until recovery.</div> :
         <div className="cl-shelf" key={scope}>
-          <Shelf projects={available} query={query.trim()} sort={sort} list={list} favorites={favorites}
+          <Shelf projects={available} previewRevision={previewRevision} query={query.trim()} sort={sort} list={list} favorites={favorites}
             onlyFavorites={onlyFavorites} onFavorite={toggleFavorite} clearFilters={clearFilters} onNew={onNew}
             onImport={nextImport} onRelink={missing => setTarget({missing, files: []})} onManage={onManage}
             busy={!!target || chooseRemoved} retry={reload} changed={changed}/>
@@ -287,7 +288,7 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, on
   </>;
 }
 
-async function fresh(clips: DesktopMedia[], signal: AbortSignal, purpose: 'preview' | 'attach' = 'preview'): Promise<DesktopMedia[]> {
+async function fresh(clips: DesktopMedia[], signal: AbortSignal, purpose: MediaUse = 'preview'): Promise<DesktopMedia[]> {
   const id = clips[0].projectId;
   const current = await desktopApi.media(id, signal);
   signal.throwIfAborted();
@@ -297,6 +298,7 @@ async function fresh(clips: DesktopMedia[], signal: AbortSignal, purpose: 'previ
 type Words = Map<string, SpokenWord[]>;
 type ShelfProps = {
   projects: DesktopProject[];
+  previewRevision: number;
   query: string;
   sort: Sort;
   list: boolean;
@@ -314,7 +316,7 @@ type ShelfProps = {
 };
 
 function Shelf(props: ShelfProps): React.ReactElement {
-  const [data, setData] = useState<{clips: DesktopMedia[]; failed: string[]}>();
+  const [data, setData] = useState<{clips: DesktopMedia[]; failed: string[]; sources: string}>();
   useLayoutEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -323,17 +325,21 @@ function Shelf(props: ShelfProps): React.ReactElement {
       if (signal.aborted) return;
       const clips = rows.flatMap(row => row.status === 'fulfilled' ? row.value : []);
       const failed = rows.flatMap((row, i) => row.status === 'rejected' ? [props.projects[i].title] : []);
-      setData({clips, failed});
+      // A new poster can refresh in place. If the originals or permissions
+      // changed too, retire the previous selection and its private results.
+      const sources = JSON.stringify(clips.map(clip => [clip.projectId, clip.id, clip.src, clip.sourceRevision,
+        clip.sourceRevision ? null : clip.revision, clip.protected, clip.missing, canSelect(clip)]));
+      setData({clips, failed, sources});
     });
     return () => controller.abort();
-  }, []); // Keyed by the project IDs and revision.
+  }, [props.previewRevision]); // A project or privacy change remounts the whole shelf.
   if (!data) return <div className="cl-empty" role="status">Loading footage…</div>;
   return <>
     {!!data.failed.length && <div className={data.clips.length ? 'cl-notice' : 'cl-empty'} role="alert">
       Couldn’t open footage in {data.failed.join(', ')}.
       <button className="cue-pill" onClick={() => props.retry()}>Retry</button>
     </div>}
-    {(!!data.clips.length || !data.failed.length) && <Collection {...props} clips={data.clips}/>}
+    {(!!data.clips.length || !data.failed.length) && <Collection key={data.sources} {...props} clips={data.clips}/>}
   </>;
 }
 
@@ -563,11 +569,11 @@ function LocalWords({clip, changed, close}: PreviewProps & {close: () => void}):
     setLoading(true);
     setError('');
     try {
-      await fresh([clip], signal);
+      await fresh([clip], signal, 'words');
       signal.throwIfAborted();
       const result = await desktopApi.localWords(clip.projectId, clip.id, {action: request, signal});
       signal.throwIfAborted();
-      await fresh([clip], signal);
+      await fresh([clip], signal, 'words');
       if (signal.aborted) return;
       const timed = usableWords(result, clip.duration);
       if (result.length && !timed.length) setError('The word times are unreliable. Check the recording in the editor.');
@@ -584,7 +590,7 @@ function LocalWords({clip, changed, close}: PreviewProps & {close: () => void}):
   useLayoutEffect(() => {
     void load('cached');
     return () => pending.current?.abort();
-  }, [clip]);
+  }, [clip.projectId, clip.id]); // Collection is keyed by verified originals and protection status.
 
   const matches = useMemo(() => findMoments(words, query), [words, query]);
   return <Sheet title={'Search words locally · ' + filename(clip)} close={close}>
