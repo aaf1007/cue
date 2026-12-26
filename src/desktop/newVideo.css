@@ -1,0 +1,290 @@
+.cue-desktop .nv-bar {
+  container: nv-header / inline-size;
+  color: var(--muted);
+  gap: 9px;
+}
+.cue-desktop .nv-bar > span { opacity: .5; }
+.cue-desktop .nv-project, .cue-desktop .nv-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: 445 15px var(--ui-font);
+  border: none;
+  -webkit-app-region: no-drag;
+}
+.cue-desktop .nv-project { max-width: 40%; }
+.cue-desktop .nv-project:hover, .cue-desktop .nv-title:hover { color: var(--accent); }
+.cue-desktop .nv-project span, .cue-desktop .nv-options span, .cue-desktop .nv-attachments span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cue-desktop .nv-title { color: var(--text); cursor: text; }
+.cue-desktop .nv-title input {
+  field-sizing: content;
+  min-width: 1em;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  text-overflow: ellipsis;
+  font: 550 15px var(--ui-font);
+  color: inherit;
+  user-select: text;
+}
+.cue-desktop .nv-title input:focus { outline: 2px solid var(--accent-line); outline-offset: 3px; }
+.cue-desktop .nv-title svg { width: 14px; flex: none; opacity: .55; }
+.cue-desktop .nv-title:focus-within svg { opacity: 0; }
+.cue-desktop .nv-manual { margin-left: auto; }
+@container nv-header (max-width: 395px) {
+  .cue-desktop .nv-manual { width: 34px; padding: 0; }
+  .cue-desktop .nv-manual span, .cue-desktop .nv-title svg { display: none; }
+  .cue-desktop .nv-title input, .cue-desktop .nv-project { font-size: 13px; }
+  .cue-desktop .nv-project { gap: 1px; }
+}
+
+.cue-desktop .nv-page {
+  container: nv-area / size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(ellipse at 24% 88%, #fff7f2b0, transparent 52%),
+    radial-gradient(ellipse at 69% 4%, #eff4ffaf, transparent 59%), var(--cue-glass);
+}
+html[data-theme="dark"] .cue-desktop .nv-page {
+  background:
+    radial-gradient(ellipse at 24% 98%, #5533373d, transparent 55%),
+    radial-gradient(ellipse at 69% 4%, #31467852, transparent 59%), var(--cue-glass);
+}
+.cue-desktop .nv-inner {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  width: min(76%, 690px);
+  margin: auto;
+  padding: 2.3em 0 5.4em;
+  font-size: 15px;
+}
+.cue-desktop .nv-art {
+  display: block;
+  width: min(13.1em, 95%);
+  margin-bottom: 1.28em;
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 16px;
+  font-size: inherit;
+  line-height: 0;
+}
+.cue-desktop .nv-art svg { width: 100%; overflow: visible; }
+.cue-desktop .nv-art :is(.rearLeft, .rearRight, .front) {
+  transform-origin: center;
+  transition: transform .3s cubic-bezier(.2,.8,.3,1);
+}
+.cue-desktop .nv-art:enabled:hover .rearLeft { transform: translateX(-4px) rotate(-4deg); }
+.cue-desktop .nv-art:enabled:hover .rearRight { transform: translateX(4px) rotate(4deg); }
+.cue-desktop .nv-art:enabled:hover .front { transform: translateY(-6px); }
+.cue-desktop .nv-inner h1 {
+  margin: 0;
+  font: 625 2.33em/1.2 var(--ui-font);
+  letter-spacing: -.055em;
+  text-align: center;
+}
+.cue-desktop .nv-inner > p {
+  margin: .5em 0 1.86em;
+  color: var(--muted);
+  text-align: center;
+  font: 405 1.115em/1.5 var(--ui-font);
+  letter-spacing: -.014em;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.cue-desktop .nv-composer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 1.34em 1.02em .96em;
+  gap: 1em;
+  background: color-mix(in srgb, var(--panel) 93%, transparent);
+  border-radius: 1.67em;
+  box-shadow: 0 0 0 1px var(--line), 0 2px 4px #373b5307, 0 7px 25px #303d7310;
+}
+.cue-desktop .nv-composer:focus-within { box-shadow: 0 0 0 2px #4694fc67, 0 7px 27px #397bd416; }
+.cue-desktop .nv-composer textarea {
+  width: 100%;
+  height: 3.95em;
+  padding: .06em .3em;
+  resize: none;
+  margin: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  font: 400 1.15em/1.5 var(--ui-font);
+  letter-spacing: -.017em;
+}
+.cue-desktop .nv-composer textarea::placeholder { color: color-mix(in srgb, var(--muted) 72%, var(--panel)); opacity: 1; }
+.cue-desktop .nv-actions, .cue-desktop .nv-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .64em;
+  align-items: center;
+}
+.cue-desktop .nv-actions .cue-pill {
+  height: 2.5em;
+  padding: 0 1.02em;
+  font-size: .96em;
+  font-weight: 480;
+  letter-spacing: -.012em;
+  box-shadow: none;
+}
+.cue-desktop .nv-actions .cue-pill:not(.cue-primary) { background: var(--field); }
+.cue-desktop .nv-actions .cue-pill.nv-add {
+  color: color-mix(in srgb, var(--accent) 90%, var(--text));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+html[data-theme="dark"] .cue-desktop .nv-actions .cue-pill.nv-add {
+  color: color-mix(in srgb, var(--accent) 55%, var(--text));
+  background: var(--accent-soft);
+}
+.cue-desktop .nv-actions .cue-pill.nv-add:hover { background: color-mix(in srgb, var(--accent-line) 17%, var(--panel)); }
+.cue-desktop .nv-actions .nv-add svg { stroke-width: 1.25; }
+.cue-desktop .nv-actions .nv-create {
+  margin-left: auto;
+  width: 2.55em;
+  height: 2.55em;
+  padding: 0;
+  background: var(--accent-line);
+  box-shadow: 0 1px 2px #0e66d11e, inset 0 0 0 1px #0873de42;
+}
+.cue-desktop .nv-create svg { stroke-width: 1.75; }
+.cue-desktop .nv-options { width: 100%; gap: .48em; margin-top: .96em; padding: 0 .49em; }
+.cue-desktop .nv-options label {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  height: 32px;
+  padding: 0 .63em;
+  gap: .45em;
+  background: transparent;
+  border-radius: 9px;
+  color: var(--muted);
+  font: 465 .948em var(--ui-font);
+  letter-spacing: -.012em;
+}
+.cue-desktop .nv-options label:hover { background: var(--hover); }
+.cue-desktop .nv-options label:has(:focus-visible) { outline: 2px solid var(--accent-line); }
+.cue-desktop .nv-options label:nth-child(2) { max-width: 44%; }
+.cue-desktop .nv-options label:last-child { margin-left: auto; }
+.cue-desktop .nv-options svg { flex: none; width: 1.21em; height: 1.21em; }
+.cue-desktop .nv-options .icon, .cue-desktop .nv-project svg { width: 1.05em; height: 1.05em; stroke-width: 1.25; }
+.cue-desktop .nv-options select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.cue-desktop .nv-inner .nv-note { margin: 10px 0 0; font-size: 14px; }
+.cue-desktop .nv-page [role="alert"] { color: var(--danger); }
+.cue-desktop .nv-drop {
+  position: absolute;
+  inset: 12px;
+  display: grid;
+  place-content: center;
+  border: 2px dashed var(--accent-line);
+  border-radius: 18px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--panel) 76%, transparent);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+  text-align: center;
+  font-size: 20px;
+}
+
+.cue-desktop .nv-attachments, .cue-desktop .nv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  max-height: 152px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.cue-desktop .nv-attachments li, .cue-desktop .nv-list .nv-row {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  background: var(--fill);
+  border: none;
+  border-radius: 12px;
+  font-size: 14px;
+  text-align: left;
+}
+.cue-desktop .nv-attachments span, .cue-desktop .nv-row span { flex: 1; }
+.cue-desktop .nv-attachments .cue-icon { width: 27px; height: 27px; }
+.cue-desktop :is(.nv-attachments, .nv-row) b { color: var(--accent); font-size: 13px; }
+.cue-desktop :is(.nv-attachments, .nv-row) small { color: var(--muted); font-size: 12px; }
+.cue-desktop .nv-picker[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 32px));
+  max-height: 85dvh;
+  padding: 18px;
+  gap: 12px;
+  background: var(--raised);
+  color: var(--text);
+  border-radius: 20px;
+  box-shadow: var(--shadow-dialog);
+  border: 1px solid var(--line);
+}
+.cue-desktop .nv-picker::backdrop { background: var(--backdrop); }
+.cue-desktop .nv-picker-heading, .cue-desktop .nv-picker form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cue-desktop .nv-picker h2 { margin: 0 auto 0 0; font-size: 18px; letter-spacing: -.025em; }
+.cue-desktop .nv-picker p { color: var(--muted); margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.cue-desktop .nv-picker .nv-list { min-height: 45px; max-height: 45dvh; }
+.cue-desktop .nv-picker .nv-list:empty { display: none; }
+.cue-desktop .nv-list .nv-row { padding: 11px; gap: 10px; white-space: normal; overflow-wrap: anywhere; }
+.cue-desktop .nv-list .nv-row:hover { background: var(--hover); }
+.cue-desktop .nv-list .nv-row[aria-pressed="true"] { background: var(--accent-soft); }
+.cue-desktop .nv-list .nv-row:focus-visible { outline-offset: -2px; }
+.cue-desktop .nv-picker form input { flex: 1 1 150px; height: 34px; font-size: 14px; }
+.cue-desktop .nv-picker > .cue-pill { align-self: flex-end; }
+
+@container nv-area (max-width: 850px) {
+  .cue-desktop .nv-inner { width: 82%; }
+  .cue-desktop .nv-art { width: 12em; }
+}
+@container nv-area (max-width: 600px) {
+  .cue-desktop .nv-inner { font-size: 14px; width: 90%; }
+  .cue-desktop .nv-options { padding: 0; gap: 0; }
+  .cue-desktop .nv-options label { padding: 0 .4em; gap: .3em; }
+}
+@container nv-area (max-width: 430px) {
+  .cue-desktop .nv-inner { font-size: 12.5px; width: 92%; }
+  .cue-desktop .nv-inner h1 { font-size: 1.98em; }
+  .cue-desktop .nv-composer { padding: 1.08em .69em .71em; }
+  .cue-desktop .nv-actions { gap: .4em; }
+  .cue-desktop .nv-actions .cue-pill:not(.nv-create) { padding: 0 .66em; gap: 4px; }
+  .cue-desktop .nv-actions .cue-pill:not(.nv-create) svg { width: 14px; }
+  .cue-desktop .nv-options label:nth-child(2) { max-width: 60%; }
+  .cue-desktop .nv-attachments li { gap: 3px; }
+}
+@container nv-area (max-height: 500px) {
+  .cue-desktop .nv-inner { padding: 20px 0; }
+  .cue-desktop .nv-art { width: 8em; margin-bottom: .7em; }
+  .cue-desktop .nv-inner > p { margin-bottom: 1em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cue-desktop .nv-art :is(.rearLeft, .rearRight, .front) { transition: none; }
+}

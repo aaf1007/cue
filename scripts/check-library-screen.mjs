@@ -1,0 +1,180 @@
+// Run with node scripts/check-library-screen.mjs. A real renderer, throwaway profile and synthetic local files only.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {build} from 'esbuild';
+import {launch} from './cdp.mjs';
+
+const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-library-screen-'));
+const fixture = `
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import './src/theme.css';
+import './src/styles.css';
+import './src/desktop/shell.css';
+import {Library} from './src/desktop/Library.tsx';
+import {desktopApi} from './src/desktop/api.ts';
+
+const root = createRoot(document.querySelector('#root'));
+const clip = (id, projectId = 'one') => ({id, projectId, src: 'raw/' + id + '.mov', width: 320, height: 180,
+  duration: 8, rotation: 0, hdr: false, thumb: 'thumbs/' + id + '.jpg', proxy: 'proxies/' + id + '.mp4', revision: '1'});
+const projects = [{id: 'one', title: 'Off Script'}, {id: 'two', title: 'Other'}];
+window.rows = {one: [clip('Interview'), clip('Take'), {...clip('Private'), protected: true}, {...clip('Missing'), missing: true}],
+  two: [clip('Interview', 'two')]};
+window.calls = [];
+const words = [{text:'Hello!',from:1,to:1.3}, {text:'Hello.',from:4,to:4.2}];
+Object.assign(desktopApi, {
+  media: async (id, signal) => {
+    window.mediaRevision = revision;
+    if (window.fail === id) throw new Error('Inaccessible');
+    return structuredClone(rows[id]);
+  },
+  transcript: async (project, id, transcribe, signal) => {
+    calls.push([project, id, !!transcribe]);
+    if (window.defer && project === 'one' && id === 'Interview') await new Promise(resolve => {
+      window.release = resolve;
+      signal.addEventListener('abort', () => window.aborted = true);
+    });
+    return (project === 'one' && id === 'Interview') || transcribe ? words : [];
+  },
+  createProject: async title => {const project = {id:'new', title}; projects.push(project); rows.new = []; return project;},
+  importMedia: async (id, file, signal) => {
+    if (file.name === 'Next.mp4') await new Promise(resolve => {window.finishUpload = resolve;});
+    signal.throwIfAborted();
+    rows[id].push(clip(file.name, id));
+    return {mediaId:file.name, src:'raw/'+file.name};
+  },
+  relink: async (project, id) => {rows[project].find(m => m.id === id).missing = false;}
+});
+let revision = 0;
+window.refresh = () => root.render(<div className="cue-desktop" data-view="library" data-collapsed="false">
+  <Library library={{projects, videos:[]}} revision={++revision} onNew={(id, media)=> window.handoff=[id,media.map(c=>c.id)]}
+    onRefresh={async () => refresh()}/>
+</div>);
+window.$ = selector => document.querySelector(selector);
+window.all = selector => Array.from(document.querySelectorAll(selector));
+window.press = label => all('button').find(b => b.getAttribute('aria-label') === label || b.textContent.trim() === label).click();
+window.change = (selector, value) => {const el=$(selector);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));};
+window.attach = (...files) => {const dt=new DataTransfer();for(const name of files)dt.items.add(new File(['fixture'],name));
+  const el=$('dialog input[type=file]');
+  el.files=dt.files;el.dispatchEvent(new Event('change',{bubbles:true}));};
+refresh();
+`;
+
+let page;
+try {
+  await build({
+    stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, outfile: path.join(dir, 'fixture.js'),
+    bundle: true, jsx: 'automatic', loader: {'.woff2': 'file'}, define: {'process.env.NODE_ENV': '"production"'},
+    plugins: [{name: 'synthetic-library', setup(builder) {
+      builder.onResolve({filter: /^\.\.\/api\.ts$/}, args => {
+        if (args.importer.endsWith('/Library.tsx')) return {path: 'fixture', namespace: 'footage'};
+      });
+      builder.onLoad({filter: /.*/, namespace: 'footage'}, () => ({contents: `
+        export const mediaUrl = (id, source) => {
+          window.calls.push(['file', typeof source === 'string' ? source : source.src]);
+          return typeof source === 'string' ? './still.jpg' : './take.webm';
+        };`}));
+    }}],
+  });
+  execFileSync('ffmpeg', ['-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=12:duration=8',
+    '-frames:v','1','still.jpg','-c:v','libvpx','-deadline','realtime','take.webm'], {cwd:dir});
+  const html = path.join(dir, 'index.html');
+  await fs.writeFile(html, '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="fixture.css"><div id="root"></div><script src="fixture.js"></script>');
+  page = await launch({width:1440, height:855});
+  const {evaluate: run, waitFor: wait, key, type} = page;
+  await page.goto(pathToFileURL(html).href);
+  await wait("all('article').length===5");
+  assert.equal(await run("all('article img').length"), 3);
+  await run("press('Select Take.mov');");
+  await wait("document.body.innerText.includes('1 selected')");
+  await run("all('[aria-label=\"Select Interview.mov\"]').at(-1).click()");
+  assert.equal(await run("all('article button[aria-pressed=true]').length"), 1);
+  await run("press('Select Interview.mov')");
+  await wait("document.body.innerText.includes('2 selected')");
+  await run("press('New video')");
+  await wait('!!window.handoff');
+  assert.deepEqual(await run('handoff'), ['one', ['Take','Interview']]);
+  await run("press('Clear selection')");
+  await run("press('Select Private.mov')");
+  await wait("document.body.innerText.includes('empty timeline')");
+  await run("press('New video')");
+  await wait("handoff[1][0]==='Private'");
+  await run("press('Clear selection');press('Favorite Take.mov')");
+  await run("press('Favorites')");
+  await wait("all('article').length===1");
+  await run("press('All clips')");
+  await wait("all('article').length===5");
+  await run("document.querySelector('[aria-label=\"Select Take.mov\"]').focus()");
+  await key('ArrowRight');
+  await wait("$('article video')?.currentTime>0");
+  await run("press('Preview Take.mov')");
+  await wait("$('dialog video')?.readyState>=2");
+  assert.equal(await run("all('video').length"), 1);
+  assert.ok(!(await run('calls.some(c=>c[2])')));
+  await run("press('Transcribe on this Mac')");
+  await wait("calls.some(c=>c[2]===true)");
+  await key('Escape');
+  await run("$('input[type=search]').focus()");
+  await type('hello');
+  await wait("all('article').length>0 && $('article mark')?.textContent==='Hello!'");
+  await run("$('article mark').click()");
+  await wait("$('dialog video')?.currentTime===1");
+  await run("all('dialog mark').at(-1).click()");
+  await wait("$('dialog video').currentTime===4");
+  await run("press('Play range')");
+  await wait("$('dialog video').currentTime>4.1");
+  await run("press('Mark end')");
+  await wait("$('dialog video').paused");
+  await run("rows.one[0].protected=true; refresh()");
+  await wait("!$('dialog') && !$('video') && !$('article')");
+  assert.equal(await run("calls.some(c=>/Private|Missing/.test(c[1]))"), false);
+  await run("window.defer=true; rows.one[0].protected=false; refresh()");
+  await wait('!!window.release');
+  await run("change('[aria-label=\"Filter by project\"]','two')");
+  await wait('window.aborted===true');
+  await run('window.defer=false; release()');
+  await wait("document.body.innerText.includes('No matching clips')");
+  await run("press('Clear filters')");
+  await wait("all('article').length===1");
+  await page.viewport(540,620);
+  await run("document.documentElement.dataset.theme='dark';press('List view')");
+  assert.equal(await run("document.body.scrollWidth<=innerWidth && $('.cue-page').scrollWidth<=$('.cue-page').clientWidth"), true);
+  await run("window.fail='two';refresh()");
+  await wait("!$('article') && document.body.innerText.includes('Retry')");
+  await run("window.fail='';rows.two=[];press('Retry')");
+  await wait("document.body.innerText.includes('No footage yet')");
+  await run("change('[aria-label=\"Filter by project\"]','one')");
+  await wait("all('article').length===4");
+  await run("rows.one[0].protected=true;calls.length=0;press('Preview Interview.mov')");
+  await wait("document.body.innerText.includes('Footage changed') && all('article').length===4");
+  assert.equal(await run("calls.some(c=>c[1]==='raw/Interview.mov' || c[1]==='Interview')"), false);
+  await run("press('Relink Missing.mov')");
+  await wait("!!$('dialog input[type=file]')");
+  await run("attach('Original.mov')");
+  await run("press('Relink')");
+  await wait("!$('dialog') && !!$('[aria-label=\"Preview Missing.mov\"]') && all('article').length===4");
+  await run("press('Import')");
+  await wait("!!$('dialog input[type=file]')");
+  await run("change('dialog select','')");
+  await wait("!!$('dialog input:not([type=file])')");
+  await run("$('dialog input:not([type=file])').focus()");
+  await type('New session');
+  await run("attach('Local.mp4','Next.mp4')");
+  await run("press('Create and import')");
+  await wait("!!window.finishUpload");
+  // Completing the first proxy bumps the parent's revision while the second upload is still in progress.
+  await run("window.mediaRevision=0;refresh()");
+  await wait("window.mediaRevision>0");
+  await run("finishUpload()");
+  await wait("rows.new.length===2 && !$('dialog') && all('article').length===2", {timeout:3000});
+  assert.equal(await run("$('[aria-label=\"Filter by project\"]').value"), 'new');
+  assert.deepEqual(page.errors, []);
+  console.log('Library screen passed with synthetic clips.');
+} finally {
+  await page?.close();
+  await fs.rm(dir, {recursive:true, force:true});
+}

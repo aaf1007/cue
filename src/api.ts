@@ -1,6 +1,7 @@
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
+import type {SourceRule} from '../shared/sourcePrivacy.ts';
 import type {ExportFile, Share} from '../shared/exports.ts';
 import {matteKey} from '../shared/backdrop.ts';
 import {picturesOf, type PictureFile} from '../shared/cards.ts';
@@ -17,13 +18,16 @@ export class HttpError extends Error {
   }
 }
 
-async function req<T>(method: string, url: string, body?: unknown, headers: Record<string, string> = {}, keepalive = false): Promise<T> {
+export async function req<T>(
+  method: string, url: string, body?: unknown, headers: Record<string, string> = {},
+  {keepalive = false, signal}: {keepalive?: boolean; signal?: AbortSignal} = {},
+): Promise<T> {
   if (method !== 'GET' && startingOver()) throw new Error('This page is opening again.');
   const r = await fetch(url, {
     method,
     headers: body === undefined ? headers : {'Content-Type': 'application/json', ...headers},
     body: body === undefined ? undefined : JSON.stringify(body),
-    keepalive,
+    keepalive, signal,
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new HttpError(j.error || `${method} ${url} failed (${r.status})`, r.status);
@@ -31,7 +35,7 @@ async function req<T>(method: string, url: string, body?: unknown, headers: Reco
 }
 
 export type {ProjectSummary};
-export type ProjectData = {edit: EditDoc; warnings: string[]; hash: string; media: MediaInfo[]; unreadable?: string[]};
+export type ProjectData = {edit: EditDoc; warnings: string[]; hash: string; media: MediaInfo[]; unreadable?: string[]; sourceRules?: SourceRule[]};
 
 export const api = {
   projects: () => req<ProjectSummary[]>('GET', '/api/projects'),
@@ -59,7 +63,7 @@ export const api = {
   // the same millisecond as the save's own write can still be lost: Claude doesn't take the server's
   // lock). Without a base, it overwrites ("Keep mine").
   saveEdit: (name: string, edit: EditDoc, base?: string, keepalive = false) =>
-    req<{hash: string}>('PUT', `/api/project/${encodeURIComponent(name)}/edit`, edit, base != null ? {'X-Base-Hash': base} : {}, keepalive),
+    req<{hash: string}>('PUT', `/api/project/${encodeURIComponent(name)}/edit`, edit, base != null ? {'X-Base-Hash': base} : {}, {keepalive}),
   // When each frame of a recording starts, in seconds. null: not known.
   frameTimes: (name: string, src: string) =>
     req<{times: number[] | null}>('GET', `/api/project/${encodeURIComponent(name)}/frame-times?src=${encodeURIComponent(src)}`).then((r) => r.times),
