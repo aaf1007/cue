@@ -419,6 +419,7 @@ export async function initializeSourcePrivacy(videoIds: readonly string[]): Prom
 }
 
 type Proposal = Omit<MaskCorrection, 'token'>;
+type Release = {origin: string; obsolete: Set<string>; remaining: SourceRule[]; history: string[]};
 type Decision<T> = {result: T; confirmed?: Proposal};
 
 const shape = ({width, height, zoom, box}: SourceRule): MaskShape => ({width, height, zoom, box});
@@ -438,7 +439,8 @@ export async function withMaskCorrections<T>(options: {
   const scan: Recovery = {recover: videos, found: new Map()};
   return serialized(id, async (rules, copies, data, project) => {
     checkCurrent();
-    const candidates = new Map<Proposal, {origin: string; obsolete: Set<string>; remaining: SourceRule[]}>();
+    const candidates = new Map<Proposal, Release>();
+    const releases = new Map<string, Release>();
     for (const [index, clip] of edit.clips.entries()) {
       const origin = shotKey(id, edit, clip);
       const current = sourceRulesForEdit({...edit, clips: [clip]});
@@ -452,13 +454,22 @@ export async function withMaskCorrections<T>(options: {
       if (!previous.length) continue;
       const obsolete = new Set(previous.map(ruleKey));
       const remaining = rules.filter(rule => !obsolete.has(ruleKey(rule)) || data.origins[ruleKey(rule)].length > 1);
+      const release: Release = {origin, obsolete, remaining, history: []};
+      releases.set(origin, release);
       candidates.set({
         shot: index + 1, previous: previous.map(shape), current: current.map(shape),
         stillProtected: protectedSource(remaining, copies)(clip.src),
         remainingProblem: sourcePrivacyProblem(edit, remaining),
-      }, {origin, obsolete, remaining});
+      }, release);
     }
-    const fingerprint = digest([data, project.revision, project.generation, [...scan.found.keys()].sort()]);
+    // Bind the exact historical claims we could retire. The watcher's delayed archive of
+    // the current shape adds no release, whereas a new copy of an old mask needs consent.
+    for (const claim of scan.found.values()) {
+      const release = releases.get(claim.origin);
+      if (claim.history && release?.obsolete.has(ruleKey(claim.rule))) release.history.push(claim.history);
+    }
+    const history = [...releases.values()].flatMap(release => release.history).sort();
+    const fingerprint = digest([data, project.revision, project.generation, history]);
     const {result, confirmed} = decide([...candidates.keys()], fingerprint);
     if (!confirmed) return result;
     const candidate = candidates.get(confirmed);
@@ -470,11 +481,7 @@ export async function withMaskCorrections<T>(options: {
     }
     // A receipt applies only to a specific shot, rule and unchanged historical file. A restore
     // to edit.json, a new save or a different video always makes its own claim again.
-    const retired = new Set(data.retired);
-    for (const claim of scan.found.values()) {
-      if (claim.history && claim.origin === origin && obsolete.has(ruleKey(claim.rule))) retired.add(claim.history);
-    }
-    data.retired = [...retired];
+    data.retired = [...new Set([...data.retired, ...candidate.history])];
     data.rules = remaining;
     try {
       // Never enqueue weakening as a pending change. A failed commit must not be retried by a reader.

@@ -159,6 +159,30 @@ test('a restart respects only previously reviewed history. Restoring the old cut
   await assert.rejects(fresh.assertSourcePrivacy(a, cut()), fresh.SourcePrivacyError);
 });
 
+test('the delayed history snapshot of the reviewed cut does not invalidate a correction', async () => {
+  const {a, b} = await family();
+  await save(a, cut());
+  await write(a, history, cut());
+  const base = await save(a, moved);
+  const [choice] = (await review(a, base)).choices;
+  // The file watcher archives the current edit after its debounce, often while the dialog is open.
+  await write(a, '.studio/history/edit-1700000000001.json', moved);
+  await confirm(a, base, choice.token);
+  await privacy.initializeSourcePrivacy([a, b]);
+  await privacy.assertSourcePrivacy(a, moved);
+  await assert.rejects(privacy.assertSourcePrivacy(b, removed), privacy.SourcePrivacyError);
+});
+
+test('a new historical copy of the shape being released requires another review', async () => {
+  const {a} = await family();
+  await save(a, cut());
+  const base = await save(a, moved);
+  const [choice] = (await review(a, base)).choices;
+  await write(a, history, cut());
+  await confirm(a, base, choice.token, 409);
+  await assert.rejects(privacy.assertSourcePrivacy(a, moved), privacy.SourcePrivacyError);
+});
+
 test('an identical historical rule from a sibling is independent, even when never previously scanned', async () => {
   const {a, b} = await family();
   await save(a, cut());
