@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {decodeMarker, playbackPlan, scorePlayback, scoreSeeks, scoreAudio, scoreClock} from './desktopPlayback.ts';
+import {decodeMarker, playbackPlan, scorePlayback, scoreSeeks, scoreAudio, scoreClock, hiddenIntervals} from './desktopPlayback.ts';
 
 for (const frame of [0, 1, 32768, 65536, 75599]) {
   test(`reads all 17 bits of source frame ${frame} after lossy encoding`, () => {
@@ -140,4 +140,27 @@ test('the player clock includes a stalled ending even with no capture samples', 
   const clock = scoreClock(30, [{at:0,frame:0}, {at:34,frame:1}], 1000);
   assert.equal(clock.longestHoldMs,966);
   assert.equal(scoreClock(30, [], 1000).missing,30);
+});
+
+const visibility = [
+  {at:10, hidden:false}, {at:50, hidden:true}, {at:52, hidden:true},
+  {at:190, hidden:false}, {at:200, hidden:true}, {at:400, hidden:false},
+];
+
+for (const [start, end, expected] of [
+  [10, 50, []],
+  [190, 200, []],
+  [100, 120, [{fromMs:0, toMs:20}]],
+  [60, 300, [{fromMs:0, toMs:130}, {fromMs:140, toMs:240}]],
+  [30, 440, [{fromMs:20, toMs:160}, {fromMs:170, toMs:370}]],
+] as const) {
+  test(`identifies hidden windows relative to the measured interval ${start}–${end} ms`, () => {
+    assert.deepEqual(hiddenIntervals(visibility, {start, end}), expected);
+  });
+}
+
+test('a missing initial visibility reading cannot count as an uninterrupted playback run', () => {
+  for (const samples of [[], visibility]) {
+    assert.throws(() => hiddenIntervals(samples, {start:0, end:100}), /visibility/i);
+  }
 });

@@ -90,6 +90,8 @@ After packaging, run `node scripts/benchmark-desktop.mjs` to time ten pairs of f
 
 Both players use the same production client build, cut and proxy. The Mac runs first. The browser test launches headless Chrome and an isolated Studio server, which both count toward its memory total. OS caches stay warm. Capturing frames adds overhead and can miss pictures. A second pass with capture off measures the player clock and decoder counters. Audio timing is sampled inside the player with muted output.
 
+Keep the Cue window visible through both passes. macOS can stop painting a covered or minimized window while the media clock advances. Each phase reports any `hidden` intervals in milliseconds from its start. The scores include those intervals. Repeat an interrupted run to measure visible playback.
+
 ## Browser Studio
 
 The instructions below cover the browser version. Start on **Home** with your clips and a sentence about the video, or open a project. In the editor your footage is on the left, the video in the middle, the assistant on the right and the timeline below. Selecting a clip, a text or a sound shows its properties in the assistant's place, and **Settings** has a light and a dark theme.

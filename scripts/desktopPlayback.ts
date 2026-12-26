@@ -3,6 +3,29 @@ type Plan = {seconds: number; clips: Clip[]; frames: number[]; targets: number[]
 type Capture = {at: number; source: number | null; black?: boolean};
 type Seek = {at: number; target: number; expected: number};
 
+// Visibility events still arrive when a covered Mac window stops getting animation frames.
+// Keep the unadjusted scores so an interruption cannot silently improve a measurement.
+type Visibility = {at: number; hidden: boolean};
+type HiddenInterval = {fromMs: number; toMs: number};
+export function hiddenIntervals(
+  events: readonly Visibility[], {start, end}: {start: number; end: number},
+): HiddenInterval[] {
+  if (!events.length || events[0].at > start) throw new Error('Missing initial visibility reading');
+  const intervals: HiddenInterval[] = [];
+  let since: number | undefined;
+  for (const {at, hidden} of events) {
+    if (at >= end) break;
+    if (hidden) {
+      since ??= Math.max(start, at);
+    } else if (since !== undefined) {
+      if (at > since) intervals.push({fromMs:since - start, toMs:at - start});
+      since = undefined;
+    }
+  }
+  if (since !== undefined) intervals.push({fromMs:since - start, toMs:end - start});
+  return intervals;
+}
+
 // The compositor timestamps each picture before JPEG encoding. A slow encode
 // can deliver an earlier picture after a later one.
 function byPaintTime(captures: Capture[]): Capture[] {

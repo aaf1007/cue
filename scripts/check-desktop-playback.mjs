@@ -11,7 +11,7 @@ import {parseArgs} from 'node:util';
 import {copyBrowserCut, startBrowserCut} from './browserPlayback.mjs';
 import {makeCueRoot, stageCue, startCue} from './desktop-test.mjs';
 import {installedMiB, RSS_LIMITS, sampleMemory} from './desktopMetrics.ts';
-import {decodeMarker, playbackPlan, scoreAudio, scoreClock, scorePlayback, scoreSeeks} from './desktopPlayback.ts';
+import {decodeMarker, hiddenIntervals, playbackPlan, scoreAudio, scoreClock, scorePlayback, scoreSeeks} from './desktopPlayback.ts';
 
 const {values:{smoke, packaged, '4k':fourK, 'compare-browser':compareBrowser}} = parseArgs({options:{
   smoke:{type:'boolean'}, packaged:{type:'boolean'}, '4k':{type:'boolean'}, 'compare-browser':{type:'boolean'},
@@ -137,6 +137,21 @@ async function capture(page, rect, exercise) {
   return {samples, result};
 }
 
+// A fully covered or minimized window may stop painting while media continues to play.
+// Use the same clock as the player. Focus alone doesn't tell us whether the window is visible.
+function watchVisibility() {
+  const events = window.benchmarkVisibility = [];
+  const record = () => events.push({at:performance.timeOrigin + performance.now(), hidden:document.hidden});
+  document.addEventListener('visibilitychange', record);
+  record();
+}
+
+async function interruptions(page, phase, interval) {
+  const hidden = hiddenIntervals(await page.evaluate('window.benchmarkVisibility'), interval);
+  if (hidden.length) console.warn('Window hidden during ' + phase + '. Repeat with the window visible.', hidden);
+  return hidden;
+}
+
 async function scrubbing(page, rect) {
   const {samples,result} = await capture(page,rect,async () => {
     const seeks = [];
@@ -151,7 +166,8 @@ async function scrubbing(page, rect) {
     }
     return seeks;
   });
-  return scoreSeeks(result,samples,seekWindow);
+  const hidden = await interruptions(page, 'seeks', {start:result[0].at, end:result.at(-1).at + seekWindow});
+  return {...scoreSeeks(result,samples,seekWindow), hidden};
 }
 
 // A passive branch on existing Web Audio gains. No replacement sources, sink or change to volume.
@@ -258,7 +274,8 @@ async function playback(page,rect,{screencast}) {
   const pictures = screencast ? scorePlayback(plan.frames,during,end-start) : undefined;
   const audio = scoreAudio(plan.frames,pulses,during);
   assert.equal(videoQuality.unexpectedSource,0,'Player switched away from the prepared proxy');
-  return {pictures,playerClock,videoQuality,audio:{...audio,gains,pulses},memory};
+  const hidden = await interruptions(page, screencast ? 'captured playback' : 'uncaptured playback', {start,end});
+  return {pictures,playerClock,videoQuality,audio:{...audio,gains,pulses},memory,hidden};
 }
 
 async function switches(page) {
@@ -308,6 +325,7 @@ async function benchmark(browser) {
     const stop = sampleMemory(page.pid);
     await sleep(1250);
     const idle = stop();
+    await page.evaluate(`(${watchVisibility})()`);
     const seeks = await scrubbing(page,rect);
     console.log('Correct within 100 ms:',seeks.correctWithin100ms,'of',seeks.attempts);
     const warm = await playback(page,rect,{screencast:true});
@@ -332,6 +350,7 @@ async function report({source,proxy,browser}) {
     ...(browser ? ['Browser Studio runs second. Same client build, proxy, cut, viewport and seek order. Headless Chrome with fresh profile and separate server. OS cache may favor the second run.'] : []),
     'New process reopening a prepared profile. OS caches untouched. First picture includes launch, polling and screenshot receipt.',
     'Seek from player.seekTo to first exact compositor marker. Nearest ranks across all attempts. Null denotes a censored result.',
+    'Each hidden interval is in ms from that phase’s start. Scores include these intervals. Repeat interrupted phases before judging visible playback.',
     'Warm playback follows seeks. CDP JPEG sampling adds overhead and may miss paints. Missing IDs and long holds can include capture gaps.',
     'The second playback pass runs without a screencast. The clock counts distinct playhead positions, not pictures shown on screen.',
     'Black rows sample only the marker band. Video quality counters are visible-element deltas between animation frames.',
