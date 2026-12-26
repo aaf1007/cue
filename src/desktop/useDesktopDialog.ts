@@ -2,12 +2,14 @@ import {useLayoutEffect, useRef, type KeyboardEvent, type RefObject, type Synthe
 
 type DialogBindings = {
   ref: RefObject<HTMLDialogElement | null>;
+  closedby: 'none' | undefined;
   onKeyDown: (event: KeyboardEvent<HTMLDialogElement>) => void;
   onCancel: (event: SyntheticEvent<HTMLDialogElement>) => void;
 };
 
-// Chromium can close a modal on a second Escape without a cancellable cancel event.
-// Consume the key in the dialog, including while the button that started the work is disabled.
+// A disabled button can leave focus on the document. Chromium can then close a
+// dialog on a second Escape without a cancelable event. Block native dismissal
+// during a write even when the dialog never receives the key.
 export function useDesktopDialog({busy, onClose}: {busy?: boolean; onClose: () => void}): DialogBindings {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -28,5 +30,5 @@ export function useDesktopDialog({busy, onClose}: {busy?: boolean; onClose: () =
     event.stopPropagation();
     if (event.key === 'Escape' && !event.nativeEvent.isComposing) onCancel(event);
   }
-  return {ref, onKeyDown, onCancel};
+  return {ref, closedby: busy ? 'none' : undefined, onKeyDown, onCancel};
 }

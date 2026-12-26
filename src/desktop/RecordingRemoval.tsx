@@ -3,6 +3,7 @@ import type {DesktopMedia, DesktopProject} from '../../shared/desktopLibrary.ts'
 import {REMOVAL_BLOCKERS, type RecordingUsage, type RemovedRecording} from '../../shared/desktopRemoval.ts';
 import {readableSize} from '../../shared/exports.ts';
 import {desktopApi} from './api.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import {filename} from './library.ts';
 import {
   describeVideos, plural, removalRequest, reviewRecording, submitRemoval, submitRestore, type RemovalClient, type VideoRow,
@@ -137,25 +138,12 @@ function Modal({work, heading, subtitle, status, children, actions}: {
   actions?: React.ReactNode;
 }): React.ReactElement {
   const {step, problem, stale, close, updateLibrary} = work;
-  const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const [headingText, statusText] = step ? progress[step] : [heading, status];
-  useLayoutEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
+  const dialog = useDesktopDialog({busy: step === 'removing' || step === 'restoring', onClose: close});
   useLayoutEffect(() => { title.current?.focus(); }, [headingText]);
 
-  return <dialog ref={dialog} className="cue-modal cue-recovery cue-removal" aria-labelledby="cue-removal-heading"
-    onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key !== 'Escape') return;
-      // Chrome can close a dialog on a second Escape without asking, even while files move.
-      event.preventDefault();
-      close();
-    }}
-    onCancel={event => {event.preventDefault(); close();}}>
+  return <dialog {...dialog} className="cue-modal cue-recovery cue-removal" aria-labelledby="cue-removal-heading">
     <h2 ref={title} id="cue-removal-heading" tabIndex={-1}>{headingText}</h2>
     <p className="cue-recovery-title">{subtitle}</p>
     <p role="status">{statusText}</p>

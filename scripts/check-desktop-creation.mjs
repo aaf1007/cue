@@ -169,6 +169,9 @@ try {
     })()`);
     await press('.cue-media-dialog .cue-primary');
     await waitFor('!!window.finishMedia');
+    // Chromium can leave focus on the document after disabling the button
+    // that started the save. No keydown reaches the dialog in that state.
+    await evaluate('document.activeElement.blur()');
     await page.key('Escape');
     await page.key('Escape');
     const waiting = await evaluate(visible('dialog.cue-media-dialog[open]'));

@@ -2,6 +2,7 @@ import React, {useLayoutEffect, useRef, useState} from 'react';
 import type {MaskCorrection, MaskCorrectionResult, MaskCorrectionReview, MaskShape} from '../../shared/maskCorrections.ts';
 import {HttpError} from '../api.ts';
 import {desktopApi} from './api.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import {describeMask, sourceRange} from './maskComparison.ts';
 import './maskCorrections.css';
 
@@ -27,24 +28,19 @@ export function MaskCorrections(props: Props): React.ReactElement {
 }
 
 function CorrectionDialog({videoId, onFlush, onChanged, onClose}: Props): React.ReactElement {
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
   const applying = useRef(false);
   const [step, setStep] = useState<Step>({kind: 'loading'});
 
+  const dialog = useDesktopDialog({busy: step.kind === 'applying', onClose: close});
   useLayoutEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
     void check();
-    return () => {
-      request.current?.abort();
-      modal.close();
-    };
+    return () => request.current?.abort();
   }, []);
 
   useLayoutEffect(() => {
-    dialog.current!.scrollTop = 0;
+    dialog.ref.current!.scrollTop = 0;
     heading.current?.focus();
   }, [step]);
 
@@ -118,14 +114,7 @@ function CorrectionDialog({videoId, onFlush, onChanged, onClose}: Props): React.
 
   const title = step.kind === 'done' ? 'Shot ' + step.shot + ' updated'
     : step.kind === 'applying' ? 'Updating protection…' : 'Review earlier masks';
-  return <dialog ref={dialog} className="cue-modal cue-mask-review" aria-labelledby="cue-mask-heading"
-    onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      close();
-    }}
-    onCancel={event => {event.preventDefault(); close();}}>
+  return <dialog {...dialog} className="cue-modal cue-mask-review" aria-labelledby="cue-mask-heading">
     <h2 ref={heading} id="cue-mask-heading" tabIndex={-1}>{title}</h2>
     {step.kind === 'loading' && <p role="status">Checking the saved cut…</p>}
     {step.kind === 'applying' && <p role="status">Keep Cue open until the update finishes.</p>}

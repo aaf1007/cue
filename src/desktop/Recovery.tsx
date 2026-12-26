@@ -2,6 +2,7 @@ import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'reac
 import type {DamagedVideo, DesktopRecovery, DraftOffer} from '../../shared/desktopLibrary.ts';
 import {lostCutDraft, restoredDraft, type LostCutDraft} from '../reloadRecovery.ts';
 import {desktopApi} from './api.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import {
   canOpen, canRepair, canReviewDraft, describeDraft, describeFile, describeReport, describeRevision, repairRequest, submitRepair,
 } from './recovery.ts';
@@ -24,7 +25,6 @@ const progress = {
 } as const;
 
 export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props): React.ReactElement {
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
   const repairing = useRef(false);
@@ -49,11 +49,7 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
     : overview?.heading ?? 'Couldn’t check this project';
 
   useLayoutEffect(() => { refreshLibrary.current = onRefresh; });
-  useLayoutEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => modal.close();
-  }, []);
+  const dialog = useDesktopDialog({busy: step === 'repairing', onClose: close});
   useLayoutEffect(() => { heading.current?.focus(); }, [headingText]);
   useEffect(() => {
     setRepaired(undefined);
@@ -149,15 +145,7 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
       (done.masksUncertain ? ' Check the project’s footage for missing masks before you export or share it.' : '') +
       (report?.damage ? ' It opens once the rest of the project is repaired.' : '') : '';
 
-  return <dialog ref={dialog} className="cue-modal cue-recovery" aria-labelledby="cue-recovery-heading"
-    onKeyDown={event => {
-      event.stopPropagation();
-      if (event.key !== 'Escape') return;
-      // Chrome can close a dialog on a second Escape without asking, even during a repair.
-      event.preventDefault();
-      close();
-    }}
-    onCancel={event => {event.preventDefault(); close();}}>
+  return <dialog {...dialog} className="cue-modal cue-recovery" aria-labelledby="cue-recovery-heading">
     <h2 ref={heading} id="cue-recovery-heading" tabIndex={-1}>{headingText}</h2>
     <p className="cue-recovery-title">{reviewed?.title ?? title}</p>
     <p role="status">{status}</p>
