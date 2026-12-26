@@ -26,6 +26,7 @@ import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FindText} from './FindText.tsx';
 import {SoundAlert} from './SoundtrackPanel.tsx';
 import {MatteNotice} from './Backdrop.tsx';
+import {HiddenSaveProblem, SaveFailure, saveFailureReason} from './SaveFailure.tsx';
 import {personSources} from '../../shared/behind.ts';
 import {useMattes} from '../mattes.ts';
 import {VersionHistory} from './VersionHistory.tsx';
@@ -146,6 +147,7 @@ function linePart(t: TextItem, want: TextPart = 'text'): TextPart {
 
 export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, assistantBusy, register, onUnsaved, onRestored, onKeys}) => {
   const agent = !!desktop?.agent;
+  const inDesktop = !!desktop;
   const desktopProject = desktop?.projectId;
   const desktopChange = desktop?.onChange;
   const topbar = useContext(TopbarSlots);
@@ -294,6 +296,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const savedHash = useRef('');
   const dirty = useRef(false);
   const [saveStatus, setSaveStatus] = useState<'Saved' | 'Saving…' | 'Unsaved'>('Saved');
+  const [saveFailure, setSaveFailure] = useState<string | null>(null); // desktop: why the last save failed, until one works or the banner asks
   const [versionsOf, setVersionsOf] = useState<{edit: EditDoc; opened: number} | null>(null); // the cut the saved versions are compared with
   const [question, setQuestion] = useState<ExportQuestion | null>(null); // what an export waits for
   const asking = useRef<ExportQuestion | null>(null);
@@ -381,6 +384,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       saveCount.current++;
       try {
         const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
+        // Without the hash the next save would go out on no version, which overwrites whatever is there.
+        if (!r.hash) throw new Error('the save was not confirmed');
         savedHash.current = r.hash;
         recoveredBase.current = null;
         savedDraft({project, edit: e, hash: r.hash}, editRef);
@@ -390,6 +395,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
           setSaveStatus('Saved');
         }
         saveFailed.current = false;
+        setSaveFailure(null);
         setError(null);
         return true;
       } catch (err: any) {
@@ -397,7 +403,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         if (err instanceof HttpError && err.status === 409) conflictRef.current();
         else {
           saveFailed.current = true;
-          setError(`Not saved: ${err.message}`);
+          if (!inDesktop) setError(`Not saved: ${err.message}`);
+          else if (!conflict.current) setSaveFailure(saveFailureReason(err)); // else the banner already asks
         }
         return false;
       } finally {
@@ -411,7 +418,12 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     const p = chain.current.then(run, run);
     chain.current = p.catch(() => {});
     return p;
-  }, [project]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [project, inDesktop]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Goes out on the last saved version like any other save, so a change on disk since then is asked about.
+  const retrySave = (): void => {
+    if (!saving.current) void save();
+  };
 
   const scheduleSave = useCallback((ms = 500) => {
     dirty.current = true;
@@ -436,6 +448,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const raiseConflict = useCallback((ask: Banner = DISK_CHANGED): void => {
     conflict.current = true;
     clearTimeout(saveTimer.current);
+    setSaveFailure(null); // the choice comes first: a retry can't go out until it's made
     setBanner(ask);
   }, []);
   conflictRef.current = raiseConflict;
@@ -488,6 +501,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     setEdit(doc);
     if (scan === mediaRequest.current) showMedia(d);
     setBanner(null);
+    setSaveFailure(null);
     setError(null);
     setSelection((s) => (exists(doc, s) ? s : null));
     if (quiet && before) flashChanges(before, doc);
@@ -1401,7 +1415,9 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const cut = picked > 0 ? picked : nearestCut(edit, frame); // the one the transitions are for
   const allCuts = ws.library === 'transitions';
   // The open project's own controls, in the app's top bar.
-  const status = <span className={`save-state ${saveStatus === 'Unsaved' ? 'unsaved' : ''}`} title={saveStatus}><IconSaved /><span>{saveStatus}</span></span>;
+  const status = saveFailure && saveStatus !== 'Saving…'
+    ? <span className="save-state failed"><span>Save failed</span></span>
+    : <span className={`save-state ${saveStatus === 'Unsaved' ? 'unsaved' : ''}`} title={saveStatus}><IconSaved /><span>{saveStatus}</span></span>;
   const tools = (
     <>
       <FrameMenu edit={edit} guides={guides} onGuides={() => setGuides((g) => !g)} />
@@ -1432,6 +1448,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   );
 
   const text = selection?.kind === 'text' ? edit.texts.find(({id}) => id === selection.id) : undefined;
+  // The page hides this editor, its place in the top bar included, while another screen shows.
+  const desktopRoot = desktop && !desktop.active && (saveFailure || banner) ? topbar.status?.closest('.cue-desktop') : null;
   const laid = text && (text.kind === 'card' || text.kind === 'picture') ? text.kind : undefined;
   return (
     <div className="edit">
@@ -1450,6 +1468,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
             }}>{banner.recovered ? 'Keep recovered work' : 'Keep mine'}</button>
           </div>
         ) : null}
+        {saveFailure ? <SaveFailure reason={saveFailure} saving={saveStatus === 'Saving…'} onRetry={retrySave} /> : null}
         {error ? <div className="banner error">{error}</div> : null}
         <SoundAlert project={project} edit={edit} onOpen={ws.showSounds} />
         <MatteNotice mattes={mattes} needed={personSources(edit)} update={update} />
@@ -1639,6 +1658,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       {topbar.status ? createPortal(status, topbar.status) : null}
       {topbar.tools ? createPortal(tools, topbar.tools) : null}
       {topbar.actions ? createPortal(actions, topbar.actions) : null}
+      {desktop && desktopRoot ? createPortal(<HiddenSaveProblem title={desktop.exportOptions.title} conflict={!!banner} onOpen={desktop.onTimeline}/>, desktopRoot) : null}
       {correctingMasks && desktop && <Suspense fallback={<span role="status">Opening privacy review…</span>}>
         <MaskCorrections videoId={project} onFlush={saveForCorrection} onChanged={refreshMedia} onClose={() => setCorrectingMasks(false)}/>
       </Suspense>}

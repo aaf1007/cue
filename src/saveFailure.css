@@ -1,0 +1,11 @@
+/* In a narrow timeline the button goes under the words, and the dot stays beside them. */
+.notices > .save-failure > span { flex-basis: 120px; }
+.save-failure > button:disabled { opacity: .5; }
+/* A failed save stays in words where a narrow bar drops the other states to an icon. */
+.save-state.failed { color: var(--danger); }
+.save-state.failed::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--danger-dot); }
+.cue-desktop .cue-video-bar .topbar-status .save-state.failed > span { display: inline; }
+.cue-desktop .cue-video-bar .topbar-status:has(> .failed) { flex-basis: auto; }
+/* Above the app's own notice, which has the same place at the bottom. */
+.cue-desktop > .hidden-save-problem { bottom: 84px; }
+.hidden-save-problem > button { flex: none; }
