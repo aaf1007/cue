@@ -5,7 +5,7 @@ import path from 'node:path';
 import type {Express, Request, Response} from 'express';
 import {FRAMES, MODELS, targetFrame, type AgentReply, type StudioModel} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
-import type {DesktopReply, DesktopRequest, RequestPreview} from '../shared/desktopAgent.ts';
+import type {DesktopReply, DesktopRequest, DesktopSharing, RequestPreview} from '../shared/desktopAgent.ts';
 import {readFollow} from '../shared/motion.ts';
 import {captionWords} from '../shared/originalMotion.ts';
 import {isStudioSound} from '../shared/sounds.ts';
@@ -476,7 +476,7 @@ async function finish(request: Pending, conversation: Conversation, reply: Agent
   }
 }
 
-async function send(request: Pending): Promise<DesktopReply> {
+async function send(request: Pending, requireSharing: (sharing: Sharing) => void): Promise<DesktopReply> {
   const {req, model, snapshot, prompt, samples, abort: {signal}} = request;
   await revalidate(req, snapshot);
   signal.throwIfAborted();
@@ -486,6 +486,7 @@ async function send(request: Pending): Promise<DesktopReply> {
     beforeDispatch: async () => {
       await revalidate(req, snapshot);
       signal.throwIfAborted();
+      requireSharing(req.sharing);
       if (Date.now() >= request.expiresAt) throw new RequestError(410, expired);
       clearTimeout(request.timer);
       request.stage = 'sent';
@@ -524,9 +525,18 @@ function failure(res: Response, error: unknown): void {
 
 export function registerDesktopAgent(app: Express): void {
   if (!DESKTOP) return;
+  let permissions: DesktopSharing = {allowFrames: false, allowTranscript: false};
   const pending = new Map<string, Pending>();
-  const preparing = new Map<string, AbortController>();
+  const preparing = new Map<string, {sharing: Sharing; controller: AbortController}>();
   const endpoint = '/api/desktop/requests';
+  function disabledSharing(sharing: Sharing): string | undefined {
+    if (sharing.frames && !permissions.allowFrames) return 'still frames';
+    if (sharing.transcript && !permissions.allowTranscript) return 'transcript';
+  }
+  function requireSharing(sharing: Sharing): void {
+    const category = disabledSharing(sharing);
+    if (category) throw new RequestError(403, 'Enable sharing for ' + category + ' in Settings or deselect it for this request.');
+  }
   function remove(id: string): void {
     const entry = pending.get(id);
     if (!entry) return;
@@ -534,6 +544,26 @@ export function registerDesktopAgent(app: Express): void {
     pending.delete(id);
     entry.abort.abort();
   }
+  app.post('/api/desktop/sharing', (request, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      requireInput(!Object.keys(request.query).length);
+      const {allowFrames, allowTranscript} = fields(request.body, ['allowFrames', 'allowTranscript']);
+      requireInput(typeof allowFrames === 'boolean' && typeof allowTranscript === 'boolean');
+      permissions = {allowFrames, allowTranscript};
+      // Abort even while sampling or checking login. Restoring a setting
+      // must never revive a request approved before it was withdrawn.
+      for (const {sharing, controller} of preparing.values()) {
+        if (disabledSharing(sharing)) controller.abort();
+      }
+      for (const [id, entry] of pending) {
+        if (disabledSharing(entry.req.sharing)) remove(id);
+      }
+      res.json({ok: true});
+    } catch (error) {
+      failure(res, error);
+    }
+  });
   app.post(endpoint, async (request: Request, res: Response) => {
     res.set('Cache-Control', 'no-store');
     const abort = new AbortController();
@@ -541,11 +571,12 @@ export function registerDesktopAgent(app: Express): void {
     let scope: string | undefined;
     try {
       const req = readRequest(request.body);
+      requireSharing(req.sharing);
       scope = JSON.stringify([req.project, req.conversation]);
       // A newer review replaces an older one, even during sampling or login.
       // A dispatched turn remains cancellable via DELETE until its reply arrives.
-      preparing.get(scope)?.abort();
-      preparing.set(scope, abort);
+      preparing.get(scope)?.controller.abort();
+      preparing.set(scope, {sharing: req.sharing, controller: abort});
       for (const [key, entry] of pending) {
         if (entry.req.project !== req.project) continue;
         if (entry.req.conversation !== req.conversation && entry.req.turn !== req.turn) continue;
@@ -554,6 +585,7 @@ export function registerDesktopAgent(app: Express): void {
       }
       const conversation = await conversationFor(req);
       const snapshot = await snapshotFor(req);
+      abort.signal.throwIfAborted();
       const prepared = await prepare(req, snapshot, conversation, abort.signal);
       await revalidate(req, snapshot);
       abort.signal.throwIfAborted();
@@ -568,7 +600,7 @@ export function registerDesktopAgent(app: Express): void {
     } catch (error) {
       failure(res, error);
     } finally {
-      if (scope && preparing.get(scope) === abort) preparing.delete(scope);
+      if (scope && preparing.get(scope)?.controller === abort) preparing.delete(scope);
     }
   });
   app.post(endpoint + '/:id/send', async (request, res) => {
@@ -585,7 +617,7 @@ export function registerDesktopAgent(app: Express): void {
       if (request.body !== undefined) fields(request.body, []);
       else requireInput(!request.headers['transfer-encoding'] && !Number(request.headers['content-length']));
       requireInput(!Object.keys(request.query).length);
-      const reply = await send(entry);
+      const reply = await send(entry, requireSharing);
       if (!res.destroyed) res.json(reply);
     } catch (error) {
       failure(res, error);

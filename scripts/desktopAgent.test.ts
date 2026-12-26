@@ -52,6 +52,7 @@ beforeEach(async () => {
   await fs.rm(bin, {recursive: true, force: true});
   await fs.mkdir(bin, {recursive: true});
   await fs.writeFile(log, '');
+  assert.deepEqual(await api('sharing', enabled), {ok: true});
 });
 
 const {registerDesktopLibrary, importDesktopMedia} = await import('../server/desktopLibrary.ts');
@@ -89,10 +90,9 @@ function post(route: string, body?: unknown, method = 'POST', socketPath = socke
 
 async function api<T>(route: string, body?: unknown): Promise<T> {
   const response = await post(route, body);
-  const data = await response.json();
-  assert.equal(response.status, 200, JSON.stringify(data));
+  if (response.status !== 200) assert.fail(route + ' returned ' + response.status + ' ' + await response.text());
   assert.equal(response.headers.get('cache-control'), 'no-store');
-  return data;
+  return response.json();
 }
 
 const preview = (body: DesktopRequest): Promise<RequestPreview> => api('requests', body);
@@ -100,6 +100,8 @@ const dispatch = (id: string): string => 'requests/' + id + '/send';
 const cancel = (id: string): Promise<Response> => post('requests/' + id, undefined, 'DELETE');
 const all = {details: true, transcript: true, frames: true, notes: true, history: true};
 const none = {details: false, transcript: false, frames: false, notes: false, history: false};
+const enabled = {allowFrames: true, allowTranscript: true};
+const disabled = {allowFrames: false, allowTranscript: false};
 const video = (projectId: string, mediaIds: string[] = []): Promise<DesktopVideo> =>
   api('videos', {title: 'TitleSecret', projectId, mediaIds});
 const project = (): Promise<DesktopProject> => api('projects', {title: 'ProjectSecret'});
@@ -514,6 +516,89 @@ function untilReleased(file: string, action: string): string {
   }, 10); setTimeout(() => process.exit(1), 10000).unref();`;
 }
 
+test('sharing grants start off on each desktop server and never opt a message in', async t => {
+  const {body} = await footage();
+  const local = await preview(body);
+  assert.deepEqual(local.frames, []);
+  assert.doesNotMatch(local.prompt, /Secret/);
+  const second = express();
+  second.use(express.json());
+  registerDesktopAgent(second);
+  const otherSocket = path.join(root, 'sharing.sock');
+  const other = second.listen(otherSocket);
+  t.after(() => { other.close(); other.closeAllConnections(); });
+  await once(other, 'listening');
+  for (const category of ['frames', 'transcript']) {
+    const req = {...body, sharing: {...none, [category]: true}};
+    const response = await post('requests', req, 'POST', otherSocket);
+    assert.equal(response.status, 403);
+    const {error} = await response.json();
+    assert.match(error, new RegExp(category, 'i'));
+    assert.match(error, /settings/i);
+    assert.doesNotMatch(error, /Secret|tighter/);
+    await preview(req);
+  }
+  assert.deepEqual(await calls(), []);
+});
+
+test('sharing settings require exactly two booleans and fail atomically', async () => {
+  const body = await draft((await video((await project()).id)).id);
+  await api('sharing', disabled);
+  for (const invalid of [undefined, [], {}, {allowFrames: true}, {allowTranscript: true},
+    {...enabled, allowFrames: 1}, {...enabled, allowTranscript: 'true'}, {...enabled, extra: 'Secret'}]) {
+    const response = await post('sharing', invalid);
+    assert.equal(response.status, 400);
+    assert.doesNotMatch(await response.text(), /Secret/);
+  }
+  assert.equal((await post('sharing?extra=true', enabled)).status, 400);
+  for (const category of ['frames', 'transcript']) {
+    assert.equal((await post('requests', {...body, sharing: {...none, [category]: true}})).status, 403);
+  }
+});
+
+for (const [category, grant, other] of [
+  ['frames', 'allowFrames', 'transcript'], ['transcript', 'allowTranscript', 'frames'],
+] as const) {
+  test('revoking ' + category + ' consumes all matching previews and stops login without a retry', async () => {
+    const {body} = await footage();
+    const released = path.join(root, randomUUID());
+    await install({status: untilReleased(released, 'console.error("Logged in using ChatGPT")')});
+    const first = await preview({...body, sharing: all});
+    const second = await preview({...await draft(body.project), sharing: {...none, [category]: true}});
+    const unrelated = await preview({...await draft(body.project), sharing: {...none, [other]: true}});
+    const sending = post(dispatch(first.id));
+    await waitForCalls(1);
+    await api('sharing', {...enabled, [grant]: false});
+    const denied = await post('requests', {...await draft(body.project), sharing: {...none, [category]: true}});
+    await api('sharing', enabled);
+    await fs.writeFile(released, '');
+    assert.equal((await sending).status, 409);
+    assert.equal(denied.status, 403);
+    for (const {id} of [first, second]) assert.equal((await post(dispatch(id))).status, 410);
+    assert.deepEqual((await calls()).map(({input, images}) => ({input, images})), [{input: '', images: []}]);
+    await api(dispatch(unrelated.id));
+    assert.equal((await calls()).at(-1)?.input, unrelated.prompt);
+  });
+}
+
+test('revoking sharing during preparation prevents a preview even after re-enabling', async t => {
+  const {body, file} = await footage();
+  const read = fs.readFile;
+  let revoked = false;
+  t.mock.method(fs, 'readFile', async (...args: Parameters<typeof read>) => {
+    if (args[0] === file && !revoked) {
+      revoked = true;
+      await api('sharing', disabled);
+      await api('sharing', enabled);
+    }
+    return read(...args);
+  });
+  const response = await post('requests', {...body, sharing: all});
+  assert.ok(revoked);
+  assert.equal(response.status, 409);
+  assert.doesNotMatch(await response.text(), /Secret|base64|tighter/);
+});
+
 for (const change of ['mask', 'trim', 'detach', 'sibling', 'cancel'] as const) {
   test(change + ' during status prevents any dispatch, including a stale retry', async () => {
     const {body, file, owner, source, protect} = await footage();
@@ -536,7 +621,7 @@ for (const change of ['mask', 'trim', 'detach', 'sibling', 'cancel'] as const) {
   });
 }
 
-for (const action of ['timeout', 'cancel'] as const) {
+for (const action of ['timeout', 'cancel', 'revoke sharing'] as const) {
   test(action + ' after dispatch never saves a proposal for a stale or stopped turn', async t => {
     const {body} = await footage();
     const released = path.join(root, randomUUID());
@@ -549,6 +634,11 @@ for (const action of ['timeout', 'cancel'] as const) {
     const [, sent] = await waitForCalls(2);
     if (action === 'timeout') t.mock.timers.tick(241_000);
     if (action === 'cancel') assert.ok((await cancel(id)).ok);
+    if (action === 'revoke sharing') {
+      await api('sharing', disabled);
+      await api('sharing', enabled);
+      await fs.writeFile(released, '');
+    }
     const response = await sending;
     assert.equal(response.ok, false);
     if (action === 'timeout') assert.match(await response.text(), /took too long/i);

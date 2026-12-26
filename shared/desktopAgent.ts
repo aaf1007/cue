@@ -1,5 +1,9 @@
 import type {AgentReply, AgentTarget, EditPolicy, ModelId} from './assistant.ts';
 
+// The renderer syncs both settings on startup and on every change. Each
+// request must still opt in separately through DesktopRequest.sharing.
+export type DesktopSharing = {allowFrames: boolean; allowTranscript: boolean};
+
 export type DesktopRequest = {
   project: string; // The active video ID, as in edit and turn storage.
   conversation: string;
