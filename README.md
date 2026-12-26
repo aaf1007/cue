@@ -1,8 +1,64 @@
 # Cue
 
-A local video editor for social posts. Start on **Home** with your clips and a sentence about the video, or open a project. In the editor your footage is on the left, the video in the middle, the assistant on the right and the timeline below. Selecting a clip, a text or a sound shows its properties in the assistant's place, and **Settings** has a light and a dark theme.
+Cue is a local video editor for short, vertical videos. The Mac app and browser Studio share the same timeline and renderer. Each keeps its own library.
 
-## Run locally
+## Cue Desktop for Apple silicon
+
+Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
+
+- **One recording, several videos.** Select footage in **Library** and choose **New video** for each story. Each video gets its own timeline, versions, conversations and exports. **Edit timeline** and **Back to Agent** keep the same cut and undo history.
+- **Find a moment.** Search available words, audition a passage and adjust the range before inserting it. English speech recognition requires Apple silicon and macOS 26 or later. The first transcription may download an Apple language model. You can always set times by hand. Optional text to speech uses [uv](https://docs.astral.sh/uv/) and separate voice downloads.
+- **Reuse a look.** Customize a starter in **Styles** and save a personal copy. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
+- **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older MP4s separately. A new mask cannot change an existing file.
+
+### Optional chat
+
+Install and sign in to Claude Code or Codex separately. Choose **Settings → Agent** and **Check again**. Usage goes through the account for the selected provider. **Ask first** lets you review changes before applying them. **Advice only** leaves the cut alone. **Apply small edits** is limited to eligible edits on the selection. Structural edits and new drawings still require review.
+
+Frame and transcript sharing start off. Enable either in **Settings → Agent → Footage sharing**, then choose what to include for each request. Review the message, context and stills before sending. The preview shows what Cue supplies to the command-line tool. The tool may include its own instructions. Stopping a request cannot recall information already sent.
+
+### Library, recovery and migration
+
+The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles. Include both the library and app profile in backups. Make a backup before testing another app version.
+
+To bring in an older project, save and close browser Studio, choose **Settings → Storage → Import a copy**, then select the folder containing `edit.json`. Review the import counts and any warnings before opening the copy. The original stays in place. Browser chats, drafts and preferences stay in the browser.
+
+If a recording goes missing, relink the original in **Library**. Cue checks its contents. A recording already missing at import has no verified copy to compare against. Import a replacement and swap that shot manually. Removing unused footage moves the managed copy to the project's recovery folder. It still takes up disk space and can be restored from **Removed recordings**.
+
+A failed save leaves your cut open for **Retry**. If the app offers a recovered draft or a saved version, check the video and review the mask warning before restoring. A damaged cut can lock its project because videos share protections. Other projects remain available.
+
+### Build and check the Mac app
+
+Use an Apple silicon Mac with Node.js 26, npm, Swift and the macOS 26 SDK. Dependency installation and a first build can download Electron and the pinned Chromium renderer. The package uses a local ad hoc signature. Distribution to other Macs still requires Developer ID signing and notarization.
+
+```sh
+npm ci
+npm run package:desktop
+open dist/Cue-darwin-arm64/Cue.app
+```
+
+The following checks use temporary profiles and synthetic recordings. The agent check uses simulated providers. Close your development build before rebuilding the package.
+
+```sh
+npm run verify:desktop
+node scripts/check-desktop-workspace.mjs
+node scripts/check-desktop-creation.mjs
+node scripts/check-desktop-agent.mjs --packaged
+node scripts/check-desktop-isolation.mjs --packaged
+node scripts/check-desktop-isolation.mjs --packaged --migrated
+node scripts/check-desktop-corrections.mjs --packaged
+node scripts/check-desktop-recovery.mjs
+node scripts/check-desktop-fidelity.mjs --packaged
+node scripts/check-offline-render.mjs
+```
+
+The last check restricts the packaged server and its helpers to loopback traffic and checks a still and an MP4 after restarting. It does not launch the Mac window. For an end-to-end offline run, use `npm run verify:desktop -- --offline` on a disconnected Mac. It checks network interfaces before and after the run.
+
+## Browser Studio
+
+The instructions below cover the browser version. Start on **Home** with your clips and a sentence about the video, or open a project. In the editor your footage is on the left, the video in the middle, the assistant on the right and the timeline below. Selecting a clip, a text or a sound shows its properties in the assistant's place, and **Settings** has a light and a dark theme.
+
+### Run browser Studio locally
 
 The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for MP4 export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
 
@@ -37,7 +93,7 @@ Each run makes a new project in a temporary folder and leaves your own library a
 2. Choose **Edit my video**. Studio makes a project, copies the recordings in, opens the editor and asks the assistant for a first cut.
 3. The cut lands on the timeline. **Undo this turn** in Chat takes it off again.
 
-**Send frames** is on for a first cut. It sends up to 40 small stills of your recordings, so the shots are picked by what they show. Turn it off to send only file names and lengths. This needs a signed-in assistant, as **Chat** below explains. To start without one, make an empty project and build the cut yourself.
+In browser Studio, **Send frames** is on for a first cut. It sends up to 40 small stills of your recordings, so the shots are picked by what they show. Turn it off to send only file names and lengths. This needs a signed-in assistant, as **Chat** below explains. To start without one, make an empty project and build the cut yourself.
 
 ## Make a cut by hand
 
@@ -68,7 +124,7 @@ Unless a line says otherwise, these run on your Mac and upload nothing.
 
 ## Share an export
 
-**Share**, beside **Export**, has three ways to pass on a finished MP4.
+In browser Studio, **Share**, beside **Export**, has three ways to pass on a finished MP4.
 
 - **Send to a phone** shows a QR code. A phone on the same Wi-Fi can then watch and save the video. Anyone on that network who has the link can too, so don't use it on a public one. It stops after an hour, when you choose **Stop sharing**, or when Studio stops. If macOS asks whether Node may accept incoming connections, allow it.
 - **AirDrop, Messages…** opens the Mac's share sheet, in browsers that have it.
@@ -76,7 +132,7 @@ Unless a line says otherwise, these run on your Mac and upload nothing.
 
 There is no link for people outside your network. That would mean uploading the video.
 
-## Chat
+## Browser chat
 
 Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. The controls under the message box set how edits are applied and who answers: the model, its effort and its role. The microphone there writes down what you say, on your Mac.
 
