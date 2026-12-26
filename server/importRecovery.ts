@@ -95,8 +95,10 @@ export class ImportJournal {
   // Each also reaches the disk before Cue goes on, or a power cut could keep the copy and lose the proof.
   private async record(line: Header | Item): Promise<void> {
     const text = JSON.stringify(line);
-    this.chain = sha256(this.chain + text);
-    await this.handle.appendFile(this.chain + ' ' + text + '\n');
+    const next = sha256(this.chain + text);
+    // A failed append leaves the previous complete line as the proof for cleanup.
+    await this.handle.appendFile(next + ' ' + text + '\n');
+    this.chain = next;
     await this.handle.sync();
   }
 

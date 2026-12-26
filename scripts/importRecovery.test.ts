@@ -25,6 +25,14 @@ fs.open = async (...args) => {
   const file = String(args[0]);
   if (args[1] !== 'ax' || !file.endsWith('.log')) return handle;
   flushed.set(file, 0);
+  if (CASE.startsWith('journal full')) {
+    const append = handle.appendFile.bind(handle);
+    handle.appendFile = async line => {
+      if (!line.includes('"kind":"writing"') || !line.includes('"ino":')) return append(line);
+      if (CASE.endsWith('partial')) await append(line.slice(0, 16));
+      throw Object.assign(new Error('Disk full'), {code:'ENOSPC'});
+    };
+  }
   const sync = handle.sync.bind(handle);
   handle.sync = async () => { await sync(); flushed.set(file, statSync(file).size); };
   return handle;
@@ -65,7 +73,14 @@ const points = {
 };
 points['still running'] = points['stage marked'];
 points[CASE]?.();
-if (mode === 'import') await (await import('${server}desktopMigration.ts')).importBrowserProject(project);
+if (mode === 'import') {
+  try {
+    await (await import('${server}desktopMigration.ts')).importBrowserProject(project);
+  } catch (error) {
+    if (!CASE.startsWith('journal full')) throw error;
+    console.log(error.message);
+  }
+}
 else {
   const {recoverInterruptedImports} = await import('${server}importRecovery.ts');
   const {initializeDesktopLibrary, desktopLibrary} = await import('${server}desktopLibrary.ts');
@@ -136,6 +151,21 @@ async function unfinished({videos}: Sandbox): Promise<string> {
   const [name, ...others] = (await fs.readdir(videos)).filter(item => item !== 'mine');
   assert.ok(name && !others.length);
   return path.join(videos, name);
+}
+
+for (const fault of ['journal full', 'journal full partial']) {
+  test(fault + ' cleans up the current copy before relaunch', async () => {
+    const env = await sandbox();
+    const original = await contents(env.project);
+    const previous = await contents(env.videos);
+    const {code, output} = await finished(start(env, 'import', fault));
+    assert.equal(code, 0);
+    assert.match(output, /ran out of space/);
+    assert.doesNotMatch(output, /unfinished|couldn’t safely remove/);
+    assert.deepEqual(await fs.readdir(env.journals), []);
+    assert.deepEqual(await contents(env.videos), previous);
+    assert.deepEqual(await contents(env.project), original);
+  });
 }
 
 describe('after a crash', {concurrency: 3}, () => {
