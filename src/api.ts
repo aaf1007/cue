@@ -128,6 +128,7 @@ export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Rec
 
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}
+  | {type: 'protection'; project: string}
   | {type: 'proxy'; project: string; msg: string; done: number; total: number}
   | {type: 'matte'; project: string; src: string; progress: number} // how far finding its person is, 0 to 1
   | ({type: 'render'; project: string} & RenderStatus)

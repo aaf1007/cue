@@ -1,0 +1,111 @@
+.cue-desktop .cue-export-button {
+  height: 36px;
+  min-width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cue-desktop .cue-export {
+  width: min(486px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--cue-stroke);
+  border-radius: 22px;
+  box-shadow: var(--shadow-dialog);
+  background: var(--raised);
+  color: var(--text);
+  font: 14px/1.45 var(--ui-font);
+  letter-spacing: -.015em;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.cue-desktop .cue-export::backdrop { background: var(--backdrop); }
+.cue-desktop .cue-export :is(header, footer, .cue-export-actions) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cue-desktop .cue-export header { margin-bottom: 20px; }
+.cue-desktop .cue-export h2 { flex: 1; font-size: 19px; font-weight: 620; letter-spacing: -.035em; margin: 0; }
+.cue-desktop .cue-export-symbol {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.cue-desktop .cue-export :is(p, fieldset) { margin: 0; }
+.cue-desktop .cue-export fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  border: 1px solid var(--line);
+  background: var(--ghost);
+  padding: 16px;
+  border-radius: 15px;
+}
+.cue-desktop .cue-export-row {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  font-weight: 500;
+}
+.cue-desktop .cue-export-row > div { font-weight: 400; }
+.cue-desktop .cue-export-row :is(input:not([type="checkbox"]), select) {
+  background-color: var(--panel);
+  border: 1px solid var(--line-strong);
+  font: inherit;
+  font-weight: 400;
+  height: 35px;
+  padding-left: 10px;
+  border-radius: 9px;
+}
+.cue-desktop .cue-export :is(input, select):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.cue-desktop .cue-export-mix { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.cue-desktop .cue-export-mix label { display: flex; gap: 7px; align-items: center; }
+.cue-desktop .cue-export-mix label:has(:disabled) { color: var(--muted); }
+.cue-desktop .cue-export-mix small { width: 100%; }
+.cue-desktop .cue-export small { display: block; font-size: 13px; color: var(--muted); }
+.cue-desktop .cue-export .cue-export-actions { flex-wrap: wrap; justify-content: flex-end; }
+.cue-desktop .cue-export form .cue-export-actions { margin-top: 18px; gap: 18px; }
+.cue-desktop .cue-export-actions small { flex: 1 1 180px; }
+.cue-desktop .cue-export footer {
+  margin: 19px -22px -22px;
+  padding: 12px 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  background: var(--ghost);
+}
+.cue-desktop .cue-export footer .exports-trigger { margin-right: auto; }
+.cue-desktop .cue-export footer :is(.frame-export, .exports-trigger) { padding: 0 8px; box-shadow: none; background: transparent; }
+.cue-desktop .cue-export footer :is(.frame-export, .exports-trigger):enabled:hover { background: var(--hover); }
+.cue-desktop .cue-export :is(.cue-export-files, .cue-export-progress, .cue-export-file) { display: grid; gap: 12px; min-width: 0; }
+.cue-desktop .cue-export .cue-export-file { gap: 5px; padding: 14px; border-radius: 14px; background: var(--fill); }
+.cue-desktop .cue-export-file > button { justify-self: start; }
+.cue-desktop .cue-export-file .cue-export-actions { margin-top: 10px; gap: 7px; }
+.cue-desktop .cue-export-file .cue-pill { padding: 0 12px; font-size: 13px; }
+.cue-desktop .cue-export-file .exports-download { text-decoration: none; }
+.cue-desktop .cue-export-file .exports-download:hover { background: color-mix(in srgb, var(--accent), black 8%); }
+.cue-desktop .cue-export-file video { width: 100%; max-height: 38vh; background: black; border-radius: 9px; }
+.cue-desktop .cue-export-progress progress { width: 100%; height: 9px; accent-color: var(--accent-line); }
+.cue-desktop .cue-export .cue-export-warning {
+  padding: 12px;
+  border-radius: 10px;
+  white-space: pre-line;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.cue-desktop .cue-export p[role="alert"] { margin: 6px 0; color: var(--danger); }
+.cue-desktop .cue-export p[role="status"] { margin-bottom: 12px; }
+@media (max-width: 480px) {
+  .cue-desktop .cue-export-row { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+}

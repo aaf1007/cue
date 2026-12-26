@@ -100,7 +100,7 @@ test('only a finished Cue MP4 can open in a player window', () => {
 
 test('the editor can copy text, show fullscreen previews and request only microphone audio', () => {
   const frame = {isMainFrame: true, url: editorURL};
-  for (const permission of ['fullscreen', 'clipboard-sanitized-write', 'media']) {
+  for (const permission of ['fullscreen', 'clipboard-sanitized-write', 'media', 'notifications']) {
     const request = {...frame, permission, mediaTypes: ['audio']};
     assert.equal(allowPermission(request), true);
     assert.equal(allowPermission({...request, isMainFrame: false}), false);

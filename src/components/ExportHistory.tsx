@@ -21,7 +21,7 @@ const canRead = (url: string): Promise<boolean> =>
   }, () => false);
 
 // Only the chosen export loads. Clearing its source on the way out stops the sound and the download.
-function ExportVideo({src, name, onFail}: VideoProps): React.ReactElement {
+export function ExportVideo({src, name, onFail}: VideoProps): React.ReactElement {
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = video.current!;
@@ -101,7 +101,8 @@ export function ExportHistory({project, onClose}: Props): React.ReactPortal {
       </div>
       <div className="review-body">
         <div className="review-player">
-          {failed ? <p role="alert">{failed.readable
+          {selected?.review ? <p role="alert">Review before sharing. This MP4 may show hidden footage. Export the current cut before sharing.</p>
+            : failed ? <p role="alert">{failed.readable
             ? 'This export couldn’t play in the browser. You can still download it.'
             : 'This export can’t be opened. It may have been moved or removed. Refresh to check again.'}</p>
             : selected ? <ExportVideo key={keyOf(selected)} src={mediaUrl(project, selected.file)}
@@ -128,7 +129,7 @@ export function ExportHistory({project, onClose}: Props): React.ReactPortal {
           </div>}
           <div className="row">
             <button onClick={leave}>Close</button>
-            {selected && failed?.readable !== false && <a className="exports-download"
+            {selected && !selected.review && failed?.readable !== false && <a className="exports-download"
               href={mediaUrl(project, selected.file)} download={exportName(selected.file)}>Download</a>}
           </div>
         </div>

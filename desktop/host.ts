@@ -36,7 +36,7 @@ export function allowPermission({isMainFrame, url, permission, mediaTypes}: {
   isMainFrame: boolean; url?: string; permission: string; mediaTypes?: string[];
 }): boolean {
   if (!isMainFrame || url !== editorURL) return false;
-  if (permission === 'fullscreen' || permission === 'clipboard-sanitized-write') return true;
+  if (permission === 'fullscreen' || permission === 'clipboard-sanitized-write' || permission === 'notifications') return true;
   return permission === 'media' && mediaTypes?.length === 1 && mediaTypes[0] === 'audio';
 }
 

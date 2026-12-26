@@ -2,7 +2,10 @@
 // progress takes the button's place. What it has to ask first, and how it ended, open under it.
 import React, {useEffect, useRef, useState} from 'react';
 import {canCancelRender, isRendering, type RenderStatus} from '../../shared/types.ts';
-import {api, mediaUrl, onEvent} from '../api.ts';
+import type {DesktopExportOptions} from '../../shared/desktopExports.ts';
+import {api, mediaUrl, onEvent, req} from '../api.ts';
+import {DesktopExport} from '../desktop/ExportDialog.tsx';
+import type {DesktopExportDefaults, ExportAudio} from '../desktop/exportOptions.ts';
 import {ExportHistory} from './ExportHistory.tsx';
 import {useFrameExport, type FrameCut} from './FrameExport.tsx';
 import {IconCamera, IconChevron, IconClose, IconExport, IconFrames} from './icons.tsx';
@@ -16,14 +19,20 @@ export type ExportQuestion = {text: string; answer: (yes: boolean) => void};
 type Props = {
   project: string;
   empty: boolean;
-  audio: {silent: boolean; label: string}; // what the MP4 will carry (exportAudio)
+  audio: ExportAudio;
+  desktop?: DesktopExportDefaults;
   saveCut: () => Promise<string | null>;
   captureFrame: () => Promise<FrameCut | null>;
   notify: (message: string, ms?: number, warn?: boolean) => void;
   question: ExportQuestion | null; // asked by saveCut or captureFrame
 };
 
-export function ExportControls({project, empty, audio, saveCut, captureFrame, notify, question}: Props): React.ReactElement {
+export function ExportControls(props: Props): React.ReactElement {
+  // A video switch starts a fresh status check. A null result for B cannot interrupt A's export.
+  return <VideoExports key={props.project} {...props}/>;
+}
+
+function VideoExports({project, empty, audio, desktop, saveCut, captureFrame, notify, question}: Props): React.ReactElement {
   const [render, setRender] = useState<RenderStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [cancelRequest, setCancelRequest] = useState<{id: string; failed: boolean} | null>(null);
@@ -68,7 +77,7 @@ export function ExportControls({project, empty, audio, saveCut, captureFrame, no
     }
     setRender(null);
   };
-  const start = async () => {
+  const start = async (options?: DesktopExportOptions): Promise<void> => {
     setSaving(true);
     try {
       const base = await saveCut();
@@ -76,7 +85,9 @@ export function ExportControls({project, empty, audio, saveCut, captureFrame, no
       const request = ++revision.current;
       setRender({id: '', stage: 'starting', progress: 0});
       try {
-        const {status} = await api.render(project, base);
+        const {status} = options
+          ? await req<{started: boolean; status: RenderStatus}>('POST', `/api/project/${encodeURIComponent(project)}/render`, options, {'X-Base-Hash': base})
+          : await api.render(project, base);
         if (revision.current === request) setRender(status);
       } catch (error) {
         if (revision.current === request) {
@@ -100,6 +111,12 @@ export function ExportControls({project, empty, audio, saveCut, captureFrame, no
   };
 
   const result = render && !isRendering(render) ? render : null;
+  if (desktop) {
+    return <DesktopExport project={project} defaults={desktop} audio={audio} empty={empty}
+      frame={frame} saving={saving} question={question} start={start} status={render} dismiss={dismiss}
+      stage={render && !result ? STAGE_LABEL[render.stage as keyof typeof STAGE_LABEL] : ''}
+      cancelFailed={cancelFailed} cancel={cancellable && render ? () => void cancel(render.id) : undefined}/>;
+  }
   const [asks, ...why] = question?.text.split('\n\n') ?? [];
   return (
     <div className="export-ctl" ref={root}>
@@ -111,7 +128,7 @@ export function ExportControls({project, empty, audio, saveCut, captureFrame, no
         </div>
       ) : (
         <>
-          <button className="primary export-btn" data-render disabled={saving || empty} onClick={start} title={empty ? 'Add clips first' : audio.label}>
+          <button className="primary export-btn" data-render disabled={saving || empty} onClick={() => void start()} title={empty ? 'Add clips first' : audio.label}>
             <IconExport/>
             <span>Export</span>
             {audio.silent && !empty && <span className="export-silent">Silent</span>}

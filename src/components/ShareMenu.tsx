@@ -74,6 +74,7 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
   });
   if (!files) return <p className="muted small">{said?.text ?? 'Looking for your exports…'}</p>;
   const mine = share?.project === project && share.file === chosen ? share : null;
+  const review = files.find(item => item.file === chosen)?.review;
   return (
     <>
       <b className="share-title">Share an export</b>
@@ -84,7 +85,12 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
             setSaid(null);
           }}>{files.map(({file, at, size}) => <option key={file} value={file}>{when.format(at)} · {readableSize(size)}</option>)}</select>
           <div className="share-phone">
-            {mine ? (
+            {review ? (
+              <>
+                <p role="alert">Review before sharing. This MP4 may show hidden footage. Export the current cut before sharing.</p>
+                {mine && <button type="button" disabled={busy} onClick={() => void attempt(async () => onShare((await api.stopShare()).share))}>Stop sharing</button>}
+              </>
+            ) : mine ? (
               <>
                 {mine.qr ? <Code rows={mine.qr} /> : null}
                 <p>{mine.qr ? 'Point your phone’s camera at the code.' : 'Open this on your phone:'} Both have to be on the same Wi-Fi.</p>
@@ -102,7 +108,7 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
               </>
             )}
           </div>
-          {sharesFiles() ? <button type="button" className="card-row" disabled={busy} onClick={() => void sheet()}><IconExport /><span>AirDrop, Messages…</span></button> : null}
+          {!review && sharesFiles() ? <button type="button" className="card-row" disabled={busy} onClick={() => void sheet()}><IconExport /><span>AirDrop, Messages…</span></button> : null}
           <button type="button" className="card-row" onClick={() => void attempt(() => api.showInFinder(project, chosen))}><IconFrames /><span>Show in Finder</span></button>
         </>
       ) : <p className="muted small">Nothing is exported yet. Export first, then share the MP4 from here.</p>}
