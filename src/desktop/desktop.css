@@ -1,0 +1,53 @@
+.cue-surface:not([hidden]) { display: contents; }
+.cue-surface[hidden] { display: none !important; }
+.cue-desktop.cue-loading, .cue-page.cue-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.cue-modal {
+  width: min(416px, 92vw);
+  max-height: 87dvh;
+  padding: 24px;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 16px 80px #0002, 0 3px 12px #0001;
+  font: 14px/1.4 var(--ui-font);
+}
+.cue-modal::backdrop { background: #10152536; }
+.cue-modal h2 { margin: 0 0 16px; font-size: 19px; font-weight: 600; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.cue-modal p { color: var(--muted); }
+.cue-modal p[role="alert"] { color: var(--danger); }
+.cue-modal form > label { display: grid; gap: 6px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+.cue-modal form > label :is(input, select) { width: 100%; height: 38px; border-radius: 10px; font-size: 14px; }
+.cue-modal footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+.cue-media-dialog { width: min(500px, 92vw); }
+.cue-media-list { max-height: 46dvh; overflow: auto; margin: 12px -8px; }
+.cue-media-list label { display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 10px 8px; }
+.cue-media-list label:hover { background: var(--hover); }
+.cue-media-list label span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cue-media-list small { color: var(--muted); }
+.cue-media-list b { color: var(--accent-line); font-size: 13px; }
+.cue-app-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 16px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  box-shadow: var(--shadow-pop);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.cue-desktop > .cue-app-notice, .cue-export-tray { position: fixed; bottom: 24px; z-index: 60; }
+.cue-desktop > .cue-app-notice { left: 50%; transform: translateX(-50%); max-width: min(540px, 92vw); }
+.cue-export-tray { left: 16px; max-width: min(320px, 90vw); display: grid; gap: 8px; }
+.cue-export-tray button:first-child { white-space: normal; word-break: break-word; text-align: left; padding: 0; background: none; }
+.cue-export-tray button:first-child:hover { color: var(--accent-line); }

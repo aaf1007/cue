@@ -12,10 +12,6 @@ const keep = process.argv.includes('--keep');
 const staged = process.argv.includes('--staged');
 const offline = process.argv.includes('--offline');
 const launch = () => startCue({root, staged, offline});
-const project = 'numbered-interview';
-const folder = path.join(root, 'videos', project);
-const endpoint = '/api/project/' + project;
-const saved = async () => JSON.parse(await readFile(path.join(folder, 'edit.json'), 'utf8'));
 
 async function exercise() {
   const sample = desktopSample(root);
@@ -25,15 +21,26 @@ async function exercise() {
   try {
     assert.equal(await page.evaluate('typeof window.require + "/" + typeof window.process'), 'undefined/undefined');
     assert.deepEqual(await page.evaluate('fetch("/api/projects").then(r=>r.json())'), []);
-    await page.press('.home-new');
-    await page.waitFor('document.querySelector("dialog[open] input") === document.activeElement');
-    await page.type(project);
-    await page.key('Enter');
-    await page.waitFor('window.__studio?.edit && document.querySelector(".player-empty .primary") != null');
-    await page.choose('.player-empty .primary', sample);
+    assert.equal(await page.evaluate('document.querySelector(".cue-desktop")?.dataset.view'), 'new');
+    await page.press('[aria-label="Describe your video"]');
+    await page.type('Find the laugh');
+    await page.choose('.nv-add', sample);
+    await page.waitFor('document.querySelector(".nv-page").innerText.includes("Numbered source.mp4")');
+    await page.press('.nv-manual');
+    await page.waitFor('window.__studio?.edit && document.querySelector("[data-view=timeline]") != null');
+    const {projects, videos} = await page.evaluate('fetch("/api/desktop/library").then(r=>r.json())');
+    assert.equal(projects.length,1);
+    assert.equal(videos.length,1);
+    const {id:project, projectId, brief} = videos[0];
+    assert.equal(projectId, projects[0].id);
+    assert.notEqual(projectId, project);
+    assert.equal(brief,'Find the laugh');
+    const folder = path.join(root, 'videos', project);
+    const endpoint = '/api/project/' + project;
+    const saved = async () => JSON.parse(await readFile(path.join(folder, 'edit.json'), 'utf8'));
     await page.waitFor('document.querySelector(".bin-thumb img")?.naturalWidth', {timeout: 45000});
     const src = 'raw/' + path.basename(sample);
-    assert.deepEqual(await readFile(path.join(folder, src)), await readFile(sample));
+    assert.deepEqual(await readFile(path.join(root, 'videos', projectId, src)), await readFile(sample));
     const partial = await page.evaluate(`(async () => {
       const r = await fetch(${JSON.stringify('/media/' + project + '/' + src)}, {headers:{Range:'bytes=0-7'}});
       return [r.status,(await r.arrayBuffer()).byteLength];
@@ -85,6 +92,7 @@ async function exercise() {
     page = await launch();
     await page.waitFor(ready, {timeout:30000});
     assert.deepEqual(await page.evaluate('__studio.edit'), before);
+    assert.equal(await page.evaluate('document.querySelector(".cue-desktop").dataset.view'), 'agent');
     const playback = sampleMemory(page.pid);
     try {
       await page.evaluate('__studio.player.seekTo(0); __studio.player.play()');
@@ -95,17 +103,23 @@ async function exercise() {
     }
     await page.evaluate('__studio.player.seekTo(30)');
     await page.waitFor('__studio.frame === 30');
+    await page.evaluate('window.testPlayer = __studio.player');
     await writeFile(path.join(root,'preview.png'), await page.screenshot());
+    await page.press('[aria-label="Edit timeline"]');
+    await page.waitFor('!!document.querySelector("[data-clip-id=hook]")');
+    assert.equal(await page.evaluate('testPlayer === __studio.player && __studio.frame === 30'), true);
     console.log('ok    Reopened the same edit with motion');
     const renderStart = performance.now();
     const exporting = sampleMemory(page.pid);
     try {
-      await page.press('.export-btn');
+      await page.press('[data-render]');
+      await page.press('[data-confirm-export]');
       const result = await page.waitFor(`(async () => {
         const status = await fetch('${endpoint}/render').then(r=>r.json());
         return status && ['done','error','cancelled'].includes(status.stage) && status;
       })()`, {timeout:240000, interval:400, what:'the packaged renderer to complete the MP4'});
       assert.equal(result.stage,'done', JSON.stringify(result));
+      await page.press('dialog[aria-label="Export complete"] [aria-label="Close export"]');
     } finally {
       console.log('Export', exporting());
     }

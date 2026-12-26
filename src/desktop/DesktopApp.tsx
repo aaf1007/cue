@@ -1,0 +1,228 @@
+import React, {lazy, Suspense, useCallback, useEffect, useRef, useState} from 'react';
+import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
+import {STARTER_STYLES, type DesktopStyle} from '../../shared/desktopStyle.ts';
+import {api, onEvent, type ProjectSummary} from '../api.ts';
+import type {EditorHandle} from '../components/EditView.tsx';
+import {IconClose} from '../components/icons.tsx';
+import {releaseFocusAfterMouse} from '../focusRelease.ts';
+import {useTheme} from '../theme.ts';
+import {read, write} from '../workspace.ts';
+import {desktopApi} from './api.ts';
+import {Navigation} from './Navigation.tsx';
+import {NewVideo} from './NewVideo.tsx';
+import {readPreferences, writePreferences, type Preferences} from './preferences.ts';
+import {ProjectDialog, type NameTarget} from './ProjectDialog.tsx';
+import {initialScreen, type Location, type Screen} from './session.ts';
+import {loadStyles, saveStyle} from './styleBook.ts';
+import type {EditorSnapshot} from './VideoWorkspace.tsx';
+import {ExportTray} from './ExportTray.tsx';
+import './settings.css';
+import './desktop.css';
+
+const Library = lazy(async () => ({default: (await import('./Library.tsx')).Library}));
+const Settings = lazy(async () => ({default: (await import('./Settings.tsx')).Settings}));
+const Styles = lazy(async () => ({default: (await import('./Styles.tsx')).Styles}));
+const ImportProject = lazy(async () => ({default: (await import('./ImportProject.tsx')).ImportProject}));
+const VideoWorkspace = lazy(async () => ({default: (await import('./VideoWorkspace.tsx')).VideoWorkspace}));
+
+type DraftEntry = {initialProjectId?: string; initialMedia?: DesktopMedia[]; initialStyleId?: string};
+type LibraryState = {library: DesktopLibrary; summaries: ProjectSummary[]};
+const editing = (view: Screen): boolean => view === 'agent' || view === 'timeline';
+const explain = (error: unknown): string => error instanceof Error ? error.message : 'Couldn’t load the library. Try again.';
+
+function readStyles(): {styles: DesktopStyle[]; issue?: string} {
+  try {
+    return {styles: loadStyles()};
+  } catch (error) {
+    return {styles: STARTER_STYLES, issue: explain(error)};
+  }
+}
+
+function initialLocation(library: DesktopLibrary): Location {
+  let reloadView: string | undefined;
+  try { reloadView = sessionStorage.getItem('cue.editor.view') ?? undefined; } catch { /* Cold opens use preferences. */ }
+  return initialScreen({prefs: readPreferences(), videos: library.videos, lastId: read('cue.last') ?? '', reloadView});
+}
+
+export function DesktopApp(): React.ReactElement {
+  const [theme, changeTheme] = useTheme();
+  const [prefs, setPrefs] = useState(readPreferences);
+  const [book, setBook] = useState(readStyles);
+  const [issue, setIssue] = useState(book.issue ?? '');
+  const [data, setData] = useState<LibraryState>();
+  const [location, setLocation] = useState<Location>();
+  const [collapsed, setCollapsed] = useState(() => read('cue.collapsed') === 'true');
+  const [nameTarget, setNameTarget] = useState<NameTarget>();
+  const [importing, setImporting] = useState(false);
+  const [libraryFilter, setLibraryFilter] = useState<string>();
+  const [draft, setDraft] = useState<DraftEntry>();
+  const [revision, bump] = useState(0);
+  const [preview, setPreview] = useState<EditorSnapshot>();
+  const [back, setBack] = useState<Screen>('new');
+  const [lastEdit, setLastEdit] = useState<'agent'|'timeline'>(prefs.view);
+  const editor = useRef<EditorHandle | null>(null);
+  const request = useRef(0);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const current = ++request.current;
+    try {
+      const [library, summaries] = await Promise.all([desktopApi.library(), api.projects()]);
+      if (request.current !== current) return;
+      setData({library, summaries});
+      setLocation(previous => previous ?? initialLocation(library));
+    } catch (error) {
+      if (request.current === current) setIssue(explain(error));
+      throw error;
+    }
+  }, []);
+  const reload = useCallback((): void => { void refresh().catch(() => {}); }, [refresh]);
+
+  useEffect(() => releaseFocusAfterMouse(), []);
+  useEffect(() => {
+    reload();
+    let timer: ReturnType<typeof setTimeout>;
+    const off = onEvent(event => {
+      if (event.type === 'protection' || event.type === 'resync') {
+        ++request.current;
+        setData(previous => previous && {...previous, summaries: []});
+        setPreview(previous => previous && {...previous, media: []});
+        bump(count => count + 1);
+      } else if (event.type === 'proxy' && event.done === event.total) {
+        bump(count => count + 1);
+      } else if (event.type !== 'file' && !(event.type === 'render' && event.stage === 'done')) return;
+      clearTimeout(timer);
+      timer = setTimeout(reload, 150);
+    });
+    return () => {off(); clearTimeout(timer); ++request.current;};
+  }, [reload]);
+  useEffect(() => {
+    if (!location) return;
+    const {videoId, view} = location;
+    if (videoId) write('cue.last', videoId);
+    if (view === 'new') setDraft(entry => entry ?? {});
+    if (view === 'agent' || view === 'timeline') setLastEdit(view);
+    try {
+      if (editing(view)) sessionStorage.setItem('cue.editor.view', view);
+      else sessionStorage.removeItem('cue.editor.view');
+    } catch { /* Local editing still works if session storage is unavailable. */ }
+  }, [location]);
+
+  function configure(change: Partial<Preferences>): void {
+    const next = {...prefs, ...change};
+    try {
+      writePreferences(next);
+      setPrefs(next);
+    } catch (error) {
+      setIssue(explain(error));
+    }
+  }
+
+  if (!data || !location) return <div className="cue-desktop cue-loading">
+    {issue ? <><p role="alert">{issue}</p><button className="cue-pill" onClick={reload}>Retry</button></> :
+      <p role="status">Opening Cue…</p>}
+  </div>;
+
+  const {view, videoId} = location;
+  const {library, summaries} = data;
+  const {styles} = book;
+  const video = library.videos.find(item => item.id === videoId);
+  const project = library.projects.find(item => item.id === video?.projectId);
+  const active = editing(view);
+  const snapshot = preview?.project === videoId ? preview : undefined;
+
+  function navigate(next: Screen, id = videoId): void {
+    if (editor.current && id !== videoId && !editor.current.canLeave()) return;
+    editor.current?.assistant?.pause();
+    if (next === 'settings' && view !== 'settings') setBack(view);
+    if (next !== 'styles') setPreview(undefined);
+    setLocation({view: next, videoId: id});
+  }
+
+  function newVideo(initialProjectId?: string, initialMedia?: DesktopMedia[], initialStyleId?: string): void {
+    setDraft({initialProjectId, initialMedia, initialStyleId});
+    navigate('new');
+  }
+  function open(id: string, mode = prefs.view): void {
+    navigate(mode, id);
+  }
+  function created(item: DesktopVideo, manual: boolean): void {
+    setDraft(undefined);
+    setData(previous => previous && {...previous, library: {...previous.library,
+      videos: [item, ...previous.library.videos.filter(row => row.id !== item.id)]}});
+    if (view === 'new') open(item.id, manual ? 'timeline' : prefs.view);
+    reload();
+  }
+  function nameSaved(createdProject?: DesktopProject): void {
+    setNameTarget(undefined);
+    if (createdProject) {
+      setData({...data!, library: {...library, projects: [createdProject, ...library.projects]}});
+      newVideo(createdProject.id);
+    }
+    reload();
+  }
+  function rename(kind: 'project'|'video', id: string): void {
+    if (kind === 'project') {
+      const item = library.projects.find(row => row.id === id);
+      if (item) setNameTarget({kind, item});
+    } else {
+      const item = library.videos.find(row => row.id === id);
+      if (item) setNameTarget({kind, item});
+    }
+  }
+  function toggle(): void {
+    setCollapsed(!collapsed);
+    write('cue.collapsed', String(!collapsed));
+  }
+  function showLibrary(projectId?: string): void {
+    setLibraryFilter(projectId);
+    navigate('library');
+  }
+  function showStyles(): void {
+    if (view === 'styles') return;
+    const handle = editor.current;
+    setPreview(handle?.project === videoId ? handle.snapshot?.() : undefined);
+    navigate('styles');
+  }
+  async function applyStyle(next: NonNullable<EditorSnapshot['edit']>): Promise<void> {
+    const handle = editor.current;
+    if (!snapshot || handle?.project !== videoId || !handle.assistant) throw new Error('Reopen the video to apply this style.');
+    await handle.assistant.apply(snapshot.edit, next);
+    open(videoId, lastEdit);
+  }
+
+  return <div className="cue-desktop" data-view={view} data-collapsed={collapsed}
+    data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
+    <Navigation {...{library, summaries, view, collapsed}} activeId={active ? videoId : ''} showRecents={prefs.showRecents}
+      onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
+      onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
+    {draft && <div className="cue-surface" hidden={view !== 'new'}>
+      <NewVideo library={library} {...draft} styles={styles} defaultStyleId={prefs.defaultStyleId}
+        model={prefs.model} onModel={model => configure({model})} onCreated={created} onRefresh={refresh}/>
+    </div>}
+    <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
+      {video && project && <div className="cue-surface" hidden={!active}>
+        <VideoWorkspace {...{video, project, editor, prefs, active, configure}} agent={active ? view === 'agent' : lastEdit === 'agent'}
+          onLibrary={() => showLibrary(project.id)} onRename={() => rename('video', video.id)}
+          onMode={mode => open(video.id,mode)} onStyles={showStyles} onIssue={setIssue} onRefresh={refresh}/>
+      </div>}
+    </Suspense>
+    <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
+      {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
+        onNew={newVideo} onRefresh={refresh} revision={revision}/>}
+      {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
+        onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
+      {view === 'styles' && <Styles styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
+        onBack={() => open(videoId,lastEdit)} onSave={style => setBook({styles: saveStyle(style)})}
+        onNew={style => newVideo(project?.id, undefined, style)} onApply={applyStyle}/>}
+      {importing && <ImportProject onClose={() => setImporting(false)} onImported={id => {
+        setImporting(false);
+        open(id);
+        reload();
+      }}/>}
+    </Suspense>
+    {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
+    <ExportTray videos={library.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
+    {issue && <div className="cue-app-notice" role="alert"><span>{issue}</span>
+      <button className="cue-icon" onClick={() => setIssue('')} aria-label="Dismiss"><IconClose/></button></div>}
+  </div>;
+}

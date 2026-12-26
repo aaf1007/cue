@@ -1,0 +1,76 @@
+import React, {useEffect, useState} from 'react';
+import {IconChevron, IconComment, IconCursor, IconFullscreen, IconMute, IconPause, IconPlay, IconVolume} from '../components/icons.tsx';
+import {PLAYBACK_RATES} from './preferences.ts';
+import {boundRange, previewClock, type FrameRange} from './session.ts';
+
+type Props = {
+  frame: number; duration: number; fps: number; muted: boolean; rate: number; playing: boolean;
+  range?: FrameRange; enabled: boolean;
+  toggle: () => void; jump: (frame: number) => void; setRange: (range?: FrameRange) => void;
+  onComment: () => void; onFullscreen: () => void;
+  onPreview: (change: {muted?: boolean; playbackRate?: number}) => void;
+};
+
+export function CutHeader({width, height, versions, comments, onChat, onHistory}: {
+  width: number; height: number; versions: boolean; comments: boolean; onChat: () => void; onHistory: () => void;
+}): React.ReactElement {
+  return <div className="cue-cut-head">
+    <button className="cue-pill" aria-expanded={versions} onClick={onHistory}>Current cut <IconChevron size={14}/></button>
+    {comments && <button className="cue-pill" onClick={onChat}>Back to chat</button>}
+    <span>{width} × {height}</span>
+  </div>;
+}
+
+export function AgentTransport({frame, duration, fps, muted, rate, playing, range, enabled, toggle,
+  jump, setRange, onComment, onFullscreen, onPreview}: Props): React.ReactElement {
+  const [start, mark] = useState<number>();
+  const last = Math.max(0, duration - 1);
+  const at = Math.min(last, frame);
+  useEffect(() => { if (!enabled) mark(undefined); }, [duration, enabled]);
+  const selected = start === undefined ? range : boundRange(start, at, duration);
+  const from = selected ? 100 * selected.from / duration : 0;
+  const to = selected ? 100 * selected.to / duration : 0;
+  const playLabel = playing ? 'Pause' : 'Play';
+  function choose(): void {
+    if (start === undefined) {
+      mark(at);
+      if (playing) toggle();
+      setRange(undefined);
+    } else {
+      setRange(boundRange(start, at, duration));
+      mark(undefined);
+    }
+  }
+  return <div className="cue-transport">
+    <div className="cue-scrub">
+      {selected && <div style={{left:from + '%', width:(to - from) + '%'}}/>}
+      <input aria-label="Playhead" type="range" min={0} max={last} step={1} value={at} disabled={!enabled}
+        aria-valuetext={previewClock(at,fps) + ', frame ' + at}
+        onChange={event => jump(event.target.valueAsNumber)}
+        style={{'--played': (last ? 100 * at / last : 0) + '%'} as React.CSSProperties}/>
+    </div>
+    <div className="cue-playback">
+      <button className="cue-icon" aria-label={playLabel} disabled={!enabled} onClick={toggle}>
+        {playing ? <IconPause size={17}/> : <IconPlay size={17}/>}
+      </button>
+      <span>{previewClock(at, fps)}</span><span className="cue-total">/</span><span className="cue-total">{previewClock(duration, fps)}</span>
+      <label title="Preview speed">{rate}×
+        <select aria-label="Preview speed" value={rate} onChange={e => onPreview({playbackRate: Number(e.target.value)})}>
+          {PLAYBACK_RATES.map(item => <option value={item} key={item}>{item}×</option>)}
+        </select>
+      </label>
+      <button className="cue-icon" aria-label={muted ? 'Unmute preview' : 'Mute preview'} onClick={() => onPreview({muted: !muted})}>
+        {muted ? <IconMute size={17}/> : <IconVolume size={17}/>}
+      </button>
+      <button className="cue-icon" aria-label="Full screen" disabled={!enabled} onClick={onFullscreen}><IconFullscreen size={17}/></button>
+    </div>
+    <div className="cue-range-tools">
+      {selected && start === undefined ? <button className="cue-pill" onClick={() => setRange(undefined)} title="Clear range">
+        {previewClock(selected.from,fps)}–{previewClock(selected.to,fps)} ×</button> :
+        <button aria-pressed={start !== undefined} className="cue-pill" disabled={!enabled} onClick={choose}>
+          <IconCursor size={16}/>{start === undefined ? 'Select range' : 'Set end here'}</button>}
+      {start !== undefined && <button className="cue-pill" onClick={() => mark(undefined)}>Cancel</button>}
+      <button className="cue-pill" disabled={!enabled} onClick={onComment}><IconComment size={16}/>Comment here</button>
+    </div>
+  </div>;
+}

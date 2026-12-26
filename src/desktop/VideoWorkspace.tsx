@@ -1,0 +1,170 @@
+import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import type {DesktopVideo, DesktopProject, DesktopMedia} from '../../shared/desktopLibrary.ts';
+import {styleGuidance, styleNewItems} from '../../shared/desktopStyle.ts';
+import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {onEvent} from '../api.ts';
+import type {ChatHandle} from '../components/ChatPanel.tsx';
+import {EditView, type EditorHandle} from '../components/EditView.tsx';
+import {EditorBoundary} from '../components/EditorBoundary.tsx';
+import {IconBack, IconChevron} from '../components/icons.tsx';
+import {KeyboardGuide} from '../components/KeyboardGuide.tsx';
+import {TopbarSlots} from '../components/slots.ts';
+import {SideResizer} from '../components/WorkspaceChrome.tsx';
+import {useWorkspaceState, workspaceClasses, WorkspaceContext} from '../workspace.ts';
+import {AgentChat} from './AgentChat.tsx';
+import {desktopApi} from './api.ts';
+import type {DesktopExportDefaults} from './exportOptions.ts';
+import {MomentPicker} from './MomentPicker.tsx';
+import type {Preferences} from './preferences.ts';
+import {scopedSelection, selectedFootage, type FrameRange, type VideoRange} from './session.ts';
+import {VideoMedia} from './VideoMedia.tsx';
+import './workspace.css';
+
+export type EditorSnapshot = {project: string; edit: EditDoc; media: MediaInfo[]};
+export type DesktopControls = {
+  projectId: string; active: boolean; agent: boolean; exportOptions: DesktopExportDefaults;
+  range?: FrameRange; muted: boolean; rate: number;
+  setRange: (value?: FrameRange) => void;
+  onPreview: (change: Partial<Preferences>) => void;
+  onChange: () => void; onMedia: () => void; onFind: () => void; onTimeline: () => void; onChat: () => void;
+  onRefresh: () => Promise<void>;
+};
+type Props = {
+  video: DesktopVideo; project: DesktopProject; prefs: Preferences; active: boolean; agent: boolean;
+  editor: React.RefObject<EditorHandle | null>;
+  configure: (change: Partial<Preferences>) => void;
+  onMode: (view: 'agent'|'timeline') => void; onRefresh: () => Promise<void>; onIssue: (text: string) => void;
+  onLibrary: () => void; onRename: () => void; onStyles: () => void;
+};
+type FootageAction = {kind: 'find' | 'media'; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
+const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
+
+export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode,
+  onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
+  const ws = useWorkspaceState();
+  const chat = useRef<ChatHandle>(null);
+  const fallback = useRef<EditorHandle | null>(null);
+  const register = useCallback((value: EditorHandle | null): void => {editor.current = value;}, [editor]);
+  const standIn = useCallback((value: EditorHandle | null): void => {fallback.current = value;}, []);
+  const getEditor = useCallback(() => editor.current ?? fallback.current, [editor]);
+  const [status, setStatus] = useState<HTMLElement | null>(null);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const places = useMemo(() => ({status, tools, actions}), [status, tools, actions]);
+  const [busy, setBusy] = useState(false);
+  const [keys, setKeys] = useState(false);
+  const [revision, bump] = useState(0);
+  const [range, mark] = useState<VideoRange>();
+  const [footage, setFootage] = useState<FootageAction>();
+  const request = useRef(0);
+  const changed = useCallback((): void => { bump(value => value + 1); }, []);
+  const onUnsaved = useCallback((): void => onIssue('A video has unsaved changes. Reopen it to review your draft.'), [onIssue]);
+  const closed = useCallback((): void => {++request.current; setFootage(undefined);}, []);
+  useLayoutEffect(() => {
+    closed();
+    setKeys(false);
+    if (!active) editor.current?.assistant?.pause();
+    return () => {++request.current;};
+  }, [active, video.id, closed, editor]);
+  useLayoutEffect(() => {
+    mark(undefined);
+    if (agent) ws.showChat();
+  }, [video.id]);
+  useEffect(() => onEvent(event => {
+    if (event.type === 'resync' || (event.type === 'protection' && event.project === project.id)) closed();
+  }), [closed, project.id]);
+
+  async function openFootage(kind: FootageAction['kind']): Promise<void> {
+    const handle = editor.current;
+    if (!handle?.assistant || handle.project !== video.id) return;
+    const token = ++request.current;
+    handle.assistant.pause();
+    try {
+      await handle.flush();
+      const [rows, library] = await Promise.all([desktopApi.media(project.id), desktopApi.library()]);
+      if (request.current !== token) return;
+      const latest = library.videos.find(row => row.id === video.id && row.projectId === project.id);
+      const current = handle.current();
+      if (!current || !latest) throw new Error('Reopen this video to check the selected footage.');
+      setFootage({kind, edit:current.edit, video:latest, media:kind === 'find' ? selectedFootage(latest,rows) : rows});
+    } catch (error) {
+      if (request.current === token) onIssue(error instanceof Error ? error.message : 'Couldn’t load the recordings.');
+    }
+  }
+
+  function switchView(): void {
+    editor.current?.assistant?.pause();
+    if (agent) {
+      if (editor.current?.assistant?.selection()) ws.showItem({asked:true});
+      else ws.showVideo();
+      ws.setTimelineOpen(true);
+      onMode('timeline');
+    } else {
+      ws.showChat();
+      onMode('agent');
+    }
+  }
+  const edit = editor.current?.project === video.id ? editor.current.current()?.edit : undefined;
+  const selected = scopedSelection(range, video.id, edit?.clips.length ? totalFrames(edit) : 0);
+  const workspace = agent && ws.side !== 'versions' && ws.side !== 'comments' ? 'side-chat' : workspaceClasses(ws);
+  const showMedia = (): void => {void openFootage('media');};
+  const find = (): void => {void openFootage('find');};
+  const ask = (message: string): void => {
+    ws.showChat();
+    chat.current?.send(message);
+  };
+  const desktop: DesktopControls = {
+    projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
+    exportOptions:{title: video.title, projectTitle: project.title, quality:prefs.quality, music:prefs.music},
+    setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
+    onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onFind:find, onRefresh,
+  };
+
+  return <WorkspaceContext.Provider value={ws}>
+    <header className="cue-bar cue-video-bar">
+      {!agent && <button className="cue-pill" aria-label="Back to Agent" onClick={switchView}><IconBack/>Back to Agent</button>}
+      <div className="cue-path">
+        <button onClick={onLibrary} title={project.title}>{project.title}</button>
+        <span>/</span>
+        <button onClick={onRename} title={video.title}><strong>{video.title}</strong><IconChevron size={15}/></button>
+      </div>
+      <div className="topbar-status" ref={setStatus}/>
+      <div className="topbar-tools" ref={setTools}/>
+      <div className="topbar-slot" ref={setActions}>
+        {agent && <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" onClick={switchView}>
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
+            <rect x="2" y="2" width="14" height="14" rx="2"/><path d="M2 11h14M7 11v5"/>
+          </svg>Edit timeline</button>}
+      </div>
+    </header>
+    <div className={'cue-page app on-edit cue-workspace ' + (agent ? 'cue-agent ' : 'cue-timeline ') + workspace}>
+      <TopbarSlots.Provider value={places}>
+        <main className="main">
+          <EditorBoundary key={video.id} project={video.id} standIn={standIn} setContext={ignoreContext}>
+            <EditView project={video.id} desktop={desktop} register={register} setContext={ignoreContext} ask={ask}
+              assistantBusy={busy} onUnsaved={onUnsaved} onRestored={changed} onKeys={() => setKeys(true)}/>
+          </EditorBoundary>
+        </main>
+      </TopbarSlots.Provider>
+      <AgentChat ref={chat} video={video} hidden={!active} getEditor={getEditor} onBusy={setBusy}
+        model={prefs.model} policy={prefs.policy} onModel={model => configure({model})} onPolicy={policy => configure({policy})}
+        onManual={() => onMode('timeline')} onMedia={showMedia} onFind={find} onStyles={onStyles}
+        range={selected} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
+        allowTranscript={prefs.allowTranscript} revision={revision}/>
+      {!agent && <SideResizer/>}
+      {keys && <KeyboardGuide onClose={() => setKeys(false)}/>}
+      {footage?.kind === 'media' && <VideoMedia video={footage.video} edit={footage.edit} rows={footage.media}
+        onClose={closed} onSaved={async () => {
+          await Promise.all([onRefresh(), editor.current?.refreshMedia?.()]);
+        }}/>}
+      {footage?.kind === 'find' && footage.video.id === video.id && footage.edit === edit &&
+        <MomentPicker video={footage.video} edit={footage.edit} media={footage.media} onClose={closed}
+          onApply={async (next, focus) => {
+            const handle = editor.current;
+            if (!handle?.assistant || handle.project !== video.id) throw new Error('Reopen the video before adding this moment.');
+            await handle.assistant.apply(footage.edit, styleNewItems(footage.edit, next));
+            handle.assistant.focus(focus);
+          }}/>}
+    </div>
+  </WorkspaceContext.Provider>;
+}

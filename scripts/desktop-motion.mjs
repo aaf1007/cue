@@ -137,11 +137,6 @@ export async function checkDesktopMotion({page, root, project, folder}) {
   assert.deepEqual(await page.evaluate('__studio.edit'), before);
   const src = 'raw/Numbered source.mp4';
   assert.equal(before.clips[0].src, src);
-  // The preceding export's result card covers the drawing inspector and
-  // returns after a reload unless dismissed.
-  if (await page.evaluate('!!document.querySelector(".export-card.done")')) {
-    await page.press('.export-card.done .render-close');
-  }
   const setup = await put({...before, style: 'clean', texts: [first, second], clips: [
     {id: 'left', src, in: 0, out: 1.4}, {id: 'right', src, in: 1.4, out: 2.8},
   ]});
@@ -183,7 +178,8 @@ async function exportMotion(page, endpoint, folder) {
   const read = route => `fetch('${endpoint}/${route}').then(r => r.json())`;
   const old = await page.evaluate(read('render'));
   const prior = await page.evaluate(read('exports'));
-  await page.press('.export-btn');
+  await page.press('[data-render]');
+  await page.press('[data-confirm-export]');
   const result = await page.waitFor(`(async () => {
     const s = await ${read('render')};
     return s?.id && s.id !== ${JSON.stringify(old?.id)} && ['done','error','cancelled'].includes(s.stage) && s;
@@ -193,7 +189,7 @@ async function exportMotion(page, endpoint, folder) {
   assert.ok(!prior.exports.some(entry => entry.file === result.out), 'motion export reused a previous MP4');
   const current = await page.evaluate(read('exports'));
   assert.ok(current.exports.some(entry => entry.file === result.out), 'motion MP4 missing from export list');
-  await page.press('.export-card.done .render-close');
+  await page.press('dialog[aria-label="Export complete"] [aria-label="Close export"]');
   return path.join(folder, result.out);
 }
 

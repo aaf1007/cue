@@ -4,7 +4,11 @@ import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
 import {commentFrame, findComment, openComments} from '../../shared/comments.ts';
 import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
-import {exportAudio} from '../../shared/soundtrack.ts';
+import {exportAudio, exportedSoundtrack} from '../../shared/soundtrack.ts';
+import {styleNewItems} from '../../shared/desktopStyle.ts';
+import {AgentTransport, CutHeader} from '../desktop/AgentTransport.tsx';
+import {editorPrivacy} from '../desktop/editorPrivacy.ts';
+import type {DesktopControls, EditorSnapshot} from '../desktop/VideoWorkspace.tsx';
 import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
 import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
 import {cardOf, isLaid} from '../../shared/cards.ts';
@@ -77,6 +81,8 @@ const PlayerFailed: React.FC<{message: string; onShow: () => void}> = ({message,
 // chat turn's "before" copy back as one undoable step.
 export type EditorHandle = {
   assistant?: AssistantEditor;
+  snapshot?: () => EditorSnapshot | undefined;
+  refreshMedia?: () => Promise<void>;
   project: string;
   flush: () => Promise<void>;
   // The doc on screen and the hash of the edit.json it was loaded or last saved as ('' when the project
@@ -92,6 +98,7 @@ export type EditorHandle = {
 
 type Props = {
   project: string;
+  desktop?: DesktopControls;
   setContext: (c: string) => void;
   ask: (message: string, options: {frames: boolean}) => void;
   assistantBusy: boolean;
@@ -135,7 +142,10 @@ function linePart(t: TextItem, want: TextPart = 'text'): TextPart {
   return partsOf(t).find(has) ?? 'text';
 }
 
-export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBusy, register, onUnsaved, onRestored, onKeys}) => {
+export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, assistantBusy, register, onUnsaved, onRestored, onKeys}) => {
+  const agent = !!desktop?.agent;
+  const desktopProject = desktop?.projectId;
+  const desktopChange = desktop?.onChange;
   const topbar = useContext(TopbarSlots);
   const noticeSlot = useContext(NoticeSlot); // the app's notice heads the column of notices
   // What shows around the video (workspace.ts): the panels below are always all here, in the same order, and
@@ -159,16 +169,33 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
   const [edit, setEdit] = useState<EditDoc | null>(null);
-  const [media, setMedia] = useState<MediaInfo[]>([]);
+  const [recordings, setMedia] = useState<MediaInfo[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
+  const [savedRules, setRules] = useState<SourceRule[]>();
+  const privacy = useMemo(() => desktopProject && edit ? editorPrivacy(edit, recordings, savedRules) : null,
+    [desktopProject, edit, recordings, savedRules]);
+  const media = privacy?.media ?? recordings;
   const rules = useRef<SourceRule[]>([]);
+  rules.current = privacy?.rules ?? [];
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
+  const mediaRequest = useRef(0);
   const showMedia = useCallback((response: {media: MediaInfo[]; unreadable?: string[]; sourceRules?: SourceRule[]}) => {
-    rules.current = response.sourceRules ?? [];
+    setRules(response.sourceRules);
     setMedia(response.media);
     setUnreadable(response.unreadable ?? []);
   }, []);
+  const refreshMedia = useCallback(async (): Promise<void> => {
+    const seq = ++mediaRequest.current;
+    refreshTimelineMedia(project);
+    const result = await api.project(project);
+    if (!alive.current || seq !== mediaRequest.current) return;
+    showMedia(result);
+    setRescans(count => count + 1);
+  }, [project, showMedia]);
   const mattes = useMattes(project, edit, media, useCallback((src: string, matte: string) => setMedia((now) => now.map((one) => (one.src === src ? {...one, matte} : one))), []));
   const [selection, setSelection] = useState<Sel>(null);
+  useLayoutEffect(() => { desktopChange?.(); }, [desktopChange, edit, selection, savedRules]);
   // The shot whose cut (the one into it) was picked, on the timeline or in the transitions. Never along with a selection.
   const [cutId, setCutId] = useState<string | null>(null);
   // Something the creator picked: its properties take the right panel. What Chat picks leaves Chat in view.
@@ -233,6 +260,17 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     ac.resume().then(go, go);
   }, [pausePlayback, stopWaiting]);
   const [playerObj, setPlayerObj] = useState<PlayerRef | null>(null); // for effects that need the mounted Player
+  useLayoutEffect(() => {
+    if (!playerObj || !desktopProject) return;
+    if (desktop?.muted) playerObj.mute();
+    else if (playerObj.isMuted()) playerObj.unmute();
+  }, [desktopProject, desktop?.muted, playerObj]);
+  useLayoutEffect(() => {
+    if (privacy?.problem) {
+      pausePlayback();
+      setPlaying(false);
+    }
+  }, [privacy?.problem, pausePlayback]);
   // The preview failed (the Player caught a throw while drawing the composition, such as a blur box that
   // isn't a box; a clip whose file won't load is not one). The Player says what failed until it is
   // mounted afresh, which happens with the next change to the doc (the file fixed by hand or by Chat,
@@ -408,6 +446,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const loadSeq = useRef(0);
   const load = useCallback(async (quiet = false): Promise<boolean> => {
     const seq = ++loadSeq.current;
+    const scan = ++mediaRequest.current;
     const before = editRef.current;
     const d = await api.project(project);
     if (!alive.current || seq !== loadSeq.current) return false;
@@ -444,7 +483,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const retained = recovered ?? left;
     if (retained) trackDraft({project, edit: doc, base: retained.base}, editRef);
     setEdit(doc);
-    showMedia(d);
+    if (scan === mediaRequest.current) showMedia(d);
     setBanner(null);
     setError(null);
     setSelection((s) => (exists(doc, s) ? s : null));
@@ -552,8 +591,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const update: Update = useCallback((fn, opts = {}) => {
     const cur = editRef.current;
     if (!cur) return;
-    const next = fn(cur);
-    if (next === cur) return;
+    const change = fn(cur);
+    if (change === cur) return;
+    const next = desktopProject && cur.preset && (change.texts.length > cur.texts.length || change.clips.length > cur.clips.length)
+      ? styleNewItems(cur, change) : change;
     const group = opts.group ?? null;
     if (!group || group !== lastGroup.current) {
       past.current.push(cur);
@@ -564,7 +605,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     editRef.current = next;
     setEdit(next);
     scheduleSave();
-  }, [scheduleSave]);
+  }, [desktopProject, scheduleSave]);
 
   const endGroup = useCallback(() => {
     lastGroup.current = null;
@@ -587,16 +628,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   useEffect(() => onEvent((ev) => {
     if (ev.type === 'file' && ev.path === `${project}/edit.json`) void onDisk(ev.hash);
     if (ev.type === 'resync') void catchUp();
-    if (ev.type === 'proxy' && ev.project === project) {
+    if (desktopProject && (ev.type === 'resync' || (ev.type === 'protection' && ev.project === desktopProject))) {
+      pausePlayback();
+      setRules(undefined);
+      void refreshMedia().catch(e => setError(e.message));
+    }
+    if (ev.type === 'proxy' && (ev.project === project || ev.project === desktopProject)) {
       const failed = ev.msg.startsWith('error:');
       if (failed) flash('Preview preparation failed. ' + ev.msg.slice(6).trim(), 6000, true);
       setPreparing(!failed && ev.msg !== 'proxies ready');
       if (ev.msg === 'proxies ready' || ev.msg.startsWith('proxy')) {
-        refreshTimelineMedia(project);
-        api.project(project).then(showMedia).catch(() => {});
+        void refreshMedia().catch(e => setError(e.message));
       }
     }
-  }), [project, onDisk, catchUp, flash]);
+  }), [project, onDisk, catchUp, flash, desktopProject, refreshMedia, pausePlayback]);
 
   // A part that plays once (playPart): the frame it plays up to, and the one it then goes back to.
   const playOnce = useRef<{to: number; back: number} | null>(null);
@@ -824,9 +869,11 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }), [pausePlayback, focusItem, applyReviewed, showLibrary]);
 
   useEffect(() => {
-    register({project, assistant, flush, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null), restore, canLeave, catchUp});
+    register({project, assistant, flush, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null),
+      snapshot: () => editRef.current ? {project, edit:editRef.current, media:mediaRef.current} : undefined,
+      refreshMedia, restore, canLeave, catchUp});
     return () => register(null);
-  }, [register, project, assistant, flush, restore, canLeave, catchUp]);
+  }, [register, project, assistant, flush, restore, canLeave, catchUp, refreshMedia]);
 
   // Leaving this project. Closing the editor (another project, Home): what's still waiting
   // for the autosave goes out after any save in flight, on the hash it returns; if it can't be saved
@@ -1132,6 +1179,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const onKeysRef = useRef(onKeys);
   onKeysRef.current = onKeys;
   useEffect(() => {
+    if (desktop?.active === false) return;
     const onKey = (e: KeyboardEvent) => {
       // Nor for a key already handled or part of a composition, nor behind an open dialog (after a click in one the
       // focus is on the page, so its keys come here).
@@ -1201,7 +1249,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, trimTo, nudge, togglePlay, jumpTo, pick]);
+  }, [desktop?.active, undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, trimTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1277,6 +1325,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   };
   // A frame export draws the playhead and the cut as they were at the click, once that cut is saved.
   const captureFrame = async (): Promise<FrameCut | null> => {
+    if (privacy?.problem) throw new Error(privacy.problem);
     const doc = editRef.current ?? edit;
     const at = Math.min(totalFrames(doc) - 1, player.current?.getCurrentFrame() ?? frameRef.current);
     if (conflict.current) throw new Error('Choose the disk version or keep your changes before saving a frame.');
@@ -1313,6 +1362,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
 
   const audio = exportAudio(edit);
   const saveCut = async (): Promise<string | null> => {
+    if (privacy?.problem) {
+      flash(privacy.problem, 6000, true);
+      return null;
+    }
     const asked = editRef.current ?? edit;
     const maskQuestion = !conflict.current ? await maskQuestionFor(asked) : null;
     if (!alive.current) return null;
@@ -1353,8 +1406,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     <>
       <button type="button" className={`tb-btn version-trigger ${comparing ? 'on' : ''}`} aria-label="Saved versions" title="Saved versions" aria-pressed={!!comparing}
         onClick={() => (comparing ? closeVersions() : void openVersions())}><IconHistory /></button>
-      <ShareMenu project={project} />
-      <ExportControls project={project} empty={!edit.clips.length} audio={audio} saveCut={saveCut} captureFrame={captureFrame} notify={flash} question={question} />
+      {!desktop && <ShareMenu project={project} />}
+      <ExportControls project={project} empty={!edit.clips.length} desktop={desktop?.exportOptions}
+        audio={desktop ? {...audio, musicAllowed: !!exportedSoundtrack(edit), withoutMusic: exportAudio({...edit, soundtrack: undefined})} : audio}
+        saveCut={saveCut} captureFrame={captureFrame} notify={flash} question={question} />
     </>
   );
 
@@ -1384,9 +1439,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       </div>
       {/* The chat's place: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}
       <div className="ws-chat-slot" aria-hidden="true" />
-      <SideTabs ws={ws} selected={!!selection} />
+      {!agent && <SideTabs ws={ws} selected={!!selection} />}
 
-      <AssetPanel
+      {!agent && <AssetPanel
         ws={ws}
         importVideos={importVideos}
         project={project}
@@ -1404,11 +1459,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onAdd={addClip}
         onProxies={() => api.proxies(project).catch((e) => setError(e.message))}
         onRefresh={() => {
-          refreshTimelineMedia(project);
-          void api.project(project).then((response) => {
-            showMedia(response);
-            setRescans((n) => n + 1);
-          }).catch(e => setError(e.message));
+          void refreshMedia().catch(e => setError(e.message));
+          void desktop?.onRefresh().catch(e => setError(e.message));
         }}
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
@@ -1418,12 +1470,26 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
         update={update}
         endGroup={endGroup}
-      />
+      />}
 
       <section className="stage">
-        <div className={zoom > 1 ? 'player-wrap zoomed' : 'player-wrap'}>
-          {edit.clips.length && inputProps ? (
-            <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': zoom} as React.CSSProperties}>
+        {desktop?.agent && <CutHeader width={edit.width} height={edit.height} versions={!!comparing}
+          comments={ws.side === 'comments'} onChat={desktop.onChat}
+          onHistory={() => comparing ? closeVersions() : void openVersions()}/>}
+        <div className={!agent && zoom > 1 ? 'player-wrap zoomed' : 'player-wrap'}>
+          {privacy?.problem ? (
+            <div className="player-empty cue-privacy" role="alert">
+              <p>{privacy.problem}</p>
+              {privacy.repair?.fullFrame && <small>Full-frame blur also protects this range in other cuts that use the same footage.</small>}
+              {privacy.repair ? <button className="cue-pill cue-primary" onClick={() => {
+                const repair = privacy.repair;
+                if (repair && editRef.current === edit) update(() => repair.edit);
+              }}>{privacy.repair.fullFrame ? 'Blur the full frame' : 'Copy privacy masks'}</button>
+                : <button className="cue-pill" onClick={() => void refreshMedia().catch(e => setError(e.message))}>Check again</button>}
+              {agent && <button className="cue-pill" onClick={desktop?.onTimeline}>Open timeline</button>}
+            </div>
+          ) : edit.clips.length && inputProps ? (
+            <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': agent ? 1 : zoom} as React.CSSProperties}>
             <CanvasUIContext.Provider value={canvasUI}>
               <Player
                 key={playerKey}
@@ -1435,6 +1501,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
                 compositionWidth={edit.width}
                 compositionHeight={edit.height}
                 fps={edit.fps}
+                playbackRate={desktop?.rate}
+                initiallyMuted={desktop?.muted}
                 controls={false}
                 clickToPlay={false}
                 doubleClickToFullscreen={false}
@@ -1449,17 +1517,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
                 _experimentalKeepAudioContextAlive
                 style={{width: '100%', height: '100%'}}
               />
-              {guides ? <SafeGuides /> : null}
+              {guides && !agent ? <SafeGuides /> : null}
               {ws.side === 'comments' && ws.sideOpen ? <CommentPins edit={edit} frame={frame} commenting={commenting} /> : null}
             </CanvasUIContext.Provider>
             </div>
           ) : (
             <div className="player-empty">
               <p className={assistantBusy ? 'working' : ''}>{assistantBusy ? 'Working on it…' : media.length ? 'Nothing in the cut yet' : 'No footage yet'}</p>
-              {assistantBusy ? null : media.length ? (
+              {assistantBusy ? null : desktop?.agent ? (
+                media.length ? <button className="cue-pill cue-primary" onClick={desktop.onFind}>Find a moment</button> :
+                  <button className="cue-pill cue-primary" onClick={desktop.onMedia}>Add footage</button>
+              ) : media.length ? (
                 <>
                   <button className="primary" onClick={() => ask('Suggest a first cut', {frames: firstFrames})}>Suggest a first cut</button>
-                  {sendFrames}
+                  {!desktop && sendFrames}
                 </>
               ) : (
                 <button className="primary" onClick={assistant.importVideos}>Import videos</button>
@@ -1467,14 +1538,18 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
             </div>
           )}
         </div>
-        <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
-          onFind={() => setFinding(true)} comments={openComments(edit).length} warnings={checkEdit(edit).length} busy={assistantBusy} />
+        {desktop?.agent ? <AgentTransport frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps}
+          muted={desktop.muted} rate={desktop.rate} playing={playing || waiting} enabled={!!playerObj && !privacy?.problem}
+          range={desktop.range} setRange={desktop.setRange} toggle={togglePlay} jump={jumpTo} onPreview={desktop.onPreview}
+          onFullscreen={() => player.current?.requestFullscreen()} onComment={newComment}/> :
+          <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
+            onFind={() => setFinding(true)} comments={openComments(edit).length} warnings={checkEdit(edit).length} busy={assistantBusy} />}
       </section>
 
       {ws.side === 'comments' ? (
         <CommentsPanel edit={edit} frame={frame} commenting={commenting} update={update} endGroup={endGroup} onJump={jumpTo} busy={assistantBusy}
           onAsk={() => ask('Go through my open comments, make the change each one asks for, and resolve the ones you did. Tell me which you left open and why.', {frames: false})} />
-      ) : (
+      ) : !agent && (
       <Inspector
         revealAudio={revealAudio}
         project={project}
@@ -1495,6 +1570,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       />
       )}
       {comparing ? <VersionHistory key={comparing.opened} project={project} current={comparing.edit} media={media}
+        sourceRules={desktop ? rules.current : undefined}
         base={savedHash.current} stale={comparing.edit !== edit || !!banner}
         onReopen={() => void openVersions()}
         onClose={closeVersions}
@@ -1503,7 +1579,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
           flash('Version restored. Undo brings back your cut.');
         }}/> : null}
 
-      <Timeline
+      {!agent && <Timeline
         onAudio={showAudio}
         player={playerObj}
         edit={edit}
@@ -1539,8 +1615,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onDuplicate={duplicateSelected}
         open={ws.timelineOpen}
         onOpen={ws.setTimelineOpen}
-      />
-      <FindText open={finding} setOpen={setFinding} player={playerObj} edit={edit} onSelect={pick} onSeek={seekTo} update={update} />
+      />}
+      {!agent && <FindText open={finding} setOpen={setFinding} player={playerObj} edit={edit} onSelect={pick} onSeek={seekTo} update={update} />}
       {topbar.status ? createPortal(status, topbar.status) : null}
       {topbar.tools ? createPortal(tools, topbar.tools) : null}
       {topbar.actions ? createPortal(actions, topbar.actions) : null}
