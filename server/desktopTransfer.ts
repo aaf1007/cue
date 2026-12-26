@@ -63,7 +63,12 @@ export function registerDesktopTransfer(app: Express): void {
       if (directory === timedOut) return res.status(408).json({error:'The folder selection timed out. Choose the folder again.'});
       if (directory === null) return res.json({cancelled:true});
       if (stopping || !isSelectedDirectory(directory)) return res.status(503).json({error:unavailable});
-      return res.json(await importBrowserProject(directory));
+      host.postMessage({importing: true});
+      try {
+        return res.json(await importBrowserProject(directory));
+      } finally {
+        host.postMessage({importing: false});
+      }
     } catch (error) {
       // The importer translates filesystem and media errors to path-free guidance.
       return res.status(422).json({error:error instanceof Error ? error.message : 'Could not verify this project.'});

@@ -128,6 +128,18 @@ async function exercise() {
   assert.match(warning, /export/i);
   assert.ok(!win.isDestroyed());
   worker.emit('message', {activeExports:0});
+  worker.emit('message', {importing:true});
+  warning = undefined;
+  win.close();
+  assert.match(warning, /import/i);
+  assert.ok(!win.isDestroyed());
+  worker.emit('message', {activeExports:2});
+  win.close();
+  assert.match(warning, /import/i);
+  assert.match(warning, /export/i);
+  assert.ok(!win.isDestroyed());
+  worker.emit('message', {importing:false});
+  worker.emit('message', {activeExports:0});
 
   for (const ext of ['png', 'mp4']) {
     const captured = new Promise(resolve => session.defaultSession.once('will-download', (event, item) => {

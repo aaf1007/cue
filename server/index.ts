@@ -16,6 +16,7 @@ import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
 import {DesktopExportConflict, desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
 import {registerDesktopTransfer} from './desktopTransfer.ts';
+import {removedRecordingFile} from './desktopRemoval.ts';
 import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
@@ -306,6 +307,12 @@ app.delete('/api/share', (_req, res) => {
 app.post('/api/project/:name/share', wrap(async (req, res) => {
   res.json({share: await queued('share', () => startShare(String(req.params.name), String(req.body?.file ?? '')))});
 }));
+if (DESKTOP) app.post('/api/desktop/projects/:id/removed/:mediaId/reveal', wrap(async (req, res) => {
+  const file = await removedRecordingFile(String(req.params.id), String(req.params.mediaId));
+  await promisify(execFile)('/usr/bin/open', ['-R', file]);
+  res.json({});
+}));
+
 app.post('/api/project/:name/show-in-finder', wrap(async (req, res) => {
   const {name} = req.params;
   const file = (await listExports(String(name))).find((one) => one.file === req.body?.file)?.file;

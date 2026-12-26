@@ -581,7 +581,8 @@ function ClipCard({result: {clip, moments}, title, index, favorite, enabled, act
       {playable ? <button title={name} aria-label={'Inspect ' + name} onClick={preview}>{name.replace(/\.[^.]+$/, '')}</button> :
         <strong title={name}>{name}</strong>}
       <span title={title}>{title}</span>
-      {clip.missing && <button className="cl-relink" onClick={relink} aria-label={'Relink ' + name}>Relink source</button>}
+      {clip.unverified ? <span className="cl-relink" title="The original was missing during import. Import a replacement and swap the shot in the editor.">Original unavailable at import</span>
+        : clip.missing && <button className="cl-relink" onClick={relink} aria-label={'Relink ' + name}>Relink source</button>}
       {moments.length > 0 && <button className="cl-match" onClick={preview}><Excerpt hit={moments[0]}/>
         {moments.length > 1 && <small>+{moments.length - 1}</small>}</button>}
     </div>

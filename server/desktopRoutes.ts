@@ -8,6 +8,8 @@ import {
   requireDesktopMember, requireDesktopSource, requireDesktopVideo, videoMedia,
 } from './desktopLibrary.ts';
 import {openDesktopProject, registerDesktopRecovery} from './desktopRecovery.ts';
+import {registerDesktopRemoval} from './desktopRemoval.ts';
+import {recoverInterruptedImports} from './importRecovery.ts';
 import {registerMaskCorrections} from './maskCorrections.ts';
 import {getKeptCut, listKeptCuts} from './keptCuts.ts';
 import {DESKTOP} from './paths.ts';
@@ -93,10 +95,12 @@ export async function registerDesktopRoutes(app: Express, {onRelink}: {
     res.set('Cache-Control', 'no-store');
     next();
   });
-  await registerDesktopLibrary(app, {filterMedia});
+  const imports = await recoverInterruptedImports();
+  await registerDesktopLibrary(app, {filterMedia, incompleteImports: imports.left});
   // Before serving requests. A project whose masks can't be verified stays closed, and only that one.
   await Promise.all((await desktopLibrary()).projects.map(({id}) => openDesktopProject(id)));
   registerDesktopRecovery(app);
+  registerDesktopRemoval(app);
   registerMaskCorrections(app);
   registerDesktopStorage(app);
   registerDesktopAgent(app);

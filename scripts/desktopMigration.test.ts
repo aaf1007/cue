@@ -3,21 +3,25 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {Readable} from 'node:stream';
 import {after, test, type TestContext} from 'node:test';
 import type {MigrationResult} from '../shared/desktopMigration.ts';
+import type {DesktopVideo} from '../shared/desktopLibrary.ts';
+import type {EditDoc} from '../shared/types.ts';
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-browser-import-'));
 after(() => fs.rm(root, {recursive: true, force: true}));
 process.env.STUDIO_REPO = path.join(root, 'desktop');
 process.env.STUDIO_STATE = path.join(root, 'state');
 process.env.CUE_DESKTOP_ROOT = path.join(root, 'app');
-const {VIDEOS, projectPath} = await import('../server/paths.ts');
-const {desktopLibrary, initializeDesktopLibrary} = await import('../server/desktopLibrary.ts');
+const {STATE, VIDEOS, projectPath} = await import('../server/paths.ts');
+const {desktopLibrary, desktopMedia, importDesktopMedia, initializeDesktopLibrary, mediaById, requireDesktopSource, videoMedia} = await import('../server/desktopLibrary.ts');
+const {validateRecordingChanges} = await import('../server/desktopRoutes.ts');
 const {importBrowserProject} = await import('../server/desktopMigration.ts');
 const {getVersion} = await import('../server/versions.ts');
 const {getKeptCut} = await import('../server/keptCuts.ts');
 const {listExports} = await import('../server/exports.ts');
-const {protectedSourceFor, sourcePrivacyRules} = await import('../server/sourcePrivacy.ts');
+const {assertSourcePrivacy, protectedSourceFor, registerSourcePrivacy, sourcePrivacyRules} = await import('../server/sourcePrivacy.ts');
 const {requestImport} = await import('../src/desktop/importProject.ts');
 
 const source = path.join(root, 'Interview');
@@ -87,6 +91,9 @@ test('copies an independent video, checks retained privacy before return and reo
   await assert.rejects(fs.stat(path.join(source, '.studio/library.json')), {code: 'ENOENT'});
 });
 
+// The private record of an import goes once the import is done or undone.
+const records = (): Promise<string[]> => fs.readdir(path.join(STATE, 'imports')).catch(() => []);
+
 async function unchanged(dir: string, ...expected: (string | RegExp)[]): Promise<void> {
   const before = await desktopLibrary();
   const folders = await fs.readdir(VIDEOS);
@@ -97,6 +104,7 @@ async function unchanged(dir: string, ...expected: (string | RegExp)[]): Promise
     return true;
   });
   assert.deepEqual(await fs.readdir(VIDEOS), folders);
+  assert.deepEqual(await records(), []);
   assert.deepEqual(await desktopLibrary(), before);
   assert.deepEqual(JSON.parse(await fs.readFile(projectPath('previous', 'edit.json'), 'utf8')), blank);
 }
@@ -122,6 +130,7 @@ async function imports(dir: string): Promise<MigrationResult> {
   const before = await contents(dir);
   const result = await importBrowserProject(dir);
   assert.deepEqual(await contents(dir), before);
+  assert.deepEqual(await records(), []);
   await initializeDesktopLibrary();
   // Listed is not enough: a video whose saved cuts can't be verified is listed too, but closed.
   const {projects, videos, unavailable = []} = await desktopLibrary();
@@ -378,6 +387,85 @@ test('warns when a masked recording and a CapCut shot share a name', async t => 
   assert.match(warned(await imports(dir), shot), /mask/);
 });
 
+function shotFile(dir: string, file: string, color: string): void {
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=${color}:s=32x32:r=30:d=1`, path.join(dir, file)]);
+}
+const half = {x: 0, y: 0, w: 0.5, h: 0.5, from: 0, to: 0.5};
+const full = {x: 0, y: 0, w: 1, h: 1, from: 0, to: 0.5};
+const cutOf = (src: string, blur?: typeof half): EditDoc => ({...blank, version: 2, texts: [], clips: [{...clip, src, ...(blur ? {blur: [blur]} : {})}]});
+
+test('a graded CapCut shot needs a full-frame mask where its original has one, and an identical one only the same mask', async t => {
+  const dir = await copyOf(t);
+  await fs.mkdir(path.join(dir, 'capcut/shots'), {recursive: true});
+  const [graded, exact] = ['capcut/shots/Interview.mp4', 'capcut/shots/exact.mp4'];
+  shotFile(dir, graded, 'gray');
+  await fs.copyFile(path.join(dir, clip.src), path.join(dir, exact));
+  await write(dir, 'edit.json', {...current, clips: [clip, {...clip, id: 'b', src: graded}, {...clip, id: 'c', src: exact}]});
+  const {videoId} = await imports(dir);
+  const moved = 'raw/Interview-2.mp4';
+  assert.ok((await protectedSourceFor(videoId))(moved));
+  await assert.rejects(assertSourcePrivacy(videoId, cutOf(moved)), /full frame/);
+  await assert.rejects(assertSourcePrivacy(videoId, cutOf(moved, half)), /full frame/);
+  await assertSourcePrivacy(videoId, cutOf(moved, full));
+  await assert.rejects(assertSourcePrivacy(videoId, cutOf('raw/exact.mp4')), /Copy the privacy mask/);
+  await assertSourcePrivacy(videoId, cutOf('raw/exact.mp4', half));
+});
+
+test('a mask added after the import, or after its original was lost, still covers the shot that shared its name', async t => {
+  const dir = await copyOf(t);
+  await fs.mkdir(path.join(dir, 'capcut/shots'), {recursive: true});
+  shotFile(dir, 'capcut/shots/gone.mp4', 'gray');
+  await write(dir, 'edit.json', {...current, clips: [{...clip, src: 'capcut/shots/gone.mp4'}]});
+  await write(dir, history, {...earlier, clips: [{...clip, src: 'raw/gone.mov'}]});
+  const {videoId} = await imports(dir);
+  assert.ok(!(await protectedSourceFor(videoId))('raw/gone-2.mp4'));
+  await registerSourcePrivacy(videoId, cutOf('raw/gone.mov', half));
+  assert.ok((await protectedSourceFor(videoId))('raw/gone-2.mp4'));
+  await assert.rejects(assertSourcePrivacy(videoId, cutOf('raw/gone-2.mp4', half)), /full frame/);
+});
+
+test('a mask’s history ties a moved shot to the recording it replaced, but never two recordings that stay', async t => {
+  const dir = await copyOf(t);
+  await fs.mkdir(path.join(dir, 'capcut/shots'), {recursive: true});
+  shotFile(dir, 'capcut/shots/graded.mp4', 'gray');
+  shotFile(dir, 'raw/camera.mp4', 'red');
+  shotFile(dir, 'raw/unrelated.mp4', 'blue');
+  await write(dir, history, blank);
+  await write(dir, 'edit.json', {...current, clips: [
+    {...clip, src: 'capcut/shots/graded.mp4', blur: [{...half, was: {'raw/camera.mp4': {from: 0.2}, '../bad.mp4': {}}}]},
+    {...clip, id: 'b', blur: [{...half, was: {'raw/unrelated.mp4': {}}}]},
+  ]});
+  const hidden = await protectedSourceFor((await imports(dir)).videoId);
+  assert.deepEqual(['raw/graded.mp4', 'raw/camera.mp4', clip.src, 'raw/unrelated.mp4'].map(hidden), [true, true, true, false]);
+});
+
+test('an older cut that lost its original can be restored and saved, and a file put in its place is never trusted', async t => {
+  const dir = await copyOf(t);
+  const lost = 'raw/gone.mov';
+  await write(dir, history, {...earlier, clips: [{...clip, src: lost}, {...clip, id: 'b', src: 'raw/interview.MP4'}]});
+  const {videoId, projectId} = await imports(dir);
+  const restored = await getVersion(videoId, '1700000000001');
+  const now = current as unknown as EditDoc;
+  await validateRecordingChanges(videoId, restored, now);
+  await assert.rejects(validateRecordingChanges(videoId, cutOf('raw/INTERVIEW.mp4'), now));
+  await assert.rejects(validateRecordingChanges(videoId, cutOf('raw/never.mov'), now));
+
+  const placeholder = (await desktopMedia(projectId)).filter(item => item.missing);
+  assert.deepEqual(placeholder.map(item => [item.src, item.unverified]), [[lost, true]]); // once per name, whatever its case
+  shotFile(dir, 'planted.mov', 'red');
+  await fs.copyFile(path.join(dir, 'planted.mov'), projectPath(projectId, lost));
+  await initializeDesktopLibrary();
+  await assert.rejects(requireDesktopSource(projectId, lost));
+  await assert.rejects(requireDesktopSource(videoId, lost));
+  await assert.rejects(mediaById(projectId, placeholder[0].id));
+  assert.ok((await desktopMedia(projectId)).some(item => item.src === lost && item.missing && item.unverified));
+  assert.ok(!(await videoMedia(videoId, undefined, {...restored, clips: [restored.clips[0]]})).some(item => item.src === lost));
+  // New footage with that name gets another one, so the old cut never starts playing it.
+  const added = await importDesktopMedia(videoId, 'gone.mov', Readable.from([await fs.readFile(path.join(dir, 'planted.mov'))]));
+  assert.notEqual(added.src, lost);
+  assert.ok(!((await desktopLibrary()).videos.find(item => item.id === videoId) as DesktopVideo).mediaIds.includes(placeholder[0].id));
+});
+
 test('the dialog accepts verified warnings and refuses a reply it cannot trust', async t => {
   const reply = {projectId: 'import-a', videoId: 'import-a', media: 1, versions: 0, comments: 0, keptCuts: 0, exports: 0};
   const warnings = [{file: 'raw/gone.mov', message: 'Missing.'}];
@@ -425,6 +513,28 @@ for (const fault of ['disk full', 'changed source', 'same-size copy corruption']
     });
     await unchanged(dir, ...(fault === 'disk full' ? [/space/] : []), 'edit.json');
     assert.ok(injected);
+  });
+}
+
+// The very last time the import reads a document, before and after it is moved into the library.
+for (const [name, inLibrary, reads] of [['in the stage', false, 2], ['once in the library', true, 1]] as const) {
+  test('refuses a document that changed right after its last verified read ' + name, async t => {
+    const dir = await copyOf(t);
+    const readFile = fs.readFile;
+    let count = 0;
+    t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
+      const data = await readFile(...args);
+      const file = String(args[0]);
+      const project = path.relative(VIDEOS, file).split(path.sep);
+      if (project[1] === 'edit.json' && project[0].startsWith(inLibrary ? 'import-' : '.import-') && ++count === reads) {
+        const {atime, mtime} = await fs.stat(file);
+        await fs.writeFile(file, String(data).replace('Check timing', 'Other timing'));
+        await fs.utimes(file, atime, mtime);
+      }
+      return data;
+    });
+    await unchanged(dir);
+    assert.ok(count >= reads);
   });
 }
 

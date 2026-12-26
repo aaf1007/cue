@@ -31,6 +31,7 @@ let editor: BrowserWindow | undefined;
 let worker: UtilityProcess | undefined;
 let backend: Backend | undefined;
 let activeExports = 0;
+let importing = false;
 let quitting = false;
 let stopping = false;
 
@@ -40,6 +41,13 @@ function reportError(message: string): void {
 }
 
 function allowClose(window: BrowserWindow): boolean {
+  if (importing) {
+    return dialog.showMessageBoxSync(window, {
+      type: 'warning', buttons: ['Keep importing', 'Leave anyway'], defaultId: 0, cancelId: 0,
+      message: activeExports ? 'An import and exports are still running.' : 'A project import is still running.',
+      detail: 'Quitting stops unfinished work. The original project is safe. Keep Cue open to finish the copy.',
+    }) === 1;
+  }
   if (!activeExports) return true;
   return dialog.showMessageBoxSync(window, {
     type: 'warning', buttons: ['Keep exporting', 'Leave anyway'], defaultId: 0, cancelId: 0,
@@ -164,6 +172,10 @@ function launch(): void {
       return;
     }
     if (!ready || typeof ready !== 'object') return;
+    if ('importing' in ready && typeof ready.importing === 'boolean') {
+      importing = ready.importing;
+      return;
+    }
     if ('activeExports' in ready) {
       if (typeof ready.activeExports === 'number') activeExports = ready.activeExports;
       return;
@@ -180,6 +192,7 @@ function launch(): void {
     worker = undefined;
     backend = undefined;
     activeExports = 0;
+    importing = false;
     if (stopping) return app.quit();
     reportError('The project server stopped. Reopen Cue to continue editing.');
     if (!editor) app.quit();

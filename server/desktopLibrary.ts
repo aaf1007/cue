@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {constants, createWriteStream, type BigIntStats} from 'node:fs';
+import {constants, createWriteStream, lstatSync, renameSync, type BigIntStats} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {Readable} from 'node:stream';
@@ -7,6 +7,7 @@ import {pipeline} from 'node:stream/promises';
 import type {Express, Request, Response} from 'express';
 import type {DesktopDamage, DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {foldSourceName} from '../shared/sourcePrivacy.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import {pinDesktopStyle, validateDesktopStyle} from '../shared/desktopStyle.ts';
 import type {ImportedProject} from '../shared/desktopMigration.ts';
@@ -19,9 +20,14 @@ const MANIFEST = '.studio/library.json';
 const MEMBERSHIP = '.studio/membership.json';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 type Recording = {id: string; src: string; stamp: string; importedAt: number; size: number; sha256?: string};
-type Manifest = {version: 1; project: DesktopProject; videos: DesktopVideo[]; media: Recording[]};
+type Manifest = {version: 1; project: DesktopProject; videos: DesktopVideo[]; media: Recording[]; removed?: Removed[]; unverified?: string[]};
+// A removed recording keeps its row, so that its file can come back as the same one.
+type Removed = Recording & {removedAt: number; detached: string[]};
 type Stored = {manifest: Manifest; text: string | null};
-type Options = {filterMedia?: (projectId: string, media: DesktopMedia[]) => Promise<DesktopMedia[]>};
+type Options = {
+  filterMedia?: (projectId: string, media: DesktopMedia[]) => Promise<DesktopMedia[]>;
+  incompleteImports?: {name: string; message: string}[];
+};
 type ImportOptions = {
   scope?: 'project' | 'video';
   onAlias?: (projectId: string, oldSrc: string, newSrc: string, options: {identical: true}) => Promise<void>;
@@ -33,7 +39,7 @@ const lockedProjects = new Map<string, DesktopDamage>();
 const damagedVideos = new Map<string, DesktopDamage>();
 let unavailable: NonNullable<DesktopLibrary['unavailable']> = [];
 
-class LibraryError extends Error {}
+export class LibraryError extends Error {}
 
 export class DesktopDamageError extends LibraryError {
   readonly status = 423;
@@ -79,7 +85,7 @@ const digest = (text: string): string => createHash('sha256').update(text).diges
 
 function parseManifest(text: string, id: string): Manifest {
   const data: unknown = JSON.parse(text);
-  fields(data, ['version', 'project', 'videos', 'media', 'checksum']);
+  fields(data, ['version', 'project', 'videos', 'media', 'removed', 'unverified', 'checksum']);
   const {checksum, ...manifest} = data;
   requireValid(checksum === digest(JSON.stringify(manifest)));
   const {version, project, videos, media} = manifest;
@@ -90,16 +96,32 @@ function parseManifest(text: string, id: string): Manifest {
   if ('defaultStyleId' in project) styleId(project.defaultStyleId);
   const sources = new Set<string>();
   const mediaIds = new Set<string>();
-  for (const row of media) {
-    fields(row, ['id', 'src', 'stamp', 'importedAt', 'size', 'sha256']);
+  const removed = manifest.removed ?? [];
+  requireValid(Array.isArray(removed));
+  // One namespace for both, so that a removed recording can always return to its ID and path.
+  for (const row of [...media, ...removed]) {
+    const isRemoved = removed.includes(row);
+    fields(row, ['id', 'src', 'stamp', 'importedAt', 'size', 'sha256', ...(isRemoved ? ['removedAt', 'detached'] : [])]);
+    if (isRemoved) {
+      requireValid(row.sha256 && timestamp(row.removedAt) && Array.isArray(row.detached) && row.detached.every(isLibraryName));
+    }
     requireValid(sourcePath(row.src) && typeof row.stamp === 'string' && /^[a-f0-9]{64}$/.test(row.stamp));
     requireValid((generated(row.id, 'm') || (!isDesktopId(id) && row.id === legacyMediaId(id, row.src))) && !mediaIds.has(row.id));
     requireValid(timestamp(row.importedAt) && Number.isSafeInteger(row.size) && Number(row.size) > 0);
     if (generated(row.id, 'm') || 'sha256' in row) requireValid(typeof row.sha256 === 'string' && /^[a-f0-9]{64}$/.test(row.sha256));
-    const source = row.src.normalize('NFD').toLowerCase().toUpperCase();
+    const source = foldSourceName(row.src);
     requireValid(!sources.has(source));
     sources.add(source);
     mediaIds.add(row.id);
+  }
+  if ('unverified' in manifest) {
+    requireValid(Array.isArray(manifest.unverified));
+    for (const src of manifest.unverified) {
+      requireValid(sourcePath(src));
+      const source = foldSourceName(src);
+      requireValid(!sources.has(source) && !mediaIds.has(legacyMediaId(id, src)));
+      sources.add(source);
+    }
   }
   const videoIds = new Set<string>();
   for (const row of videos) {
@@ -242,8 +264,19 @@ function refreshStamps(projectId: string): Promise<void> {
   });
 }
 
+// A retained cut can prove a recording name without proving the contents of a
+// future file at that path. Keep the name out of every playable selection.
+function registerMissingRecordings(manifest: Manifest, sources: readonly string[]): void {
+  if (sources.length) manifest.unverified = [...sources];
+}
+
 export async function desktopMedia(projectId: string): Promise<DesktopMedia[]> {
-  const {media, restamped} = await scanRecordings(storedProject(projectId).manifest);
+  const {manifest} = storedProject(projectId);
+  const {media, restamped} = await scanRecordings(manifest);
+  for (const src of manifest.unverified ?? []) {
+    media.push({id: legacyMediaId(projectId, src), projectId, src, missing: true, unverified: true,
+      width: 0, height: 0, duration: 0, rotation: 0, hdr: false, proxy: null, thumb: null});
+  }
   // Never awaited: a caller may already hold the writer. If it fails, the recordings stay
   // available and the next listing tries again.
   if (restamped) void refreshStamps(projectId).catch(() => {});
@@ -317,6 +350,11 @@ export async function videoMedia(videoId: string, onUnreadable?: (src: string) =
   if (!DESKTOP) return listMedia(videoId, onUnreadable);
   const video = storedVideo(videoId);
   const {manifest} = storedProject(video.projectId);
+  if (manifest.unverified?.length && onUnreadable) {
+    const current = edit ?? normalizeEdit(JSON.parse(await fs.readFile(projectPath(videoId, 'edit.json'), 'utf8'))).edit;
+    const missing = new Set(manifest.unverified.map(foldSourceName));
+    for (const src of new Set(current.clips.map(clip => clip.src))) if (missing.has(foldSourceName(src))) onUnreadable(src);
+  }
   const selected = await selectedRecordings(manifest, video, edit);
   if (!selected.length) return [];
   const media = new Map((await scanRecordings({...manifest, media: selected})).media.map(row => [row.id, row]));
@@ -331,7 +369,11 @@ export async function videoMedia(videoId: string, onUnreadable?: (src: string) =
 
 // Knowing that the project has a recording gives no access to it. Its file may be missing.
 export function isProjectRecording(id: string, src: string): boolean {
-  return storedProject(storedVideo(id).projectId).manifest.media.some(row => row.src === src);
+  const {manifest} = storedProject(storedVideo(id).projectId);
+  if (!sourcePath(src)) return false;
+  const name = foldSourceName(src);
+  return manifest.media.some(row => foldSourceName(row.src) === name)
+    || manifest.unverified?.some(item => foldSourceName(item) === name) === true;
 }
 
 // Range requests use the recorded file identity and the same copy freshness rules
@@ -418,17 +460,21 @@ function hashedUpload(stream: Readable): {bytes: Readable; checksum: () => strin
   return {bytes: Readable.from(chunks()), checksum: () => hash.digest('hex')};
 }
 
+// Before a recording appears, tie it to one with the same footage, so that a mask covers both.
+async function linkIdentical({project: {id: owner}, media}: Manifest, row: Recording, onAlias: NonNullable<ImportOptions['onAlias']>): Promise<void> {
+  if (!row.sha256) return;
+  for (const previous of media) {
+    if (previous.size !== row.size || await recordingDigest(owner, previous) !== row.sha256) continue;
+    await onAlias(owner, previous.src, row.src, {identical: true});
+    return;
+  }
+}
+
 // Roll back only the file just written, never an intervening replacement.
 async function commitRecording(group: Manifest, row: Recording, videos: DesktopVideo[], options: ImportOptions = {}): Promise<void> {
   const owner = group.project.id;
   try {
-    if (options.onAlias && row.sha256) {
-      for (const previous of group.media) {
-        if (previous.size !== row.size || await recordingDigest(owner, previous) !== row.sha256) continue;
-        await options.onAlias(owner, previous.src, row.src, {identical: true});
-        break;
-      }
-    }
+    if (options.onAlias) await linkIdentical(group, row, options.onAlias);
     requireValid((await sourceIdentity(owner, row.src))?.stamp === row.stamp, 'The recording changed during import.');
     const media = group.media.some(m => m.id === row.id)
       ? group.media.map(m => m.id === row.id ? row : m)
@@ -449,7 +495,9 @@ export async function importDesktopMedia(
   const owner = mediaOwner(id);
   if (options.scope === 'project') requireValid(id === owner, 'Choose a project for this import.');
   return uploadFor(owner, async () => {
-    const reserved = storedProject(owner).manifest.media.map(item => item.src);
+    const group = storedProject(owner).manifest;
+    const reserved = group.media.map(item => item.src);
+    reserved.push(...removedSources(owner), ...(group.unverified ?? []));
     if (!isDesktopId(owner)) reserved.push(...await legacySources(owner));
     const upload = hashedUpload(stream);
     const src = await importMedia(id, filename, upload.bytes, reserved);
@@ -587,6 +635,7 @@ export function initializeDesktopLibrary(): Promise<void> {
           }
           await verifyMember(id, video.id);
         }
+        await settleRemovals(manifest);
         next.set(id, {manifest, text});
       } catch {
         // Never reinterpret a damaged group or an orphaned video as standalone footage.
@@ -703,28 +752,28 @@ export function isImportedEdit(id: string, text: string): boolean {
   return false;
 }
 
-export async function registerImportedProject({stage, id, title: label, hashes, verifyStage}: ImportedProject): Promise<void> {
+export async function registerImportedProject(
+  {stage, id, title: label, hashes, related, missingSources, verifyStage, verifyCopies}: ImportedProject,
+): Promise<void> {
   requireValid(DESKTOP && generated(id, 'import') && path.dirname(stage) === VIDEOS && /^\.import-[a-zA-Z0-9]+$/.test(path.basename(stage)));
   requireValid((await fs.lstat(stage)).isDirectory());
   const name = title(label);
-  return serialized(() => newFolder(id, async folder => {
-    // Reserve the destination, and skip any interrupted copy on the next launch.
-    await fs.writeFile(path.join(folder, '.importing'), '', {flag:'wx', flush:true});
+  return serialized(async () => {
+    const folder = desktopPath(id);
+    // Until publish() removes this marker, a restart takes the copy for an unfinished import.
+    await fs.writeFile(path.join(stage, '.importing'), '', {flag: 'wx', flush: true});
     await verifyStage();
-    for (const entry of await fs.readdir(stage, {withFileTypes: true})) {
-      requireValid((entry.isFile() || entry.isDirectory()) && entry.name !== '.importing');
-      await fs.rename(path.join(stage, entry.name), desktopPath(id, entry.name));
-    }
-    await fs.rmdir(stage);
-    const saved = await fs.readFile(desktopPath(id, 'edit.json'), 'utf8');
-    const imported = await standalone(id);
-    requireValid(imported && imported.manifest.media.length === hashes.size);
-    const {manifest} = imported;
-    manifest.project.title = manifest.videos[0].title = name;
-    const identical = new Map<string, string>();
-    // Only the private writer can address this new owner until publish() succeeds.
-    registerOwners(id);
+    requireValid(!lstatSync(folder, {throwIfNoEntry: false}));
+    await fs.rename(stage, folder);
     try {
+      const saved = await fs.readFile(desktopPath(id, 'edit.json'), 'utf8');
+      const imported = await standalone(id);
+      requireValid(imported && imported.manifest.media.length === hashes.size);
+      const {manifest} = imported;
+      manifest.project.title = manifest.videos[0].title = name;
+      const identical = new Map<string, string>();
+      // Only the private writer can address this new owner until publish() succeeds.
+      registerOwners(id);
       for (const row of manifest.media) {
         const sha = hashes.get(row.src);
         requireValid(sha && /^[a-f0-9]{64}$/.test(sha));
@@ -733,13 +782,21 @@ export async function registerImportedProject({stage, id, title: label, hashes, 
         if (other) await registerSourceAlias(id, other, row.src, {identical: true});
         else identical.set(sha, row.src);
       }
+      registerMissingRecordings(manifest, missingSources);
+      // Protection carries over, but only matching digests above let a copied mask stand for both.
+      for (const [src, alias] of related) await registerSourceAlias(id, src, alias);
       await initializeSourcePrivacy([id]);
+      await verifyCopies(folder); // what was read above is still what was verified
       await publish(manifest, {importing: true});
       importedEdits.set(id, digest(saved));
+    } catch (error) {
+      // Back to the importer, which removes it. If this fails, the next launch does.
+      await fs.rename(folder, stage).catch(() => {});
+      throw error;
     } finally {
       registerOwners();
     }
-  }));
+  });
 }
 
 async function createProject(input: unknown): Promise<DesktopProject> {
@@ -804,6 +861,171 @@ async function changeVideo(id: string, patch: unknown): Promise<DesktopVideo> {
   return video;
 }
 
+// ---------- removal ----------
+// Cue never deletes footage. A removed recording waits in a folder the creator can open in Finder, on the
+// same disk as raw/, so that moving it either way is one rename. The manifest says which side it belongs on.
+const removedPath = ({id, src}: Recording): string => 'removed/' + id + '/' + path.basename(src);
+
+// Synchronous, so nothing can start using or replace the file between its last check and the move.
+function moveRecording(owner: string, from: string, to: string, stamp: string): void {
+  const source = desktopPath(owner, from);
+  const target = desktopPath(owner, to);
+  requireValid(!lstatSync(target, {throwIfNoEntry: false}), 'Another file is already in this recording’s place. Move it away, then try again.');
+  const info = lstatSync(source, {bigint: true, throwIfNoEntry: false});
+  requireValid(info?.isFile() && stampOf(info) === stamp, 'The recording changed. Check it again.');
+  renameSync(source, target);
+}
+
+// Quitting between a move and its save leaves the file on the wrong side. Never overwrites, and a file that
+// can't be moved now only shows as missing.
+async function settleRemovals({project: {id}, media, removed = []}: Manifest): Promise<void> {
+  for (const row of [...media, ...removed]) {
+    const [from, to] = media.includes(row) ? [removedPath(row), row.src] : [row.src, removedPath(row)];
+    try {
+      const identity = await sourceIdentity(id, from);
+      if (identity?.size !== row.size) continue;
+      await fs.mkdir(path.dirname(desktopPath(id, to)), {recursive: true});
+      moveRecording(id, from, to, identity.stamp);
+    } catch {
+      console.warn('Could not put back a recording in ' + id + '. Its files were left intact.');
+    }
+  }
+}
+
+// Only when empty: a waiting recording, or anything the creator put there, keeps its folder.
+async function removeEmptyFolders(owner: string, row: Recording): Promise<void> {
+  await fs.rmdir(path.dirname(desktopPath(owner, removedPath(row)))).catch(() => {});
+  await fs.rmdir(desktopPath(owner, 'removed')).catch(() => {});
+}
+
+function recordingRow(manifest: Manifest, mediaId: string): Recording {
+  const row = manifest.media.find(item => item.id === mediaId);
+  requireValid(row, 'Unknown recording.');
+  return row;
+}
+
+function removedRow(projectId: string, mediaId: string): Removed {
+  const row = storedProject(projectId).manifest.removed?.find(item => item.id === mediaId);
+  requireValid(row, 'Unknown removed recording.');
+  return row;
+}
+
+// Names that must not go to other footage: a removed recording's privacy links still name it.
+export function removedSources(projectId: string): string[] {
+  return (storedProject(projectId).manifest.removed ?? []).map(row => row.src);
+}
+
+// stamp is null when the file is missing, linked or not the footage that was imported.
+export type RecordingState = {src: string; size: number; stamp: string | null; videos: DesktopVideo[]};
+export async function recordingState(projectId: string, mediaId: string): Promise<RecordingState> {
+  const {manifest} = storedProject(projectId);
+  const row = recordingRow(manifest, mediaId);
+  const identity = await recordedIdentity(projectId, row).catch(() => null);
+  return {src: row.src, size: row.size, stamp: identity?.stamp ?? null, videos: structuredClone(manifest.videos)};
+}
+
+// A browser-era recording has no digest until now. Reading a long one takes a while, so do it before taking
+// any lock. The result is remembered while the file stays the same.
+export async function proveRecording(projectId: string, mediaId: string): Promise<{stamp: string; sha256: string}> {
+  const row = recordingRow(storedProject(projectId).manifest, mediaId);
+  const identity = await recordedIdentity(projectId, row).catch(() => null);
+  requireValid(identity, 'Cue can’t verify this recording’s file. Relink the original first.');
+  return {stamp: identity.stamp, sha256: row.sha256 ?? await sourceDigest(projectId, row.src, identity.stamp)};
+}
+
+// `review` runs as the only library writer. It throws unless the recording may go, and returns the videos to
+// take it out of with a last check, which runs in the same step as the move.
+export function removeRecording(
+  projectId: string, mediaId: string, review: () => Promise<{detach: string[]; check: () => void}>,
+): Promise<void> {
+  return serialized(async () => {
+    const {detach, check} = await review();
+    const proof = await proveRecording(projectId, mediaId);
+    const known = storedProject(projectId).manifest;
+    // Moving a file changes its stamp. Save its digest first, or a move that is undone would lose the recording.
+    if (!recordingRow(known, mediaId).sha256) {
+      await publish({...known, media: known.media.map(row => row.id === mediaId ? {...row, ...proof} : row)});
+    }
+    const {manifest} = storedProject(projectId);
+    const row = recordingRow(manifest, mediaId);
+    const waiting = removedPath(row);
+    let moved: Identity | null = null;
+    try {
+      await fs.mkdir(path.dirname(desktopPath(projectId, waiting)), {recursive: true});
+      check();
+      moveRecording(projectId, row.src, waiting, proof.stamp);
+      moved = await sourceIdentity(projectId, waiting);
+      requireValid(moved, 'The recording disappeared. Check it again.');
+      const removed = {...row, stamp: moved.stamp, removedAt: Date.now(), detached: detach};
+      await publish({
+        ...manifest,
+        videos: manifest.videos.map(video => detach.includes(video.id)
+          ? {...video, mediaIds: video.mediaIds.filter(id => id !== mediaId)} : video),
+        media: manifest.media.filter(item => item !== row),
+        removed: [...manifest.removed ?? [], removed],
+      });
+    } catch (error) {
+      // If this fails too, the next launch puts the file back.
+      if (moved) moveRecording(projectId, waiting, row.src, moved.stamp);
+      throw error;
+    } finally {
+      await removeEmptyFolders(projectId, row);
+    }
+  });
+}
+
+type RemovedState = {id: string; src: string; size: number; removedAt: number; available: boolean};
+export async function removedRecordings(projectId: string): Promise<RemovedState[]> {
+  const rows = storedProject(projectId).manifest.removed ?? [];
+  return Promise.all(rows.map(async row => {
+    const {id, src, size, removedAt} = row;
+    const file = await sourceIdentity(projectId, removedPath(row)).catch(() => null);
+    return {id, src, size, removedAt, available: file?.size === size};
+  }));
+}
+
+// For showing it in Finder. Never takes a path from a caller.
+export async function removedRecordingFile(projectId: string, mediaId: string): Promise<string> {
+  const row = removedRow(projectId, mediaId);
+  const file = await sourceIdentity(projectId, removedPath(row));
+  requireValid(file?.size === row.size, 'This recording is no longer in the recovery folder.');
+  return desktopPath(projectId, removedPath(row));
+}
+
+export async function restoreRecording(projectId: string, mediaId: string, onAlias: NonNullable<ImportOptions['onAlias']>): Promise<void> {
+  async function waitingFile(): Promise<{row: Removed; stamp: string}> {
+    const row = removedRow(projectId, mediaId);
+    const identity = await recordedIdentity(projectId, {...row, src: removedPath(row)});
+    requireValid(identity, 'The original is not in the recovery folder. Put it back there, then try again.');
+    return {row, stamp: identity.stamp};
+  }
+  await waitingFile(); // reads a touched file whole, before taking the writer
+  await serialized(async () => {
+    const {row, stamp} = await waitingFile();
+    const {manifest} = storedProject(projectId);
+    const {removedAt: _, detached, ...recording} = row;
+    await linkIdentical(manifest, recording, onAlias);
+    await fs.mkdir(desktopPath(projectId, 'raw'), {recursive: true});
+    moveRecording(projectId, removedPath(row), row.src, stamp);
+    const moved = await sourceIdentity(projectId, row.src);
+    try {
+      requireValid(moved, 'The recording disappeared. Check it again.');
+      const {removed = [], ...group} = manifest;
+      const others = removed.filter(item => item !== row);
+      await publish({
+        ...group,
+        videos: manifest.videos.map(video => detached.includes(video.id) ? {...video, mediaIds: [...video.mediaIds, mediaId]} : video),
+        media: [...manifest.media, {...recording, stamp: moved.stamp}],
+        ...(others.length ? {removed: others} : {}),
+      });
+    } catch (error) {
+      if (moved) moveRecording(projectId, row.src, removedPath(row), moved.stamp);
+      throw error;
+    }
+    await removeEmptyFolders(projectId, row);
+  });
+}
+
 function route(action: (req: Request) => Promise<unknown>) {
   return async (req: Request, res: Response): Promise<void> => {
     res.set('Cache-Control', 'no-store');
@@ -819,6 +1041,9 @@ function route(action: (req: Request) => Promise<unknown>) {
 
 export async function registerDesktopLibrary(app: Express, options: Options = {}): Promise<void> {
   await initializeDesktopLibrary();
+  for (const {name, message} of options.incompleteImports ?? []) {
+    if (!unavailable.some(row => row.id === name)) unavailable.push({id: name, damage: {message}});
+  }
   app.get('/api/desktop/library', route(desktopLibrary));
   app.post('/api/desktop/projects', route(req => serialized(() => createProject(req.body))));
   app.post('/api/desktop/videos', route(req => serialized(() => createVideo(req.body))));

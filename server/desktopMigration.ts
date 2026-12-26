@@ -1,19 +1,19 @@
 import {execFile} from 'node:child_process';
-import {createHash, randomUUID} from 'node:crypto';
-import {constants, createWriteStream, type BigIntStats} from 'node:fs';
+import {createHash, type Hash} from 'node:crypto';
+import {constants, type BigIntStats} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {pipeline} from 'node:stream/promises';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {isPictureSrc} from '../shared/cards.ts';
 import type {ImportWarning, MigrationResult} from '../shared/desktopMigration.ts';
-import {foldSourceName as fold, sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
+import {foldSourceName as fold, sourceKey, sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
 import {isStudioSound} from '../shared/sounds.ts';
 import {sameLength} from '../shared/soundtrack.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {registerImportedProject} from './desktopLibrary.ts';
 import {exportFiles} from './exports.ts';
+import {ImportJournal} from './importRecovery.ts';
 import {parseKept} from './keptCuts.ts';
 import {VIDEO_EXT} from './media.ts';
 import {DESKTOP, REPO, STATE, VIDEOS, isDesktopId, same} from './paths.ts';
@@ -255,8 +255,17 @@ async function scanProject(root: string, report: ImportReport): Promise<Scan> {
   return scan;
 }
 
+async function* hashed(chunks: AsyncIterable<Buffer>, hash: Hash): AsyncGenerator<Buffer> {
+  for await (const chunk of chunks) {
+    hash.update(chunk);
+    yield chunk;
+  }
+}
+
 // The opened handle must still be the inventoried file, even if a parent was swapped for a link.
-async function hashFile(file: string, expected: FileStamp, name: string, copyTo?: string): Promise<string> {
+async function hashFile(
+  file: string, expected: FileStamp, name: string, copy?: (chunks: AsyncIterable<Buffer>) => Promise<void>,
+): Promise<string> {
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   const requireSame = async (): Promise<void> => {
     const stat = await handle.stat({bigint: true});
@@ -265,16 +274,9 @@ async function hashFile(file: string, expected: FileStamp, name: string, copyTo?
   try {
     await requireSame();
     const hash = createHash('sha256');
-    const stream = handle.createReadStream({autoClose: false});
-    if (copyTo) {
-      await fs.mkdir(path.dirname(copyTo), {recursive: true, mode: 0o700});
-      stream.on('data', chunk => hash.update(chunk));
-      await pipeline(stream, createWriteStream(copyTo, {flags: 'wx', mode: 0o600}));
-      const time = Number(expected.mtime) / 1e9;
-      await fs.utimes(copyTo, time, time);
-    } else {
-      for await (const chunk of stream) hash.update(chunk);
-    }
+    const chunks = hashed(handle.createReadStream({autoClose: false, highWaterMark: 1 << 20}), hash);
+    if (copy) await copy(chunks);
+    else for await (const _ of chunks);
     await requireSame();
     return hash.digest('hex');
   } finally {
@@ -391,6 +393,27 @@ function nameShots(cuts: SavedCut[], scan: Scan): Map<string, string> {
   return names;
 }
 
+// Recordings with one name share their masks in the browser editor, and a shot can keep a mask from the recording it
+// played before. A moved shot loses that name, so say which recordings it goes with. Not so for two that stay in
+// raw/: any swap leaves a mask's history there, and tying unrelated footage together can't be undone.
+function relatedRecordings(cuts: SavedCut[], scan: Scan, names: ReadonlyMap<string, string>): [string, string][] {
+  const pairs = new Map<string, [string, string]>();
+  const relate = (a: unknown, b: unknown): void => {
+    if (typeof a !== 'string' || typeof b !== 'string' || a === b || !(names.has(a) || names.has(b))) return;
+    const pair = [a, b].map(src => names.get(src) ?? src).sort() as [string, string];
+    if (pair.every(src => isRecording('raw', src) && sourceKey(src))) pairs.set(JSON.stringify(pair), pair);
+  };
+  const clips = cuts.flatMap(cut => cut.clips);
+  const recordings = new Set([...scan.files.keys(), ...scan.empty, ...clips.flatMap(recordingNames)]);
+  for (const shot of names.keys()) {
+    for (const src of recordings) if (typeof src === 'string' && fold(stem(src)) === fold(stem(shot))) relate(shot, src);
+  }
+  for (const clip of clips) {
+    for (const box of masksWithHistory(clip)) for (const src of Object.keys(box.was)) relate(clip.src, src);
+  }
+  return [...pairs.values()];
+}
+
 // The same document with only the names of moved recordings changed, proven by changing them back.
 function movedText(cut: SavedCut, names: ReadonlyMap<string, string>): string {
   const before = JSON.stringify(cut.data);
@@ -464,46 +487,67 @@ class MediaCheck {
 
 // Unlike the source folder, a private stage must contain exactly the expected files.
 // Never descend into an extra directory or one replaced by a symlink.
-async function stageInventory(stage: string, folders: ReadonlySet<string>, expected: ReadonlyMap<string, string>): Promise<Inventory> {
-  const copies: Inventory = new Map();
+async function requireExact(stage: string, folders: ReadonlySet<string>, copies: Inventory): Promise<void> {
+  let count = 0;
   for (const dir of folders) {
     const folder = path.join(stage, dir);
     check((await fs.lstat(folder)).isDirectory(), stageChanged);
     for (const name of await fs.readdir(folder)) {
       const relative = path.join(dir, name);
-      if (folders.has(relative)) continue;
-      check(expected.has(relative), stageChanged);
-      const stat = await fs.lstat(path.join(stage, relative), {bigint: true});
-      check(stat.isFile() && stat.nlink === 1n, stageChanged);
-      copies.set(relative, stampOf(stat));
+      if (folders.has(relative) || relative === '.importing') continue; // the library's own marker
+      await requireCopy(stage, relative, copies.get(relative));
+      count++;
     }
   }
-  check(copies.size === expected.size, stageChanged);
-  return copies;
+  check(count === copies.size, stageChanged);
+}
+
+async function requireCopy(folder: string, relative: string, expected: FileStamp | undefined): Promise<void> {
+  const stat = await fs.lstat(path.join(folder, relative), {bigint: true});
+  check(expected && stat.isFile() && stat.nlink === 1n && isDeepStrictEqual(stampOf(stat), expected), stageChanged);
 }
 
 class StagedProject {
   readonly digests = new Map<string, string>(); // by name in the copy: what its bytes must be
   readonly sources: Inventory = new Map(); // by name in the original: every file read
+  readonly missingSources: string[] = [];
+  related: [string, string][] = [];
+  // Taken as each copy is written, and never again: a later one would accept whatever had changed by then.
+  private readonly copies: Inventory = new Map();
   private readonly folders = new Set(['']);
   private readonly root: string;
+  private readonly journal: ImportJournal;
   private readonly stage: string;
   private readonly scan: Scan;
   private readonly report: ImportReport;
   private shotNames = new Map<string, string>();
 
-  constructor(root: string, stage: string, scan: Scan, report: ImportReport) {
+  constructor(root: string, journal: ImportJournal, scan: Scan, report: ImportReport) {
     this.root = root;
-    this.stage = stage;
+    this.journal = journal;
+    this.stage = journal.stage;
     this.scan = scan;
     this.report = report;
   }
 
   private async copy(source: string, stamp: FileStamp, target = source): Promise<void> {
-    for (let dir = path.dirname(target); dir !== '.'; dir = path.dirname(dir)) this.folders.add(dir);
     this.sources.set(source, stamp);
-    const digest = await reading(source, () => hashFile(path.join(this.root, source), stamp, source, path.join(this.stage, target)));
+    const digest = await reading(source, async () => {
+      await this.addFolder(path.dirname(target));
+      return hashFile(path.join(this.root, source), stamp, source, chunks => this.write(target, stamp.size, stamp, chunks));
+    });
     this.digests.set(target, digest);
+  }
+
+  private async write(target: string, size: bigint, {mtime}: FileStamp, chunks: AsyncIterable<Buffer> | Iterable<Buffer>): Promise<void> {
+    this.copies.set(target, stampOf(await this.journal.write(target, {size, time: Number(mtime) / 1e9, chunks})));
+  }
+
+  private async addFolder(folder: string): Promise<void> {
+    if (folder === '.' || this.folders.has(folder)) return;
+    await this.addFolder(path.dirname(folder));
+    await this.journal.folder(folder);
+    this.folders.add(folder);
   }
 
   // Parse only bytes that match what was read from the original.
@@ -515,6 +559,7 @@ class StagedProject {
 
   async copyAll(): Promise<void> {
     const cuts: SavedCut[] = [];
+    await reading('.studio', () => this.addFolder('.studio')); // the library keeps its records here
     for (const [file, stamp] of this.scan.files) {
       await this.copy(file, stamp);
       if (!isSavedCut(file)) continue;
@@ -532,6 +577,7 @@ class StagedProject {
   private async moveShots(cuts: SavedCut[]): Promise<void> {
     const {shots, linkedShots} = this.scan;
     this.shotNames = nameShots(cuts, this.scan);
+    this.related = relatedRecordings(cuts, this.scan, this.shotNames);
     for (const src of this.shotNames.keys()) {
       if (linkedShots.has(SHOTS)) this.report.block(SHOTS, 'is a link or not a folder. Replace it with the original folder and try again.');
       else if (linkedShots.has(src)) this.report.block(src, linked);
@@ -548,11 +594,10 @@ class StagedProject {
     for (const cut of cuts) {
       if (!cut.clips.some(clip => recordingNames(clip).some(name => this.shotNames.has(name as string)))) continue;
       const text = movedText(cut, this.shotNames);
-      const file = path.join(this.stage, cut.file);
-      const time = Number(this.sources.get(cut.file)!.mtime) / 1e9;
+      const bytes = Buffer.from(text);
       await reading(cut.file, async () => {
-        await fs.writeFile(file, text);
-        await fs.utimes(file, time, time);
+        await fs.unlink(path.join(this.stage, cut.file));
+        await this.write(cut.file, BigInt(bytes.length), this.sources.get(cut.file)!, [bytes]);
       });
       this.digests.set(cut.file, createHash('sha256').update(text).digest('hex'));
     }
@@ -565,7 +610,8 @@ class StagedProject {
     for (const file of this.scan.empty) media.fail(file, 'empty');
     for (const [src, target] of this.shotNames) if (this.scan.shots.get(src)?.size === 0n) media.fail(target, 'empty');
 
-    for (const [file, stamp] of await stageInventory(this.stage, this.folders, this.digests)) {
+    await requireExact(this.stage, this.folders, this.copies);
+    for (const [file, stamp] of [...this.copies]) {
       const copy = path.join(this.stage, file);
       check(await hashFile(copy, stamp, file) === this.digests.get(file), changed(originalName(file)));
       if (file.endsWith('.json')) continue;
@@ -578,6 +624,7 @@ class StagedProject {
       media.fail(file, 'unplayable');
       await fs.unlink(copy);
       this.digests.delete(file);
+      this.copies.delete(file);
     }
 
     const counts = {media: 0, comments: 0, versions: 0, keptCuts: 0, exports: 0};
@@ -587,6 +634,7 @@ class StagedProject {
     }
     // Rehearse every restore in memory, leaving the documents on disk as they are.
     const masked = new Set<string>();
+    const played = new Set<string>();
     for (const file of this.digests.keys()) {
       if (!file.endsWith('.json')) continue;
       const text = await this.read(file);
@@ -597,6 +645,7 @@ class StagedProject {
       const edit = this.rehearse(file, text, masked);
       if (!edit) continue;
       media.needAll(file, edit);
+      for (const clip of edit.clips) played.add(clip.src);
       if (file === 'edit.json') counts.comments = edit.comments?.length ?? 0;
       else if (isKept(file)) counts.keptCuts++;
       else counts.versions++;
@@ -604,6 +653,13 @@ class StagedProject {
     this.report.requireClear();
     media.finish();
     this.warnLookalikes(masked);
+    // The library takes names that differ only in case or accents for one recording.
+    const known = new Set([...media.durations.keys()].map(fold));
+    for (const src of played) {
+      if (known.has(fold(src))) continue;
+      known.add(fold(src));
+      this.missingSources.push(src);
+    }
     return counts;
   }
 
@@ -639,30 +695,31 @@ class StagedProject {
     }
   }
 
-  // Often one is a graded copy of the other, but only identical files share masks.
+  // Often one is a graded copy of the other. Its frames and times can differ, so a mask on one can't be placed on the other.
   private warnLookalikes(masked: ReadonlySet<string>): void {
     const recordings = [...new Set([...this.digests.keys(), ...masked])].filter(file => file.startsWith('raw/'));
     for (const [src, target] of this.shotNames) {
       if (!this.digests.has(target)) continue;
       const alike = recordings.filter(file => file !== target && fold(stem(file)) === fold(stem(src)));
       if (alike.length && [target, ...alike].some(file => masked.has(file))) {
-        this.report.warn(src, 'Has the same name as another recording, and one of them has a privacy mask. Cue treats them as different footage, so check the masks on both.');
+        this.report.warn(src, 'Has the same name as another recording, and one of them has a privacy mask. Cue protects both. The mask’s position and times may not match the other one, so check both and blur its full frame if Cue asks.');
       }
     }
   }
 
-  // The state to hold still until the library has taken the files.
-  async seal(): Promise<() => Promise<void>> {
-    const copies = await stageInventory(this.stage, this.folders, this.digests);
-    return async () => {
-      const again = await scanProject(this.root, new ImportReport());
-      const known = new Set([...this.sources.keys(), ...again.files.keys()]);
-      for (const file of known) {
-        const now = again.files.get(file) ?? again.shots.get(file);
-        check(isDeepStrictEqual(now, this.sources.get(file)), changed(file));
-      }
-      check(isDeepStrictEqual(await stageInventory(this.stage, this.folders, this.digests), copies), stageChanged);
-    };
+  // What to hold still until the library has taken the files. The rename that takes them changes none of these stamps.
+  async verifyCopies(folder: string): Promise<void> {
+    for (const [file, stamp] of this.copies) await requireCopy(folder, file, stamp);
+  }
+
+  async verifyUnchanged(): Promise<void> {
+    const again = await scanProject(this.root, new ImportReport());
+    const known = new Set([...this.sources.keys(), ...again.files.keys()]);
+    for (const file of known) {
+      const now = again.files.get(file) ?? again.shots.get(file);
+      check(isDeepStrictEqual(now, this.sources.get(file)), changed(file));
+    }
+    await requireExact(this.stage, this.folders, this.copies);
   }
 }
 
@@ -672,28 +729,35 @@ export async function importBrowserProject(directory: string): Promise<Migration
     const root = await sourceRoot(directory);
     const report = new ImportReport();
     const scan = await scanProject(root, report);
-    const stage = await fs.mkdtemp(path.join(VIDEOS, '.import-'));
-    const created = await fs.lstat(stage, {bigint: true});
-    const ownsStage = async (): Promise<boolean> => {
-      const current = await fs.lstat(stage, {bigint: true}).catch(() => null);
-      return !!current?.isDirectory() && current.dev === created.dev && current.ino === created.ino && current.birthtimeNs === created.birthtimeNs;
-    };
+    const journal = await ImportJournal.begin();
+    const {id, stage} = journal;
     try {
-      const project = new StagedProject(root, stage, scan, report);
-      await project.copyAll();
-      const counts = await project.verify();
-      const verifySealed = await project.seal();
-      const verifyStage = async (): Promise<void> => {
-        check(await ownsStage(), stageChanged);
-        await verifySealed();
+      const created = await fs.lstat(stage, {bigint: true});
+      const ownsStage = async (): Promise<boolean> => {
+        const current = await fs.lstat(stage, {bigint: true}).catch(() => null);
+        return !!current?.isDirectory() && current.dev === created.dev && current.ino === created.ino && current.birthtimeNs === created.birthtimeNs;
       };
-      const id = 'import-' + randomUUID();
-      const hashes = new Map([...project.digests].filter(([file]) => file.startsWith('raw/')));
-      await registerImportedProject({stage, id, title: path.basename(root), hashes, verifyStage});
-      return {projectId: id, videoId: id, ...counts, warnings: report.warnings()};
-    } catch (error) {
-      if (await ownsStage()) await fs.rm(stage, {recursive: true, force: true});
-      throw error;
+      try {
+        const project = new StagedProject(root, journal, scan, report);
+        await project.copyAll();
+        const counts = await project.verify();
+        const verifyStage = async (): Promise<void> => {
+          check(await ownsStage(), stageChanged);
+          await project.verifyUnchanged();
+        };
+        const hashes = new Map([...project.digests].filter(([file]) => file.startsWith('raw/')));
+        const {related, missingSources} = project;
+        await registerImportedProject({
+          stage, id, title: path.basename(root), hashes, related, missingSources, verifyStage,
+          verifyCopies: folder => project.verifyCopies(folder),
+        });
+        return {projectId: id, videoId: id, ...counts, warnings: report.warnings()};
+      } catch (error) {
+        if (await ownsStage()) await fs.rm(stage, {recursive: true, force: true});
+        throw error;
+      }
+    } finally {
+      await journal.finish();
     }
   } catch (error) {
     if (error instanceof MigrationError) throw error;

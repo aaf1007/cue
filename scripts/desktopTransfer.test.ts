@@ -111,8 +111,13 @@ test('a chooser timeout drops the pending request and ignores the late folder', 
 
 test('verification failure returns an actionable error without leaking the folder or switching', async () => {
   const pending = await choose();
+  const events: unknown[] = [];
+  const record = (data: unknown): void => { events.push(data); };
+  port.on('out', record);
   reply({...pending.selection, directory:root});
   const response = await pending.response;
+  port.off('out', record);
+  assert.deepEqual(events, [{importing: true}, {importing: false}]);
   assert.equal(response.status, 422);
   const {error} = await response.json();
   assert.match(error, /project/i);
@@ -122,9 +127,14 @@ test('verification failure returns an actionable error without leaking the folde
 
 test('the selected folder becomes one verified independent video, returning only IDs and counts', async () => {
   const pending = await choose();
+  const events: unknown[] = [];
+  const record = (data: unknown): void => { events.push(data); };
+  port.on('out', record);
   reply(pending.selection);
   reply(pending.selection);
   const response = await pending.response;
+  port.off('out', record);
+  assert.deepEqual(events, [{importing: true}, {importing: false}]);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const result = await response.json();

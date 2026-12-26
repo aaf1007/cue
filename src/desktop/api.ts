@@ -3,11 +3,12 @@ import type {SpokenWord} from '../../shared/captions.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {ProviderAvailability} from '../../shared/providers.ts';
 import type {MaskCorrectionResult, MaskCorrectionReview} from '../../shared/maskCorrections.ts';
+import type {RecordingUsage, RemovalRequest, RemovedRecording} from '../../shared/desktopRemoval.ts';
 import {req, sendFile} from '../api.ts';
 
 const projectPath = (id: string): string => '/api/desktop/projects/' + encodeURIComponent(id);
 const mediaPath = (project: string, media: string): string => projectPath(project) + '/media/' + encodeURIComponent(media);
-
+const removedPath = (project: string, media: string): string => projectPath(project) + '/removed/' + encodeURIComponent(media);
 const masksPath = (video: string): string => '/api/desktop/videos/' + encodeURIComponent(video) + '/mask-corrections';
 
 type ProjectChange = Partial<Pick<DesktopProject, 'title' | 'defaultStyleId'>>;
@@ -32,6 +33,19 @@ export const desktopApi = {
     req('PATCH', '/api/desktop/videos/' + encodeURIComponent(id), change),
   media: (project: string, signal?: AbortSignal): Promise<DesktopMedia[]> =>
     req('GET', projectPath(project) + '/media', undefined, {}, {signal}),
+  usage: (project: string, media: string, signal?: AbortSignal): Promise<RecordingUsage> =>
+    req('GET', mediaPath(project, media) + '/usage', undefined, {}, {signal}),
+  remove: async (project: string, media: string, request: RemovalRequest): Promise<void> => {
+    await req('POST', mediaPath(project, media) + '/remove', request);
+  },
+  removed: (project: string, signal?: AbortSignal): Promise<RemovedRecording[]> =>
+    req('GET', projectPath(project) + '/removed', undefined, {}, {signal}),
+  restore: async (project: string, media: string): Promise<void> => {
+    await req('POST', removedPath(project, media) + '/restore', {});
+  },
+  revealRemoved: async (project: string, media: string): Promise<void> => {
+    await req('POST', removedPath(project, media) + '/reveal', {});
+  },
   importMedia: (id: string, file: File, signal?: AbortSignal): Promise<{src: string; mediaId: string}> =>
     sendFile('/api/project/' + encodeURIComponent(id) + '/import?scope=project&name=' + encodeURIComponent(file.name), file, signal),
   relink: async (project: string, media: string, file: File): Promise<void> => {
