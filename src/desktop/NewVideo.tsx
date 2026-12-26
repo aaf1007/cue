@@ -13,11 +13,15 @@ import {
 } from './newVideo.ts';
 import './newVideo.css';
 
+export type NewVideoEntry = {
+  projectId?: string;
+  media?: DesktopMedia[];
+  styleId?: string | null;
+};
+
 type Props = {
   library: DesktopLibrary;
-  initialProjectId?: string;
-  initialMedia?: DesktopMedia[];
-  initialStyleId?: string | null;
+  entry: NewVideoEntry;
   defaultStyleId?: string | null;
   styles: VideoStyle[];
   model: ModelId;
@@ -262,14 +266,14 @@ function Options({styles, style, choice, setChoice, model, onModel, busy}: Pick<
   </div>;
 }
 
-export function NewVideo({library, initialProjectId, initialMedia, initialStyleId, defaultStyleId,
+export function NewVideo({library, entry, defaultStyleId,
   styles, model, onModel, onCreated, onRefresh}: Props): React.ReactElement {
-  const firstId = initialProjectId ?? initialMedia?.[0]?.projectId ?? library.projects[0]?.id;
+  const firstId = entry.projectId ?? entry.media?.[0]?.projectId ?? library.projects[0]?.id;
   const [selection, setSelection] = useState<VideoSelection>(() => ({
     project: library.projects.find(project => project.id === firstId),
-    footage: fromLibrary(firstId ?? '', initialMedia ?? [], []),
+    footage: fromLibrary(firstId ?? '', entry.media ?? [], []),
   }));
-  const [choice, setChoice] = useState(initialStyleId);
+  const [choice, setChoice] = useState(entry.styleId);
   const [title, setTitle] = useState<string>();
   const [brief, setBrief] = useState('');
   const [picker, setPicker] = useState<'project' | 'media'>();
@@ -279,32 +283,26 @@ export function NewVideo({library, initialProjectId, initialMedia, initialStyleI
   const [busy, setBusy] = useState(false);
   const manual = useRef(false);
   const files = useRef<HTMLInputElement>(null);
-  const lastEntry = useRef({initialProjectId, initialMedia});
+  const lastEntry = useRef(entry);
   const {footage} = selection;
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
   const style = resolvedStyle(styles, {choice, projectDefault: project?.defaultStyleId, appDefault: defaultStyleId});
   const suggested = suggestedTitle(brief, footage);
   const pending = footage.find(item => !recording(item));
 
-  useEffect(() => {
-    if (initialStyleId !== undefined) setChoice(initialStyleId);
-  }, [initialStyleId]);
-
-  // The parent keeps this screen mounted between visits. Only an explicit handoff changes the draft.
+  // Entry identity distinguishes two explicit choices of the same project or style.
   useLayoutEffect(() => {
-    if (busy) return;
-    const last = lastEntry.current;
-    lastEntry.current = {initialProjectId, initialMedia};
-    const incoming = initialProjectId ?? initialMedia?.[0]?.projectId;
-    const replace = initialMedia !== undefined && initialMedia !== last.initialMedia;
-    const switchProject = initialProjectId && initialProjectId !== last.initialProjectId && initialProjectId !== project?.id;
-    if (!replace && !switchProject) return;
+    if (busy || lastEntry.current === entry) return;
+    lastEntry.current = entry;
+    if (entry.styleId !== undefined) setChoice(entry.styleId);
+    const incoming = entry.projectId ?? entry.media?.[0]?.projectId;
+    if (entry.media === undefined && (!incoming || incoming === project?.id)) return;
     const destination = incoming ? library.projects.find(item => item.id === incoming) : project;
-    setSelection({project: destination, footage: fromLibrary(incoming ?? destination?.id ?? '', initialMedia ?? [], footage)});
+    setSelection({project: destination, footage: fromLibrary(incoming ?? destination?.id ?? '', entry.media ?? [], footage)});
     setPicker(undefined);
     setNotice('');
     setError('');
-  }, [busy, initialProjectId, initialMedia, library.projects, project, footage]);
+  }, [busy, entry, library.projects, project, footage]);
 
   function change(items: Footage[]): void {
     setSelection({project, footage: items});

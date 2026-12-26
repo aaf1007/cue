@@ -1,4 +1,4 @@
-import React, {lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {STARTER_STYLES, type DesktopStyle} from '../../shared/desktopStyle.ts';
 import {api, onEvent, type ProjectSummary} from '../api.ts';
@@ -10,11 +10,12 @@ import {useTheme} from '../theme.ts';
 import {read, write} from '../workspace.ts';
 import {desktopApi} from './api.ts';
 import {Navigation} from './Navigation.tsx';
-import {NewVideo} from './NewVideo.tsx';
+import {NewVideo, type NewVideoEntry} from './NewVideo.tsx';
 import {readPreferences, writePreferences, type Preferences} from './preferences.ts';
 import {ProjectDialog, type NameTarget} from './ProjectDialog.tsx';
 import {initialScreen, refreshLocation, usableLibrary, type Location, type Screen} from './session.ts';
 import {loadStyles, saveStyle} from './styleBook.ts';
+import type {StyleNavigation} from './Styles.tsx';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
 import {ExportTray} from './ExportTray.tsx';
 import './settings.css';
@@ -28,7 +29,6 @@ const Recovery = lazy(async () => ({default: (await import('./Recovery.tsx')).Re
 const RecordingRemoval = lazy(async () => ({default: (await import('./RecordingRemoval.tsx')).RecordingRemoval}));
 const VideoWorkspace = lazy(async () => ({default: (await import('./VideoWorkspace.tsx')).VideoWorkspace}));
 
-type DraftEntry = {initialProjectId?: string; initialMedia?: DesktopMedia[]; initialStyleId?: string};
 type LibraryState = {library: DesktopLibrary; summaries: ProjectSummary[]};
 const editing = (view: Screen): boolean => view === 'agent' || view === 'timeline';
 const explain = (error: unknown): string => error instanceof Error ? error.message : 'Couldn’t load the library. Try again.';
@@ -66,13 +66,21 @@ export function DesktopApp(): React.ReactElement {
   const [nameTarget, setNameTarget] = useState<NameTarget>();
   const [importing, setImporting] = useState(false);
   const [libraryFilter, setLibraryFilter] = useState<string>();
-  const [draft, setDraft] = useState<DraftEntry>();
+  const [draft, setDraft] = useState<NewVideoEntry>();
+  const [draftVersion, nextDraft] = useState(0);
+  const [createdInBackground, setCreatedInBackground] = useState<DesktopVideo>();
   const [revision, bump] = useState(0);
   const [preview, setPreview] = useState<EditorSnapshot>();
   const [back, setBack] = useState<Screen>('new');
   const [lastEdit, setLastEdit] = useState<'agent'|'timeline'>(prefs.view);
   const editor = useRef<EditorHandle | null>(null);
+  const styleNavigation = useRef<StyleNavigation>(null);
+  const currentScreen = useRef({draft, location, mode:prefs.view});
   const request = useRef(0);
+
+  useLayoutEffect(() => {
+    currentScreen.current = {draft, location, mode:prefs.view};
+  }, [draft, location, prefs.view]);
 
   const refresh = useCallback(async (): Promise<void> => {
     const current = ++request.current;
@@ -109,6 +117,7 @@ export function DesktopApp(): React.ReactElement {
   useEffect(() => {
     if (!location) return;
     const {videoId, view} = location;
+    if (editing(view)) setCreatedInBackground(item => item?.id === videoId ? undefined : item);
     if (videoId) write('cue.last', videoId);
     if (view === 'new') setDraft(entry => entry ?? {});
     if (view === 'agent' || view === 'timeline') setLastEdit(view);
@@ -141,17 +150,24 @@ export function DesktopApp(): React.ReactElement {
   const active = editing(view);
   const snapshot = preview?.project === videoId ? preview : undefined;
 
-  function navigate(next: Screen, id = videoId): void {
-    if (editor.current && id !== videoId && !editor.current.canLeave()) return;
-    editor.current?.assistant?.pause();
-    if (next === 'settings' && view !== 'settings') setBack(view);
-    if (next !== 'styles' && next !== 'settings') setPreview(undefined);
-    setLocation({view: !id && editing(next) ? 'library' : next, videoId: id});
+  function navigate(next: Screen, id = videoId, prepare?: () => void): void {
+    function go(): void {
+      if (editor.current && id !== videoId && !editor.current.canLeave()) return;
+      editor.current?.assistant?.pause();
+      if (next === 'settings' && view !== 'settings') setBack(view);
+      if (next !== 'styles' && next !== 'settings') setPreview(undefined);
+      prepare?.();
+      setLocation({view: !id && editing(next) ? 'library' : next, videoId: id});
+    }
+    if (styleNavigation.current) styleNavigation.current.leave(go);
+    else go();
   }
 
-  function newVideo(initialProjectId?: string, initialMedia?: DesktopMedia[], initialStyleId?: string): void {
-    setDraft({initialProjectId, initialMedia, initialStyleId});
-    navigate('new');
+  function newVideo(projectId?: string, media?: DesktopMedia[], styleId?: string): void {
+    navigate('new', videoId, () => {
+      if (projectId || media || styleId) setDraft({projectId, media, styleId});
+      else setDraft(previous => previous ?? {});
+    });
   }
   function open(id: string, mode = prefs.view): void {
     const target = library.videos.find(row => row.id === id);
@@ -163,10 +179,20 @@ export function DesktopApp(): React.ReactElement {
     navigate(mode, id);
   }
   function created(item: DesktopVideo, manual: boolean): void {
-    setDraft(undefined);
     setData(previous => previous && {...previous, library: {...previous.library,
       videos: [item, ...previous.library.videos.filter(row => row.id !== item.id)]}});
-    if (view === 'new') open(item.id, manual ? 'timeline' : prefs.view);
+    // The creator can visit a sibling or request a new draft while footage is copying.
+    const current = currentScreen.current;
+    const sameDraft = current.draft === draft;
+    const showingDraft = current.location?.view === 'new';
+    if (sameDraft && showingDraft && (!editor.current || editor.current.canLeave())) {
+      setDraft(undefined);
+      setLocation({view: manual ? 'timeline' : current.mode, videoId: item.id});
+    } else {
+      if (sameDraft) setDraft(showingDraft ? {} : undefined);
+      nextDraft(version => version + 1);
+      setCreatedInBackground(item);
+    }
     reload();
   }
   function nameSaved(createdProject?: DesktopProject): void {
@@ -229,7 +255,7 @@ export function DesktopApp(): React.ReactElement {
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
     {draft && <div className="cue-surface" hidden={view !== 'new'}>
-      <NewVideo library={available} {...draft} styles={styles} defaultStyleId={prefs.defaultStyleId}
+      <NewVideo key={draftVersion} library={available} entry={draft} styles={styles} defaultStyleId={prefs.defaultStyleId}
         model={prefs.model} onModel={model => configure({model})} onCreated={created} onRefresh={refresh}/>
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
@@ -245,7 +271,7 @@ export function DesktopApp(): React.ReactElement {
         onManage={(project, recording) => setManagement({project, recording})}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
         onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
-      {view === 'styles' && <Styles styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
+      {view === 'styles' && <Styles ref={styleNavigation} styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
         onBack={() => open(videoId,lastEdit)} onSave={style => setBook({styles: saveStyle(style)})}
         onNew={style => newVideo(project?.id, undefined, style)} onApply={applyStyle}/>}
       {recovery && <Recovery projectId={recovery.id} title={recovery.title} onClose={() => setRecovery(undefined)}
@@ -260,6 +286,11 @@ export function DesktopApp(): React.ReactElement {
     </Suspense>
     {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
     <ExportTray videos={available.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
+    {!issue && createdInBackground && <div className="cue-app-notice" role="status">
+      <span>Created “{createdInBackground.title}”</span>
+      <button className="cue-pill" onClick={() => open(createdInBackground.id)}>Open</button>
+      <button className="cue-icon" onClick={() => setCreatedInBackground(undefined)} aria-label="Dismiss"><IconClose/></button>
+    </div>}
     {issue && <div className="cue-app-notice" role="alert"><span>{issue}</span>
       <button className="cue-icon" onClick={() => setIssue('')} aria-label="Dismiss"><IconClose/></button></div>}
   </div>;

@@ -19,7 +19,7 @@ const fixture = `
   const projects = [{id:'p1', title:'Off Script', defaultStyleId:'sample'}, {id:'p2', title:'New collection'}];
   const clips = ['First', 'Second', 'Protected', 'Missing'].map(id => ({
     projectId:'p1', id, src:'raw/'+id+'.mov', protected:id==='Protected', missing:id==='Missing', duration:60,
-    thumb:'thumbs/never.jpg', proxy:'proxies/never.mp4',
+    thumb:'thumbs/'+id+'.jpg', proxy:'proxies/'+id+'.mp4',
   }));
   const uploads = [], created = [];
   let failed = false;
@@ -36,7 +36,7 @@ const fixture = `
   });
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   const props = {
-    library:{projects,videos:[]}, model:MODELS[0].id, styles:[{id:'sample',title:'Off Script',style:'serif'}],
+    library:{projects,videos:[]}, entry:{}, model:MODELS[0].id, styles:[{id:'sample',title:'Off Script',style:'serif'}],
     onModel(model){props.model=model; render()},
     onCreated(video,manual){created.push({video,manual});render()},
     async onRefresh(){render()},
@@ -94,15 +94,16 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("img,video,audio,canvas").length'), 0);
   await evaluate(`[...document.querySelectorAll('dialog button')].find(b=>b.innerText.includes('First.mov')).click()`);
   await click('Done');
+  await waitFor('!!document.querySelector(\'[aria-label="Remove First.mov"]\')');
   await evaluate(`const transfer=new DataTransfer();
     for(const name of ['A.mov','B.mp4','A.mov']) transfer.items.add(new File(['video'],name,{lastModified:1}));
     document.querySelector('main').dispatchEvent(new DragEvent('drop',{bubbles:true, dataTransfer:transfer}))`);
   await waitFor('document.body.innerText.includes("B.mp4")');
-  await evaluate(`fixture.props.initialMedia=[fixture.clips[2],fixture.clips[1]];fixture.render()`);
+  await evaluate(`fixture.props.entry={media:[fixture.clips[2],fixture.clips[1]]};fixture.render()`);
   await waitFor('!document.body.innerText.includes("First.mov") && document.body.innerText.includes("Protected.mov")');
   await click('Remove Second.mov');
   await waitFor('!document.body.innerText.includes("Second.mov")');
-  await evaluate('fixture.props.initialMedia=[...fixture.props.initialMedia];fixture.render()');
+  await evaluate('fixture.props.entry={...fixture.props.entry};fixture.render()');
   await waitFor('document.body.innerText.includes("Second.mov")');
   assert.equal(await evaluate('document.querySelector("textarea").value'), 'Keep the laugh.');
   await shot('attached');

@@ -1,4 +1,4 @@
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useImperativeHandle, useMemo, useRef, useState} from 'react';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {
   applyDesktopStyle, isStarter, STARTER_STYLES, validateDesktopStyle, type DesktopStyle, type DrawingTarget,
@@ -13,7 +13,9 @@ import {StylePlayer} from './stylePlayer.tsx';
 import {previewEdit, previewShots, type PreviewFile} from './stylePreview.ts';
 import './styles.css';
 
+export type StyleNavigation = {leave: (action: () => void) => void};
 type Props = {
+  ref?: React.Ref<StyleNavigation>;
   styles: DesktopStyle[];
   video?: DesktopVideo | null;
   edit?: EditDoc | null;
@@ -31,7 +33,7 @@ const copy = (style: DesktopStyle): DesktopStyle => ({
   ...style, id:'s-' + crypto.randomUUID(), title:style.title.slice(0,59) + ' copy', version:1,
 });
 
-export function Styles({styles, video, edit, media, initialStyleId, onSave, onApply, onNew, onBack}: Props): React.ReactElement {
+export function Styles({ref, styles, video, edit, media, initialStyleId, onSave, onApply, onNew, onBack}: Props): React.ReactElement {
   const [query,setQuery] = useState('');
   const [draft,setDraft] = useState<Draft | undefined>(() => {
     const style = styles.find(item => item.id === initialStyleId);
@@ -46,6 +48,7 @@ export function Styles({styles, video, edit, media, initialStyleId, onSave, onAp
   const [busy,setBusy] = useState(false);
   const [original,setOriginal] = useState(false);
   const discard = useRef<HTMLDialogElement>(null);
+  const pending = useRef<() => void>(null);
   const current = video && edit ? edit : null;
   const target = binding?.edit === current ? binding?.target : undefined;
   const shots = useMemo(() => current ? previewShots(current, media ?? [], video?.projectId) : [], [current, media, video?.projectId]);
@@ -53,6 +56,21 @@ export function Styles({styles, video, edit, media, initialStyleId, onSave, onAp
   const home = !draft && !pair;
   const canApply = !!current;
   const useLabel = canApply ? 'Apply style' : 'Use style';
+
+  function leave(action: () => void): void {
+    if (!draft?.dirty) return action();
+    if (busy || discard.current?.open) return;
+    pending.current = action;
+    discard.current?.showModal();
+  }
+  useImperativeHandle(ref, () => ({leave}));
+
+  function finishDiscard(confirmed: boolean): void {
+    const action = pending.current;
+    pending.current = null;
+    discard.current?.close();
+    if (confirmed) action?.();
+  }
 
   function reset(): void {
     setError('');
@@ -157,7 +175,7 @@ export function Styles({styles, video, edit, media, initialStyleId, onSave, onAp
   }, [current, target, draft]);
   const problem = clockProblem || preview.problem;
   const back = <button className="cue-icon" disabled={busy} aria-label="Back to styles"
-    onClick={() => draft?.dirty ? discard.current?.showModal() : gallery()}><IconBack/></button>;
+    onClick={() => leave(gallery)}><IconBack/></button>;
 
   return <>
     <header className="cue-bar style-bar">
@@ -236,10 +254,10 @@ export function Styles({styles, video, edit, media, initialStyleId, onSave, onAp
             setNotice('');
           }}/>}
       </div>}
-      <dialog className="style-menu" ref={discard} aria-label="Unsaved changes">
+      <dialog className="style-menu" ref={discard} aria-label="Unsaved changes" onCancel={() => {pending.current = null;}}>
         <strong>Discard unsaved changes?</strong>
-        <button onClick={() => discard.current?.close()}>Keep editing</button>
-        <button onClick={() => {discard.current?.close(); gallery()}}>Discard</button>
+        <button onClick={() => finishDiscard(false)}>Keep editing</button>
+        <button onClick={() => finishDiscard(true)}>Discard</button>
       </dialog>
     </main>
   </>;
