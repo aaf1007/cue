@@ -16,7 +16,7 @@ process.env.STUDIO_REPO = root;
 process.env.STUDIO_STATE = path.join(root, 'state');
 const {setDesktopMediaOwners} = await import('../server/paths.ts');
 const {
-  SourcePrivacyError, assertSourcePrivacy, initializeSourcePrivacy, protectedSourceFor, publishWithSourcePrivacy,
+  SourcePrivacyError, assertSourcePrivacy, initializeSourcePrivacy, onProtectionChange, protectedSourceFor, publishWithSourcePrivacy,
   registerSourceAlias, registerSourcePrivacy, sourcePrivacyRules,
 } = await import('../server/sourcePrivacy.ts');
 const members = new Map<string, string>();
@@ -70,6 +70,25 @@ test('one project owns a monotonic ledger, independent of video revisions, sourc
   assert.equal((await protectedSourceFor(id))('raw/ignored.mov'), false);
   await assert.rejects(sourcePrivacyRules('../family'));
   await assert.rejects(registerSourcePrivacy('unregistered', masked));
+});
+
+test('only changes to actual protection notify live previews and transfers', async t => {
+  const {a, b, id} = await project('observed');
+  const events: string[] = [];
+  const unsubscribe = onProtectionChange(owner => events.push(owner));
+  t.after(unsubscribe);
+  await registerSourceAlias(a, shot.src, 'raw/other.mov');
+  await registerSourcePrivacy(b, cut());
+  assert.deepEqual(events, []);
+  await registerSourcePrivacy(a, masked);
+  await registerSourcePrivacy(b, masked);
+  await sourcePrivacyRules(b);
+  assert.deepEqual(events, [id]);
+  await registerSourceAlias(a, shot.src, 'raw/new.mov');
+  assert.deepEqual(events, [id, id]);
+  unsubscribe();
+  await registerSourcePrivacy(b, cut({blur:[{...box, x: 0.5}]}));
+  assert.deepEqual(events, [id, id]);
 });
 
 test('recover current edits, every retained version and named cut once, including old mask syntax', async () => {

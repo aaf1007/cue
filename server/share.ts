@@ -11,7 +11,8 @@ import express from 'express';
 import {exportName, type Share} from '../shared/exports.ts';
 import {assertShareableExport} from './exports.ts';
 import {macTool, type MacTool} from './macTool.ts';
-import {projectPath} from './paths.ts';
+import {DESKTOP, mediaOwner, projectPath} from './paths.ts';
+import {onProtectionChange} from './sourcePrivacy.ts';
 
 const LASTS = 60 * 60 * 1000;
 export const QR: MacTool = {
@@ -49,13 +50,14 @@ const page = (name: string): string => `<!doctype html><html lang="en"><meta cha
 video{max-width:100%;max-height:68svh;border-radius:14px;background:#000}a{display:block;padding:14px 28px;border-radius:12px;background:#fafafa;color:#18181b;font-weight:600;text-decoration:none}p{margin:0;max-width:34ch;color:#a1a1aa;font-size:14px;overflow-wrap:anywhere}</style>
 <video src="video.mp4" controls playsinline preload="metadata"></video><a href="video.mp4?save" download="${escaped(name)}">Save the video</a><p>On an iPhone it goes to Downloads in Files. Open it there, then Share, Save Video puts it in Photos.</p></html>`;
 
-type Open = {share: Share; server: http.Server; timer: NodeJS.Timeout};
+type Open = {share: Share; server: http.Server; timer: NodeJS.Timeout; unsubscribe?: () => void};
 let open: Open | null = null;
 
 export const currentShare = (): Share | null => open?.share ?? null;
 export function stopShare(): void {
   if (!open) return;
   const {server, timer} = open;
+  open.unsubscribe?.();
   open = null;
   clearTimeout(timer);
   server.close();
@@ -64,6 +66,7 @@ export function stopShare(): void {
 
 // host: where it listens, for the checks. lasts: ms.
 export async function startShare(project: string, file: string, {host = lanAddress(), lasts = LASTS}: {host?: string; lasts?: number} = {}): Promise<Share> {
+  const owner = DESKTOP ? mediaOwner(project) : undefined;
   await assertShareableExport(project, file);
   if (!host) throw new Error('This Mac is not on a network. Join the Wi-Fi your phone is on, then try again.');
   const token = randomBytes(18).toString('base64url');
@@ -108,7 +111,12 @@ export async function startShare(project: string, file: string, {host = lanAddre
     throw error;
   }
   stopShare();
-  open = {share: {project, file, url, ...(qr ? {qr} : {}), until: Date.now() + lasts}, server, timer: setTimeout(() => open?.server === server && stopShare(), lasts)};
+  // Even a range request authorized before a sibling save can still be streaming.
+  const unsubscribe = owner ? onProtectionChange(changed => {
+    if (changed === owner && open?.server === server) stopShare();
+  }) : undefined;
+  open = {share: {project, file, url, ...(qr ? {qr} : {}), until: Date.now() + lasts}, server,
+    unsubscribe, timer: setTimeout(() => open?.server === server && stopShare(), lasts)};
   open.timer.unref();
   return open.share;
 }

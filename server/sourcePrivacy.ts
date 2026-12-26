@@ -23,6 +23,14 @@ type ProjectPrivacy = {
 };
 
 const projects = new Map<string, ProjectPrivacy>();
+const listeners = new Set<(owner: string) => void>();
+
+// Stop live transfers before a new mask reaches disk. A failed write also leaves
+// the protection pending. Observers must not wait on this same project's lock.
+export function onProtectionChange(listener: (owner: string) => void): () => void {
+  listeners.add(listener);
+  return () => {listeners.delete(listener);};
+}
 const unavailable = 'Cue can’t verify this project’s privacy protections. Check the project files and available disk space, then try again.';
 const digest = (data: Ledger): string => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -53,6 +61,7 @@ async function readLedger(owner: string, project: ProjectPrivacy): Promise<Ledge
 async function writeLedger(data: Ledger, project: ProjectPrivacy): Promise<void> {
   const checksum = digest(data);
   if (checksum === project.checksum) return;
+  if (data.rules.length) for (const notify of listeners) notify(data.owner);
   const file = projectPath(data.owner, FILE);
   await fs.mkdir(path.dirname(file), {recursive: true});
   const temp = projectPath(data.owner, FILE + '.' + randomUUID() + '.tmp');

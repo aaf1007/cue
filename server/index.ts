@@ -13,7 +13,7 @@ import {desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
 import {DesktopExportConflict, desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
 import {registerDesktopTransfer} from './desktopTransfer.ts';
-import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
+import {assertSourcePrivacy, onProtectionChange, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
 import type {ExportFile} from '../shared/exports.ts';
@@ -28,7 +28,7 @@ import {searchPictures, takePicture} from './pictureSearch.ts';
 import {cutOut, importPicture, listPictures} from './pictures.ts';
 import {discoverProviders, shutdownProviders} from './providers.ts';
 import {requireRenderInputs} from './renderInputs.ts';
-import {DESKTOP, HOST, PORT, STUDIO, VIDEOS, checkPort, mediaOwner, projectPath} from './paths.ts';
+import {DESKTOP, HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startDesktopRender, startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
@@ -80,6 +80,7 @@ app.get('/api/events', (req, res) => {
   req.on('close', () => clients.delete(res));
 });
 setInterval(() => broadcast({type: 'ping'}), 25000).unref();
+if (DESKTOP) onProtectionChange(project => broadcast({type: 'protection', project}));
 
 
 // One task at a time per key (a file, a project's history): the next starts when the last settles.
@@ -138,7 +139,6 @@ function writeOnBase(file: string, text: string, base?: string, archiveProject?:
       await validateRecordingChanges(archiveProject, edit, current === null ? null : normalizeEdit(JSON.parse(current)).edit);
       await registerSourcePrivacy(archiveProject, edit);
       if (edit.clips.some((clip: {blur?: unknown[]}) => clip.blur?.length)) {
-        broadcast({type: 'protection', project: mediaOwner(archiveProject)});
         await invalidatePrivatePreviews(archiveProject);
       }
     }
@@ -174,7 +174,6 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
         const saved = normalizeEdit(doc).edit;
         await registerSourcePrivacy(name, saved);
         if (saved.clips.some(clip => clip.blur?.length)) {
-          broadcast({type: 'protection', project: mediaOwner(name)});
           await invalidatePrivatePreviews(name);
         }
       }
@@ -376,7 +375,6 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   const upload = DESKTOP ? await importDesktopMedia(project, filename, req, {onAlias: async (id, oldSrc, newSrc, proof) => {
     await registerSourceAlias(id, oldSrc, newSrc, proof);
     await invalidatePrivatePreviews(id);
-    broadcast({type: 'protection', project: id});
   }})
     : {src: await queued('import:' + project, () => importMedia(project, filename, req))};
   const {src} = upload;
