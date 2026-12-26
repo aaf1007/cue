@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {afterEach, beforeEach, test} from 'node:test';
@@ -78,6 +78,23 @@ test('build inputs cannot resolve through ancestor node_modules', () => {
 
 const project = path.resolve(import.meta.dirname, '..');
 const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64';
+
+test('the relocated app starts Electron in sRGB and preserves Node arguments', {skip: !appleSilicon}, async () => {
+  const {installDesktopLauncher} = await import('./desktopBuild.ts');
+  const app = path.join(root, 'App with spaces.app');
+  const entry = file('App with spaces.app/Contents/MacOS/Cue', '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+  chmodSync(entry, 0o755);
+  installDesktopLauncher(project, app);
+  const moved = path.join(root, 'Moved Cue.app');
+  renameSync(app, moved);
+  const args = ['--mute-audio', 'A B.mp4', '©.mp4'];
+  const launch = (env: Record<string,string>) => execFileSync(path.join(moved,'Contents/MacOS/Cue'),args,
+    {cwd:root, env, encoding:'utf8'}).trim().split('\n');
+  assert.deepEqual(launch({}), ['--force-color-profile=srgb', ...args]);
+  assert.deepEqual(launch({ELECTRON_RUN_AS_NODE:'1'}), args);
+  assert.throws(() => installDesktopLauncher(project, moved), /already installed/);
+  assert.deepEqual(launch({}), ['--force-color-profile=srgb', ...args]);
+});
 
 test('Cue ships its own multi-resolution Finder icon with a transparent margin and a readable mark', {skip: !appleSilicon}, async () => {
   const {buildMacIcon} = await import('./desktopIcon.ts');

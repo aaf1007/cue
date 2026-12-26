@@ -26,9 +26,10 @@ const put = (name, content) => {
   writeFileSync(file, content);
 };
 put('src/example.ts', 'export const value = 1;\n');
+put('desktop/launch.c', 'int main(void) { return 0; }\n');
 put('desktop/main.ts', 'export const product = "Cue";\n');
 const local = ['videos/example/raw/movie.MOV', 'out/export.mp4', 'src/assets/cover.png', 'server/raw/clip.ts',
-  'desktop/assets/token.ts', 'desktop/library.json', 'desktop/app.cjs', 'dist/Cue.app/Contents/MacOS/Cue',
+  'desktop/assets/token.ts', 'desktop/other.c', 'desktop/library.json', 'desktop/app.cjs', 'dist/Cue.app/Contents/MacOS/Cue',
   'scripts/checks/test.mjs', 'src/.env.ts', '.state/session.json', '.studio/history/edit.json', 'edit.json', 'ideas.json'];
 for (const name of local) put(name, 'sample');
 git('add', '--', '.');
@@ -50,7 +51,7 @@ const push = (...tips) => runHook(tips.map((tip, i) =>
   `refs/heads/check${i} ${tip} refs/heads/check${i} ${'0'.repeat(tip.length)}\n`).join(''));
 
 test('ordinary staging picks up editor source and leaves project data, recordings and exports on disk', () => {
-  assert.deepEqual(git('ls-files').split('\n'), ['.gitignore', 'desktop/main.ts', checker, hook, 'src/example.ts']);
+  assert.deepEqual(git('ls-files').split('\n'), ['.gitignore', 'desktop/launch.c', 'desktop/main.ts', checker, hook, 'src/example.ts']);
   assert.equal(checkIndex().status, 0);
   assert.equal(push(clean).status, 0);
 });

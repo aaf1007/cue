@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -9,6 +10,20 @@ export function checkBuildInput(root: string, name: string): string {
     throw new DesktopBuildError(`Unsafe desktop build input: ${name}`);
   }
   return file;
+}
+
+// macOS chooses the display color profile before Electron starts main.ts.
+// Apply the switch at process launch, including for Finder and the Dock.
+export function installDesktopLauncher(root: string, app: string): void {
+  const entry = checkBuildInput(app, 'Contents/MacOS/Cue');
+  const runtime = entry + ' Runtime';
+  if (fs.lstatSync(runtime, {throwIfNoEntry:false})) throw new DesktopBuildError('Desktop launcher already installed.');
+  const source = checkBuildInput(root, 'desktop/launch.c');
+  const launcher = entry + '.launcher';
+  execFileSync('/usr/bin/xcrun', ['--sdk', 'macosx', 'clang', '-Os', '-Wall', '-Werror',
+    '-arch', 'arm64', '-mmacosx-version-min=13.0', source, '-o', launcher]);
+  fs.renameSync(entry, runtime);
+  fs.renameSync(launcher, entry);
 }
 
 export const buildMarker = '.cue-desktop-build';

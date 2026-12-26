@@ -2,7 +2,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {ensureBrowser} from '@remotion/renderer';
-import {buildMarker, checkBuildInput, DesktopBuildError, withDesktopBuild} from './desktopBuild.ts';
+import {buildMarker, checkBuildInput, DesktopBuildError, installDesktopLauncher, withDesktopBuild} from './desktopBuild.ts';
 import {buildComposition, buildNodeCode, buildUI} from './desktopBuildCode.ts';
 import {buildMacIcon} from './desktopIcon.ts';
 import {browserRevision, checkStage, stageBrowser, stageMediaTools, stageNotices, stageRenderer} from './desktopBuildRuntime.ts';
@@ -57,6 +57,7 @@ await withDesktopBuild(root, {packageApp}, async (stage, work) => {
   });
   const app = path.join(output, 'Cue.app');
   checkStage(path.join(app, 'Contents/Resources/app'));
+  installDesktopLauncher(root, app);
   // An internal build uses only a local ad hoc signature, with no certificate lookup or timestamp service.
   execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', app], {stdio: 'inherit'});
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], {stdio: 'inherit'});

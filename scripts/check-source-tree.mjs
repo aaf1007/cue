@@ -14,7 +14,7 @@ const batchLimit = 8 * maxBlobSize;
 const metadataLimit = 4096;
 const rootFiles = new Set([
   '.gitignore', 'README.md', 'index.html', 'package.json', 'package-lock.json',
-  'tsconfig.json', 'remotion.config.ts', 'vite.config.ts',
+  'tsconfig.json', 'remotion.config.ts', 'vite.config.ts', 'desktop/launch.c',
 ]);
 const source = /^(?:src|server|remotion|shared|scripts)\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:ts|tsx|css|mjs|sh)$/;
 const desktopSource = /^desktop\/(?:[\w-]+\/)*[\w-][\w.-]*\.ts$/;

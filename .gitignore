@@ -25,6 +25,7 @@
 !/scripts/**/
 !/src/**/*.ts
 !/desktop/**/*.ts
+!/desktop/launch.c
 !/src/**/*.tsx
 !/src/**/*.css
 !/shared/**/*.ts

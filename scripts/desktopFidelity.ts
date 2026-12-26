@@ -120,7 +120,7 @@ export function compareScene(frame: number, preview: Uint8Array, actual: Uint8Ar
   let error = 0;
   for (let i = 0; i < preview.length; i++) error += Math.abs(preview[i] - actual[i]);
   const mean = error / preview.length;
-  // With the same sRGB compositor as export, the measured peak is 8/255 across all scenes.
+  // Matching the export compositor keeps the largest measured error below 9/255.
   const limit = 9;
   assert.ok(mean < limit, 'frame ' + frame + ' mean channel error ' + mean.toFixed(2) + ' (limit ' + limit + ')');
   return mean;

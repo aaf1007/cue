@@ -86,7 +86,8 @@ export async function startCue({root, staged = false, offline = false, app = def
   assert.ok(existsSync(program) && (!staged || existsSync('dist/desktop/main.cjs')),
     'Build Cue first with npm run ' + (staged ? 'build:desktop' : 'package:desktop'));
   const args = ['--remote-debugging-port=0', '--mute-audio', '--no-first-run', '--disable-background-timer-throttling'];
-  if (staged) args.push(await stageCue(root));
+  // The app launcher sets the profile before Chromium starts. Only bare Electron needs it here.
+  if (staged) args.push('--force-color-profile=srgb', await stageCue(root));
   const start = performance.now();
   const proc = spawn(program, args, {
     cwd: root, stdio: ['ignore','pipe','pipe'],
