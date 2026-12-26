@@ -1,0 +1,242 @@
+// node scripts/check-settings.mjs [--screenshots] — local file, throwaway Chrome profile, no Cue server.
+import assert from 'node:assert/strict';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {build} from 'vite';
+import {launch} from './cdp.mjs';
+import {MODELS} from '../shared/assistant.ts';
+
+const entry = path.resolve('settings-test.tsx');
+const source = `
+  import React, {useState} from 'react';
+  import {createRoot} from 'react-dom/client';
+  import './src/theme.css';
+  import {useTheme} from './src/theme.ts';
+  import {Settings} from './src/desktop/Settings.tsx';
+  import {readPreferences, writePreferences} from './src/desktop/preferences.ts';
+  import './src/styles.css';
+  import './src/assistant.css';
+  import './src/source.css';
+
+  const storage = {location: '/Fixture/' + 'A'.repeat(150), previewBytes: 28000000, version: '0.9.8'};
+  window.calls = [];
+  window.events = [];
+  window.providers = {Claude: 'signed-out', Codex: 'missing'};
+  window.fetch = async (url, {method, signal, body}) => {
+    calls.push({method,url,body});
+    if (url === '/api/agents' && method === 'GET') {
+      if (window.pauseCheck) return new Promise((_, reject) => signal.addEventListener('abort', () => {
+        events.push('aborted');
+        reject(signal.reason);
+      }));
+      return Response.json(providers);
+    }
+    if (method === 'GET' && url === '/api/desktop/storage') return Response.json(window.badStorage ? {...storage,previewBytes:-1} : storage);
+    if (method === 'DELETE' && url === '/api/desktop/storage/previews') {
+      if (window.busy) return Response.json({error: 'Export in progress'}, {status:409});
+      storage.previewBytes = 0;
+      return Response.json(storage);
+    }
+    console.error('Unexpected request', url);
+    throw new Error('Not a fixture route');
+  };
+  const styles = [{id:'s-1', title:'A'.repeat(200), style:'clean'}, {id:'s-2', title:'Morning', style:'clean'}];
+  window.saved = readPreferences;
+  if (!localStorage.getItem('studio.theme')) localStorage.setItem('studio.theme', 'light');
+  function Fixture() {
+    const [prefs, update] = useState(readPreferences);
+    const [theme, onTheme] = useTheme();
+    const [collapsed, collapse] = useState(false);
+    const onChange = patch => {
+      const next = {...prefs,...patch};
+      writePreferences(next);
+      update(next);
+    };
+    return <div className="cue-desktop" data-view="settings" data-collapsed={collapsed}
+        data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
+      <Settings {...{prefs, onChange, theme, onTheme, styles, collapsed}}
+        onToggle={() => collapse(!collapsed)} onBack={() => events.push('done')} onImport={() => events.push('import')} />
+    </div>;
+  }
+  createRoot(document.getElementById('root')).render(<Fixture/>);
+`;
+const {output} = await build({
+  configFile: false, publicDir: false, envDir: false, logLevel: 'error',
+  plugins: [{name: 'test-settings', resolveId: id => id === entry ? entry : null, load: id => id === entry ? source : null}],
+  build: {write: false, assetsInlineLimit: Infinity, rollupOptions: {input: entry, output: {format:'iife'}}},
+});
+const dir = await mkdtemp(path.join(tmpdir(), 'cue-settings-'));
+const html = path.join(dir, 'fixture.html');
+await writeFile(html, `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><div id="root"></div>`);
+const page = await launch({width:1440, height:855});
+const {evaluate, waitFor, key} = page;
+const screenshots = process.argv.includes('--screenshots');
+const mount = async () => {
+  await page.goto(pathToFileURL(html).href);
+  for (const file of output) {
+    if (file.fileName.endsWith('.css')) await evaluate('document.head.appendChild(document.createElement("style")).textContent=' + JSON.stringify(file.source) + ';void 0');
+    if (file.type === 'chunk') await evaluate(file.code);
+  }
+  await waitFor('!!document.querySelector("main")');
+  await evaluate(`window.findUI = label => [...document.querySelectorAll('button,select,input,[role=switch]')].find(el =>
+    el.checkVisibility() && (el.getAttribute('aria-label') || el.textContent.trim()) === label);
+    document.fonts.ready.then(() => true)`);
+};
+const shot = async name => {
+  if (screenshots) await writeFile(path.join(dir, name + '.png'), await page.screenshot());
+};
+const ui = label => 'findUI(' + JSON.stringify(label) + ')';
+const click = async label => {
+  const node = ui(label);
+  await waitFor('!!' + node);
+  const {x,y,width,height} = await evaluate(`${node}.scrollIntoView({block:'nearest'}); ${node}.getBoundingClientRect().toJSON()`);
+  await page.click(x+width/2, y+height/2);
+};
+const set = async (label, value) => {
+  await evaluate(`${ui(label)}.value=${JSON.stringify(value)}; ${ui(label)}.dispatchEvent(new Event('change',{bubbles:true}))`);
+};
+const noOverflow = async () => assert.deepEqual(await evaluate(`[...document.querySelectorAll('main,nav,.cue-bar,.cue-settings-scroll,.cue-setting')]
+  .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)`), []);
+const deletionCount = () => evaluate('calls.filter(call => call.method === "DELETE").length');
+const codex = MODELS.filter(m => m.provider === 'Codex').at(-1);
+
+try {
+  await mount();
+  const panel = await evaluate('document.querySelector("main").getBoundingClientRect().toJSON()');
+  assert.deepEqual([panel.x,panel.y,panel.right,panel.bottom],[288,64,1428,843]);
+  await noOverflow();
+  await shot('general');
+  await click('Purple');
+  await click('Reduce motion');
+  await click('Full editor');
+  await set('On launch', 'library');
+  await click('Show recent videos');
+  await waitFor(`saved().accent === 'purple' && saved().reduceMotion && saved().view === 'timeline' &&
+    saved().startup === 'library' && !saved().showRecents`);
+  await click('Dark');
+  await waitFor('document.documentElement.dataset.theme === "dark"');
+  const highlight = 'getComputedStyle(findUI("Dark").querySelector(".pref-art-frame")).boxShadow';
+  const hovered = await evaluate(highlight);
+  await page.mouse('mouseMoved', 0, 0);
+  assert.equal(hovered, await evaluate(highlight), 'hover keeps the selection ring');
+  await shot('dark');
+  await click('Hide sidebar');
+  await waitFor('!document.querySelector("nav")');
+  await key('f', 4);
+  await waitFor('document.activeElement === findUI("Search settings")');
+  await page.type('no matches here');
+  await waitFor('document.body.innerText.includes("No matching settings")');
+  await key('Escape');
+  await page.type('transcript');
+  await key('Enter');
+  await waitFor('document.body.innerText.includes("Sign in") && document.body.innerText.includes("Install")');
+  assert.equal(await evaluate('document.activeElement.tagName'), 'MAIN');
+  assert.equal(await evaluate('findUI("Model").value'), MODELS[0].id);
+  assert.ok(await evaluate(`['Allow frame sharing','Allow transcript sharing'].every(label =>
+    document.getElementById(findUI(label).getAttribute('aria-describedby'))?.textContent.includes('Every request starts with both off'))`));
+  await shot('agent');
+  await click('Codex');
+  await set('Model', codex.id);
+  await click('Apply small edits');
+  await waitFor('saved().policy === "Hybrid"');
+  await click('Advice only');
+  await click('Allow frame sharing');
+  await evaluate('findUI("Allow transcript sharing").focus()');
+  await key(' ');
+  await waitFor('saved().policy === "Ask" && saved().allowFrames && saved().allowTranscript');
+  await evaluate('providers = {Claude:"ready",Codex:"signed-out"}');
+  await click('Check again');
+  await waitFor('document.body.innerText.includes("codex login")');
+  assert.equal(await evaluate('saved().model'), codex.id);
+  await evaluate('window.pauseCheck = true');
+  await click('Check again');
+  await waitFor('calls.filter(call => call.url === "/api/agents").length === 3');
+  await click('New videos');
+  await waitFor('events.includes("aborted")');
+  await set('Style','s-1');
+  await click('Playback');
+  await set('Playback speed','1.5');
+  await click('Start muted');
+  await click('Notifications');
+  await click('Notify when an export finishes');
+  await click('Export');
+  await set('Video quality','high');
+  await click('Include music in MP4');
+  await waitFor('saved().notifications && saved().quality === "high" && !saved().music && saved().muted && saved().playbackRate === 1.5 && saved().defaultStyleId === "s-1"');
+  await click('Shortcuts');
+  await waitFor('document.body.innerText.includes("Split at the playhead")');
+  await evaluate('window.badStorage = true');
+  await click('Storage');
+  await waitFor('!!document.querySelector("main [role=alert]")');
+  assert.equal(await evaluate('!!findUI("Clear previews")'), false);
+  await evaluate('window.badStorage = false');
+  await click('Check again');
+  await waitFor('document.body.innerText.includes("28.0 MB")');
+  await click('Import a copy');
+  await waitFor('events.includes("import")');
+  await click('Clear previews');
+  await key('Escape');
+  await waitFor('!document.querySelector("dialog[open]")');
+  assert.equal(await deletionCount(), 0);
+  assert.equal(await evaluate('document.activeElement === findUI("Clear previews")'), true);
+  await evaluate('window.busy = true');
+  await click('Clear previews');
+  await click('Clear now');
+  await waitFor('document.body.innerText.includes("Export in progress")');
+  await evaluate('window.busy = false');
+  await click('Clear previews');
+  await click('Clear now');
+  await waitFor('document.body.innerText.includes("0 bytes") && !findUI("Clear previews")');
+  assert.equal(await evaluate('document.activeElement.textContent'), '0 bytes', 'keyboard stays at the updated cache size');
+  assert.equal(await deletionCount(), 2);
+  assert.ok(await evaluate('calls.every(call => call.body === undefined)'));
+  await click('About Cue');
+  await waitFor('document.body.innerText.includes("0.9.8")');
+  const before = await evaluate('saved()');
+  await mount();
+  assert.deepEqual(await evaluate('saved()'), before);
+  assert.equal(await evaluate('document.documentElement.dataset.theme'), 'dark');
+  for (const section of ['Agent','Export']) {
+    await key('f', 4);
+    await page.type(section);
+    await key('Enter');
+    assert.equal(await evaluate('document.querySelector("h1").textContent'), section);
+    if (section === 'Agent') {
+      assert.equal(await evaluate('findUI("Model").value'), codex.id);
+      assert.equal(await evaluate('findUI("Advice only").ariaPressed'), 'true');
+    }
+  }
+  await click('General');
+  await page.viewport(390,640);
+  await waitFor('!!findUI("Show sidebar")');
+  await noOverflow();
+  await shot('narrow');
+  await click('Show sidebar');
+  await waitFor('!!document.querySelector("dialog:modal nav")');
+  await key('Escape');
+  await waitFor('document.activeElement === findUI("Show sidebar")');
+  await key('f', 4);
+  await waitFor('document.activeElement === findUI("Search settings")');
+  await page.type('playback speed');
+  await key('Enter');
+  await waitFor('!!findUI("Playback speed") && document.activeElement.tagName === "MAIN"');
+  await key('Tab');
+  assert.ok(await evaluate('document.activeElement === findUI("Playback speed")'));
+  for (const section of ['Agent','New videos','Storage','Shortcuts']) {
+    await click('Show sidebar');
+    await click(section);
+    await waitFor('!document.querySelector("dialog[open]")');
+    await noOverflow();
+    await shot('narrow-' + section.toLowerCase().replaceAll(' ','-'));
+  }
+  await click('Done');
+  await waitFor('events.includes("done")');
+  assert.deepEqual(page.errors, []);
+  console.log('Settings fixture passed.', screenshots ? dir : '');
+} finally {
+  await page.close();
+  if (!screenshots) await rm(dir, {recursive:true, force:true});
+}
