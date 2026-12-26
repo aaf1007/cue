@@ -1,4 +1,5 @@
-// After npm run build:desktop, run node scripts/check-desktop-isolation.mjs on a Mac.
+// After npm run build:desktop, run node scripts/check-desktop-isolation.mjs [--migrated] on a Mac.
+// With --migrated, one of the two videos comes from a browser-era project.
 // Only the test process sees the temporary files. All editor actions go through cue://app/.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -7,7 +8,9 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {MODELS} from '../shared/assistant.ts';
 import {sourcePrivacyRepair} from '../shared/sourcePrivacy.ts';
+import {emptyEdit} from '../shared/types.ts';
 import {makeCueRoot, startCue} from './desktop-test.mjs';
+import {fingerprint, importIntoCue, writeBrowserProject} from './desktopIsolationImport.mjs';
 
 const ffmpeg = args => execFileSync('node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg',
   ['-nostdin', '-v', 'error', ...args], {maxBuffer: 16 * 1024 ** 2});
@@ -66,6 +69,8 @@ const editor = id => '/api/project/' + id;
 const mediaURL = (id, file) => '/media/' + id + '/' + file.split('/').map(encodeURIComponent).join('/');
 const folder = (id, file) => path.join(root, 'videos', id, file);
 const root = await makeCueRoot();
+// The importer refuses a folder inside Cue's own library, so the original has a root of its own.
+const browserRoot = process.argv.includes('--migrated') ? await makeCueRoot() : null;
 let page;
 
 async function api(url, {status = 200, ...options} = {}) {
@@ -98,6 +103,14 @@ const save = (id, edit, base) => api(editor(id) + '/edit', {method: 'PUT', body:
 const timeline = async (id, src) =>
   (await post('/api/timeline/' + id + '/status', {items: [{src, film: true, peaks: true}]})).sources[src];
 
+// Both videos use the same IDs for their clip, comment and caption.
+function labelledEdit(edit, {src, label, first}) {
+  return {...edit, notes: 'notes-' + label,
+    clips: [{id: 'shared', src, in: first / 30, out: (first + 45) / 30}],
+    comments: [{id: 'comment', clip: 'shared', text: 'comment-' + label}],
+    texts: [{id: 'words', kind: 'caption', clip: 'shared', text: 'caption-' + label, dur: 0.4, y: 0.8}]};
+}
+
 async function createCut(projectId, {mediaId, src}, label, first) {
   const video = await post('/api/desktop/videos', {projectId, mediaIds: [mediaId], title: 'Same title', brief: 'Draft ' + label});
   const {id} = video;
@@ -107,14 +120,73 @@ async function createCut(projectId, {mediaId, src}, label, first) {
   assert.deepEqual(initial.edit.clips, []);
   assert.deepEqual(initial.edit.texts, []);
   assert.deepEqual(initial.media.map(item => item.src), [src]);
-  const edit = {...initial.edit, notes: 'notes-' + label,
-    clips: [{id: 'shared', src, in: first / 30, out: (first + 45) / 30}],
-    comments: [{id: 'comment', clip: 'shared', text: 'comment-' + label}],
-    texts: [{id: 'words', kind: 'caption', clip: 'shared', text: 'caption-' + label, dur: 0.4, y: 0.8}]};
+  const edit = labelledEdit(initial.edit, {src, label, first});
   const {hash} = await save(id, edit, initial.hash);
   const kept = await post(editor(id) + '/kept', {name: 'Favorite ' + label}, hash);
   assert.deepEqual(await api(editor(id) + '/kept/' + kept.stamp), edit);
-  return {video, id, hash, edit, kept, empty: initial.edit};
+  return {video, id, hash, edit, kept, oldest: initial.edit};
+}
+
+async function createOriginal(bytes) {
+  assert.deepEqual(await api('/api/desktop/library'), {projects: [], videos: []});
+  const project = await post('/api/desktop/projects', {title: 'Off Script'});
+  assert.match(project.id, /^p-[a-f0-9-]+$/);
+  const upload = await api(editor(project.id) + '/import?name=Numbered.mp4', {method: 'POST', bytes});
+  return {project, upload, a: await createCut(project.id, upload, 'A', 6)};
+}
+
+async function migrateBrowserProject(recording) {
+  const source = path.join(browserRoot, 'Same title');
+  const src = 'raw/Numbered.mp4';
+  const edit = labelledEdit(emptyEdit(), {src, label: 'A', first: 6});
+  const earlier = labelledEdit(emptyEdit(), {src, label: 'A earlier', first: 12});
+  await writeBrowserProject(source, {recording, src, edit, earlier, name: 'Favorite A'});
+  const original = await fingerprint(source);
+  const result = await importIntoCue(root, source);
+  const {projectId: id} = result;
+  assert.match(id, /^import-[a-f0-9-]{36}$/);
+  assert.deepEqual(result, {projectId: id, videoId: id, media: 1, comments: 1, versions: 2, keptCuts: 1, exports: 0, warnings: []});
+  const checkUntouched = async () => assert.deepEqual(await fingerprint(source), original, 'The browser project changed');
+  await checkUntouched();
+  return {id, edit, earlier, checkUntouched};
+}
+
+// The imported video takes A's place. Its project has the same ID and owns the recording.
+async function openMigrated({id, edit, earlier}) {
+  const {projects: [project, ...projects], videos: [video, ...videos]} = await api('/api/desktop/library');
+  assert.deepEqual([projects, videos], [[], []]);
+  assert.deepEqual([project.id, project.title], [id, 'Same title']);
+  const [{id: mediaId, src}] = await api('/api/desktop/projects/' + id + '/media');
+  assert.deepEqual([video.id, video.projectId, video.title, video.mediaIds], [id, id, 'Same title', [mediaId]]);
+  const current = await api(editor(id));
+  assert.deepEqual(current.edit, edit);
+  const {versions: [kept]} = await api(editor(id) + '/kept');
+  assert.equal(kept.name, 'Favorite A');
+  const a = {video, id, hash: current.hash, edit, kept, oldest: earlier};
+  assert.deepEqual(await readKept(a), edit);
+  await post(editor(id) + '/proxies'); // An import leaves the browser's previews behind.
+  return {project, upload: {src, mediaId}, a};
+}
+
+// A migrated project shares its ID with a video. Footage added to the project must not join that video's selection.
+async function checkProjectUpload(projectId, cuts, recording) {
+  const file = path.join(root, 'Library.mp4');
+  ffmpeg(['-i', recording, '-t', '1', '-c', 'copy', file]);
+  const before = await api('/api/desktop/library');
+  const media = await Promise.all(cuts.map(async ({id}) => (await api(editor(id))).media.map(item => item.src)));
+  const {src, mediaId} = await api(editor(projectId) + '/import?scope=project&name=Library.mp4',
+    {method: 'POST', bytes: (await readFile(file)).toString('base64')});
+  assert.deepEqual(await api('/api/desktop/library'), before, 'A project upload changed a video');
+  const added = (await api('/api/desktop/projects/' + projectId + '/media')).find(row => row.id === mediaId);
+  assert.equal(added.src, src);
+  assert.ok((await api(mediaURL(projectId, src) + '?view=library', {binary: true})).size > 0);
+  for (const [i, {id, hash}] of cuts.entries()) {
+    const current = await api(editor(id));
+    assert.equal(current.hash, hash);
+    assert.deepEqual(current.media.map(item => item.src), media[i]);
+    await api(mediaURL(id, src), {status: 403});
+  }
+  console.log('ok    Project-only upload left both selections and saved cuts unchanged');
 }
 
 const render = id => editor(id) + '/render';
@@ -262,6 +334,7 @@ async function checkBlocked(id, base, frame, reason = /protected footage/i) {
 
 async function checkRelink({a, b, media, recording, prepared}, bytes, coveredHash) {
   const {projectId, src, id, proxy} = prepared;
+  const originals = await readdir(folder(projectId, 'raw'));
   await rename(folder(projectId, src), path.join(root, 'Moved.mp4'));
   assert.equal((await media()).missing, true);
   for (const cut of [a, b]) {
@@ -280,7 +353,7 @@ async function checkRelink({a, b, media, recording, prepared}, bytes, coveredHas
   await post(editor(b.id) + '/proxies');
   const refreshed = await waitFor('relinked proxy', media, row => row.proxy && row.revision !== prepared.revision);
   assert.equal(refreshed.proxy, proxy);
-  assert.deepEqual(await readdir(folder(projectId, 'raw')), [path.basename(src)]);
+  assert.deepEqual((await readdir(folder(projectId, 'raw'))).sort(), originals.sort());
   await checkBlocked(b.id, b.hash, 24);
 }
 
@@ -307,7 +380,7 @@ async function checkRepair(a, b, maskedHash) {
   return {cropped, repaired: repair.edit, output};
 }
 
-async function checkReopened(cut, {current, history, outputs}) {
+async function checkReopened(cut, {current, history, outputs, stopped}) {
   const {id, kept} = cut;
   assert.deepEqual((await api(editor(id))).edit, current);
   assert.deepEqual(await api(editor(id) + '/kept'), {versions: [kept], skipped: 0});
@@ -315,7 +388,7 @@ async function checkReopened(cut, {current, history, outputs}) {
   const {versions, skipped} = await api(editor(id) + '/versions');
   assert.equal(skipped, 0);
   const previous = await Promise.all(versions.map(row => api(editor(id) + '/versions/' + row.stamp)));
-  assert.deepEqual(previous, [...history, cut.empty], 'Wrong automatic restore targets for ' + id);
+  assert.deepEqual(previous, [...history, cut.oldest], 'Wrong automatic restore targets for ' + id);
   await checkOutputs(id, outputs);
   const job = await api(render(id));
   const {jobs} = await api(render(id) + '/history');
@@ -323,7 +396,7 @@ async function checkReopened(cut, {current, history, outputs}) {
   assert.ok(jobs.every(record => ['done', 'cancelled', 'error'].includes(record.status.stage)), 'Phantom active job after restart');
   assert.deepEqual(jobs.filter(record => record.status.stage === 'done').map(record => record.status.out).sort(),
     outputs.map(output => output.file).sort());
-  assert.ok(jobs.some(record => record.status.stage === (cut.video.brief === 'Draft A' ? 'cancelled' : 'error')));
+  assert.ok(jobs.some(record => record.status.stage === stopped));
 }
 
 async function checkIsolation() {
@@ -332,16 +405,14 @@ async function checkIsolation() {
   checkFrames(original, {first: 0, count: 75});
   assert.throws(() => checkFrames(original, {first: 0, count: 75, masked: true}), /exposed/);
   const bytes = (await readFile(original)).toString('base64');
+  const migrated = browserRoot && await migrateBrowserProject(original);
   await launch();
-  assert.deepEqual(await api('/api/desktop/library'), {projects: [], videos: []});
-  const project = await post('/api/desktop/projects', {title: 'Off Script'});
-  assert.match(project.id, /^p-[a-f0-9-]+$/);
-  const upload = await api(editor(project.id) + '/import?name=Numbered.mp4', {method: 'POST', bytes});
+  const {project, upload, a} = migrated ? await openMigrated(migrated) : await createOriginal(bytes);
   const {src, mediaId} = upload;
   assert.equal(src, 'raw/Numbered.mp4');
-  const a = await createCut(project.id, upload, 'A', 6);
   const b = await createCut(project.id, upload, 'B', 0);
   assert.notEqual(a.id, b.id);
+  if (migrated) await checkProjectUpload(project.id, [a, b], original);
   const mediaPath = '/api/desktop/projects/' + project.id + '/media';
   const media = async () => (await api(mediaPath))[0];
   const prepared = await waitFor('proxy and poster', media, row => row.proxy && row.thumb);
@@ -378,25 +449,31 @@ async function checkIsolation() {
   await checkOutputs(b.id, [previous, output]);
   console.log('ok    Pending job, historical cut and cropped mask blocked, explicitly repaired frames verified');
 
+  const recordings = (await api(mediaPath)).map(row => row.id);
   await page.close();
   await launch();
+  assert.deepEqual((await api(mediaPath)).map(row => row.id), recordings);
   const library = await api('/api/desktop/library');
   assert.deepEqual(library.projects, [project]);
   assert.deepEqual(library.videos, [b.video, a.video]);
-  await checkReopened(a, {current: a.edit, history: [masked], outputs: [aOutput]});
-  await checkReopened(b, {current: repaired, history: [cropped, b.edit, shifted, b.edit], outputs: [previous, output]});
+  await checkReopened(a, {current: a.edit, history: [masked], outputs: [aOutput], stopped: 'cancelled'});
+  await checkReopened(b, {current: repaired, history: [cropped, b.edit, shifted, b.edit], outputs: [previous, output], stopped: 'error'});
   await checkPrivateMedia(context);
   await checkBlocked(a.id, a.hash, 18);
   assert.equal((await readFile(folder(project.id, src))).toString('base64'), bytes);
-  for (const {id} of [a, b]) {
+  // Only the project's own folder holds the recording. For a migrated video, that folder is also its own.
+  for (const {id} of [a, b].filter(cut => cut.id !== project.id)) {
     for (const file of [src, prepared.proxy]) await assert.rejects(stat(folder(id, file)), {code: 'ENOENT'});
   }
   console.log('ok    Reopened both cuts with their own briefs, comments, versions, outputs and shared protections');
+  if (!migrated) return;
+  await migrated.checkUntouched();
+  console.log('ok    The migrated video passed as A, and its browser original is unchanged');
 }
 
 try {
   await checkIsolation();
 } finally {
   await page?.close();
-  await rm(root, {recursive: true, force: true, maxRetries: 5});
+  for (const dir of [root, browserRoot]) if (dir) await rm(dir, {recursive: true, force: true, maxRetries: 5});
 }
