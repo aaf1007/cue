@@ -77,10 +77,12 @@ export async function stageCue(root) {
   return copy;
 }
 
-export async function startCue({root, staged = false, offline = false}) {
+export const defaultApp = 'dist/Cue-darwin-arm64/Cue.app';
+
+export async function startCue({root, staged = false, offline = false, app = defaultApp}) {
   if (offline) await (await import('./desktopMetrics.ts')).assertDisconnected();
   const program = path.resolve(staged ? 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron' :
-    'dist/Cue-darwin-arm64/Cue.app/Contents/MacOS/Cue');
+    path.join(app,'Contents/MacOS/Cue'));
   assert.ok(existsSync(program) && (!staged || existsSync('dist/desktop/main.cjs')),
     'Build Cue first with npm run ' + (staged ? 'build:desktop' : 'package:desktop'));
   const args = ['--remote-debugging-port=0', '--mute-audio', '--no-first-run', '--disable-background-timer-throttling'];

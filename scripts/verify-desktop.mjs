@@ -3,15 +3,18 @@ import assert from 'node:assert/strict';
 import {readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {bindMotion} from '../shared/originalMotion.ts';
-import {desktopSample, makeCueRoot, verifyCut, startCue} from './desktop-test.mjs';
+import {parseArgs} from 'node:util';
+import {defaultApp, desktopSample, makeCueRoot, verifyCut, startCue} from './desktop-test.mjs';
 import {assertDisconnected, installedMiB, RSS_LIMITS, sampleMemory} from './desktopMetrics.ts';
 import {checkDesktopMotion} from './desktop-motion.mjs';
 
+const {values} = parseArgs({options:{
+  app:{type:'string'}, keep:{type:'boolean'}, staged:{type:'boolean'}, offline:{type:'boolean'},
+}});
+const {keep, staged, offline, app = defaultApp} = values;
+assert.ok(!staged || values.app === undefined, 'Choose either --staged or --app.');
 const root = await makeCueRoot();
-const keep = process.argv.includes('--keep');
-const staged = process.argv.includes('--staged');
-const offline = process.argv.includes('--offline');
-const launch = () => startCue({root, staged, offline});
+const launch = () => startCue({root, staged, offline, app});
 
 async function exercise() {
   const sample = desktopSample(root);
@@ -131,7 +134,7 @@ async function exercise() {
     console.log('ok    MP4 frames, motion and audio');
     await checkDesktopMotion({page, root, project, folder});
     assert.deepEqual(page.errors, []);
-    if (!staged) console.log('Installed MiB', installedMiB('dist/Cue-darwin-arm64/Cue.app'));
+    if (!staged) console.log('Installed MiB', installedMiB(app));
   } catch (error) {
     const text = await page.evaluate('document.body.innerText.slice(-600)').catch(()=>null);
     if (text) console.error(text);
