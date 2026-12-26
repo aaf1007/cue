@@ -5,6 +5,7 @@ import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
 import {updateClip} from '../shared/captionTiming.ts';
 import {commentName, findComment, orderComment, patchComment} from '../shared/comments.ts';
 import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
+import {styleNewClip, styleNewText} from '../shared/desktopStyle.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {MAX_ANCHOR_WORDS, MotionError} from '../shared/motionDesign.ts';
@@ -339,7 +340,9 @@ function applyOperations({before, operations, selection, policy, media, pictures
         } else if ('src' in fields || 'edge' in fields) throw new InvalidSuggestion('Only a picture has a file and a border.');
         if (fields.card !== undefined && (old ?? fields).kind !== 'card') throw new InvalidSuggestion('Only a card has a design.');
         if ((old ?? fields).kind === 'card') fields.text ??= old?.text ?? '';
-        const asked = {...old, ...fields, id} as TextItem;
+        const item = {...old, ...fields, id} as TextItem;
+        // Apply defaults before interpreting explicit clears and any later operations.
+        const asked = old ? item : styleNewText(item, edit.preset);
         for (const key of ['clip', 'behind', 'edge', 'turn', 'fill', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
         checkText(asked, edit);
         const next = 'x' in fields ? offMargin(asked) : asked;
@@ -403,7 +406,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
         if (!len) throw new InvalidSuggestion('The source is not in this project.');
         const clip = {id: newId(id), src, in: number(action.in, 0, len, 'start'), out: number(action.out, 0, len, 'end')};
         checkClip(clip, len);
-        edit = {...edit, clips: [...edit.clips, clip]};
+        edit = {...edit, clips: [...edit.clips, styleNewClip(clip, edit.preset)]};
         changes.push('Add ' + path.parse(src).name + ' · ' + seconds(clip.in) + '–' + seconds(clip.out) + ' s');
         break;
       }

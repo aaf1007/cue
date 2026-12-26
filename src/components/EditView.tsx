@@ -591,10 +591,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const update: Update = useCallback((fn, opts = {}) => {
     const cur = editRef.current;
     if (!cur) return;
-    const change = fn(cur);
-    if (change === cur) return;
-    const next = desktopProject && cur.preset && (change.texts.length > cur.texts.length || change.clips.length > cur.clips.length)
-      ? styleNewItems(cur, change) : change;
+    const next = fn(cur);
+    if (next === cur) return;
     const group = opts.group ?? null;
     if (!group || group !== lastGroup.current) {
       past.current.push(cur);
@@ -605,7 +603,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     editRef.current = next;
     setEdit(next);
     scheduleSave();
-  }, [desktopProject, scheduleSave]);
+  }, [scheduleSave]);
 
   const endGroup = useCallback(() => {
     lastGroup.current = null;
@@ -995,7 +993,9 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     const e = editRef.current;
     if (!e || !e.clips.length) return;
     const id = newId('t');
-    update((ed) => addText(ed, 'caption', id, {at: Math.min(frameRef.current, totalFrames(ed) - 1)}), {group: `type:${id}`});
+    update(ed => styleNewItems(ed, addText(ed, 'caption', id, {
+      at: Math.min(frameRef.current, totalFrames(ed) - 1),
+    })), {group: `type:${id}`});
     startTyping(id, 'text', true);
   }, [update, startTyping]);
 
@@ -1007,7 +1007,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     const want = clipId ? `${clipId}.${kind}` : kind;
     const fixed = (clipId ? kind === 'title' || kind === 'popup' : kind === 'title' || kind === 'end') && !e.texts.some((t) => t.id === want) ? want : null;
     const id = fixed ?? newId('t');
-    update((ed) => addText(ed, kind, id, {clip: clipId}));
+    update(ed => styleNewItems(ed, addText(ed, kind, id, {clip: clipId})));
     pick({kind: 'text', id});
   }, [update, pick]);
 

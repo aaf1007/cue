@@ -342,7 +342,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
           <path d="m7 6 4.2-4.2a1.9 1.9 0 0 1 2.7 2.7L9.7 8.7m-5-4.6 7.2 7.2-2 2-7.2-7.2zM3.8 7.2 1 10l2.5 1.3.9 2.6 2.8.8 1.7-2.3"/>
         </svg>
-        Styles{video.styleId && ' · 1'}
+        Styles{current?.edit.preset && ' · 1'}
       </button>
       <div className="cue-chat-tools">
         <button className="cue-icon" onClick={() => setHistory(true)} title="Previous chats" aria-label="Previous chats"><IconHistory size={18}/></button>

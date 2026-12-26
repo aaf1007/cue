@@ -2,6 +2,7 @@
 // that aren't muted and to voiceovers. Picking another way later changes them at once.
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {captionWay, spokenSources, withAutoCaptions, withoutAutoCaptions, type CaptionWay, type Heard} from '../../shared/captions.ts';
+import {styleAutoCaptions} from '../../shared/desktopStyle.ts';
 import type {EditDoc, MediaInfo} from '../../shared/types.ts';
 import {lookFor} from '../../remotion/styles.ts';
 import {api} from '../api.ts';
@@ -61,7 +62,8 @@ export function useAutoCaptions(project: string, edit: EditDoc, update: Update, 
       update((current) => {
         const next = withAutoCaptions(current, heard, way, () => newId('t'));
         made = next.texts.filter((text) => text.auto).length;
-        return made || current.texts.some((text) => text.auto) ? next : current;
+        if (!made) return current.texts.some(text => text.auto) ? next : current;
+        return styleAutoCaptions(current, next);
       });
       const note = made ? `${plural(made, 'caption')} added.` : 'No words were heard in this cut.';
       setNote(sources.length === audible.length ? note : note + ' Protected or unavailable recordings were skipped.');

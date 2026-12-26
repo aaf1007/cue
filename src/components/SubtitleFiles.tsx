@@ -1,6 +1,7 @@
 // The library's subtitle files (Captions): the cut's captions out as SRT or WebVTT, and a file's captions in after a
 // preview. Files are read and made in the browser; nothing is uploaded.
 import React, {useEffect, useId, useMemo, useRef, useState} from 'react';
+import {styleNewItems} from '../../shared/desktopStyle.ts';
 import type {EditDoc} from '../../shared/types.ts';
 import {SubtitleError, appendCaptions, captionCues, formatSubtitles, placeSubtitles, plural, readSubtitleFile, timelineKey, type ParsedSubtitles, type SubtitleFormat} from '../subtitles.ts';
 import type {Update} from './EditView.tsx';
@@ -65,7 +66,7 @@ export const SubtitleFiles: React.FC<Props> = ({project, edit, update}) => {
     update((current) => {
       if (timelineKey(project, current) !== review.timeline) return current;
       added = true;
-      return appendCaptions(current, placement.cues);
+      return styleNewItems(current, appendCaptions(current, placement.cues));
     });
     if (!added) return;
     closeReview(event);

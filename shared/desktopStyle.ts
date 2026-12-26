@@ -1,3 +1,4 @@
+import {captionWay} from './captions.ts';
 import {validateMotionDesign, type MotionDesign} from './motionDesign.ts';
 import {bindMotion} from './originalMotion.ts';
 import {motionPlan} from './texts.ts';
@@ -110,7 +111,28 @@ function gradeClip(clip: Clip, grade: DesktopStyle['grade']): Clip {
   return Object.keys(rest).length ? {...shot, effects: rest} : shot;
 }
 
-// Run on additions only. Later manual changes (including clearing overrides) win.
+export function styleNewText(item: TextItem, preset?: DesktopStyle): TextItem {
+  if (!preset || item.kind !== 'caption') return item;
+  return {...captionSettings(preset), ...item};
+}
+
+export function styleNewClip(clip: Clip, preset?: DesktopStyle): Clip {
+  if (!preset?.grade || clip.effects?.look) return clip;
+  return gradeClip(clip, preset.grade);
+}
+
+// withAutoCaptions carries the first line's position and colours across a rerun.
+// Keep its animation and size too, except for the one-word mode's enlarged type.
+export function styleAutoCaptions(previous: EditDoc, next: EditDoc): EditDoc {
+  if (!previous.preset) return next;
+  const first = previous.texts.find(item => item.auto);
+  if (!first) return styleNewItems(previous, next);
+  const scale = first.scale === 1.5 && captionWay(previous) === 'single' ? previous.preset.scale : first.scale;
+  const settings = {...(first.enter && {enter: first.enter}), ...(scale !== undefined && {scale})};
+  return {...next, texts: next.texts.map(item => item.auto ? {...settings, ...item} : item)};
+}
+
+// Only call for creation. Splits, copies and restored versions can also introduce new ids.
 export function styleNewItems(previous: EditDoc, next: EditDoc): EditDoc {
   const s = next.preset;
   if (!s || previous.preset?.id !== s.id || previous.preset.version !== s.version) return next;
@@ -119,14 +141,16 @@ export function styleNewItems(previous: EditDoc, next: EditDoc): EditDoc {
   const existingShots = new Set(previous.clips.map(shot => shot.id));
   let changed = false;
   const texts = next.texts.map(item => {
-    if (item.kind !== 'caption' || existingText.has(item.id)) return item;
-    changed = true;
-    return {...captionSettings(s), ...item};
+    if (existingText.has(item.id)) return item;
+    const styled = styleNewText(item, s);
+    changed ||= styled !== item;
+    return styled;
   });
   const clips = next.clips.map(clip => {
-    if (!s.grade || clip.effects?.look || existingShots.has(clip.id)) return clip;
-    changed = true;
-    return gradeClip(clip, s.grade);
+    if (existingShots.has(clip.id)) return clip;
+    const styled = styleNewClip(clip, s);
+    changed ||= styled !== clip;
+    return styled;
   });
   return changed ? {...next, texts, clips} : next;
 }

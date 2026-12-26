@@ -1,5 +1,6 @@
 import {blurredFrames, firstFrame, shownSeconds} from '../shared/blur.ts';
 import {updateClip} from '../shared/captionTiming.ts';
+import {styleNewClip} from '../shared/desktopStyle.ts';
 import {clipSpans} from '../shared/texts.ts';
 import {clipFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {canon, newId} from './util.ts';
@@ -109,7 +110,8 @@ export function insertSource({edit, media, afterId, range}: InsertOptions): Inse
     }
   } else {
     const index = clips.findIndex(clip => clip.id === afterId);
-    clips.splice(index === -1 ? clips.length : index + 1, 0, {id, src: media.src, in: start, out: end});
+    const clip = styleNewClip({id, src: media.src, in: start, out: end}, edit.preset);
+    clips.splice(index === -1 ? clips.length : index + 1, 0, clip);
   }
   const result = {...edit, clips};
   return {edit: result, id, frame: clipSpans(result).find(s => s.clip.id === id)!.from};
