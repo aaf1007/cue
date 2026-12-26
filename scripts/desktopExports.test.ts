@@ -59,7 +59,7 @@ process.env.STUDIO_REPO = root;
 process.env.CUE_DESKTOP_ROOT = root;
 process.env.STUDIO_STATE = path.join(root, 'state');
 const {editHash} = await import('../server/chat.ts');
-const {initializeDesktopLibrary} = await import('../server/desktopLibrary.ts');
+const {initializeDesktopLibrary, setDesktopDamage} = await import('../server/desktopLibrary.ts');
 const {setDesktopMediaOrigin, projectPath} = await import('../server/paths.ts');
 const {startDesktopRender} = await import('../server/render.ts');
 const {cancelRender, renderStatus} = await import('../server/renderJobs.ts');
@@ -77,7 +77,7 @@ after(() => { server.close(); server.closeAllConnections(); });
 await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
 for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
-  'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older']) {
+  'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
@@ -178,6 +178,15 @@ test('media replaced before its private copy exists fails closed, even with iden
   assert.match(result.error, /media.*changed/i);
   assert.equal(invoked, false);
   assert.deepEqual(await listExports(id), []);
+});
+
+test('a recovery lock taken while encoding prevents the finished file from being published', async () => {
+  const job = await begin('damaged', async input => {
+    await write(input);
+    setDesktopDamage('damaged', new Map(), {message:'Check this project’s masks.'});
+  });
+  assert.equal((await job.finished).stage, 'error');
+  assert.deepEqual(await listExports('damaged'), []);
 });
 
 test('late protections prevent publication, including any subsequent stale retry', async () => {

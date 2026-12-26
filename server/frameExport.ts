@@ -6,12 +6,14 @@ import type {Express, Request, Response} from 'express';
 import {normalizeEdit, requireMotionSupport} from '../shared/texts.ts';
 import {totalFrames, type EditDoc} from '../shared/types.ts';
 import {DesktopResourceError} from './desktopResource.ts';
+import {DesktopDamageError, requireDesktopVideo} from './desktopLibrary.ts';
+import {withProjectWrite} from './desktopWrites.ts';
 import {redactRenderError, renderRuntime} from './renderRuntime.ts';
 import {editHash} from './chat.ts';
 import {matteUrls} from './mattes.ts';
 import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
-import {mediaUrl, projectPath, renderOrigin} from './paths.ts';
+import {DESKTOP, mediaUrl, projectPath, renderOrigin} from './paths.ts';
 import {validate} from './validate.ts';
 import {assertSourcePrivacy, publishWithSourcePrivacy, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 
@@ -89,12 +91,13 @@ export function registerFrameExport(app: Express, draw: DrawFrame = drawFrame): 
     drawing = true;
     try {
       const png = await draw(project, cut.edit, cut.frame, left.signal);
-      await publishWithSourcePrivacy(project, cut.edit, () => {
+      await withProjectWrite(project, () => publishWithSourcePrivacy(project, cut.edit, () => {
+        if (DESKTOP) requireDesktopVideo(project);
         if (!left.signal.aborted) res.set('Cache-Control', 'no-store').type('png').send(png);
-      }, cut.frame);
+      }, cut.frame));
     } catch (error) {
       if (left.signal.aborted) return;
-      if (error instanceof SourcePrivacyError) {
+      if (error instanceof SourcePrivacyError || error instanceof DesktopDamageError) {
         res.status(error.status).json({error: error.message});
         return;
       }

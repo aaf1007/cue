@@ -124,7 +124,11 @@ for (const change of ['replaced', 'missing', 'detached', 'aliased'] as const) {
   test(change + ' recording loses old film and peaks, without a status retry', async () => {
     const {id, src, owner} = await fixture();
     const urls = await previews(id, src);
-    if (change === 'replaced') await fs.writeFile(projectPath(id, src), sample);
+    if (change === 'replaced') {
+      const other = Buffer.from(sample);
+      other[Math.floor(sample.length / 2)] ^= 1;
+      await fs.writeFile(projectPath(id, src), other);
+    }
     if (change === 'missing') await fs.unlink(projectPath(id, src));
     if (change === 'detached') {
       const response = await fetch(base + '/api/desktop/videos/' + id, {
@@ -141,6 +145,16 @@ for (const change of ['replaced', 'missing', 'detached', 'aliased'] as const) {
     withheld(await status(id, src));
   });
 }
+
+test('the same recording written back revokes its old URLs and can be previewed again', async () => {
+  const {id, src} = await fixture();
+  const urls = await previews(id, src);
+  await fs.writeFile(projectPath(id, src), sample);
+  await denied(urls);
+  const renewed = await previews(id, src);
+  assert.equal(renewed.some(url => urls.includes(url)), false);
+  for (const url of renewed) assert.equal((await fetch(base + url)).status, 200);
+});
 
 test('a mask arriving while FFmpeg runs prevents publication and preserves an unrelated source', async t => {
   const {id, src, owner, mask} = await fixture();

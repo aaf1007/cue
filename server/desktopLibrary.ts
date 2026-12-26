@@ -1,11 +1,11 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {createReadStream, createWriteStream} from 'node:fs';
+import {constants, createWriteStream, type BigIntStats} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import type {Express, Request, Response} from 'express';
-import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
+import type {DesktopDamage, DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import {pinDesktopStyle, validateDesktopStyle} from '../shared/desktopStyle.ts';
@@ -27,7 +27,16 @@ type ImportOptions = {
 };
 const projects = new Map<string, Stored>();
 
+// Kept apart from the manifests, so that saving one never records damage or drops a damaged video.
+const lockedProjects = new Map<string, DesktopDamage>();
+const damagedVideos = new Map<string, DesktopDamage>();
+let unavailable: NonNullable<DesktopLibrary['unavailable']> = [];
+
 class LibraryError extends Error {}
+
+export class DesktopDamageError extends LibraryError {
+  readonly status = 423;
+}
 
 function requireValid(condition: unknown, message = 'Invalid library data.'): asserts condition {
   if (!condition) throw new LibraryError(message);
@@ -122,14 +131,56 @@ function sourcePath(src: unknown): src is `raw/${string}` {
 // Legacy folders get reproducible IDs without writing a migration on first open.
 const legacyMediaId = (id: string, src: string): string => 'm-' + digest(id + '\0' + src);
 
-async function sourceIdentity(owner: string, src: string): Promise<Pick<Recording, 'stamp' | 'importedAt' | 'size'> | null> {
+type Identity = Pick<Recording, 'stamp' | 'importedAt' | 'size'>;
+const stampOf = (info: BigIntStats): string =>
+  digest([info.dev, info.ino, info.birthtimeNs, info.mtimeNs, info.ctimeNs, info.size].join(':'));
+
+async function sourceIdentity(owner: string, src: string): Promise<Identity | null> {
   const info = await fs.stat(desktopPath(owner, src), {bigint: true, throwIfNoEntry: false});
   if (!info?.isFile() || !info.size) return null;
-  return {
-    stamp: digest([info.dev, info.ino, info.birthtimeNs, info.mtimeNs, info.ctimeNs, info.size].join(':')),
-    importedAt: Math.max(1, Number(info.birthtimeMs || info.mtimeMs)),
-    size: Number(info.size),
+  return {stamp: stampOf(info), importedAt: Math.max(1, Number(info.birthtimeMs || info.mtimeMs)), size: Number(info.size)};
+}
+
+// The opened file must be the one inspected, even if its path was swapped for a link meanwhile.
+async function hashSource(owner: string, src: string, stamp: string): Promise<string> {
+  const file = await fs.open(desktopPath(owner, src), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const requireUnchanged = async (): Promise<void> => {
+    const info = await file.stat({bigint: true});
+    requireValid(info.isFile() && info.nlink === 1n && stampOf(info) === stamp, 'A recording changed while it was being checked.');
   };
+  try {
+    await requireUnchanged();
+    const hash = createHash('sha256');
+    for await (const chunk of file.createReadStream({autoClose: false})) hash.update(chunk);
+    await requireUnchanged();
+    return hash.digest('hex');
+  } finally {
+    await file.close();
+  }
+}
+
+// One read per state of a file, shared by simultaneous range requests. A mismatch is remembered too.
+const digests = new Map<string, {stamp: string; sha: Promise<string>}>();
+function sourceDigest(owner: string, src: string, stamp: string): Promise<string> {
+  const key = owner + '\0' + src;
+  const known = digests.get(key);
+  if (known?.stamp === stamp) return known.sha;
+  const sha = hashSource(owner, src, stamp);
+  digests.set(key, {stamp, sha});
+  sha.catch(() => { if (digests.get(key)?.sha === sha) digests.delete(key); });
+  return sha;
+}
+
+// A chmod, Finder tag or restored backup changes the stamp but not the footage. Only the digest
+// taken at import can prove that. Never writes, so it is safe inside and outside the library writer.
+async function recordedIdentity(owner: string, row: Recording): Promise<Identity | null> {
+  const identity = await sourceIdentity(owner, row.src);
+  if (!identity || identity.stamp === row.stamp) return identity;
+  if (!row.sha256 || identity.size !== row.size) return null;
+  // A file that can't be read proves nothing. The next request tries again.
+  const sha = await sourceDigest(owner, row.src, identity.stamp).catch(() => null);
+  if (sha !== row.sha256) return null;
+  return (await sourceIdentity(owner, row.src))?.stamp === identity.stamp ? identity : null;
 }
 
 async function standalone(id: string): Promise<Stored | null> {
@@ -152,18 +203,50 @@ async function standalone(id: string): Promise<Stored | null> {
   return {manifest: {version: 1, project, videos: [video], media}, text: null};
 }
 
-export async function desktopMedia(projectId: string): Promise<DesktopMedia[]> {
-  const {manifest} = storedProject(projectId);
+async function scanRecordings({project: {id: projectId}, media: recordings}: Manifest): Promise<{media: DesktopMedia[]; restamped: boolean}> {
   const scanned = new Map((await listMedia(projectId)).map(item => [item.src, item]));
-  return Promise.all(manifest.media.map(async ({id, src, stamp, importedAt}): Promise<DesktopMedia> => {
+  const media: DesktopMedia[] = [];
+  let restamped = false;
+  // In turn: after a restored backup every recording has to be read whole.
+  for (const row of recordings) {
+    const {id, src, importedAt} = row;
     const item = scanned.get(src);
-    if (!item || (await sourceIdentity(projectId, src))?.stamp !== stamp) {
-      return {id, projectId, src, importedAt, missing: true, width: 0, height: 0, duration: 0, rotation: 0, hdr: false, proxy: null, thumb: null};
+    const identity = item && await recordedIdentity(projectId, row);
+    if (!identity) {
+      media.push({id, projectId, src, importedAt, missing: true, width: 0, height: 0, duration: 0, rotation: 0, hdr: false, proxy: null, thumb: null});
+      continue;
     }
+    restamped ||= identity.stamp !== row.stamp;
     // Only known scanner fields can leave the server, including when probe.json was edited.
     const {duration, width, height, rotation, hdr, proxy, thumb, revision, matte} = item;
-    return {id, projectId, src, importedAt, duration, width, height, rotation, hdr, proxy, thumb, revision, ...(matte ? {matte} : {})};
-  }));
+    media.push({id, projectId, src, importedAt, duration, width, height, rotation, hdr, proxy, thumb, revision, ...(matte ? {matte} : {})});
+  }
+  return {media, restamped};
+}
+
+// Saves the next launch from reading proven files again. Checks each file anew, as the library or
+// the footage can have changed before this writer's turn.
+function refreshStamps(projectId: string): Promise<void> {
+  return serialized(async () => {
+    const {manifest} = storedProject(projectId);
+    let changed = false;
+    const media: Recording[] = [];
+    for (const row of manifest.media) {
+      const identity = await recordedIdentity(projectId, row);
+      const current = !identity || identity.stamp === row.stamp;
+      media.push(current ? row : {...row, stamp: identity.stamp});
+      changed ||= !current;
+    }
+    if (changed) await publish({...manifest, media});
+  });
+}
+
+export async function desktopMedia(projectId: string): Promise<DesktopMedia[]> {
+  const {media, restamped} = await scanRecordings(storedProject(projectId).manifest);
+  // Never awaited: a caller may already hold the writer. If it fails, the recordings stay
+  // available and the next listing tries again.
+  if (restamped) void refreshStamps(projectId).catch(() => {});
+  return media;
 }
 
 export async function mediaById(projectId: string, mediaId: string): Promise<DesktopMedia> {
@@ -178,16 +261,14 @@ export async function mediaById(projectId: string, mediaId: string): Promise<Des
 async function recordingDigest(owner: string, row: Recording): Promise<string | null> {
   if (row.sha256) return row.sha256;
   if ((await sourceIdentity(owner, row.src))?.stamp !== row.stamp) return null;
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(desktopPath(owner, row.src))) hash.update(chunk);
-  requireValid((await sourceIdentity(owner, row.src))?.stamp === row.stamp, 'A recording changed while it was being checked.');
-  return hash.digest('hex');
+  return sourceDigest(owner, row.src, row.stamp);
 }
 
 type AliasGroup = {projectId: string; sources: string[]};
-export async function desktopSourceAliases(): Promise<AliasGroup[]> {
+export async function desktopSourceAliases(projectId?: string): Promise<AliasGroup[]> {
   const duplicates: AliasGroup[] = [];
   for (const {manifest: {project, media}} of projects.values()) {
+    if (projectId !== undefined && project.id !== projectId) continue;
     const counts = new Map<number, number>();
     for (const row of media) counts.set(row.size, (counts.get(row.size) ?? 0) + 1);
     const byHash = new Map<string, string[]>();
@@ -209,7 +290,8 @@ export async function desktopSourceAliases(): Promise<AliasGroup[]> {
 async function availableSelection(manifest: Manifest, input: unknown): Promise<string[]> {
   const ids = selection(manifest.media, input);
   if (!ids.length) return [];
-  const ready = new Set((await desktopMedia(manifest.project.id)).filter(m => !m.missing).map(m => m.id));
+  const chosen = manifest.media.filter(row => ids.includes(row.id));
+  const ready = new Set((await scanRecordings({...manifest, media: chosen})).media.filter(m => !m.missing).map(m => m.id));
   requireValid(ids.every(id => ready.has(id)), 'A selected recording is unavailable. Relink it or remove it from the selection.');
   return ids;
 }
@@ -236,7 +318,7 @@ export async function videoMedia(videoId: string, onUnreadable?: (src: string) =
   const {manifest} = storedProject(video.projectId);
   const selected = await selectedRecordings(manifest, video, edit);
   if (!selected.length) return [];
-  const media = new Map((await desktopMedia(video.projectId)).map(row => [row.id, row]));
+  const media = new Map((await scanRecordings({...manifest, media: selected})).media.map(row => [row.id, row]));
   const result: MediaInfo[] = [];
   for (const {id, src} of selected) {
     const row = media.get(id);
@@ -246,17 +328,23 @@ export async function videoMedia(videoId: string, onUnreadable?: (src: string) =
   return result;
 }
 
+// Knowing that the project has a recording gives no access to it. Its file may be missing.
+export function isProjectRecording(id: string, src: string): boolean {
+  return storedProject(storedVideo(id).projectId).manifest.media.some(row => row.src === src);
+}
+
 // Range requests use the recorded file identity and the same copy freshness rules
-// as the scanner. Never probe or decode footage on this path.
+// as the scanner. Never probe or decode footage on this path, or write the library.
 export async function requireDesktopSource(id: string, src: string): Promise<void> {
   const owner = mediaOwner(id);
   const {manifest} = storedProject(owner);
+  if (id !== owner) requireDesktopVideo(id); // closed for recovery
   const video = manifest.videos.find(item => item.id === id);
   const denied = 'This recording is unavailable for this video.';
   requireValid(video || id === owner, denied);
   if (sourcePath(src)) {
     const row = manifest.media.find(item => item.src === src);
-    requireValid(row && (await sourceIdentity(owner, src))?.stamp === row.stamp, denied);
+    requireValid(row && await recordedIdentity(owner, row), denied);
     if (video && !video.mediaIds.includes(row.id)) {
       requireValid((await selectedRecordings(manifest, video)).includes(row), denied);
     }
@@ -272,7 +360,7 @@ export async function requireDesktopSource(id: string, src: string): Promise<voi
   const kind = src.startsWith('proxies/') ? 'proxy' : src.startsWith('thumbs/') ? 'thumb' : null;
   for (const row of candidates) {
     if (kind && copyPath(kind, row.src, claims) !== src) continue;
-    if ((await sourceIdentity(owner, row.src))?.stamp !== row.stamp) continue;
+    if (!await recordedIdentity(owner, row)) continue;
     const source = await asSource(owner, row.src, await fs.stat(projectPath(owner, row.src)), probes);
     if (kind) {
       if (await isCurrent(abs, file, source)) return;
@@ -380,13 +468,23 @@ export async function relinkDesktopMedia(projectId: string, mediaId: string, str
     const row = storedProject(projectId).manifest.media.find(item => item.id === mediaId);
     requireValid(row?.sha256, 'The original recording cannot be verified.');
     const target = desktopPath(projectId, row.src);
-    requireValid(!await fs.stat(target, {throwIfNoEntry: false}), 'A file already exists at the original path.');
+    const mismatch = 'This file does not match the original recording.';
+    if (await fs.stat(target, {throwIfNoEntry: false})) {
+      requireValid(await recordedIdentity(projectId, row), 'A different file already exists at the original path.');
+      // The original is back in place. Check the chosen file as well, but write no footage.
+      const upload = hashedUpload(stream);
+      for await (const _ of upload.bytes);
+      requireValid(upload.checksum() === row.sha256, mismatch);
+      const media = await mediaById(projectId, mediaId);
+      requireValid(!media.missing, 'The recording changed. Try again.');
+      return media;
+    }
     await fs.mkdir(path.dirname(target), {recursive: true});
     const temporary = desktopPath(projectId, 'raw/.relink-' + randomUUID());
     try {
       const upload = hashedUpload(stream);
       await pipeline(upload.bytes, createWriteStream(temporary, {flags: 'wx', flush: true}));
-      requireValid(upload.checksum() === row.sha256, 'This file does not match the original recording.');
+      requireValid(upload.checksum() === row.sha256, mismatch);
       await serialized(async () => {
         const {manifest} = storedProject(projectId);
         requireValid(manifest.media.includes(row), 'The recording changed. Try again.');
@@ -430,6 +528,7 @@ export function initializeDesktopLibrary(): Promise<void> {
     const folders = (await fs.readdir(VIDEOS, {withFileTypes: true})).filter(entry => entry.isDirectory() && isLibraryName(entry.name));
     const ids = new Set(folders.map(folder => folder.name));
     const next = new Map<string, Stored>();
+    const refused: typeof unavailable = [];
     for (const id of ids) {
       if (isDesktopId(id) && !generated(id, 'p')) continue;
       try {
@@ -444,20 +543,27 @@ export function initializeDesktopLibrary(): Promise<void> {
         const manifest = parseManifest(text, id);
         for (const video of manifest.videos) {
           if (video.id === id) continue;
-          requireValid(ids.has(video.id));
+          if (!ids.has(video.id)) {
+            // A deleted folder has no ownership left to check. A link or file in its place is refused.
+            requireValid(!await fs.stat(desktopPath(video.id), {throwIfNoEntry: false}));
+            continue;
+          }
           const marker: unknown = JSON.parse(await fs.readFile(desktopPath(video.id, MEMBERSHIP), 'utf8'));
           fields(marker, ['id', 'projectId']);
           requireValid(marker.id === video.id && marker.projectId === id);
-          requireValid((await fs.stat(desktopPath(video.id, 'edit.json'))).isFile());
+          const edit = await fs.stat(desktopPath(video.id, 'edit.json'), {throwIfNoEntry: false});
+          requireValid(!edit || edit.isFile());
         }
         next.set(id, {manifest, text});
       } catch {
         // Never reinterpret a damaged group or an orphaned video as standalone footage.
         console.warn('Could not safely open library project ' + id + '. Its files were left intact.');
+        refused.push({id, damage: {message: 'Cue can’t verify which videos belong to this project. Its files were left intact.'}});
       }
     }
     projects.clear();
     for (const [id, stored] of next) projects.set(id, stored);
+    unavailable = refused;
     registerOwners();
   });
 }
@@ -465,12 +571,24 @@ export function initializeDesktopLibrary(): Promise<void> {
 function storedProject(id: unknown): Stored {
   const project = typeof id === 'string' && projects.get(id);
   requireValid(project, 'Unknown project.');
+  const damage = lockedProjects.get(project.manifest.project.id);
+  if (damage) throw new DesktopDamageError(damage.message);
   return project;
+}
+
+// Set only by desktopRecovery.ts, once it has checked the project's saved cuts. Replaces what it found before.
+export function setDesktopDamage(projectId: string, videos: ReadonlyMap<string, DesktopDamage>, project?: DesktopDamage): void {
+  for (const {id} of projects.get(projectId)?.manifest.videos ?? []) damagedVideos.delete(id);
+  for (const [id, damage] of videos) damagedVideos.set(id, damage);
+  if (project) lockedProjects.set(projectId, project);
+  else lockedProjects.delete(projectId);
 }
 
 function storedVideo(id: string): DesktopVideo {
   const video = storedProject(mediaOwner(id)).manifest.videos.find(item => item.id === id);
   requireValid(video, 'Unknown video.');
+  const damage = damagedVideos.get(id);
+  if (damage) throw new DesktopDamageError(damage.message);
   return video;
 }
 
@@ -479,15 +597,21 @@ export function requireDesktopVideo(id: string): void {
 }
 
 export function requireDesktopMember(id: string): void {
-  if (!projects.has(id)) requireDesktopVideo(id);
+  if (projects.has(id)) storedProject(id);
+  else requireDesktopVideo(id);
 }
 
 export async function desktopLibrary(): Promise<DesktopLibrary> {
   const manifests = [...projects.values()].map(stored => stored.manifest);
   const byDate = (a: DesktopProject, b: DesktopProject): number => b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+  function marked<T extends {id: string}>(row: T, found: ReadonlyMap<string, DesktopDamage>): T & {damage?: DesktopDamage} {
+    const damage = found.get(row.id);
+    return damage ? {...row, damage} : row;
+  }
   return structuredClone({
-    projects: manifests.map(group => group.project).sort(byDate),
-    videos: manifests.flatMap(group => group.videos).sort(byDate),
+    projects: manifests.map(group => marked(group.project, lockedProjects)).sort(byDate),
+    videos: manifests.flatMap(group => group.videos.map(video => marked(video, damagedVideos))).sort(byDate),
+    ...(unavailable.length ? {unavailable} : {}),
   });
 }
 
@@ -639,7 +763,8 @@ function route(action: (req: Request) => Promise<unknown>) {
     try {
       res.json(await action(req));
     } catch (error) {
-      if (error instanceof LibraryError || error instanceof UnknownLibraryMember) res.status(400).json({error: error.message});
+      if (error instanceof DesktopDamageError) res.status(error.status).json({error: error.message});
+      else if (error instanceof LibraryError || error instanceof UnknownLibraryMember) res.status(400).json({error: error.message});
       else res.status(500).json({error: 'Cue could not read or save the library. Check the storage location and free space, then retry.'});
     }
   };

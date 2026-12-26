@@ -152,19 +152,22 @@ test('missing sources stay visible and reserve their names against an import thr
   assert.notEqual(added.mediaId, original.mediaId);
   assert.deepEqual((await videoMedia(b.id)).map(m => m.src), [added.src]);
   assert.deepEqual(await videoMedia(a.id), []);
-  await fs.writeFile(projectPath(a.id, original.src), sample);
-  assert.deepEqual(await videoMedia(a.id), [], 'even a readable replacement requires explicit relinking');
+  const other = Buffer.from(sample);
+  other[Math.floor(sample.length / 2)] ^= 1;
+  await fs.writeFile(projectPath(a.id, original.src), other);
+  assert.deepEqual(await videoMedia(a.id), [], 'other readable footage never takes the place of the original');
   assert.equal((await desktopMedia(p.id)).find(m => m.id === original.mediaId)?.missing, true);
+  await fs.writeFile(projectPath(a.id, original.src), sample);
+  assert.deepEqual((await videoMedia(a.id)).map(m => m.src), [original.src], 'the same bytes are the same recording');
 });
 
-test('a missing recording relinks exactly once, under the old ID and path, after whole-file proof', async () => {
+test('a missing recording is written once, under the old ID and path, after whole-file proof', async () => {
   const p = await project();
   const item = await upload(p.id);
   const a = await video(p.id, [item.mediaId]);
   const before = await mediaById(p.id, item.mediaId);
   assert.ok(before.importedAt && before.importedAt <= Date.now());
   const relink = (data: Buffer) => relinkDesktopMedia(p.id, item.mediaId, Readable.from([data]));
-  await assert.rejects(relink(sample), /already|exists/i);
   await fs.rm(projectPath(p.id, item.src));
   await initializeDesktopLibrary();
   assert.equal((await mediaById(p.id, item.mediaId)).missing, true);
@@ -172,8 +175,9 @@ test('a missing recording relinks exactly once, under the old ID and path, after
   changed[Math.floor(sample.length / 2)] ^= 1;
   await assert.rejects(relink(changed), /match/i);
   assert.deepEqual(await fs.readdir(projectPath(p.id, 'raw')), []);
-  const attempts = await Promise.allSettled([relink(sample), relink(sample)]);
-  assert.equal(attempts.filter(r => r.status === 'fulfilled').length, 1);
+  // The second finds the original already back in place.
+  const attempts = await Promise.all([relink(sample), relink(sample)]);
+  assert.deepEqual(attempts.map(row => row.revision), [attempts[0].revision, attempts[0].revision]);
   await initializeDesktopLibrary();
   const after = await mediaById(p.id, item.mediaId);
   assert.equal(after.importedAt, before.importedAt);

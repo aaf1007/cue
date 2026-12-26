@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {watch} from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -9,7 +10,9 @@ import express from 'express';
 import type {Request, Response} from 'express';
 import {desktopHost, desktopMediaAllowed, reportDesktopExport, serveDesktopUI} from './desktop.ts';
 import {allowDesktopMedia, editorMedia, readSpeech, registerDesktopRoutes, validateRecordingChanges} from './desktopRoutes.ts';
-import {desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {DesktopDamageError, desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {withProjectWrite} from './desktopWrites.ts';
+import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
 import {DesktopExportConflict, desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
 import {registerDesktopTransfer} from './desktopTransfer.ts';
@@ -62,9 +65,13 @@ if (!DESKTOP) {
 }
 app.use(express.json({limit: '5mb'}));
 if (DESKTOP) {
-  await registerDesktopRoutes(app);
+  await registerDesktopRoutes(app, {onRelink: preparePreview});
   registerDesktopTransfer(app);
-  for (const {id} of (await desktopLibrary()).videos) recoverDesktopExports(id);
+  const library = await desktopLibrary();
+  const locked = new Set(library.projects.filter(project => project.damage).map(project => project.id));
+  for (const video of library.videos) {
+    if (!video.damage && !locked.has(video.projectId)) recoverDesktopExports(video.id);
+  }
 }
 
 // ---------- live events (SSE) ----------
@@ -91,6 +98,13 @@ function queued<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+function writeVideo<T>(id: string, task: () => Promise<T>): Promise<T> {
+  return withProjectWrite(id, () => {
+    if (DESKTOP) requireDesktopVideo(id);
+    return task();
+  });
+}
+
 // History keeps the last 60 versions. One snapshot at a time per project, so two never prune the same
 // oldest file. A file event with nothing new (the file written again as it is, or an APFS clone of the
 // folder, which signals the original) adds no version.
@@ -107,10 +121,16 @@ const snapshot = (project: string, text: string) =>
   });
 
 // A whole file or nothing: readers (the watcher, Claude, a render) never see half of it.
-async function writeAtomic(file: string, text: string) {
-  const tmp = `${file}.${process.pid}-${Date.now()}.tmp`;
+async function writeAtomic(file: string, text: string): Promise<void> {
+  const tmp = file + '.' + randomUUID() + '.tmp';
+  const handle = await fs.open(tmp, 'wx', 0o600);
   try {
-    await fs.writeFile(tmp, text);
+    try {
+      await handle.writeFile(text);
+      if (DESKTOP) await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await fs.rename(tmp, file);
   } finally {
     await fs.rm(tmp, {force: true});
@@ -142,6 +162,7 @@ function writeOnBase(file: string, text: string, base?: string, archiveProject?:
         await invalidatePrivatePreviews(archiveProject);
       }
     }
+    if (DESKTOP && archiveProject) requireDesktopVideo(archiveProject);
     await writeAtomic(file, text);
     // The watcher only sees the new file. Also keep the cut from before the first edit
     // and intermediate saves made faster than the watcher's debounce.
@@ -162,32 +183,38 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
     try {requireDesktopVideo(rel.split('/')[0]);} catch {return;}
   }
   clearTimeout(pending.get(rel));
-  pending.set(rel, setTimeout(async () => {
-    let text: string;
-    try {
-      const name = rel.split('/')[0];
-      if (DESKTOP) requireDesktopVideo(name);
-      text = await fs.readFile(projectPath(name, 'edit.json'), 'utf8');
-      if (DESKTOP && isImportedEdit(name, text)) return;
-      const doc = JSON.parse(text);
-      if (DESKTOP) {
-        const saved = normalizeEdit(doc).edit;
-        await registerSourcePrivacy(name, saved);
-        if (saved.clips.some(clip => clip.blur?.length)) {
-          await invalidatePrivatePreviews(name);
-        }
-      }
-    } catch {
-      return; // gone, half-written or invalid JSON: wait for the next change
-    }
-    // The editors hear first: a snapshot that fails (a full disk) must not hide the change.
-    broadcast({type: 'file', path: rel, hash: hash(text)});
-    snapshot(rel.split('/')[0], text).catch((e) => console.error(`history snapshot of ${rel} failed: ${e.message}`));
+  pending.set(rel, setTimeout(() => {
+    pending.delete(rel);
+    const name = rel.split('/')[0];
+    void writeVideo(name, () => onEditFile(name, rel)).catch(error => {
+      if (!(error instanceof DesktopDamageError)) console.error('Could not update saved versions:', error.message);
+    });
   }, 150));
 });
 
+async function onEditFile(name: string, rel: string): Promise<void> {
+  let text: string;
+  try {
+    text = await fs.readFile(projectPath(name, 'edit.json'), 'utf8');
+    if (DESKTOP && isImportedEdit(name, text)) return;
+    const doc = JSON.parse(text);
+    if (DESKTOP) {
+      const saved = normalizeEdit(doc).edit;
+      await registerSourcePrivacy(name, saved);
+      if (saved.clips.some(clip => clip.blur?.length)) {
+        await invalidatePrivatePreviews(name);
+      }
+    }
+  } catch {
+    return; // gone, half-written or invalid JSON: wait for the next change
+  }
+  // The editors hear first: a snapshot that fails (a full disk) must not hide the change.
+  broadcast({type: 'file', path: rel, hash: hash(text)});
+  await snapshot(name, text);
+}
+
 const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
-  fn(req, res).catch((e) => res.status(e instanceof SourcePrivacyError || e instanceof DesktopExportConflict ? e.status : 400)
+  fn(req, res).catch((e) => res.status(e instanceof SourcePrivacyError || e instanceof DesktopExportConflict || e instanceof DesktopDamageError ? e.status : 400)
     .json({error: String(e?.message || e)}));
 
 // ---------- projects ----------
@@ -239,9 +266,11 @@ const bareSummary = (name: string): ProjectSummary => ({
 
 app.get('/api/projects', wrap(async (_req, res) => {
   if (DESKTOP) {
-    const {videos} = await desktopLibrary();
-    const summaries = await Promise.all(videos.map(async video => {
+    const {projects, videos} = await desktopLibrary();
+    const locked = new Set(projects.filter(project => project.damage).map(project => project.id));
+    async function summary(video: DesktopVideo): Promise<ProjectSummary> {
       const {id} = video;
+      if (video.damage || locked.has(video.projectId)) return bareSummary(id);
       const {edit} = await readCut(readDocument(projectPath(id, 'edit.json')));
       if (!edit) return bareSummary(id);
       const [output] = await listExports(id);
@@ -253,7 +282,8 @@ app.get('/api/projects', wrap(async (_req, res) => {
         cover: source ? source.thumb : null, coverRevision: source ? source.revision : undefined,
         updated: Math.max(video.createdAt, await mtime(projectPath(id, 'edit.json')), output?.at ?? 0),
       };
-    }));
+    }
+    const summaries = await Promise.all(videos.map(video => summary(video).catch(() => bareSummary(video.id))));
     res.json(summaries);
     return;
   }
@@ -333,7 +363,8 @@ app.get('/api/project/:name/kept', wrap(async (req, res) => {
 }));
 
 app.post('/api/project/:name/kept', wrap(async (req, res) => {
-  const cut = await keepCut(String(req.params.name), req.body?.name, req.get('X-Base-Hash'));
+  const id = String(req.params.name);
+  const cut = await writeVideo(id, () => keepCut(id, req.body?.name, req.get('X-Base-Hash')));
   if (!cut) return res.status(409).json({error: 'The cut changed, so nothing was saved. Reopen saved versions and try again.'});
   res.json(cut);
 }));
@@ -351,7 +382,8 @@ app.get('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
 
 // X-Base-Hash: the named cut as it was listed. Removed only if its name and content are still those.
 app.delete('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
-  await removeKeptCut(String(req.params.name), String(req.params.stamp), req.body?.name, req.get('X-Base-Hash'));
+  const id = String(req.params.name);
+  await writeVideo(id, () => removeKeptCut(id, String(req.params.stamp), req.body?.name, req.get('X-Base-Hash')));
   res.json({removed: true});
 }));
 
@@ -363,7 +395,7 @@ app.put('/api/project/:name/edit', wrap(async (req, res) => {
   // save is refused, so the editor asks instead of overwriting. No header: overwrite ("Keep mine").
   const base = req.get('X-Base-Hash');
   const text = JSON.stringify(orderEdit(req.body), null, 2) + '\n';
-  const now = await writeOnBase(file, text, base, name);
+  const now = await writeVideo(name, () => writeOnBase(file, text, base, name));
   if (now != null) return res.status(409).json({error: 'edit.json changed on disk since this edit started', hash: now});
   res.json({hash: hash(text)});
 }));
@@ -377,11 +409,14 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
     await invalidatePrivatePreviews(id);
   }})
     : {src: await queued('import:' + project, () => importMedia(project, filename, req))};
-  const {src} = upload;
-  void makeProxies(project, (msg, done, total) => broadcast({type: 'proxy', project, msg, done, total}), src)
-    .catch(error => broadcast({type: 'proxy', project, msg: 'error: ' + error.message, done: 0, total: 0}));
+  preparePreview(project, upload.src);
   res.json(upload);
 }));
+
+function preparePreview(project: string, src: string): void {
+  void makeProxies(project, (msg, done, total) => broadcast({type: 'proxy', project, msg, done, total}), src)
+    .catch(error => broadcast({type: 'proxy', project, msg: 'error: ' + error.message, done: 0, total: 0}));
+}
 
 app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
   if (DESKTOP) await requireDesktopSource(String(req.params.name), String(req.query.src ?? ''));

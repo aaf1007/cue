@@ -46,6 +46,35 @@ async function start(root: string) {
   return {ask, json, stop};
 }
 
+test('the project list stays usable when a sibling project needs mask recovery', {timeout: 30000}, async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-recovery-list-')));
+  t.after(() => fs.rm(root, {force:true, recursive:true}));
+  await fs.mkdir(path.join(root,'ui'));
+  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
+  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
+  const first = await start(root);
+  t.after(first.stop);
+  async function create(title: string): Promise<DesktopVideo> {
+    const project = await first.json<DesktopProject>('api/desktop/projects', 'POST', {title});
+    return first.json('api/desktop/videos', 'POST', {projectId:project.id, title, mediaIds:[]});
+  }
+  const healthy = await create('Healthy');
+  const damaged = await create('Interrupted');
+  await first.stop();
+  const history = path.join(root, 'videos', damaged.id, '.studio/history');
+  await fs.mkdir(history, {recursive:true});
+  await fs.writeFile(path.join(history, 'edit-1700000000000.json'), '');
+  const reopened = await start(root);
+  t.after(reopened.stop);
+  const summaries = await reopened.json<ProjectSummary[]>('api/projects');
+  assert.equal(summaries.length, 2);
+  assert.ok(summaries.find(row => row.name === healthy.id)?.updated);
+  assert.equal(summaries.find(row => row.name === damaged.id)?.updated, 0);
+  assert.equal((await reopened.ask('api/project/' + damaged.id)).status, 423);
+  assert.equal((await reopened.ask('api/project/' + healthy.id)).status, 200);
+  assert.equal(await fs.readFile(path.join(history,'edit-1700000000000.json'),'utf8'), '');
+});
+
 test('the desktop server keeps independent cuts and enforces shared privacy through a restart', {timeout: 30000}, async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-flow-')));
   t.after(() => fs.rm(root, {force:true, recursive:true}));
@@ -108,6 +137,22 @@ test('the desktop server keeps independent cuts and enforces shared privacy thro
     recording = await media();
   }
   assert.ok(recording.thumb, 'automatic poster available before masking');
+  await t.test('relinking a missing file restores its full preview without another import', async () => {
+    const original = path.join(root,'videos',project,src);
+    await fs.rm(original);
+    assert.equal((await media()).missing, true);
+    await fs.rm(path.join(root, 'videos', project, recording.thumb!));
+    if (recording.proxy) await fs.rm(path.join(root, 'videos', project, recording.proxy));
+    await json(mediaPath + '/' + uploaded.mediaId + '/relink', 'POST', await fs.readFile(file));
+    for (let i = 0; i < 100; i++) {
+      recording = await media();
+      if (recording.thumb && recording.proxy) break;
+      await delay(75);
+    }
+    assert.ok(recording.thumb && recording.proxy);
+    assert.equal(recording.id, uploaded.mediaId);
+    assert.equal((await ask('media/' + project + '/' + recording.thumb)).status, 200);
+  });
   assert.ok((await json<{previewBytes:number}>('api/desktop/storage')).previewBytes > 0);
   const poster = 'media/' + project + '/' + recording.thumb;
   assert.equal((await ask(poster)).status, 200);

@@ -11,6 +11,7 @@ import {personSources} from '../shared/behind.ts';
 import {editHash} from './chat.ts';
 import {DesktopExport} from './desktopExports.ts';
 import {requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {withProjectWrite} from './desktopWrites.ts';
 import {redactRenderError, renderRuntime} from './renderRuntime.ts';
 import {checkMusic, checkSounds, soundUrl} from './soundtrack.ts';
 import {matteOf, matteUrls} from './mattes.ts';
@@ -142,7 +143,10 @@ async function renderVideo(
     await writer({edit: structuredClone(edit), urls: {...urls}, outputLocation, attempt, crf: quality === 'high' ? 16 : 18, muted: !includeAudio});
     attempt.signal.throwIfAborted();
     await desktop.finishMovie();
-    return publishWithSourcePrivacy(project, edit, () => desktop.publish(edit, attempt.claimOutput));
+    return withProjectWrite(project, () => publishWithSourcePrivacy(project, edit, () => {
+      requireDesktopVideo(project);
+      return desktop.publish(edit, attempt.claimOutput);
+    }));
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
   const output = projectPath(project, `out/${project}-${stamp}.mp4`);
