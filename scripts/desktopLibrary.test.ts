@@ -121,6 +121,20 @@ const sample = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi',
   '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
 const upload = (id: string, name = 'Interview.mp4') => importDesktopMedia(id, name, Readable.from([sample]));
 
+test('a new proxy changes the playback revision but preserves the identity of the original', async () => {
+  const p = await project();
+  const recording = await upload(p.id);
+  const before = await mediaById(p.id, recording.mediaId);
+  await fs.mkdir(projectPath(p.id, 'proxies'));
+  await fs.writeFile(projectPath(p.id, 'proxies/Interview.mp4'), sample);
+  const after = await mediaById(p.id, recording.mediaId);
+  assert.equal(before.proxy, null);
+  assert.equal(after.proxy, 'proxies/Interview.mp4');
+  assert.notEqual(after.revision, before.revision);
+  assert.ok(before.sourceRevision);
+  assert.equal(after.sourceRevision, before.sourceRevision);
+});
+
 test('one import serves two independent edits, chosen in different orders, without exposing unselected footage', async () => {
   const p = await project();
   const [one, two, three] = await Promise.all(['Interview.mp4', 'Cutaway.mp4', 'Unused.mp4'].map(name => upload(p.id, name)));

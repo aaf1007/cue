@@ -242,7 +242,9 @@ async function scanRecordings({project: {id: projectId}, media: recordings}: Man
     restamped ||= identity.stamp !== row.stamp;
     // Only known scanner fields can leave the server, including when probe.json was edited.
     const {duration, width, height, rotation, hdr, proxy, thumb, revision, matte} = item;
-    media.push({id, projectId, src, importedAt, duration, width, height, rotation, hdr, proxy, thumb, revision, ...(matte ? {matte} : {})});
+    const sourceRevision = digest(JSON.stringify([projectId, id, row.sha256 ?? identity.stamp]));
+    media.push({id, projectId, src, importedAt, duration, width, height, rotation, hdr, proxy, thumb, revision, sourceRevision,
+      ...(matte ? {matte} : {})});
   }
   return {media, restamped};
 }

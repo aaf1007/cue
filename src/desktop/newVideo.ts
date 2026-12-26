@@ -87,7 +87,7 @@ async function checkSelection({project, footage}: VideoSelection, api: DraftApi)
   if (existing.some(media => media.missing)) {
     throw new FootageError('Footage is missing. Relink it in Library or remove it from this video.');
   }
-  currentSelection(existing.map(clipKey), await api.media(project.id), existing);
+  currentSelection(existing.map(clipKey), await api.media(project.id), existing, 'attach');
 }
 
 export async function createDraft(

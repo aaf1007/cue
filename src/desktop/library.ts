@@ -53,7 +53,9 @@ export function canSelect(clip: DesktopMedia): boolean {
 }
 
 // Re-resolve the whole selection in one fresh project response. Never silently drop or substitute a clip.
-export function currentSelection(keys: Selection, current: DesktopMedia[], previous?: DesktopMedia[]): DesktopMedia[] {
+export function currentSelection(
+  keys: Selection, current: DesktopMedia[], previous?: DesktopMedia[], purpose: 'preview' | 'attach' = 'preview',
+): DesktopMedia[] {
   if (!keys.length || new Set(keys).size !== keys.length || !current.length) throw new MediaChanged();
   if (previous && previous.length !== keys.length) throw new MediaChanged();
   const clips = verifiedMedia(current[0].projectId, current);
@@ -61,10 +63,14 @@ export function currentSelection(keys: Selection, current: DesktopMedia[], previ
   return keys.map((key, index) => {
     const clip = byKey.get(key);
     const prior = previous?.[index];
-    if (!clip || !canSelect(clip) || (prior && (key !== clipKey(prior) || clip.src !== prior.src || clip.revision !== prior.revision ||
-        !!clip.protected !== !!prior.protected))) {
+    if (!clip || !canSelect(clip)) throw new MediaChanged();
+    if (!prior) return clip;
+    if (key !== clipKey(prior) || clip.src !== prior.src || clip.sourceRevision !== prior.sourceRevision ||
+        !!clip.protected !== !!prior.protected) {
       throw new MediaChanged();
     }
+    // Attaching an ID to a blank cut doesn't consume the preview. The proxy may have finished meanwhile.
+    if ((purpose === 'preview' || !clip.sourceRevision) && clip.revision !== prior.revision) throw new MediaChanged();
     return clip;
   });
 }

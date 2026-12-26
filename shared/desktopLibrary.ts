@@ -74,6 +74,7 @@ export type DraftOffer = {
 export type DesktopMedia = MediaInfo & {
   id: string;
   projectId: string;
+  sourceRevision?: string; // The verified original, independent of the current playback proxy.
   importedAt?: number;
   missing?: boolean;
   unverified?: boolean; // A retained cut names this file but the imported project had no original to verify.

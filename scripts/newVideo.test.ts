@@ -73,7 +73,19 @@ function fakeLibrary() {
   return {api, projects, imports, videos};
 }
 
-for (const change of [{missing: true}, {revision: 'different'}, {src: 'raw/other.mp4'}, {protected: true}, {duration: 0}]) {
+for (const [start, finish] of [['original', 'proxy'], ['proxy', 'regenerated'], ['proxy', 'original']]) {
+  test(`preparing a preview during New video keeps the same original selected (${start} to ${finish})`, async () => {
+    const {api, videos} = fakeLibrary();
+    const take = (revision: string): DesktopMedia => media('interview', {
+      sourceRevision: 'same-recording', revision, proxy: revision === 'original' ? null : 'proxies/interview.mp4',
+    });
+    api.media = async () => [take(finish)];
+    await createDraft({project, footage: [{media: take(start)}], title: 'Second cut', brief: ''}, api, () => {});
+    assert.deepEqual(videos.map(video => video.mediaIds), [['interview']]);
+  });
+}
+
+for (const change of [{missing: true}, {revision: 'different'}, {sourceRevision: 'different'}, {src: 'raw/other.mp4'}, {protected: true}, {duration: 0}]) {
   test(`a stale media choice blocks submission after ${JSON.stringify(change)}`, async () => {
     const {api, imports, videos} = fakeLibrary();
     api.media = async () => [media('from-project', change)];

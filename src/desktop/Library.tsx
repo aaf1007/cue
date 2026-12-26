@@ -286,11 +286,11 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, on
   </>;
 }
 
-async function fresh(clips: DesktopMedia[], signal: AbortSignal): Promise<DesktopMedia[]> {
+async function fresh(clips: DesktopMedia[], signal: AbortSignal, purpose: 'preview' | 'attach' = 'preview'): Promise<DesktopMedia[]> {
   const id = clips[0].projectId;
   const current = await desktopApi.media(id, signal);
   signal.throwIfAborted();
-  return currentSelection(clips.map(clipKey), current, clips);
+  return currentSelection(clips.map(clipKey), current, clips, purpose);
 }
 
 type Words = Map<string, SpokenWord[]>;
@@ -424,7 +424,7 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
     const {signal} = pending.current = new AbortController();
     setChecking(true);
     try {
-      const current = await fresh(selected, signal);
+      const current = await fresh(selected, signal, 'attach');
       if (!signal.aborted) onNew(project, current);
     } catch {
       if (!signal.aborted) changed();

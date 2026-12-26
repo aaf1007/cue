@@ -48,6 +48,13 @@ test('protected footage may be picked explicitly by name for a blank video witho
   assert.throws(() => currentSelection([clipKey(scene)], [protectedClip], [scene]));
 });
 test('freshness check rejects stale sources before previewing', () => {
+  const original = {...scene, sourceRevision: 'verified'};
+  const prepared = {...original, revision: 'v2'};
+  assert.throws(() => currentSelection([clipKey(original)], [prepared], [original]));
+  assert.deepEqual(currentSelection([clipKey(original)], [prepared], [original], 'attach'), [prepared]);
+  for (const change of [{sourceRevision: 'replaced'}, {protected: true}, {missing: true}]) {
+    assert.throws(() => currentSelection([clipKey(original)], [{...prepared, ...change}], [original], 'attach'));
+  }
   assert.throws(() => currentSelection(selected, [take, {...scene, revision: 'v2'}], [take, scene]));
 });
 test('media reads reject a foreign project even with a matching ID', () => {
