@@ -564,6 +564,21 @@ test('sibling proxy requests generate one shared proxy and thumbnail', async () 
   assert.deepEqual(await fs.readdir(projectPath(p.id, 'proxies')), ['Interview.mp4']);
 });
 
+test('a project can inherit the app style again after an explicit No style', async () => {
+  const p = await project();
+  const route = 'projects/' + p.id;
+  await api(route, {defaultStyleId: null});
+  assert.equal((await api<DesktopProject>(route, {title: 'Renamed'})).defaultStyleId, null);
+  for (const conflicting of [{inheritStyle: false}, {inheritStyle: true, defaultStyleId: null}]) {
+    assert.equal((await request(route, conflicting)).status, 400);
+  }
+  const reset = await api<DesktopProject>(route, {inheritStyle: true});
+  assert.ok(!('defaultStyleId' in reset));
+  await initializeDesktopLibrary();
+  const reopened = (await desktopLibrary()).projects.find(project => project.id === p.id);
+  assert.deepEqual(reopened, {...p, title:'Renamed'});
+});
+
 test('an explicit style or no style overrides the project default without changing earlier videos', async () => {
   const p = await project();
   await api('projects/' + p.id, {defaultStyleId: 'bold'});

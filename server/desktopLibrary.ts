@@ -844,11 +844,14 @@ async function createVideo(input: unknown): Promise<DesktopVideo> {
 }
 
 async function changeProject(id: string, patch: unknown): Promise<DesktopProject> {
-  fields(patch, ['title', 'defaultStyleId']);
+  fields(patch, ['title', 'defaultStyleId', 'inheritStyle']);
   const {manifest} = storedProject(id);
   const project = {...manifest.project};
   if ('title' in patch) project.title = title(patch.title);
-  if ('defaultStyleId' in patch) project.defaultStyleId = styleId(patch.defaultStyleId);
+  if ('inheritStyle' in patch) {
+    requireValid(patch.inheritStyle === true && !('defaultStyleId' in patch), 'Choose one default style.');
+    delete project.defaultStyleId;
+  } else if ('defaultStyleId' in patch) project.defaultStyleId = styleId(patch.defaultStyleId);
   await publish({...manifest, project});
   return project;
 }

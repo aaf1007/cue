@@ -29,7 +29,12 @@ export function ProjectDialog({target, styles, onClose, onSaved}: {
     setBusy(true);
     try {
       if (target.kind === 'video') await desktopApi.updateVideo(target.item.id, {title: title.trim()});
-      else if (target.item) await desktopApi.updateProject(target.item.id, {title: title.trim(), defaultStyleId: styleId ?? null});
+      else if (target.item) {
+        const rename = {title: title.trim()};
+        if (target.item.defaultStyleId === styleId) await desktopApi.updateProject(target.item.id, rename);
+        else await desktopApi.updateProject(target.item.id, styleId === undefined
+          ? {...rename, inheritStyle: true} : {...rename, defaultStyleId: styleId});
+      }
       else return onSaved(await desktopApi.createProject(title.trim()));
       onSaved();
     } catch (cause) {
@@ -43,8 +48,11 @@ export function ProjectDialog({target, styles, onClose, onSaved}: {
       <h2>{label}</h2>
       <label>Name<input required autoFocus maxLength={255} value={title} onChange={e => setTitle(e.target.value)} disabled={busy}/></label>
       {target.kind === 'project' && target.item && <label>Default style for new videos
-        <select disabled={busy} value={styleId ?? ''} onChange={e => setStyleId(e.target.value || null)}>
-          <option value="">Use app default</option>
+        <select disabled={busy} value={styleId === undefined ? '@default' : styleId ?? ''}
+          onChange={({target}) => setStyleId(target.value === '@default' ? undefined : target.value || null)}>
+          <option value="@default">Use app default</option>
+          <option value="">No style</option>
+          {styleId && !styles.some(style => style.id === styleId) && <option value={styleId} disabled>Style unavailable</option>}
           {styles.map(style => <option key={style.id} value={style.id}>{style.title}</option>)}
         </select>
       </label>}

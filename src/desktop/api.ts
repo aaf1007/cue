@@ -11,7 +11,9 @@ const mediaPath = (project: string, media: string): string => projectPath(projec
 const removedPath = (project: string, media: string): string => projectPath(project) + '/removed/' + encodeURIComponent(media);
 const masksPath = (video: string): string => '/api/desktop/videos/' + encodeURIComponent(video) + '/mask-corrections';
 
-type ProjectChange = Partial<Pick<DesktopProject, 'title' | 'defaultStyleId'>>;
+type ProjectChange = {title?: string} & (
+  {defaultStyleId?: string | null; inheritStyle?: never} | {inheritStyle: true; defaultStyleId?: never}
+);
 type VideoChange = Partial<Pick<DesktopVideo, 'title' | 'mediaIds'>>;
 
 export const desktopApi = {
