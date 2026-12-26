@@ -9,7 +9,7 @@ const timedOut = Symbol('chooser timeout');
 
 // Registered after desktopHost authenticates the editor and the JSON parser runs.
 // The browser never supplies a directory or receives one in the response.
-export function registerDesktopTransfer(app: Express): void {
+export function registerDesktopTransfer(app: Express, preparePreviews: (videoId: string) => void): void {
   if (!DESKTOP || !process.parentPort) throw new Error('Import requires the desktop host.');
   const host = process.parentPort;
   let stopping = false;
@@ -65,7 +65,9 @@ export function registerDesktopTransfer(app: Express): void {
       if (stopping || !isSelectedDirectory(directory)) return res.status(503).json({error:unavailable});
       host.postMessage({importing: true});
       try {
-        return res.json(await importBrowserProject(directory));
+        const imported = await importBrowserProject(directory);
+        preparePreviews(imported.videoId);
+        return res.json(imported);
       } finally {
         host.postMessage({importing: false});
       }

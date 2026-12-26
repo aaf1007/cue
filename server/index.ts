@@ -67,7 +67,7 @@ if (!DESKTOP) {
 app.use(express.json({limit: '5mb'}));
 if (DESKTOP) {
   await registerDesktopRoutes(app, {onRelink: preparePreview});
-  registerDesktopTransfer(app);
+  registerDesktopTransfer(app, preparePreview);
   const library = await desktopLibrary();
   const locked = new Set(library.projects.filter(project => project.damage).map(project => project.id));
   for (const video of library.videos) {
@@ -423,7 +423,7 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   res.json(upload);
 }));
 
-function preparePreview(project: string, src: string): void {
+function preparePreview(project: string, src?: string): void {
   void makeProxies(project, (msg, done, total) => broadcast({type: 'proxy', project, msg, done, total}), src)
     .catch(error => broadcast({type: 'proxy', project, msg: 'error: ' + error.message, done: 0, total: 0}));
 }
@@ -503,8 +503,7 @@ app.get('/api/sounds/:name.flac', wrap(async (req, res) => {
 
 app.post('/api/project/:name/proxies', wrap(async (req, res) => {
   const name = String(req.params.name);
-  makeProxies(name, (msg, done, total) => broadcast({type: 'proxy', project: name, msg, done, total}))
-    .catch((e) => broadcast({type: 'proxy', project: name, msg: `error: ${e.message}`, done: 0, total: 0}));
+  preparePreview(name);
   res.json({started: true});
 }));
 

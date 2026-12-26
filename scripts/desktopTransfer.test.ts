@@ -36,7 +36,8 @@ app.use((_req, res, next) => {
   res.once('close', () => port.emit('disconnected'));
   next();
 });
-registerDesktopTransfer(app);
+const prepared: string[] = [];
+registerDesktopTransfer(app, id => {prepared.push(id);});
 const server = app.listen(0, '127.0.0.1');
 after(() => { server.close(); server.closeAllConnections(); });
 await once(server, 'listening');
@@ -141,6 +142,7 @@ test('the selected folder becomes one verified independent video, returning only
   const {videos} = await desktopLibrary();
   assert.equal(videos.length, 1);
   assert.deepEqual(result, {projectId:videos[0].projectId, videoId:videos[0].id, media:0, comments:0, versions:0, keptCuts:0, exports:0, warnings:[]});
+  assert.deepEqual(prepared, [result.videoId], 'Only a successful import should start preview preparation');
   assert.equal(await readFile(path.join(VIDEOS, result.videoId, 'edit.json'), 'utf8'), edit);
   assert.equal(await readFile(path.join(source, 'edit.json'), 'utf8'), edit);
 });
