@@ -2,21 +2,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {makeCancelSignal, renderMedia, selectComposition} from '@remotion/renderer';
 import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
-import {cachedBundle} from './bundle.ts';
+import {redactRenderError, renderRuntime, type RenderRuntime} from './renderRuntime.ts';
 import {checkMusic, checkSounds, soundUrl} from './soundtrack.ts';
 import {matteUrls} from './mattes.ts';
 import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
-import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
+import {mediaUrl, projectPath, renderOrigin} from './paths.ts';
 import {explainRenderFailure} from './renderFailure.ts';
 import {renderStatus, runRender, untilAborted, type RenderTask} from './renderJobs.ts';
 import {withStartupRetry, type RenderAttempt} from './renderRecovery.ts';
-
-// The bundled headless shell hangs on "Waiting for root component" on this Mac. Use system Chrome.
-const browser = {
-  browserExecutable: process.env.STUDIO_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  chromeMode: 'chrome-for-testing' as const,
-};
+import {assertSourcePrivacy, publishWithSourcePrivacy} from './sourcePrivacy.ts';
 
 export function startRender(project: string, edit: EditDoc, notify: (status: RenderStatus) => void): {
   started: boolean; status: RenderStatus;
@@ -24,14 +19,16 @@ export function startRender(project: string, edit: EditDoc, notify: (status: Ren
   if (!isRendering(renderStatus(project)) && !edit.clips.length) throw new Error('Add a clip before exporting.');
   return runRender(project, task => encode(project, edit, task).catch((error: unknown) => {
     if (task.signal.aborted) throw error;
-    console.error(`[render ${project}]`, error);
-    throw new Error(explainRenderFailure(error, edit), {cause: error});
+    const safe = redactRenderError(error);
+    console.error(`[render ${project}]`, safe);
+    throw new Error(explainRenderFailure(safe, edit), {cause: safe});
   }), notify);
 }
 
 async function encode(project: string, edit: EditDoc, {signal, report, claimOutput}: RenderTask): Promise<string> {
-  const serveUrl = await untilAborted(cachedBundle(STUDIO), signal);
-  const origin = `http://${HOST}:${PORT}`;
+  await assertSourcePrivacy(project, edit);
+  const runtime = await untilAborted(renderRuntime(), signal);
+  const origin = renderOrigin();
   const music = await checkMusic(project, edit);
   const sounds = await checkSounds(project, edit);
   // Use a full-resolution mezzanine copy when present, otherwise the original recording.
@@ -44,18 +41,18 @@ async function encode(project: string, edit: EditDoc, {signal, report, claimOutp
   if (music) urls[music.src] = mediaUrl(project, music.src, origin); // muted or preview-only music has no URL, so it is never fetched
   for (const src of sounds) urls[src] = soundUrl(project, src, origin);
   const inputProps = {edit, urls};
-  return withStartupRetry({signal, report, claimOutput}, attempt => renderVideo(project, serveUrl, inputProps, attempt));
+  return withStartupRetry({signal, report, claimOutput}, attempt => renderVideo(project, runtime, inputProps, attempt));
 }
 
 // One attempt, with a browser, server, cancel signal and temp folder of its own.
 async function renderVideo(
-  project: string, serveUrl: string, inputProps: {edit: EditDoc; urls: Record<string, string>},
+  project: string, runtime: RenderRuntime, inputProps: {edit: EditDoc; urls: Record<string, string>},
   {signal, report, claimOutput, concurrency}: RenderAttempt,
 ): Promise<string> {
   const {cancelSignal, cancel} = makeCancelSignal();
   signal.addEventListener('abort', cancel, {once: true});
   signal.throwIfAborted();
-  const composition = await selectComposition({serveUrl, id: 'Vlog', inputProps, cancelSignal, ...browser});
+  const composition = await selectComposition({...runtime, id: 'Vlog', inputProps, cancelSignal});
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
   const output = projectPath(project, `out/${project}-${stamp}.mp4`);
   await fs.mkdir(path.dirname(output), {recursive: true});
@@ -65,11 +62,13 @@ async function renderVideo(
   try {
     signal.throwIfAborted();
     await renderMedia({
-      composition, serveUrl, codec: 'h264', outputLocation, inputProps, cancelSignal, concurrency, ...browser,
+      ...runtime, composition, codec: 'h264', outputLocation, inputProps, cancelSignal, concurrency,
       onProgress: ({progress, renderedFrames}) => report(progress, renderedFrames),
     });
-    claimOutput();
-    await fs.rename(outputLocation, output);
+    await publishWithSourcePrivacy(project, inputProps.edit, () => {
+      claimOutput();
+      return fs.link(outputLocation, output);
+    });
     return path.relative(projectPath(project), output);
   } finally {
     // A cancelled encoder can still be closing its files here.

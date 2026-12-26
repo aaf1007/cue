@@ -3,23 +3,19 @@
 import fs from 'node:fs/promises';
 import {openBrowser, renderStill, selectComposition} from '@remotion/renderer';
 import type {Express, Request, Response} from 'express';
-import {normalizeEdit} from '../shared/texts.ts';
+import {normalizeEdit, requireMotionSupport} from '../shared/texts.ts';
 import {totalFrames, type EditDoc} from '../shared/types.ts';
-import {cachedBundle} from './bundle.ts';
+import {DesktopResourceError} from './desktopResource.ts';
+import {redactRenderError, renderRuntime} from './renderRuntime.ts';
 import {editHash} from './chat.ts';
 import {matteUrls} from './mattes.ts';
 import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
-import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
+import {mediaUrl, projectPath, renderOrigin} from './paths.ts';
 import {validate} from './validate.ts';
+import {assertSourcePrivacy, publishWithSourcePrivacy, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 
 export type DrawFrame = (project: string, edit: EditDoc, frame: number, signal: AbortSignal) => Promise<Buffer>;
-
-// System Chrome, as in render.ts (the bundled headless shell hangs on this Mac).
-const browser = {
-  browserExecutable: process.env.STUDIO_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  chromeMode: 'chrome-for-testing' as const,
-};
 
 class Refused extends Error {
   readonly status: number;
@@ -38,15 +34,18 @@ async function savedCut(project: string, base: string | undefined, frame: unknow
   if (editHash(raw) !== base) throw new Refused(409, 'The cut changed. Check the current edit, then save the frame again.');
   const {edit} = normalizeEdit(JSON.parse(raw));
   validate(edit);
+  requireMotionSupport(edit);
   if (!edit.clips.length) throw new Refused(400, 'Add a clip before saving a frame.');
   if (frame >= totalFrames(edit)) throw new Refused(400, 'This frame is after the end of the cut.');
+  await registerSourcePrivacy(project, edit);
+  await assertSourcePrivacy(project, edit, frame);
   return {edit, frame};
 }
 
 const drawFrame: DrawFrame = async (project, edit, frame, signal) => {
-  const serveUrl = await cachedBundle(STUDIO);
+  const {serveUrl, ...browser} = await renderRuntime();
   // The files an MP4 reads: a fresh full-resolution mezzanine, else the original. Never the preview proxies.
-  const origin = `http://${HOST}:${PORT}`;
+  const origin = renderOrigin();
   const urls: Record<string, string> = await pictureUrls(project, edit, origin);
   for (const {src} of edit.clips) {
     if (Object.hasOwn(urls, src)) continue;
@@ -79,7 +78,8 @@ export function registerFrameExport(app: Express, draw: DrawFrame = drawFrame): 
     try {
       cut = await savedCut(project, req.get('X-Base-Hash'), req.body?.frame);
     } catch (error) {
-      res.status(error instanceof Refused ? error.status : 400).json({error: error instanceof Error ? error.message : String(error)});
+      res.status(error instanceof Refused || error instanceof SourcePrivacyError ? error.status : 400)
+        .json({error: error instanceof Error ? error.message : String(error)});
       return;
     }
     if (drawing) {
@@ -89,11 +89,21 @@ export function registerFrameExport(app: Express, draw: DrawFrame = drawFrame): 
     drawing = true;
     try {
       const png = await draw(project, cut.edit, cut.frame, left.signal);
-      if (!left.signal.aborted) res.set('Cache-Control', 'no-store').type('png').send(png);
+      await publishWithSourcePrivacy(project, cut.edit, () => {
+        if (!left.signal.aborted) res.set('Cache-Control', 'no-store').type('png').send(png);
+      }, cut.frame);
     } catch (error) {
       if (left.signal.aborted) return;
-      console.error(`[frame ${project}]`, error);
-      res.status(500).json({error: 'The frame could not be drawn. Check that its recording is still in the project. The terminal running the editor has the details.'});
+      if (error instanceof SourcePrivacyError) {
+        res.status(error.status).json({error: error.message});
+        return;
+      }
+      const safe = redactRenderError(error);
+      console.error(`[frame ${project}]`, safe);
+      const message = safe instanceof DesktopResourceError
+        ? safe.message
+        : 'The frame could not be drawn. Check that its recording is still in the project. The terminal running the editor has the details.';
+      res.status(500).json({error: message});
     } finally {
       drawing = false;
     }
