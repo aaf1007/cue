@@ -106,3 +106,20 @@ test('preserves positive and negative video offsets and the lack of a picture at
   assert.deepEqual(result.pictureOffsetFrames, [-2,2,null]);
   assert.equal(result.pictureOverOneFrame,2);
 });
+
+test('late screencast deliveries use paint time for seeks, frame order and pulse comparisons', () => {
+  const frames = Array.from({length:30}, (_, i) => i + 100);
+  const samples = [
+    {at:60, source:101}, {at:120, source:101}, {at:40, source:101}, {at:10, source:100},
+    {at:499, source:115}, {at:457, source:113},
+  ];
+  const seeks = scoreSeeks([{at:0,target:1,expected:101}], samples, 500);
+  const playback = scorePlayback(frames, samples, 500);
+  const audio = scoreAudio(frames, [{frame:15, at:500}], samples);
+  assert.equal(seeks.p50Ms, 40);
+  assert.equal(seeks.results[0].last, 115);
+  assert.equal(playback.reversals, 0);
+  assert.equal(playback.longestCaptureGapMs, 337);
+  assert.deepEqual(audio.pictureOffsetFrames, [0]);
+  assert.deepEqual(samples.map(({at}) => at), [60,120,40,10,499,457]);
+});

@@ -3,6 +3,12 @@ type Plan = {seconds: number; clips: Clip[]; frames: number[]; targets: number[]
 type Capture = {at: number; source: number | null; black?: boolean};
 type Seek = {at: number; target: number; expected: number};
 
+// The compositor timestamps each picture before JPEG encoding. A slow encode
+// can deliver an earlier picture after a later one.
+function byPaintTime(captures: Capture[]): Capture[] {
+  return captures.toSorted((left, right) => left.at - right.at);
+}
+
 export function playbackPlan({smoke, fourK}: {smoke?: boolean; fourK?: boolean}): Plan {
   const seconds = smoke ? 12 : fourK ? 90 : 42 * 60;
   const duration = smoke ? 2 : 10;
@@ -33,9 +39,10 @@ export function decodeMarker(row: Uint8Array): number | null {
 }
 
 export function scoreSeeks(seeks: Seek[], captures: Capture[], windowMs: number) {
+  const ordered = byPaintTime(captures);
   const results = seeks.map(({at, expected, target}, i) => {
     const end = Math.min(at + windowMs, seeks[i+1]?.at ?? Infinity);
-    const samples = captures.filter(sample => sample.at >= at && sample.at < end);
+    const samples = ordered.filter(sample => sample.at >= at && sample.at < end);
     const hit = samples.find(sample => sample.source === expected);
     return {target, expected, samples:samples.length, last:samples.at(-1)?.source ?? null,
       latencyMs: hit ? hit.at - at : null};
@@ -53,7 +60,7 @@ export function scorePlayback(frames: number[], samples: Capture[], durationMs: 
   const outsideCutExamples: Capture[] = [];
   let unreadable = 0, outsideCut = 0, reversals = 0, longestHoldMs = 0, changed = 0, previous = -1;
   let longestGap = 0, lastSample = 0;
-  for (const {at, source} of samples) {
+  for (const {at, source} of byPaintTime(samples)) {
     longestGap = Math.max(longestGap, at - lastSample);
     lastSample = at;
     if (source === null) {
@@ -83,6 +90,7 @@ export function scorePlayback(frames: number[], samples: Capture[], durationMs: 
 // Each whole source second carries one pulse halfway through. All trims are whole seconds.
 type Pulse = {frame: number; at: number};
 export function scoreAudio(frames: number[], pulses: Pulse[], samples: Capture[]) {
+  const ordered = byPaintTime(samples);
   const offsetFrames = Array<number | null>(frames.length / 30).fill(null);
   const pictureOffsetFrames = [...offsetFrames];
   let extra = 0;
@@ -94,7 +102,7 @@ export function scoreAudio(frames: number[], pulses: Pulse[], samples: Capture[]
     }
     const expected = second * 30 + 15;
     offsetFrames[second] = frame - expected;
-    const picture = samples.findLast(sample => sample.at <= at);
+    const picture = ordered.findLast(sample => sample.at <= at);
     if (picture?.source == null || at - picture.at > 100) continue;
     const shown = frames.indexOf(picture.source);
     if (shown >= 0) pictureOffsetFrames[second] = shown - expected;
