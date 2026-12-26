@@ -1,4 +1,4 @@
-import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import React, {lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
@@ -20,7 +20,7 @@ import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
-import {IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
+import {IconBlur, IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
 import {ShareMenu} from './ShareMenu.tsx';
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FindText} from './FindText.tsx';
@@ -79,6 +79,8 @@ const PlayerFailed: React.FC<{message: string; onShow: () => void}> = ({message,
 
 // What the chat panel needs from the open editor: save now before a message goes out, and put a
 // chat turn's "before" copy back as one undoable step.
+const MaskCorrections = lazy(async () => ({default: (await import('../desktop/MaskCorrections.tsx')).MaskCorrections}));
+
 export type EditorHandle = {
   assistant?: AssistantEditor;
   snapshot?: () => EditorSnapshot | undefined;
@@ -172,6 +174,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const [recordings, setMedia] = useState<MediaInfo[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
   const [savedRules, setRules] = useState<SourceRule[]>();
+  const [correctingMasks, setCorrectingMasks] = useState(false);
   const privacy = useMemo(() => desktopProject && edit ? editorPrivacy(edit, recordings, savedRules) : null,
     [desktopProject, edit, recordings, savedRules]);
   const media = privacy?.media ?? recordings;
@@ -800,6 +803,14 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     }
   }, [save]);
 
+  const saveForCorrection = useCallback(async (): Promise<string> => {
+    const current = editRef.current;
+    if (!current || conflict.current || !await save() || dirty.current || !alive.current || editRef.current !== current) {
+      throw new Error('Finish editing and save the cut before reviewing privacy masks.');
+    }
+    return savedHash.current;
+  }, [save]);
+
   // "Undo this turn": the doc from before a chat turn, as one undoable step, saved before the chat
   // marks the turn undone.
   const restore = useCallback(async (doc: EditDoc) => {
@@ -1402,8 +1413,15 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       </div>
     </>
   );
+  const reviewMasks = desktop && !!savedRules?.length ? (): void => {
+    pausePlayback();
+    setCorrectingMasks(true);
+  } : undefined;
   const actions = (
     <>
+      {reviewMasks && <button type="button" className="tb-btn" aria-label="Review earlier masks" title="Review earlier masks" onClick={reviewMasks}>
+        <IconBlur/>
+      </button>}
       <button type="button" className={`tb-btn version-trigger ${comparing ? 'on' : ''}`} aria-label="Saved versions" title="Saved versions" aria-pressed={!!comparing}
         onClick={() => (comparing ? closeVersions() : void openVersions())}><IconHistory /></button>
       {!desktop && <ShareMenu project={project} />}
@@ -1486,6 +1504,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
                 if (repair && editRef.current === edit) update(() => repair.edit);
               }}>{privacy.repair.fullFrame ? 'Blur the full frame' : 'Copy privacy masks'}</button>
                 : <button className="cue-pill" onClick={() => void refreshMedia().catch(e => setError(e.message))}>Check again</button>}
+              {reviewMasks && <button type="button" className="cue-pill" onClick={reviewMasks}>Review earlier masks</button>}
               {agent && <button className="cue-pill" onClick={desktop?.onTimeline}>Open timeline</button>}
             </div>
           ) : edit.clips.length && inputProps ? (
@@ -1620,6 +1639,9 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       {topbar.status ? createPortal(status, topbar.status) : null}
       {topbar.tools ? createPortal(tools, topbar.tools) : null}
       {topbar.actions ? createPortal(actions, topbar.actions) : null}
+      {correctingMasks && desktop && <Suspense fallback={<span role="status">Opening privacy review…</span>}>
+        <MaskCorrections videoId={project} onFlush={saveForCorrection} onChanged={refreshMedia} onClose={() => setCorrectingMasks(false)}/>
+      </Suspense>}
     </div>
   );
 };

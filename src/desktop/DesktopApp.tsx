@@ -12,7 +12,7 @@ import {Navigation} from './Navigation.tsx';
 import {NewVideo} from './NewVideo.tsx';
 import {readPreferences, writePreferences, type Preferences} from './preferences.ts';
 import {ProjectDialog, type NameTarget} from './ProjectDialog.tsx';
-import {initialScreen, usableLibrary, type Location, type Screen} from './session.ts';
+import {initialScreen, refreshLocation, usableLibrary, type Location, type Screen} from './session.ts';
 import {loadStyles, saveStyle} from './styleBook.ts';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
 import {ExportTray} from './ExportTray.tsx';
@@ -77,7 +77,7 @@ export function DesktopApp(): React.ReactElement {
       const [library, summaries] = await Promise.all([desktopApi.library(), api.projects()]);
       if (request.current !== current) return;
       setData({library, summaries});
-      setLocation(previous => previous ?? initialLocation(library));
+      setLocation(previous => previous ? refreshLocation(library, previous) : initialLocation(library));
     } catch (error) {
       if (request.current === current) setIssue(explain(error));
       throw error;
@@ -143,7 +143,7 @@ export function DesktopApp(): React.ReactElement {
     editor.current?.assistant?.pause();
     if (next === 'settings' && view !== 'settings') setBack(view);
     if (next !== 'styles' && next !== 'settings') setPreview(undefined);
-    setLocation({view: next, videoId: id});
+    setLocation({view: !id && editing(next) ? 'library' : next, videoId: id});
   }
 
   function newVideo(initialProjectId?: string, initialMedia?: DesktopMedia[], initialStyleId?: string): void {

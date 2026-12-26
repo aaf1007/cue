@@ -2,10 +2,13 @@ import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopRecovery, Desk
 import type {SpokenWord} from '../../shared/captions.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {ProviderAvailability} from '../../shared/providers.ts';
+import type {MaskCorrectionResult, MaskCorrectionReview} from '../../shared/maskCorrections.ts';
 import {req, sendFile} from '../api.ts';
 
 const projectPath = (id: string): string => '/api/desktop/projects/' + encodeURIComponent(id);
 const mediaPath = (project: string, media: string): string => projectPath(project) + '/media/' + encodeURIComponent(media);
+
+const masksPath = (video: string): string => '/api/desktop/videos/' + encodeURIComponent(video) + '/mask-corrections';
 
 type ProjectChange = Partial<Pick<DesktopProject, 'title' | 'defaultStyleId'>>;
 type VideoChange = Partial<Pick<DesktopVideo, 'title' | 'mediaIds'>>;
@@ -18,6 +21,10 @@ export const desktopApi = {
     req('POST', projectPath(id) + '/recovery/draft', input, {}, {signal}),
   repair: (id: string, input: RecoveryRequest): Promise<DesktopRecovery> =>
     req('POST', projectPath(id) + '/recovery', input),
+  reviewMasks: (video: string, base: string, signal?: AbortSignal): Promise<MaskCorrectionReview> =>
+    req('POST', masksPath(video) + '/review', {base}, {}, {signal}),
+  correctMask: (video: string, base: string, token: string): Promise<MaskCorrectionResult> =>
+    req('POST', masksPath(video) + '/confirm', {base, token, confirm: true}),
   createProject: (title: string): Promise<DesktopProject> => req('POST', '/api/desktop/projects', {title}),
   updateProject: (id: string, change: ProjectChange): Promise<DesktopProject> => req('PATCH', projectPath(id), change),
   createVideo: (input: NewVideoInput): Promise<DesktopVideo> => req('POST', '/api/desktop/videos', input),

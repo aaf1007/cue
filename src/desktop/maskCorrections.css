@@ -1,0 +1,42 @@
+.cue-modal.cue-mask-review {
+  width: min(708px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  letter-spacing: -.012em;
+  box-shadow: var(--shadow-dialog);
+
+  &::backdrop { background: var(--backdrop); }
+  & h2 { margin: 0; outline: none; }
+  & p { margin: 8px 0 0; }
+  & strong, & b, & h3 { font-weight: 600; }
+  & [role="status"] { color: var(--text); }
+  & footer { flex-wrap: wrap; margin-top: 18px; }
+  & .cue-mask-shot {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin: 18px 0 10px;
+  }
+  & .cue-mask-shot select { max-width: 100%; font-size: 14px; font-weight: 550; }
+  & .cue-mask-shot span { color: var(--muted); font-size: 13px; }
+  & .cue-mask-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  & .cue-mask-pair section { padding: 12px 14px; background: var(--fill); border: 1px solid var(--line); border-radius: 14px; }
+  & h3 { font-size: 14px; margin: 0; }
+  & figure { display: grid; grid-template-columns: 30% minmax(0, 1fr); gap: 12px; align-items: center; padding-top: 10px; margin: 0; }
+  & figure + figure { margin-top: 10px; border-top: 1px solid var(--line); }
+  & svg {
+    justify-self: center; overflow: hidden; background: var(--panel); color: var(--accent-line);
+    outline: 1px solid var(--line-strong);
+  }
+  & section:first-child svg { color: var(--warn); }
+  & figcaption { display: grid; gap: 2px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  & figcaption strong { color: var(--text); font-size: 14px; }
+  & .cue-mask-warning { padding: 13px 15px; background: var(--warn-soft); border-radius: 14px; margin-top: 16px; }
+  & .cue-mask-warning strong { color: var(--warn); }
+  & .cue-mask-warning p { margin-top: 5px; color: var(--text); font-size: 13.5px; }
+  & .cue-mask-consent { display: flex; align-items: flex-start; gap: 10px; margin-top: 16px; font-weight: 500; }
+  & .cue-mask-consent input { margin-top: 2px; }
+}
+@media (max-width: 630px) {
+  .cue-modal.cue-mask-review { padding: 16px; }
+  .cue-modal.cue-mask-review .cue-mask-pair { grid-template-columns: minmax(0, 1fr); }
+}

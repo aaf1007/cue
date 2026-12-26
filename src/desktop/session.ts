@@ -16,6 +16,14 @@ export function usableLibrary(library: DesktopLibrary): DesktopLibrary {
   return {projects, videos};
 }
 
+// A recovery check can close an entire project while one of its videos is open.
+export function refreshLocation(library: DesktopLibrary, previous: Location): Location {
+  const {view, videoId} = previous;
+  if (!videoId || usableLibrary(library).videos.some(video => video.id === videoId)) return previous;
+  const editing = view === 'agent' || view === 'timeline' || view === 'styles';
+  return {view: editing ? 'library' : view, videoId: ''};
+}
+
 export function initialScreen({prefs, videos, lastId, reloadView}: {
   prefs: Preferences; videos: DesktopVideo[]; lastId: string; reloadView?: string;
 }): Location {
