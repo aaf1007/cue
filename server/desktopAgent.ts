@@ -159,9 +159,11 @@ async function snapshotFor(req: DesktopRequest): Promise<Snapshot> {
       files !== identities(req, media)) throw new RequestError(409, changed);
   requireDesktopVideo(project);
   const hidden = protectedSource(rules);
-  const relevant = sourceRulesForMedia(rules, media.flatMap(m => m.proxy ? [m.src, m.proxy] : [m.src]));
+  // Desktop stills come from the original. Finishing a proxy changes playback,
+  // but affects the request only if it changes which sources may be shared.
+  const relevant = sourceRulesForMedia(rules, media.map(m => m.src));
   const scope = digest(JSON.stringify([video.projectId, video.mediaIds, relevant, media.map(m => [
-    m.src, m.duration, m.proxy, m.revision, fileIdentity(projectPath(project, m.src)), m.proxy && hidden(m.proxy),
+    m.src, m.duration, fileIdentity(projectPath(project, m.src)), hidden(m.src) || !!(m.proxy && hidden(m.proxy)),
   ])]));
   return {edit, media, protected: hidden, files, protections, scope, rules};
 }

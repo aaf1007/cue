@@ -765,6 +765,19 @@ async function assertStale(body: DesktopRequest, reply: DesktopReply): Promise<v
   for (const after of [true, false]) await assert.rejects(fs.stat(turnFile(body.project, body.turn, after)), {code: 'ENOENT'});
 }
 
+test('finishing the selected original’s preview during a turn preserves the paid proposal', async () => {
+  const {makeProxies, listMedia} = await import('../server/media.ts');
+  const {body, owner, source} = await footage();
+  assert.equal((await listMedia(owner.id))[0].proxy, null);
+  const reply = await whileWaiting(body, async () => {
+    await makeProxies(owner.id, () => {}, source.src);
+    assert.ok((await listMedia(owner.id))[0].proxy);
+  });
+  assert.equal(reply.regenerate, undefined);
+  assert.equal(reply.suggestion?.project, body.project);
+  assert.equal(reply.suggestion?.turn, body.turn);
+});
+
 for (const change of ['create', 'rename', 'import', 'unrelated mask', 'manifest timestamp'] as const) {
   test(change + ' elsewhere after dispatch keeps the proposal on the originating cut', async () => {
     const {body, file, owner, edit} = await footage();
