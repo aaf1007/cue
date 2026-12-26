@@ -205,13 +205,20 @@ async function checkPublication(a, b, original) {
 }
 
 // Inspect only the local consent preview. No provider or send route participates.
-async function checkPreview(b, {protectedSource}) {
+async function checkPreview(b, {protectedSource, uncovered = false}) {
   const endpoint = '/api/desktop/requests';
-  const preview = await post(endpoint, {
+  const body = {
     project: b.id, base: b.hash, conversation: 'isolation', turn: 'preview', model: MODELS[0].id, policy: 'Ask',
     message: 'Review locally', selection: null, guidance: 'guidance-B', history: [{role: 'assistant', text: 'prior-reply-B'}],
     sharing: {frames: true, transcript: true, details: true, history: true, notes: true},
-  });
+  };
+  if (uncovered) {
+    const refusal = await api(endpoint, {method: 'POST', body, status: 409});
+    assert.match(refusal.error, /protected footage.+fix this in the editor/i);
+    assert.equal(refusal.id, undefined);
+    return;
+  }
+  const preview = await post(endpoint, body);
   assert.deepEqual(await api(endpoint + '/' + preview.id, {method: 'DELETE'}), {ok: true});
   assert.match(preview.prompt, /Review locally/);
   assert.doesNotMatch(preview.prompt, /prior-reply-B|notes-A|comment-A|caption-A|Numbered\.mp4/);
@@ -292,6 +299,7 @@ async function checkRepair(a, b, maskedHash) {
   assert.equal(repair?.fullFrame, true);
   assert.deepEqual(repair.edit.clips[0].blur.at(-1), {...mask, x: 0, y: 0, w: 1, h: 1});
   const saved = await save(b.id, repair.edit, hash);
+  await checkPreview({...b, hash: saved.hash}, {protectedSource: true});
   const frame = await post(editor(b.id) + '/frame', {frame: 24}, saved.hash);
   assert.equal(frame.type, 'image/png');
   assert.ok(frame.size > 0);
@@ -354,7 +362,7 @@ async function checkIsolation() {
   await checkBlocked(b.id, b.hash, 24);
   await checkBlocked(b.id, b.hash, 32);
   await checkPrivateMedia(context);
-  await checkPreview(b, {protectedSource: true});
+  await checkPreview(b, {protectedSource: true, uncovered: true});
   await checkRelink(context, bytes, hash);
   await checkPrivateMedia(context);
   console.log('ok    Protected caches, local request preview, missing media and verified relink');
