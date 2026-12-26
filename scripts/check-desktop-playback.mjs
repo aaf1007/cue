@@ -11,7 +11,7 @@ import {parseArgs} from 'node:util';
 import {copyBrowserCut, startBrowserCut} from './browserPlayback.mjs';
 import {makeCueRoot, stageCue, startCue} from './desktop-test.mjs';
 import {installedMiB, RSS_LIMITS, sampleMemory} from './desktopMetrics.ts';
-import {decodeMarker, playbackPlan, scoreAudio, scorePlayback, scoreSeeks} from './desktopPlayback.ts';
+import {decodeMarker, playbackPlan, scoreAudio, scoreClock, scorePlayback, scoreSeeks} from './desktopPlayback.ts';
 
 const {values:{smoke, packaged, '4k':fourK, 'compare-browser':compareBrowser}} = parseArgs({options:{
   smoke:{type:'boolean'}, packaged:{type:'boolean'}, '4k':{type:'boolean'}, 'compare-browser':{type:'boolean'},
@@ -168,6 +168,7 @@ function observePlayback() {
   const player = __studio.player;
   const clock = () => performance.timeOrigin + performance.now();
   const pulses = [];
+  const ticks = [];
   const videos = new WeakMap();
   const videoQuality = {refreshes:0, noVisibleVideo:0, noDecodedFrame:0, total:0, dropped:0, unexpectedSource:0};
   const start = clock();
@@ -192,7 +193,10 @@ function observePlayback() {
       meter.getFloatTimeDomainData(data);
       for (const value of data) peak = Math.max(peak,Math.abs(value));
     }
-    if (peak > .06 && !loud) pulses.push({at:clock()-start, frame:player.getCurrentFrame()});
+    const frame = player.getCurrentFrame();
+    const at = clock() - start;
+    if (ticks.at(-1)?.frame !== frame) ticks.push({at,frame});
+    if (peak > .06 && !loud) pulses.push({at,frame});
     loud = peak > .06;
     tick = requestAnimationFrame(watch);
   };
@@ -206,7 +210,7 @@ function observePlayback() {
         if (error.name !== 'InvalidAccessError') throw error;
       }
     }
-    window.playbackResult = {start,end,pulses,gains:probes.length,videoQuality};
+    window.playbackResult = {start,end,pulses,gains:probes.length,videoQuality,ticks};
   };
   window.playbackResult = null;
   player.addEventListener('ended', ended);
@@ -235,24 +239,26 @@ async function play(page) {
   }
 }
 
-async function playback(page,rect) {
+async function playback(page,rect,{screencast}) {
   await page.evaluate('__studio.player.seekTo(0);true');
   await firstPicture(page, performance.now());
   let memory;
-  const {samples,result} = await capture(page,rect,async () => {
+  const exercise = async () => {
     const stop = sampleMemory(page.pid);
     try {
       return await play(page);
     } finally {
       memory = stop();
     }
-  });
-  const {start,end,pulses,gains,videoQuality} = result;
+  };
+  const {samples,result} = screencast ? await capture(page,rect,exercise) : {samples:[], result:await exercise()};
+  const {start,end,pulses,gains,videoQuality,ticks} = result;
+  const playerClock = scoreClock(plan.frames.length,ticks,end-start);
   const during = samples.filter(s => s.at >= start && s.at <= end).map(s => ({...s,at:s.at-start}));
-  const pictures = scorePlayback(plan.frames,during,end-start);
+  const pictures = screencast ? scorePlayback(plan.frames,during,end-start) : undefined;
   const audio = scoreAudio(plan.frames,pulses,during);
   assert.equal(videoQuality.unexpectedSource,0,'Player switched away from the prepared proxy');
-  return {pictures,videoQuality,audio:{...audio,gains,pulses},memory};
+  return {pictures,playerClock,videoQuality,audio:{...audio,gains,pulses},memory};
 }
 
 async function switches(page) {
@@ -304,11 +310,13 @@ async function benchmark(browser) {
     const idle = stop();
     const seeks = await scrubbing(page,rect);
     console.log('Correct within 100 ms:',seeks.correctWithin100ms,'of',seeks.attempts);
-    const warm = await playback(page,rect);
+    const warm = await playback(page,rect,{screencast:true});
     console.log('Warm playback',warm.pictures,'Audio pulses:',warm.audio.pulses.length);
+    const uncaptured = await playback(page,rect,{screencast:false});
+    console.log('Player clock without screen capture',uncaptured.playerClock,'Audio pulses:',uncaptured.audio.pulses.length);
     const switching = browser ? undefined : await switches(page);
     assert.deepEqual(page.errors, []);
-    return {first,renderer,idle,seeks,warm,switching};
+    return {first,renderer,idle,seeks,warm,uncaptured,switching};
   } finally {
     await page.close();
   }
@@ -325,6 +333,7 @@ async function report({source,proxy,browser}) {
     'New process reopening a prepared profile. OS caches untouched. First picture includes launch, polling and screenshot receipt.',
     'Seek from player.seekTo to first exact compositor marker. Nearest ranks across all attempts. Null denotes a censored result.',
     'Warm playback follows seeks. CDP JPEG sampling adds overhead and may miss paints. Missing IDs and long holds can include capture gaps.',
+    'The second playback pass runs without a screencast. The clock counts distinct playhead positions, not pictures shown on screen.',
     'Black rows sample only the marker band. Video quality counters are visible-element deltas between animation frames.',
     'Audio pulses sampled on Web Audio gain branches each animation frame. Output muted. No hardware latency measurement.',
     'Offsets are player frame and last captured picture (up to 100 ms old) minus intended pulse frame. Null means no matching sample.',

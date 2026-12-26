@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {decodeMarker, playbackPlan, scorePlayback, scoreSeeks, scoreAudio} from './desktopPlayback.ts';
+import {decodeMarker, playbackPlan, scorePlayback, scoreSeeks, scoreAudio, scoreClock} from './desktopPlayback.ts';
 
 for (const frame of [0, 1, 32768, 65536, 75599]) {
   test(`reads all 17 bits of source frame ${frame} after lossy encoding`, () => {
@@ -122,4 +122,22 @@ test('late screencast deliveries use paint time for seeks, frame order and pulse
   assert.equal(playback.longestCaptureGapMs, 337);
   assert.deepEqual(audio.pictureOffsetFrames, [0]);
   assert.deepEqual(samples.map(({at}) => at), [60,120,40,10,499,457]);
+});
+
+test('the player clock cannot count duplicate ticks or a rewind as extra frames', () => {
+  const clock = scoreClock(6, [
+    {at:0,frame:0}, {at:16,frame:0}, {at:33,frame:1}, {at:99,frame:3},
+    {at:105,frame:1}, {at:133,frame:4}, {at:167,frame:5},
+  ], 200);
+  assert.equal(clock.observed,5);
+  assert.equal(clock.missing,1);
+  assert.equal(clock.framesPerSecond,25);
+  assert.equal(clock.longestHoldMs,66);
+  assert.equal(clock.reversals,1);
+});
+
+test('the player clock includes a stalled ending even with no capture samples', () => {
+  const clock = scoreClock(30, [{at:0,frame:0}, {at:34,frame:1}], 1000);
+  assert.equal(clock.longestHoldMs,966);
+  assert.equal(scoreClock(30, [], 1000).missing,30);
 });

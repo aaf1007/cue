@@ -60,7 +60,7 @@ The last check restricts the packaged server and its helpers to loopback traffic
 
 After packaging, run `node scripts/benchmark-desktop.mjs` to time ten pairs of fresh and reused profiles. Run `node scripts/check-desktop-playback.mjs --packaged --compare-browser` to compare the Mac app with browser Studio on a generated 42-minute 1080p recording. Append `--4k` for a 90-second 4K source or `--smoke` for a quick check.
 
-Both players use the same production client build, cut and proxy. The Mac runs first. The browser test launches headless Chrome and an isolated Studio server, which both count toward its memory total. OS caches stay warm. Capturing frames adds overhead and can miss pictures. Audio timing is sampled inside the player with muted output.
+Both players use the same production client build, cut and proxy. The Mac runs first. The browser test launches headless Chrome and an isolated Studio server, which both count toward its memory total. OS caches stay warm. Capturing frames adds overhead and can miss pictures. A second pass with capture off measures the player clock and decoder counters. Audio timing is sampled inside the player with muted output.
 
 ## Browser Studio
 

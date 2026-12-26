@@ -87,6 +87,15 @@ export function scorePlayback(frames: number[], samples: Capture[], durationMs: 
     longestHoldMs:Math.max(longestHoldMs, durationMs - changed)};
 }
 
+// The player can advance while the compositor misses a picture. Keep the
+// timeline counter separate from the marker decoded from the screen.
+export function scoreClock(length: number, ticks: {at: number; frame: number}[], durationMs: number) {
+  const timeline = Array.from({length}, (_, index) => index);
+  const samples = ticks.map(({at, frame}) => ({at, source:frame}));
+  const {expected, observed, missing, observedFps, longestHoldMs, reversals} = scorePlayback(timeline, samples, durationMs);
+  return {expected, observed, missing, framesPerSecond:observedFps, durationMs, longestHoldMs, reversals};
+}
+
 // Each whole source second carries one pulse halfway through. All trims are whole seconds.
 type Pulse = {frame: number; at: number};
 export function scoreAudio(frames: number[], pulses: Pulse[], samples: Capture[]) {
