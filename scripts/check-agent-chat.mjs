@@ -33,7 +33,9 @@ const fixture = `
     onBusy:()=>{},onModel:model=>render({model}),onPolicy:policy=>render({policy}),onManual:()=>actions.push('manual'),
     onMedia:()=>actions.push('media'),onStyles:()=>actions.push('styles'),getEditor:()=>editor};
   const editor = {
-    get project() {return props.video.id}, canLeave:()=>true, flush:async()=>{},
+    get project() {return props.video.id}, canLeave:()=>true, flush:async()=>{
+      if (state.holdSave) await new Promise(resolve=>state.finishSave=resolve);
+    },
     current:()=>({edit:state.edit,base:state.hash}),
     assistant:{selection:()=>state.selection, sourceRules:()=>state.localRules,pause:()=>{},
       focus:target=>{actions.push(['focus',target.id]);state.selection=target;render({revision:props.revision+1})}, deselect:()=>{state.selection=null; render({revision:props.revision+1})},
@@ -81,7 +83,10 @@ const fixture = `
   Object.assign(api,{turn:async()=> {
     if (state.holdTurn) await new Promise(resolve=>state.readTurn=resolve);
     return {before,after};
-  },project:async()=>({edit:state.edit,hash:state.hash,sourceRules:state.savedRules,media:[{src:clip.src,missing:state.missing}]})});
+  },project:async()=>{
+    if (state.holdRead) await new Promise(resolve=>state.finishRead=resolve);
+    return {edit:state.edit,hash:state.hash,sourceRules:state.savedRules,media:[{src:clip.src,missing:state.missing}]};
+  }});
   render();
 `;
 const player = `
@@ -159,6 +164,14 @@ try {
   await wait('state.checks===2 && !document.body.innerText.includes("Check again")');
   await evaluate('state.ref.current.send("A note",{frames:true})');
   await wait(draft+'.value.includes("A note")');
+  await evaluate('state.holdSave=true;'+draft+'.focus()');
+  await key('Enter');
+  await wait('!!state.finishSave');
+  await page.type(' continued');
+  await evaluate('state.holdSave=false;state.finishSave()');
+  await wait('!'+label('Review request')+'.disabled');
+  assert.equal(await evaluate(draft+'.value.includes(" continued")'),true);
+  assert.equal(await evaluate('!!document.querySelector("dialog[open]")'),false);
   assert.deepEqual(await evaluate('[requests.length,sent.length]'),[0,0]);
   await review();
   assert.deepEqual(await evaluate('requests[0].sharing'),{details:false,transcript:false,frames:false,notes:false,history:false});
@@ -574,9 +587,16 @@ try {
   await click('Watch change');
   await text('Relink');
   assert.deepEqual(await evaluate('actions'),[]);
-  await evaluate('state.missing=false');
+  await evaluate('state.missing=false;state.holdRead=true');
   await click('Watch change');
+  await wait('!!state.finishRead');
+  await evaluate(draft+'.focus()');
+  await page.type('Make the stroke orange');
+  assert.equal(await evaluate(draft+'.value'), 'Make the stroke orange', 'Typing while Watch checks the cut was lost');
+  assert.equal(await evaluate(label('Review request')+'.disabled'), true);
+  await evaluate('state.holdRead=false;state.finishRead()');
   await wait('actions.length===1');
+  assert.equal(await evaluate(draft+'.value'), 'Make the stroke orange');
   assert.deepEqual(await evaluate('actions.splice(0)'),[['focus','same']]);
   assert.equal(await evaluate('document.body.innerText.includes("Undo")'),false);
   await evaluate('state.edit={...state.before,clips:[state.other]};state.selection=null;state.hash="removed";render({revision:42})');

@@ -298,6 +298,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       signal.throwIfAborted();
       const live = requireEditor();
       if (live.assistant !== origin.assistant || canon(target) !== canon(live.assistant.selection())) throw new ChatError('The selection changed. Review again.');
+      // Local checks leave the composer editable. If the creator continued
+      // typing during a save, keep the newer draft and wait for another review.
+      if (book.forVideo(video).chats[0].draft !== chat.draft) return;
       const {edit, base} = live.current()!;
       setRequest({video, chat, model, policy, base, selection:target, range, guidance, firstCut:!edit.clips.length, cut:canon(edit),
         allowFrames, allowTranscript, sharing:noSharing, protections:JSON.stringify(live.assistant.sourceRules())});
@@ -415,7 +418,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         {range && <span>{time(range.from,current?.edit.fps ?? 30)}–{time(range.to,current?.edit.fps ?? 30)}</span>}
       </div>}
       {tooLong && <p className="cue-chat-error" role="alert">Shorten your message to 16,000 characters before reviewing.</p>}
-      <textarea ref={box} rows={2} maxLength={messageLimit} readOnly={busy} aria-label="Message Cue" placeholder={active ? 'Waiting for a reply…' : 'Ask Cue to edit…'}
+      <textarea ref={box} rows={2} maxLength={messageLimit} readOnly={!!active} aria-label="Message Cue" placeholder={active ? 'Waiting for a reply…' : 'Ask Cue to edit…'}
         value={active ? '' : chat.draft} onChange={event => book.change(video.id,chat.id,{draft:event.target.value})}
         onKeyDown={event => {
           event.stopPropagation();
