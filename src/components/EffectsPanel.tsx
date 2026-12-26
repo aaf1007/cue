@@ -15,7 +15,7 @@ const [TILE_W, TILE_H] = [90, 66]; // px, about a tile's face: what the lines an
 const STILL = 40; // the frame a tile rests on
 const NAMES: Record<EffectKind, Record<string, string>> = {look: LOOK_NAMES, move: MOVE_NAMES, over: OVER_NAMES};
 
-type Shot = {project: string; src: string; at: number; media?: MediaInfo};
+type Shot = {project: string; src: string; at: number; media: MediaInfo | null};
 
 // It plays while the pointer or the keyboard is on it.
 const Tile: React.FC<{name: string; effects?: ClipEffects; on: boolean; shot?: Shot; onPress: () => void}> = ({name, effects, on, shot, onPress}) => {
@@ -65,7 +65,7 @@ type Props = {
 export const EffectsPanel: React.FC<Props> = React.memo(function EffectsPanel({project, edit, media, at, update, endGroup, onPlay, onShow}) {
   const clip = edit.clips[at];
   const now = clip?.effects;
-  const shot = clip && {project, src: clip.src, at: (clip.in + clip.out) / 2, media: media.find((m) => m.src === clip.src)};
+  const shot = clip && {project, src: clip.src, at: (clip.in + clip.out) / 2, media: media.find((m) => m.src === clip.src) ?? null};
   const active: {kind: EffectKind; type: string; amount: number}[] = (['look', 'move', 'over'] as const).flatMap((kind) =>
     [now?.[kind] ?? []].flat().map((one) => ({kind, type: one.type, amount: amountOf(one)})));
 

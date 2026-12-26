@@ -166,7 +166,7 @@ const ClipBlock: React.FC<{
     >
       <div className="clip-name"><span>{file.replace(/\.[^.]+$/, '')}</span>{speed !== 1 ? <b>{speed}x</b> : null}</div>
       <ClipFilm project={project} clip={clip} fps={fps} pps={pps} media={media} />
-      <ClipWave project={project} clip={clip} fps={fps} pps={pps} onPress={onAudio} />
+      <ClipWave project={project} media={media} clip={clip} fps={fps} pps={pps} onPress={onAudio} />
       <div className="handle l" onPointerDown={startTrim('in')} />
       <div className="handle r" onPointerDown={startTrim('out')} />
     </div>

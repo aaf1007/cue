@@ -1,12 +1,11 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {SourceMonitor} from './SourceMonitor.tsx';
-import {SourcePoster} from './TimelineMedia.tsx';
+import {BinThumbnail} from './TimelineMedia.tsx';
 import {inView, isNarrowed, revealImport, sortSources, type BinOrder, type BinView} from '../binView.ts';
 import type {SourceRange} from '../mediaEdit.ts';
 import type {Clip, MediaInfo} from '../../shared/types.ts';
 import type {BatchRequest} from '../batchEdit.ts';
 import {AddMultiple} from './AddMultiple.tsx';
-import {mediaUrl} from '../api.ts';
 import {sourceNames} from '../util.ts';
 import {IconCheck, IconChevron, IconAddMedia, IconFilter, IconPlus, IconRefresh, IconSearch} from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -144,10 +143,9 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
         <button className="bin-import" disabled={!!progress} onClick={() => picker.current?.click()} title="Import videos, or drop them here"><IconAddMedia size={22}/><span>Add</span></button>
         {shown.map((m) => (
           <div key={m.src} className="source-tile">
-          <button className="bin-item" onClick={() => {onPreview?.(); setSource(m.src);}} title={`${m.src}\n${m.duration.toFixed(1)}s · ${m.width}×${m.height}${m.hdr ? ' · HDR' : ''}${m.proxy ? '' : ' · no proxy'}\nPreview and mark In / Out`}>
+          <button className="bin-item" onClick={() => {onPreview?.(); setSource(m.src);}} title={`${m.src}\n${m.duration.toFixed(1)}s · ${m.width}×${m.height}${m.hdr ? ' · HDR' : ''}${m.proxy ? '' : ' · no proxy'}\n${m.protected || m.missing ? 'Enter In / Out times' : 'Preview and mark In / Out'}`}>
             <span className="bin-thumb">
-              {m.thumb ? <img loading="lazy" src={mediaUrl(project, m.thumb, m.revision)} alt="" /> :
-                <SourcePoster project={project} src={m.src} at={m.duration / 2}/>}
+              <BinThumbnail project={project} media={m}/>
               <span className="bin-len">{len(m.duration)}</span>
               {m.hdr || Math.max(m.width, m.height) >= 3840 ? (
                 <span className="bin-tags">

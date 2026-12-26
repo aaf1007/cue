@@ -117,7 +117,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
   const search = useSearch(project);
   const maker = useMaker(project);
   const [images, showImages] = React.useState<ImagesPart>('own');
-  const auto = useAutoCaptions(project, edit, update);
+  const auto = useAutoCaptions(project, edit, update, media);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
   const picked = edit.clips.findIndex((c) => c.id === selectedId);

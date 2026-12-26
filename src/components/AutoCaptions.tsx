@@ -1,8 +1,8 @@
 // Captions from what is said in the cut (Captions, in the library): pick how they read, and Studio listens to the shots
 // that aren't muted and to voiceovers. Picking another way later changes them at once.
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useLayoutEffect, useRef, useState} from 'react';
 import {captionWay, spokenSources, withAutoCaptions, withoutAutoCaptions, type CaptionWay, type Heard} from '../../shared/captions.ts';
-import type {EditDoc} from '../../shared/types.ts';
+import type {EditDoc, MediaInfo} from '../../shared/types.ts';
 import {lookFor} from '../../remotion/styles.ts';
 import {api} from '../api.ts';
 import {plural} from '../subtitles.ts';
@@ -22,20 +22,34 @@ const WAYS: [CaptionWay, string, string][] = [
 export type AutoCaptionsJob = {working: string; note: string; error: string; run: (way: CaptionWay) => Promise<void>; remove: () => void};
 
 // Kept by the library, so another tab doesn't stop it.
-export function useAutoCaptions(project: string, edit: EditDoc, update: Update): AutoCaptionsJob {
+export function useAutoCaptions(project: string, edit: EditDoc, update: Update, media: MediaInfo[]): AutoCaptionsJob {
   const [working, setWorking] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const latest = useRef(edit);
   latest.current = edit;
   const job = useRef(0);
-  useEffect(() => () => void job.current++, []);
+  // Voiceovers live in the video's own sounds folder. Camera audio needs a current media row.
+  const available = React.useMemo(() => new Set(media.filter(item => !item.protected && !item.missing).map(item => item.src)), [media]);
+  const canListen = (src: string): boolean => /^sounds\//i.test(src) || available.has(src);
+  const pending = useRef<string[]>([]);
+  useLayoutEffect(() => () => void job.current++, []);
+  useLayoutEffect(() => {
+    if (pending.current.every(canListen)) return;
+    pending.current = [];
+    job.current++;
+    setWorking('');
+    setError('A recording is now protected or unavailable. Run captions again to skip it.');
+  }, [available]);
   const run = async (way: CaptionWay): Promise<void> => {
     const mine = ++job.current;
     setError('');
     setNote('');
-    const sources = spokenSources(latest.current);
+    const audible = spokenSources(latest.current);
+    const sources = audible.filter(canListen);
+    if (audible.length && !sources.length) return setError('Protected or unavailable recordings are skipped.');
     if (!sources.length) return setError('There is nothing to listen to: every shot is muted and the cut has no voiceover.');
+    pending.current = sources;
     const heard: Heard = {};
     try {
       for (const [i, src] of sources.entries()) {
@@ -49,14 +63,19 @@ export function useAutoCaptions(project: string, edit: EditDoc, update: Update):
         made = next.texts.filter((text) => text.auto).length;
         return made || current.texts.some((text) => text.auto) ? next : current;
       });
-      setNote(made ? `${plural(made, 'caption')} added.` : 'No words were heard in this cut.');
+      const note = made ? `${plural(made, 'caption')} added.` : 'No words were heard in this cut.';
+      setNote(sources.length === audible.length ? note : note + ' Protected or unavailable recordings were skipped.');
     } catch (failure) {
       if (mine === job.current) setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
-      if (mine === job.current) setWorking('');
+      if (mine === job.current) {
+        pending.current = [];
+        setWorking('');
+      }
     }
   };
   const remove = () => {
+    pending.current = [];
     job.current++;
     setWorking('');
     setError('');

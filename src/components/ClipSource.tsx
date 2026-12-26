@@ -35,7 +35,7 @@ export function SourcePicker({project, clip, media, update}: PickerProps): React
   return (
     <>
       <div className="src-card" title="Play another recording in this shot">
-        <SourcePoster project={project} src={clip.src} at={clip.in} media={media.find(item => item.src === clip.src)}/>
+        <SourcePoster project={project} src={clip.src} at={clip.in} media={media.find(item => item.src === clip.src) ?? null}/>
         <b>{name}</b>
         <span aria-hidden="true"><IconSwap/>Replace</span>
         <select aria-label="Source" value={clip.src} onChange={e => replace(e.target.value)}>

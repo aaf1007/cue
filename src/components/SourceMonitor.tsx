@@ -61,8 +61,18 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
   const [loop, setLoop] = useState(false);
   const [position, setPosition] = useState(0);
   const [failedSource, setFailed] = useState('');
-  const src = mediaUrl(project, media);
+  const src = media.protected || media.missing ? null : mediaUrl(project, media);
   const failed = failedSource === src;
+  const attachVideo = React.useCallback((element: HTMLVideoElement | null) => {
+    video.current = element;
+    if (!element) return;
+    return () => {
+      element.pause();
+      element.removeAttribute('src');
+      element.load();
+      video.current = null;
+    };
+  }, []);
   const playingRange = useRef(false);
   const undo = useRef<SourceRange[]>([]);
   const redo = useRef<SourceRange[]>([]);
@@ -103,7 +113,7 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
     setNote('');
   };
   const play = (el: HTMLVideoElement): void => {
-    void el.play().catch((error: Error) => {if (error.name !== 'AbortError') setFailed(src);});
+    void el.play().catch((error: Error) => {if (src && error.name !== 'AbortError') setFailed(src);});
   };
   const playSelection = (): void => {
     const el = video.current;
@@ -141,6 +151,7 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!src) return;
     const letter = e.key.toLowerCase();
     if (letter === 'i' || letter === 'o') {
       e.preventDefault(); // some browsers type letters into a number field
@@ -167,13 +178,14 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
       <div className="review-top"><b>{media.src.replace(/^raw\//, '')}</b><button className="icon-btn" aria-label="Close source" onClick={onClose}><IconClose/></button></div>
       <div className="review-body">
         <div className="review-player">
-          {failed ? <div className="source-failed">
+          {!src ? <p role="status">{media.missing ? 'Recording unavailable.' : 'Protected recording. Preview hidden. You can still enter In and Out times.'}</p>
+            : failed ? <div className="source-failed">
             <p>This recording couldn’t play in the browser.</p>
             <button disabled={preparing} onClick={() => media.proxy ? setFailed('') : onPrepare()}>
               {preparing ? 'Preparing preview…' : media.proxy ? 'Retry preview' : 'Prepare a preview copy'}
             </button>
           </div> :
-            <video key={src} ref={video} src={src} playsInline controls preload="auto"
+            <video key={src} ref={attachVideo} src={src} playsInline controls preload="auto"
               onLoadedMetadata={e => {if (position) e.currentTarget.currentTime = position;}}
               onError={() => setFailed(src)}
               onTimeUpdate={event => {
@@ -190,22 +202,24 @@ export function SourceMonitor({project, media, selected, onPrepare, preparing, o
               }}/>}
         </div>
         <div className="review-meta">
-          <div className="source-play">
-            <span className="source-time">{position.toFixed(2)} / {max.toFixed(2)} s</span>
-            <button disabled={failed} onClick={playSelection}><IconPlay size={14}/>Play selection</button>
-            <button className={`icon-btn ${loop ? 'on' : ''}`} aria-pressed={loop} aria-label="Loop selection" title="Loop the selection"
-              onClick={() => setLoop(!loop)}><IconLoop/></button>
-          </div>
-          <div className="source-scrub">
-            <span className="source-progress" style={{left: start / max * 100 + '%', width: (end - start) / max * 100 + '%'}}/>
-            <input aria-label="Source position" type="range" min={0} max={max} step={0.01} value={position} onChange={e => seek(+e.target.value)}/>
-          </div>
-          <div className="source-points">
-            <button onClick={() => mark('in')}>Set in <kbd>I</kbd></button>
-            <button className="icon-btn" title="Go to in" onClick={() => seek(start)}><IconToStart/><span className="unseen">Go to in, {start.toFixed(2)} s</span></button>
-            <button onClick={() => mark('out')}>Set out <kbd>O</kbd></button>
-            <button className="icon-btn" title="Go to out" onClick={() => seek(end)}><IconToEnd/><span className="unseen">Go to out, {end.toFixed(2)} s</span></button>
-          </div>
+          {src && <>
+            <div className="source-play">
+              <span className="source-time">{position.toFixed(2)} / {max.toFixed(2)} s</span>
+              <button disabled={failed} onClick={playSelection}><IconPlay size={14}/>Play selection</button>
+              <button className={`icon-btn ${loop ? 'on' : ''}`} aria-pressed={loop} aria-label="Loop selection" title="Loop the selection"
+                onClick={() => setLoop(!loop)}><IconLoop/></button>
+            </div>
+            <div className="source-scrub">
+              <span className="source-progress" style={{left: start / max * 100 + '%', width: (end - start) / max * 100 + '%'}}/>
+              <input aria-label="Source position" type="range" min={0} max={max} step={0.01} value={position} onChange={e => seek(+e.target.value)}/>
+            </div>
+            <div className="source-points">
+              <button onClick={() => mark('in')}>Set in <kbd>I</kbd></button>
+              <button className="icon-btn" title="Go to in" onClick={() => seek(start)}><IconToStart/><span className="unseen">Go to in, {start.toFixed(2)} s</span></button>
+              <button onClick={() => mark('out')}>Set out <kbd>O</kbd></button>
+              <button className="icon-btn" title="Go to out" onClick={() => seek(end)}><IconToEnd/><span className="unseen">Go to out, {end.toFixed(2)} s</span></button>
+            </div>
+          </>}
           <div className="source-range">
             <TimeField label="In" value={start} max={max} onCommit={seconds => typeEdge('in', seconds)}/>
             <TimeField label="Out" value={end} max={max} onCommit={seconds => typeEdge('out', seconds)}/>

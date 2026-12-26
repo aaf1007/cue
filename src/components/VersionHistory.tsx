@@ -10,6 +10,7 @@ import type {PlayerRef} from '@remotion/player';
 import {totalFrames, type EditDoc, type MediaInfo, type VersionList} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import type {VersionJump} from '../versionCompare.ts';
+import {sourcePrivacyProblem, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {CutPlayer} from './CutPlayer.tsx';
 import {VersionChanges} from './VersionChanges.tsx';
 
@@ -19,6 +20,7 @@ type Props = {
   current: EditDoc;
   base: string; // the hash of `current` on disk
   media: MediaInfo[];
+  sourceRules?: readonly SourceRule[];
   stale: boolean;
   onReopen: () => void;
   onClose: () => void;
@@ -38,7 +40,14 @@ const message = (error: unknown): string => error instanceof Error ? error.messa
 // A named and an automatic version can have the same time, as after two copies of a project are combined.
 const entryKey = (item: SavedCut): string => `${item.name ? 'named' : 'automatic'}-${item.stamp}`;
 
-export function VersionHistory({project, current, base, media, stale, onReopen, onClose, onRestore}: Props): React.ReactElement {
+// Rules are scoped to selected media. A historical recording outside that set is unverified.
+function previewProblem(edit: EditDoc, media: MediaInfo[], rules: readonly SourceRule[]): string | null {
+  const available = new Set(media.filter(item => !item.missing).map(item => item.src));
+  if (edit.clips.some(clip => !available.has(clip.src))) return 'A recording is missing or no longer selected.';
+  return sourcePrivacyProblem(edit, rules);
+}
+
+export function VersionHistory({project, current, base, media, sourceRules, stale, onReopen, onClose, onRestore}: Props): React.ReactElement {
   const panel = useRef<HTMLElement>(null);
   const player = useRef<PlayerRef>(null);
   const frame = useRef<number | null>(null);
@@ -99,6 +108,7 @@ export function VersionHistory({project, current, base, media, stale, onReopen, 
   const start = frame.current ?? selected?.frame ?? 0;
   const empty = list?.versions.length === 0;
   const preview = showCurrent ? current : candidate;
+  const problem = preview && sourceRules !== undefined ? previewProblem(preview, media, sourceRules) : null;
   const jump = ({inCurrent, frame: target}: VersionJump): void => {
     player.current?.pause();
     if (inCurrent === showCurrent) {
@@ -211,7 +221,7 @@ export function VersionHistory({project, current, base, media, stale, onReopen, 
       </div>
       {!empty && <div className="version-review">
         <div className="review-player">
-          {preview ? <CutPlayer key={showCurrent ? 'current' : stamp} player={player}
+          {problem ? <span>Preview hidden</span> : preview ? <CutPlayer key={showCurrent ? 'current' : stamp} player={player}
             project={project} edit={preview} media={media} start={start} spaceKeyToPlayOrPause={false}/>
             : <span>{error ? 'Preview unavailable' : 'Loading preview…'}</span>}
         </div>
@@ -227,6 +237,9 @@ export function VersionHistory({project, current, base, media, stale, onReopen, 
           </div>
           {!stale && (candidate || !error) && <VersionChanges key={stamp} current={current} saved={candidate}
             disabled={restoring} onJump={jump}/>}
+          {problem && <div className="msg error" role="alert">
+            {problem} {!showCurrent && 'If you restore this version, the affected footage will stay hidden until you fix it in the editor.'}
+          </div>}
           {stale ? <div className="msg error" role="alert">The current cut changed since. <button className="link" onClick={onReopen}>Compare again</button></div>
             : error && <div className="msg error" role="alert">{error}</div>}
         </div>

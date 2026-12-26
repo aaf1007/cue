@@ -95,6 +95,7 @@ async function flush(s: Store) {
     if (!r.ok) throw new Error(`status ${r.status}`);
     const j = (await r.json()) as {sources: Record<string, SourceStatus>; retryMs: number | null};
     for (const it of items) {
+      if (!s.wants.has(it.src)) continue;
       s.asked.set(it.src, {film: it.film, peaks: it.peaks});
       const st = j.sources[it.src];
       if (st) take(s, st);
@@ -201,18 +202,25 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', onFocus);
 }
 
-function useSourceMedia(project: string, src: string, kind: Kind, visible = true): SourceMedia {
+function useSourceMedia(project: string, src: string, kind: Kind, {hidden, visible = true}: {hidden: boolean; visible?: boolean}): SourceMedia {
   const s = storeFor(project);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // A mask can arrive while a sprite is on screen or loading. Drop its status too,
+    // so a late image or peaks callback cannot put it back in the cache.
+    if (hidden) {
+      s.media.delete(src);
+      s.asked.delete(src);
+      return;
+    }
     if (!visible) return;
     want(s, src, kind);
     return () => unwant(s, src, kind);
-  }, [s, src, kind, visible]);
+  }, [s, src, kind, visible, hidden]);
   const subscribe = useCallback((fn: () => void) => {
     s.listeners.add(fn);
     return () => s.listeners.delete(fn);
   }, [s]);
-  return useSyncExternalStore(subscribe, () => s.media.get(src) ?? EMPTY);
+  return useSyncExternalStore(subscribe, () => hidden ? EMPTY : s.media.get(src) ?? EMPTY);
 }
 
 // The element's height, kept up to date.
@@ -273,14 +281,27 @@ export function filmTiles(o: {inS: number; speed: number; pps: number; width: nu
   return {tiles, size};
 }
 
+// Only browser project cards and chat posters can request a frame without media metadata.
+// An editor lookup that failed passes null instead.
+function hideSource(media: MediaInfo | null | undefined): boolean {
+  return media === null || !!(media?.protected || media?.missing);
+}
+
+export function BinThumbnail({project, media}: {project: string; media: MediaInfo}): React.ReactElement {
+  if (hideSource(media)) return <span className="bin-tag">{media.missing ? 'Missing' : 'Protected'}</span>;
+  if (media.thumb) return <img loading="lazy" src={mediaUrl(project, media.thumb, media.revision)} alt=""/>;
+  return <SourcePoster project={project} src={media.src} at={media.duration / 2} media={media}/>;
+}
+
 // Reuse the same cached frame in the bin and on suggestions. Older projects
 // have no JPGs, and decoding every offscreen movie would slow down playback.
 // media: its thumbnail shows until that frame is ready.
-export function SourcePoster({project, src, at, media}: {project: string; src: string; at: number; media?: MediaInfo}): React.ReactElement {
+export function SourcePoster({project, src, at, media}: {project: string; src: string; at: number; media?: MediaInfo | null}): React.ReactElement {
   const box = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [{width, height}, setSize] = useState({width: 0, height: 0});
-  const {film, status} = useSourceMedia(project, src, 'film', visible);
+  const hidden = hideSource(media);
+  const {film, status} = useSourceMedia(project, src, 'film', {hidden, visible});
   useEffect(() => {
     const el = box.current!;
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
@@ -293,9 +314,9 @@ export function SourcePoster({project, src, at, media}: {project: string; src: s
     return () => {observer.disconnect(); resize.disconnect();};
   }, []);
   const cell = film && width && height ? filmTiles({inS: at, speed: 0, pps: 1, width, height, single: true, film}) : null;
-  const thumb = !cell && media?.thumb ? mediaUrl(project, media.thumb, media.revision) : null;
+  const thumb = !hidden && !cell && media?.thumb ? mediaUrl(project, media.thumb, media.revision) : null;
   const error = status?.film.status === 'error' ? status.film.error : status?.error;
-  return <span ref={box} className="tm-poster" aria-hidden="true" title={error} data-ready={!!cell || !!thumb}
+  return <span ref={box} className="tm-poster" aria-hidden="true" title={error} data-ready={hidden ? undefined : !!cell || !!thumb}
     style={cell && film ? {
       backgroundImage: `url("${film.url}")`,
       backgroundSize: `${cell.size[0]}px ${cell.size[1]}px`,
@@ -316,14 +337,15 @@ export type ClipFilmProps = {
 export const ClipFilm: React.FC<ClipFilmProps> = React.memo(function ClipFilm({project, clip, fps, pps, media}) {
   const ref = useRef<HTMLDivElement>(null);
   const height = useHeight(ref, 24);
-  const m = useSourceMedia(project, clip.src, 'film');
+  const hidden = hideSource(media ?? null);
+  const m = useSourceMedia(project, clip.src, 'film', {hidden});
   const width = (clipFrames(clip, fps) / fps) * pps;
   const film = m.film;
   const speed = clipSpeed(clip);
   const layout = useMemo(() => (film && height > 0 ? filmTiles({inS: clip.in, speed, pps, width, height, film}) : null), [film, clip.in, speed, pps, width, height]);
-  const missing = m.status?.status === 'missing';
-  const thumb = !film && !missing && media?.thumb ? mediaUrl(project, media.thumb, media.revision) : null;
-  const state = missing ? 'missing' : layout ? 'strip' : thumb ? 'thumb' : 'none';
+  const missing = !media || media.missing || m.status?.status === 'missing';
+  const thumb = !hidden && !film && !missing && media?.thumb ? mediaUrl(project, media.thumb, media.revision) : null;
+  const state = missing ? 'missing' : hidden ? 'protected' : layout ? 'strip' : thumb ? 'thumb' : 'none';
   return (
     <div
       ref={ref}
@@ -403,9 +425,10 @@ const dbText = (v: number) => (v === 0 ? 'silent' : `${v > 1 ? '+' : '−'}${Mat
 
 // The bottom of a clip block. A click on it opens the clip's sound; the block itself is what the keyboard
 // reaches, and the strip beside the video has a button for its sound.
-export const ClipWave: React.FC<{project: string; clip: Clip; fps: number; pps: number; onPress: () => void}> = function ClipWave({project, clip, fps, pps, onPress}) {
+export const ClipWave: React.FC<ClipFilmProps & {onPress: () => void}> = function ClipWave({project, clip, fps, pps, media, onPress}) {
   const width = (clipFrames(clip, fps) / fps) * pps;
-  const m = useSourceMedia(project, clip.src, 'peaks');
+  const hidden = hideSource(media ?? null);
+  const m = useSourceMedia(project, clip.src, 'peaks', {hidden});
   const st = m.status;
   const peaks = m.peaks;
   const drawing = useMemo(
@@ -413,7 +436,7 @@ export const ClipWave: React.FC<{project: string; clip: Clip; fps: number; pps: 
     // The fields of the clip the drawing reads, not its identity (a text edit makes a new clip object).
     [peaks, clip.in, clip.out, clip.speed, clip.volume, clip.fadeIn, clip.fadeOut, fps, pps, width],
   );
-  const state = st?.status === 'missing' ? 'missing' : st?.peaks.status === 'none' ? 'silent' : st?.peaks.status === 'error' || st?.status === 'error' ? 'error' : drawing ? 'wave' : 'loading';
+  const state = hidden ? 'hidden' : st?.status === 'missing' ? 'missing' : st?.peaks.status === 'none' ? 'silent' : st?.peaks.status === 'error' || st?.status === 'error' ? 'error' : drawing ? 'wave' : 'loading';
   const vol = clipVolume(clip);
   const reason = st?.peaks.status === 'none' ? st.peaks.reason : st?.peaks.status === 'error' ? st.peaks.error : st?.error;
   const title = [

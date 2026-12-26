@@ -1,11 +1,10 @@
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {Clip, MediaInfo} from '../../shared/types.ts';
-import {mediaUrl} from '../api.ts';
 import {DEFAULT_SECONDS, isCurrent, isShotLength, isUsable, MIN_SECONDS, shotSeconds, type BatchRequest} from '../batchEdit.ts';
 import {sourceNames} from '../util.ts';
 import {IconCheck, IconClose, IconDown, IconPlus, IconUp} from './icons.tsx';
-import {SourcePoster} from './TimelineMedia.tsx';
+import {BinThumbnail} from './TimelineMedia.tsx';
 import '../addMultiple.css';
 
 type DialogProps = {
@@ -98,8 +97,7 @@ function AddMultipleDialog({project, media, selected, used, onInsert, onClose}: 
                   aria-label={`${shotName(source.src)}, ${time(source.duration)}${used.has(source.src) ? ', used in this cut' : ''}${position ? `, shot ${position}` : ''}`}
                   onClick={() => toggle(source)}>
                   <span className="bin-thumb">
-                    {source.thumb ? <img loading="lazy" src={mediaUrl(project, source.thumb, source.revision)} alt=""/>
-                      : <SourcePoster project={project} src={source.src} at={source.duration / 2}/>}
+                    <BinThumbnail project={project} media={source}/>
                     <span className="bin-len">{time(source.duration)}</span>
                     {used.has(source.src) && <span className="bin-used" title="Used in this cut"><IconCheck size={11}/></span>}
                     {position > 0 && <b className="batch-number">{position}</b>}
