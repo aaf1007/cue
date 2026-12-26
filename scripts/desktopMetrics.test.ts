@@ -13,6 +13,12 @@ test('counts Cue, siblings under Cue and nested helpers even when children appea
   assert.deepEqual(processTreeRss(rows, 10), {rssKiB: 1924, processes: 4});
 });
 
+test('browser playback includes Studio and Chrome with their descendants counted once', () => {
+  const rows = '1 0 300\n2 1 400\n3 0 150\n4 3 500\n5 4 25\n6 0 9000\n';
+  assert.deepEqual(processTreeRss(rows, [1,3,5]), {rssKiB:1375, processes:5});
+  for (const roots of [[], [3,7]]) assert.throws(() => processTreeRss(rows, roots), /root process/);
+});
+
 test('a vanished root is not a zero memory measurement', () => {
   assert.throws(() => processTreeRss('2 1 100\n', 1), /root process/);
 });

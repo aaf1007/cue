@@ -16,7 +16,9 @@ type Measurement = {
   samples: number; durationMs: number; intervalMs: number;
 };
 
-export function processTreeRss(rows: string, root: number): Snapshot {
+type Roots = number | readonly number[];
+
+export function processTreeRss(rows: string, root: Roots): Snapshot {
   const sizes = new Map<number, number>();
   const children = new Map<number, number[]>();
   for (const line of rows.trim().split('\n')) {
@@ -26,8 +28,8 @@ export function processTreeRss(rows: string, root: number): Snapshot {
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent)!.push(pid);
   }
-  if (!sizes.has(root)) throw new Error('Cue root process missing from memory sample');
-  const tree = new Set([root]);
+  const tree = new Set(typeof root === 'number' ? [root] : root);
+  if (!tree.size || [...tree].some(pid => !sizes.has(pid))) throw new Error('Cue root process missing from memory sample');
   let rssKiB = 0;
   for (const pid of tree) {
     rssKiB += sizes.get(pid)!;
@@ -36,7 +38,7 @@ export function processTreeRss(rows: string, root: number): Snapshot {
   return {rssKiB, processes: tree.size};
 }
 
-export function sampleMemory(pid: number): () => Measurement {
+export function sampleMemory(pid: Roots): () => Measurement {
   const intervalMs = 250;
   const start = performance.now();
   let samples = 0;
