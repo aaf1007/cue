@@ -12,6 +12,7 @@ const rootFiles = new Set([
   'tsconfig.json', 'remotion.config.ts', 'vite.config.ts',
 ]);
 const source = /^(?:src|server|remotion|shared|scripts)\/(?:[\w-]+\/)*[\w-][\w.-]*\.(?:ts|tsx|css|mjs|sh)$/;
+const desktopSource = /^desktop\/(?:[\w-]+\/)*[\w-][\w.-]*\.ts$/;
 const privateDirs = /^(?:.*\/)?(?:raw|videos|mezz|proxies|thumbs|out|assets|checks|node_modules|dist)\//i;
 const safeBlobs = new Set();
 const refused = new Set();
@@ -26,7 +27,7 @@ function checkTree(entries, staged) {
     const oid = staged ? second : third;
     paths.add(name);
     if (!/^100(644|755)$/.test(mode) || (staged ? third !== '0' : second !== 'blob') ||
-        (!rootFiles.has(name) && !source.test(name)) || privateDirs.test(name)) {
+        (!rootFiles.has(name) && !source.test(name) && !desktopSource.test(name)) || privateDirs.test(name)) {
       refused.add(name);
       continue;
     }

@@ -11,17 +11,20 @@
 !/vite.config.ts
 
 !/src/
+!/desktop/
 !/shared/
 !/remotion/
 !/server/
 !/scripts/
 /*/**
 !/src/**/
+!/desktop/**/
 !/shared/**/
 !/remotion/**/
 !/server/**/
 !/scripts/**/
 !/src/**/*.ts
+!/desktop/**/*.ts
 !/src/**/*.tsx
 !/src/**/*.css
 !/shared/**/*.ts
