@@ -404,7 +404,12 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             {Object.entries(policyNames).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        {active ? <button type="button" className="cue-icon cue-primary" aria-label="Stop request" title="Stop request" onClick={() => cancel(active)}><IconStop/></button> :
+        {active ? <button type="button" className="cue-icon cue-primary" aria-label="Stop request" title="Stop request"
+          onClick={event => {
+            // Cancelling makes this same control a submit button before the click finishes.
+            event.preventDefault();
+            cancel(active);
+          }}><IconStop/></button> :
           <button className="cue-icon cue-primary" type="submit" aria-label="Review request" title="Review request (Enter)" disabled={!canReview}><IconSend size={18}/></button>}
       </div>
     </form>

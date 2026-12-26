@@ -186,9 +186,17 @@ try {
   await evaluate('state.selection={kind:"clip",id:"same"}');
   await review();
   await click('Send to Codex');
-  await click('Stop request');
+  // A real click can submit the form if React reuses Stop as the submit button.
+  const previewsBeforeStop = await evaluate('requests.length');
+  const stop = await wait(`(() => {
+    const r = ${label('Stop request')}?.getBoundingClientRect();
+    return r && {x:r.x+r.width/2, y:r.y+r.height/2};
+  })()`);
+  await page.click(stop.x,stop.y);
   await evaluate('state.reply()');
   await wait('revoked.length===6');
+  assert.equal(await evaluate('requests.length'),previewsBeforeStop,'Stop reopened a consent preview');
+  assert.equal(await evaluate('!!document.querySelector("dialog[open]")'),false);
   assert.ok(await evaluate(draft+'.value.includes("A note")'));
   await evaluate('state.expired=true');
   await review();
