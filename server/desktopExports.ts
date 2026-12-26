@@ -2,12 +2,12 @@ import {createHash, randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import {copyFile, open} from 'node:fs/promises';
 import path from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import type {RequestHandler} from 'express';
 import {
   DesktopExportError, desktopExportOptions, type DesktopExportJob, type DesktopExportOptions,
 } from '../shared/desktopExports.ts';
 import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
-import {sourcePrivacyProblem, type SourceRule} from '../shared/sourcePrivacy.ts';
 import {DESKTOP, mediaUrl, projectPath, renderOrigin} from './paths.ts';
 
 const directory = '.studio/exports';
@@ -18,17 +18,51 @@ const digest = (text: string): string => createHash('sha256').update(text).diges
 const interrupted = 'Export interrupted. Check the saved cut and retry.';
 const changed = 'Export media changed or went missing. Check the recordings and retry.';
 
+// Saved before the MP4 gets its name in out/, so a restart can tell a finished export from a partial one.
+type Publication = {out: string; stamp: string; sha256: string};
+
 type Receipt = DesktopExportJob & {
   video: string;
   scratchIdentity: string;
   coverage?: EditDoc;
+  publication?: Publication;
   outputIdentity?: string;
 };
+
+export class DesktopExportConflict extends DesktopExportError {
+  override readonly name = 'DesktopExportConflict';
+  readonly status = 409;
+}
 
 function identity(video: string, rel: string): string {
   const file = fs.lstatSync(projectPath(video, rel), {bigint: true});
   if (!file.isFile() || !file.size || file.nlink !== 1n) throw new DesktopExportError(changed);
   return digest([file.dev, file.ino, file.birthtimeNs, file.mtimeNs, file.ctimeNs, file.size].join(':'));
+}
+
+// Unlike identity, this survives what changes only ctime: Finder tags, linking and unlinking. The device
+// number is left out too, as it can change when the Mac restarts.
+function stampOf(file: string): string | undefined {
+  const info = fs.lstatSync(file, {bigint: true, throwIfNoEntry: false});
+  return info?.isFile() ? digest([info.ino, info.birthtimeNs, info.mtimeNs, info.size].join(':')) : undefined;
+}
+
+// Playing an MP4 checks it on every range request, so read each version of a file only once.
+const hashes = new Map<string, Promise<string>>();
+function contentHash(video: string, rel: string): Promise<string> {
+  const before = identity(video, rel);
+  const known = hashes.get(before);
+  if (known) return known;
+  const read = async (): Promise<string> => {
+    const hash = createHash('sha256');
+    for await (const chunk of fs.createReadStream(projectPath(video, rel))) hash.update(chunk);
+    if (identity(video, rel) !== before) throw new DesktopExportError(changed);
+    return hash.digest('hex');
+  };
+  const result = read();
+  hashes.set(before, result);
+  result.catch(() => hashes.delete(before));
+  return result;
 }
 
 function syncFile(file: string): void {
@@ -77,16 +111,19 @@ function scratch(video: string, id: string): string {
   return projectPath(video, directory + '/' + id);
 }
 
-function scratchIdentity(folder: string): string {
+function scratchIdentities(folder: string): {current: string; earlier: string} {
   const info = fs.lstatSync(folder, {bigint: true});
   if (!info.isDirectory()) throw new DesktopExportError(changed);
-  return digest([info.dev, info.ino, info.birthtimeNs].join(':'));
+  const current = [info.ino, info.birthtimeNs].join(':'); // No device number, as in stampOf.
+  return {current: digest(current), earlier: digest(info.dev + ':' + current)}; // Earlier receipts included it.
 }
 
 // Never recursively delete a directory found on disk. Only Cue's own generated leaves are disposable.
 function cleanup(receipt: Receipt): void {
   const folder = scratch(receipt.video, receipt.status.id);
-  if (!fs.existsSync(folder) || scratchIdentity(folder) !== receipt.scratchIdentity) return;
+  if (!fs.existsSync(folder)) return;
+  const {current, earlier} = scratchIdentities(folder);
+  if (receipt.scratchIdentity !== current && receipt.scratchIdentity !== earlier) return;
   for (const name of fs.readdirSync(folder)) {
     if (name !== 'video.mp4' && !inputName.test(name)) continue;
     const file = path.join(folder, name);
@@ -95,7 +132,17 @@ function cleanup(receipt: Receipt): void {
   if (!fs.readdirSync(folder).length) fs.rmdirSync(folder);
 }
 
-function interruptedStatus(id: string): RenderStatus {
+// What became of a job that is no longer running. Never publishes: that needs a new privacy check.
+function settledStatus({video, status, publication}: Receipt): RenderStatus {
+  if (!isRendering(status)) return status;
+  const {id} = status;
+  try {
+    if (publication && stampOf(projectPath(video, publication.out)) === publication.stamp) {
+      return {id, stage: 'done', progress: 1, out: publication.out};
+    }
+  } catch {
+    // A linked or unreadable MP4 can't be verified as this job's.
+  }
   return {id, stage: 'error', progress: 0, error: interrupted};
 }
 
@@ -112,8 +159,8 @@ export function recoverDesktopExports(video: string): void {
     const {id} = receipt.status;
     if (active.has(id)) continue;
     try {
-      cleanup(receipt);
-      if (isRendering(receipt.status)) save({...receipt, status: interruptedStatus(id)});
+      cleanup(receipt); // First, as a published MP4 may still share its data with the temporary name.
+      if (isRendering(receipt.status)) save({...receipt, status: settledStatus(receipt)});
     } catch {
       // A full or read-only disk must not prevent opening the library. Retry cleanup on next launch.
       console.warn('Could not finish export recovery for ' + id);
@@ -122,28 +169,34 @@ export function recoverDesktopExports(video: string): void {
 }
 
 export function desktopExportJobs(video: string): DesktopExportJob[] {
-  return receipts(video).map(({at, options, revision, status}) => {
+  return receipts(video).map(receipt => {
+    const {at, options, revision, status} = receipt;
     const running = active.get(status.id);
     if (running) return structuredClone(running);
-    return {at, options, revision, status: isRendering(status) ? interruptedStatus(status.id) : status};
+    return {at, options, revision, status: settledStatus(receipt)};
   });
 }
 
-export function exportReview(video: string, rules: SourceRule[]): (file: string) => boolean {
-  if (!rules.length) return () => false;
+// The cut behind each of these MP4s, for those that still hold the bytes Cue published.
+export async function publishedCoverage(video: string, files: string[]): Promise<Map<string, EditDoc>> {
   const byName = new Map<string, Receipt>();
   for (const record of receipts(video).reverse()) {
     if (record.status.stage === 'done') byName.set(record.status.out.normalize(), record);
   }
-  return file => {
+  const verified = new Map<string, EditDoc>();
+  await Promise.all(files.map(async file => {
     const record = byName.get(file.normalize());
+    if (!record?.coverage?.clips.length) return;
     try {
-      return !record?.coverage?.clips.length || record.outputIdentity !== identity(video, file)
-        || sourcePrivacyProblem(record.coverage, rules) !== null;
+      // A Finder tag changes the identity but not the movie. Only its contents can tell that from a swap.
+      const same = record.outputIdentity === identity(video, file)
+        || (record.publication && record.publication.sha256 === await contentHash(video, file));
+      if (same) verified.set(file, record.coverage);
     } catch {
-      return true;
+      // Missing, linked or changing files stay unverified.
     }
-  };
+  }));
+  return verified;
 }
 
 // Only the headless renderer has this route, and only for the life of this job. Neither the
@@ -182,7 +235,7 @@ export class DesktopExport {
   private readonly inputs = new Map<string, string>();
   private readonly copies = new Map<string, Snapshot>();
   private receipt!: Receipt;
-  private completed?: string;
+  private completed?: {identity: string; sha256: string};
 
   constructor(video: string, options: DesktopExportOptions, revision: string) {
     this.video = video;
@@ -203,6 +256,16 @@ export class DesktopExport {
     }
   }
 
+  // Only a repeat of the running request may share its job. Any other would silently get the wrong MP4.
+  assertRepeats(running: RenderStatus): void {
+    if (running.stage === 'cancelling') {
+      throw new DesktopExportConflict('The previous export is still stopping. Try again in a moment.');
+    }
+    const job = active.get(running.id);
+    if (job?.revision === this.revision && isDeepStrictEqual(job.options, this.options)) return;
+    throw new DesktopExportConflict('Another export of this video is still running. Wait for it or cancel it, then export again.');
+  }
+
   begin(status: RenderStatus): void {
     this.check();
     const last = receipts(this.video)[0]?.at ?? 0;
@@ -214,7 +277,7 @@ export class DesktopExport {
     }
     const work = scratch(this.video, status.id);
     fs.mkdirSync(work, {mode: 0o700});
-    this.receipt = {video: this.video, options: this.options, revision: this.revision, at, status, scratchIdentity: scratchIdentity(work)};
+    this.receipt = {video: this.video, options: this.options, revision: this.revision, at, status, scratchIdentity: scratchIdentities(work).current};
     try {
       save(this.receipt);
     } catch (error) {
@@ -247,11 +310,12 @@ export class DesktopExport {
     return [directory, this.receipt.status.id, 'video.mp4'].join('/');
   }
 
-  // Flush the potentially large MP4 outside the privacy lock and while cancellation is still available.
+  // Flush and hash the potentially large MP4 outside the privacy lock and while cancellation is still available.
   async finishMovie(): Promise<void> {
-    this.completed = identity(this.video, this.movie);
+    const completed = identity(this.video, this.movie);
     const file = await open(this.outputLocation, 'r');
     try { await file.sync(); } finally { await file.close(); }
+    this.completed = {identity: completed, sha256: await contentHash(this.video, this.movie)};
   }
 
   async freeze(urls: Record<string, string>, signal: AbortSignal): Promise<void> {
@@ -277,6 +341,7 @@ export class DesktopExport {
       urls[key] = origin + '/media' + route;
     }
     this.check();
+    this.inputs.clear(); // The render reads only its verified copies, so the originals may change from here on.
   }
 
   close(): void {
@@ -293,29 +358,33 @@ export class DesktopExport {
     const temp = this.outputLocation;
     const folder = projectPath(this.video, 'out');
     if (fs.mkdirSync(folder, {recursive: true})) syncFile(projectPath(this.video));
-    const stamp = new Date(this.receipt.at).toISOString().replace(/[:.]/g, '-').slice(0, 23);
-    const stem = this.options.filename?.slice(0, -4) ?? this.video + '-' + stamp;
+    const time = new Date(this.receipt.at).toISOString().replace(/[:.]/g, '-').slice(0, 23);
+    const stem = this.options.filename?.slice(0, -4) ?? this.video + '-' + time;
     this.check();
-    if (identity(this.video, this.movie) !== this.completed) throw new DesktopExportError(changed);
+    const {completed} = this;
+    const stamp = stampOf(temp);
+    if (!completed || !stamp || identity(this.video, this.movie) !== completed.identity) throw new DesktopExportError(changed);
     claimOutput();
     for (let i = 1; i <= 1000; i++) {
       const name = stem + (i === 1 ? '' : ' (' + i + ')') + '.mp4';
+      const file = path.join(folder, name);
+      if (fs.lstatSync(file, {throwIfNoEntry: false})) continue;
+      const out = 'out/' + name;
+      const receipt: Receipt = {...this.receipt, coverage: coverage(edit), publication: {out, stamp, sha256: completed.sha256}};
+      save(receipt);
       try {
-        fs.linkSync(temp, path.join(folder, name));
+        fs.linkSync(temp, file);
       } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code === 'EEXIST') continue;
         throw cause;
       }
-      fs.unlinkSync(temp);
-      const out = 'out/' + name;
-      const outputIdentity = identity(this.video, out);
       try {
         syncFile(folder);
-        save({...this.receipt, outputIdentity, coverage: coverage(edit),
-          status: {id: this.receipt.status.id, stage: 'done', progress: 1, out}});
+        fs.unlinkSync(temp);
+        save({...receipt, outputIdentity: identity(this.video, out), status: {id: receipt.status.id, stage: 'done', progress: 1, out}});
       } catch (error) {
         // Only roll back the file just linked. A replacement is no longer ours to remove.
-        if (identity(this.video, out) === outputIdentity) fs.unlinkSync(projectPath(this.video, out));
+        if (stampOf(file) === stamp) fs.unlinkSync(file);
         throw error;
       }
       return out;

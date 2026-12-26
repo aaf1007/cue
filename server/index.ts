@@ -11,7 +11,7 @@ import {desktopHost, desktopMediaAllowed, reportDesktopExport, serveDesktopUI} f
 import {allowDesktopMedia, editorMedia, readSpeech, registerDesktopRoutes, validateRecordingChanges} from './desktopRoutes.ts';
 import {desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
-import {desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
+import {DesktopExportConflict, desktopExportJobs, frozenExportMedia, recoverDesktopExports} from './desktopExports.ts';
 import {registerDesktopTransfer} from './desktopTransfer.ts';
 import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
@@ -188,7 +188,8 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
 });
 
 const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
-  fn(req, res).catch((e) => res.status(e instanceof SourcePrivacyError ? e.status : 400).json({error: String(e?.message || e)}));
+  fn(req, res).catch((e) => res.status(e instanceof SourcePrivacyError || e instanceof DesktopExportConflict ? e.status : 400)
+    .json({error: String(e?.message || e)}));
 
 // ---------- projects ----------
 const ls = (abs: string) => fs.readdir(abs).catch(() => [] as string[]);

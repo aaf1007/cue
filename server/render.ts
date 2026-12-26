@@ -38,10 +38,13 @@ export async function startDesktopRender(
   writer: MovieWriter = writeMovie,
 ): Promise<Started> {
   requireDesktopVideo(video);
-  const current = renderStatus(video);
-  if (current && isRendering(current)) return {started: false, status: current};
-  if (!saved.clips.length) throw new DesktopExportError('Add a clip before exporting.');
   const desktop = new DesktopExport(video, desktopExportOptions(options), revision);
+  const current = renderStatus(video);
+  if (current && isRendering(current)) {
+    desktop.assertRepeats(current);
+    return {started: false, status: current};
+  }
+  if (!saved.clips.length) throw new DesktopExportError('Add a clip before exporting.');
   const edit = exportEdit(saved, desktop.options);
   const snapshot = structuredClone(saved);
   try {

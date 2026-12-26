@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {ExportFile} from '../shared/exports.ts';
+import {sourcePrivacyProblem} from '../shared/sourcePrivacy.ts';
 import {DESKTOP, projectPath} from './paths.ts';
-import {exportReview} from './desktopExports.ts';
+import {publishedCoverage} from './desktopExports.ts';
 import {sourcePrivacyRules} from './sourcePrivacy.ts';
 
 // Leaves out dot files, partial copies, blank names and characters a media URL shouldn't carry.
@@ -33,8 +34,18 @@ export async function exportFiles(folder: string): Promise<ExportFile[]> {
 export async function listExports(project: string): Promise<ExportFile[]> {
   const files = await exportFiles(projectPath(project, 'out'));
   if (!DESKTOP || !files.length) return files;
-  const review = await sourcePrivacyRules(project).then(rules => exportReview(project, rules)).catch(() => () => true);
+  const review = await exportReview(project, files.map(item => item.file)).catch(() => () => true);
   return files.map(item => ({...item, review: review(item.file)}));
+}
+
+async function exportReview(project: string, files: string[]): Promise<(file: string) => boolean> {
+  if (!(await sourcePrivacyRules(project)).length) return () => false;
+  const verified = await publishedCoverage(project, files);
+  const rules = await sourcePrivacyRules(project); // Again, as a mask may have been added while files were read.
+  return file => {
+    const coverage = verified.get(file);
+    return !coverage || sourcePrivacyProblem(coverage, rules) !== null;
+  };
 }
 
 export async function assertShareableExport(project: string, file: string): Promise<void> {

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import disk from 'node:fs';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
@@ -75,13 +76,17 @@ const server = app.listen(0, '127.0.0.1');
 after(() => { server.close(); server.closeAllConnections(); });
 await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
-for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation']) {
+for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
+  'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
   await fs.writeFile(path.join(dir, 'edit.json'), raw);
 }
 await initializeDesktopLibrary();
+
+// Finder tags are extended attributes. Like any metadata edit, they move ctime and leave the bytes alone.
+const tag = (file: string): unknown => execFileSync('xattr', ['-w', 'com.apple.metadata:_kMDItemUserTags', 'Red', file]);
 
 const write: MovieWriter = async ({outputLocation}) => fs.writeFile(outputLocation, 'movie');
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
@@ -125,7 +130,6 @@ test('queue binds the authorized revision, uses a private copy through a restore
   const range = await fetch(url, {headers: {Range: 'bytes=1-3'}});
   assert.equal(range.status, 206);
   assert.equal(await range.text(), 'rig');
-  assert.equal((await startDesktopRender('one', cut, () => {}, {revision}, write)).started, false);
   const peer = await begin('two');
   assert.equal((await peer.finished).stage, 'done');
   assert.equal(cancelRender('one', peer.id).accepted, false);
@@ -142,19 +146,38 @@ test('queue binds the authorized revision, uses a private copy through a restore
   assert.doesNotMatch(JSON.stringify(desktopExportJobs('one')), /raw|private|take\.mp4/);
 });
 
-test('media replacement fails closed even with identical length and restored mtime', async () => {
-  const job = await begin('change', async input => {
-    const file = projectPath('change', 'raw/take.mp4');
-    const old = await fs.stat(file);
-    await fs.writeFile(file, 'switched');
-    await fs.utimes(file, old.atime, old.mtime);
-    assert.equal(await (await fetch(input.urls['raw/take.mp4'])).text(), 'original');
-    await write(input);
-  });
-  const result = await job.finished;
+test('a tagged, replaced or deleted original cannot discard a render already using its private copy', async () => {
+  const changes: [string, (file: string) => unknown][] = [
+    ['change', tag],
+    ['replaced', file => fs.writeFile(file, 'switched')],
+    ['deleted', file => fs.unlink(file)],
+  ];
+  for (const [id, change] of changes) {
+    const job = await begin(id, async input => {
+      await change(projectPath(id, 'raw/take.mp4'));
+      assert.equal(await (await fetch(input.urls['raw/take.mp4'])).text(), 'original');
+      await write(input);
+    });
+    assert.deepEqual(await job.finished, {id: job.id, progress: 1, stage: 'done', out: 'out/Story.mp4'}, id);
+  }
+});
+
+test('media replaced before its private copy exists fails closed, even with identical length and restored mtime', async () => {
+  const id = 'queued';
+  const file = projectPath(id, 'raw/take.mp4');
+  let invoked = false;
+  const ended = deferred<RenderStatus>();
+  await startDesktopRender(id, cut, status => {
+    if (status.stage === 'error') return ended.resolve(status);
+    const old = disk.statSync(file);
+    disk.writeFileSync(file, 'switched');
+    disk.utimesSync(file, old.atime, old.mtime);
+  }, {revision}, async () => { invoked = true; });
+  const result = await ended.promise;
   assert.equal(result.stage, 'error');
   assert.match(result.error, /media.*changed/i);
-  assert.deepEqual(await listExports('change'), []);
+  assert.equal(invoked, false);
+  assert.deepEqual(await listExports(id), []);
 });
 
 test('late protections prevent publication, including any subsequent stale retry', async () => {
@@ -201,22 +224,35 @@ test('cancel releases snapshots, preserves history and allows manual retry', asy
   assert.deepEqual(desktopExportJobs('cancel').map(j => j.status.stage), ['done', 'cancelled']);
 });
 
-test('a kill while writing the MP4 leaves a recoverable job, no active renderer or visible partial file', async () => {
+// Export in another process and kill it. `sabotage` runs first and decides when `kill` happens.
+function crash(id: string, sabotage: string, edit = cut): void {
+  const text = JSON.stringify(edit);
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
-    import {writeFileSync} from 'node:fs';
+    import fs from 'node:fs';
     import {startDesktopRender} from './server/render.ts';
     import {initializeDesktopLibrary} from './server/desktopLibrary.ts';
     import {setDesktopMediaOrigin} from './server/paths.ts';
+    const kill = () => process.kill(process.pid, 'SIGKILL');
+    let writer = async ({outputLocation}) => fs.writeFileSync(outputLocation, 'movie');
     await initializeDesktopLibrary();
     setDesktopMediaOrigin('http://127.0.0.1:8080/private');
-    await startDesktopRender('crash', ${raw}, () => {}, {
-      revision: '${revision}', options: {filename: 'Pending', includeMusic: false}
-    }, async ({outputLocation}) => {
-      writeFileSync(outputLocation, 'partial');
-      process.kill(process.pid, 'SIGKILL');
-    });
+    ${sabotage}
+    await startDesktopRender('${id}', ${text}, status => {
+      if (status.stage === 'error') console.error(status.error);
+    }, {revision: '${editHash(text)}', options: {filename: 'Pending', includeMusic: false}}, writer);
   `], {encoding: 'utf8', timeout: 20000, cwd: new URL('../', import.meta.url)});
   assert.equal(child.signal, 'SIGKILL', child.stderr);
+}
+
+const killBeforeLink = 'fs.linkSync = kill;';
+const killAfterLink = 'const link = fs.linkSync; fs.linkSync = (...args) => { link(...args); kill(); };';
+const killAfterUnlink = `const unlink = fs.unlinkSync; fs.unlinkSync = file => {
+  unlink(file);
+  if (file.endsWith('/video.mp4')) kill();
+};`;
+
+test('a kill while writing the MP4 leaves a recoverable job, no active renderer or visible partial file', async () => {
+  crash('crash', "writer = async ({outputLocation}) => { fs.writeFileSync(outputLocation, 'partial'); kill(); };");
   const id = 'crash';
   const first = desktopExportJobs(id)[0];
   assert.equal(first.status.stage, 'error');
@@ -235,6 +271,136 @@ test('a kill while writing the MP4 leaves a recoverable job, no active renderer 
   const retried = await begin(id, write, first.options);
   assert.equal((await retried.finished).stage, 'done');
   assert.deepEqual(desktopExportJobs(id).map(row => row.status.stage), ['done', 'error']);
+});
+
+for (const [id, moment, sabotage] of [
+  ['linked', 'after publishing the MP4', killAfterLink],
+  ['moved', 'after removing its temporary name', killAfterUnlink],
+]) {
+  test('a kill ' + moment + ' recovers one finished, shareable export', async () => {
+    await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(masked));
+    crash(id, sabotage, masked);
+    tag(path.join(projectPath(id, 'out'), 'Pending.mp4')); // The MP4 is already visible in Finder.
+    recoverDesktopExports(id);
+    const [job, ...others] = desktopExportJobs(id);
+    assert.deepEqual(others, []);
+    assert.deepEqual(job.status, {id: job.status.id, stage: 'done', progress: 1, out: 'out/Pending.mp4'});
+    assert.deepEqual(renderStatus(id), job.status);
+    assert.deepEqual(await fs.readdir(projectPath(id, 'out')), ['Pending.mp4']);
+    assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports')), [job.status.id + '.json']);
+    await registerSourcePrivacy(id, masked);
+    await assertShareableExport(id, 'out/Pending.mp4');
+    recoverDesktopExports(id);
+    assert.deepEqual(desktopExportJobs(id), [job]);
+  });
+}
+
+test('a kill just before publishing stays interrupted, even when another file takes the chosen name', async () => {
+  const id = 'unlinked';
+  crash(id, killBeforeLink);
+  assert.deepEqual(await fs.readdir(projectPath(id, 'out')), []);
+  await fs.writeFile(projectPath(id, 'out/Pending.mp4'), 'movie');
+  recoverDesktopExports(id);
+  const [job] = desktopExportJobs(id);
+  assert.equal(job.status.stage, 'error');
+  assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports')), [job.status.id + '.json']);
+  assert.equal(await fs.readFile(projectPath(id, 'out/Pending.mp4'), 'utf8'), 'movie');
+});
+
+test('recovery neither adopts nor deletes an MP4 swapped in after the kill', async () => {
+  const id = 'swapped';
+  crash(id, killAfterLink);
+  const file = path.join(projectPath(id, 'out'), 'Pending.mp4');
+  await fs.unlink(file);
+  await fs.writeFile(file, 'other');
+  recoverDesktopExports(id);
+  assert.equal(desktopExportJobs(id)[0].status.stage, 'error');
+  assert.equal(await fs.readFile(file, 'utf8'), 'other');
+});
+
+test('an export killed by an earlier version is still cleaned up, and its MP4 is not hidden', async () => {
+  const id = 'older';
+  crash(id, killAfterLink);
+  const [{status}] = desktopExportJobs(id);
+  const scratch = projectPath(id, '.studio/exports/' + status.id);
+  const journal = projectPath(id, '.studio/exports/' + status.id + '.json');
+  const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+  const {receipt: {publication, coverage, ...receipt}} = JSON.parse(await fs.readFile(journal, 'utf8'));
+  const {dev, ino, birthtimeNs} = await fs.lstat(scratch, {bigint: true});
+  receipt.scratchIdentity = sha256([dev, ino, birthtimeNs].join(':'));
+  await fs.writeFile(journal, JSON.stringify({receipt, checksum: sha256(JSON.stringify(receipt))}));
+  assert.deepEqual(await listExports(id), []);
+  recoverDesktopExports(id);
+  assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports')), [status.id + '.json']);
+  assert.deepEqual((await listExports(id)).map(item => item.file), ['out/Pending.mp4']);
+  assert.equal(desktopExportJobs(id)[0].status.stage, 'error');
+});
+
+test('a tagged MP4 stays shareable under protection, one rewritten in place does not', async () => {
+  const id = 'tagged';
+  await registerSourcePrivacy(id, masked);
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(masked));
+  assert.equal((await (await begin(id, write, {filename: 'Story'}, masked)).finished).stage, 'done');
+  const file = projectPath(id, 'out/Story.mp4');
+  tag(file);
+  await assertShareableExport(id, 'out/Story.mp4');
+  const {mtimeNs} = await fs.stat(file, {bigint: true});
+  const clock = path.join(root, 'clock');
+  execFileSync('touch', ['-r', file, clock]); // Node restores times only to the millisecond.
+  await fs.writeFile(file, 'other');
+  execFileSync('touch', ['-r', clock, file]);
+  assert.equal((await fs.stat(file, {bigint: true})).mtimeNs, mtimeNs);
+  await assert.rejects(assertShareableExport(id, 'out/Story.mp4'), /review/i);
+});
+
+test('a mask added while a tagged MP4 is being read still blocks it, and an unchanged MP4 is read once', async t => {
+  const id = 'reading';
+  const partly: EditDoc = {...cut, clips: [{...cut.clips[0], blur: [{x: 0, y: 0, w: 0.5, h: 1}]}]};
+  await registerSourcePrivacy(id, partly);
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(partly));
+  assert.equal((await (await begin(id, write, {filename: 'Story'}, partly)).finished).stage, 'done');
+  const file = projectPath(id, 'out/Story.mp4');
+  const reads = t.mock.method(disk, 'createReadStream', async function* () {
+    await registerSourcePrivacy(id, masked);
+    yield await fs.readFile(file);
+  } as unknown as typeof disk.createReadStream);
+  tag(file);
+  await assert.rejects(assertShareableExport(id, 'out/Story.mp4'), /review/i);
+  await assert.rejects(assertShareableExport(id, 'out/Story.mp4'), /review/i);
+  assert.equal(reads.mock.callCount(), 1);
+});
+
+test('while an export runs, only the same request shares its job and any other is refused', async () => {
+  const id = 'busy';
+  const release = deferred<void>();
+  const job = await begin(id, async input => { await release.promise; await write(input); });
+  const request = (options: unknown, changes = {}) => startDesktopRender(id, cut, () => {}, {revision, options, ...changes}, write);
+  const repeat = await request({filename: ' Story.MP4 ', includeAudio: true});
+  assert.equal(repeat.started, false);
+  assert.equal(repeat.status.id, job.id);
+  const conflict = {name: 'DesktopExportConflict', status: 409, message: /still running/};
+  for (const options of [undefined, {filename: 'Other'}, {filename: 'Story', quality: 'high'}, {filename: 'Story', includeMusic: false}]) {
+    await assert.rejects(request(options), conflict);
+  }
+  await assert.rejects(request({filename: 'Story'}, {revision: 'newer'}), conflict);
+  assert.ok(cancelRender(id, job.id).accepted);
+  await assert.rejects(request({filename: 'Story'}), {...conflict, message: /still stopping/});
+  release.resolve();
+  assert.equal((await job.finished).stage, 'cancelled');
+  assert.equal(desktopExportJobs(id).length, 1);
+});
+
+test('two different requests at once start one export and refuse the other', async () => {
+  const ended = deferred<void>();
+  const request = (filename: string) => startDesktopRender('race', cut, status => {
+    if (status.stage === 'done') ended.resolve();
+  }, {revision, options: {filename}}, write);
+  const [first, second] = await Promise.allSettled([request('A'), request('B')]);
+  assert.deepEqual([first.status, second.status].sort(), ['fulfilled', 'rejected']);
+  const refused = first.status === 'rejected' ? first : second;
+  assert.equal(refused.status === 'rejected' && refused.reason.status, 409);
+  await ended.promise;
+  assert.equal(desktopExportJobs('race').length, 1);
 });
 
 test('a full disk at queue time never accepts the job or invokes the renderer', async t => {
@@ -333,6 +499,21 @@ test('a failed publication receipt cannot report success, lose the prior export 
   assert.match(status.error, /disk space/);
   assert.deepEqual(await fs.readdir(projectPath(id, 'out')), ['Story.mp4']);
   assert.equal(await fs.readFile(projectPath(id, 'out/Story.mp4'), 'utf8'), 'keep');
+});
+
+test('a failure to record a published MP4 takes that MP4 back', async t => {
+  const id = 'receipt';
+  const real = disk.writeFileSync;
+  t.mock.method(disk, 'writeFileSync', (...args: Parameters<typeof real>) => {
+    if (String(args[1]).includes('"stage":"done"')) throw Object.assign(new Error('ENOSPC'), {code: 'ENOSPC'});
+    real(...args);
+  });
+  const status = await (await begin(id)).finished;
+  assert.equal(status.stage, 'error');
+  assert.match(status.error, /disk space/);
+  assert.deepEqual(await fs.readdir(projectPath(id, 'out')), []);
+  recoverDesktopExports(id);
+  assert.equal(desktopExportJobs(id)[0].status.stage, 'error');
 });
 
 test('damaged receipts revoke sharing under protection without hiding the MP4 or following links', async () => {

@@ -23,7 +23,10 @@ export function runRender(project: string, work: (task: RenderTask) => Promise<s
   started: boolean; status: RenderStatus;
 } {
   const current = renderStatus(project);
-  if (current && isRendering(current)) return {started: false, status: current};
+  if (current && isRendering(current)) {
+    desktop?.assertRepeats(current);
+    return {started: false, status: current};
+  }
   const id = randomUUID();
   const abort = new AbortController();
   const job: Job = {
