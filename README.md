@@ -75,6 +75,15 @@ node scripts/check-offline-render.mjs
 
 The last check restricts the packaged server and its helpers to loopback traffic and checks a still and an MP4 after restarting. It does not launch the Mac window. For an end-to-end offline run, use `npm run verify:desktop -- --offline` on a disconnected Mac. It checks network interfaces before and after the run.
 
+### Before distributing a Mac build
+
+The local build is for testing. Its ad hoc signature verifies the files locally. Keep the app and the following records together when preparing a release.
+
+- Check the packaged notices in `Contents/Resources/app/licenses`, including the font licenses, Electron and Chromium notices and `THIRD-PARTY.txt`. The pinned headless browser also has its own license under `browser`.
+- Review [Remotion eligibility](https://www.remotion.dev/docs/license/faq) and [terms for video creation tools](https://www.remotion.dev/docs/license/pricing) for the organization and product being distributed. Check the renderer and player together.
+- Account for both FFmpeg builds. The arm64 tools in this preview report FFmpeg 9.0.2 under GPL v3 or later. The Remotion compositor includes a separate FFmpeg n7.1 under GPL v2 or later. Review [FFmpeg distribution guidance](https://ffmpeg.org/legal.html) and verify the license notices, corresponding source, build settings and codec rights for each binary before shipping. The tool build records are under `licenses/@seankit`.
+- Recheck the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security), sign and notarize the release build, and repeat the complete manual import, edit, restart and export on a disconnected Mac without development tools. Test provider sign-in separately with a consenting account. Keep rollback backups off the test library.
+
 ### Measuring preview performance
 
 After packaging, run `node scripts/benchmark-desktop.mjs` to time ten pairs of fresh and reused profiles. Run `node scripts/check-desktop-playback.mjs --packaged --compare-browser` to compare the Mac app with browser Studio on a generated 42-minute 1080p recording. Append `--4k` for a 90-second 4K source or `--smoke` for a quick check.
