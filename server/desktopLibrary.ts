@@ -9,6 +9,8 @@ import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '.
 import {STYLE_NAMES, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import {pinDesktopStyle, validateDesktopStyle} from '../shared/desktopStyle.ts';
+import type {ImportedProject} from '../shared/desktopMigration.ts';
+import {initializeSourcePrivacy, registerSourceAlias} from './sourcePrivacy.ts';
 import {matteOf} from './mattes.ts';
 import {VIDEO_EXT, asSource, copyPath, importMedia, isCurrent, listMedia, readClaims, readProbes, renderSource} from './media.ts';
 import {DESKTOP, VIDEOS, UnknownLibraryMember, desktopPath, isDesktopId, isLibraryName, mediaOwner, projectPath, setDesktopMediaOwners} from './paths.ts';
@@ -61,7 +63,7 @@ function selection(media: Recording[], ids: unknown): string[] {
 }
 
 const generated = (id: unknown, prefix: string): id is string =>
-  typeof id === 'string' && id.startsWith(prefix + '-') && UUID.test(id.slice(2));
+  typeof id === 'string' && id.startsWith(prefix + '-') && UUID.test(id.slice(prefix.length + 1));
 const timestamp = (value: unknown): boolean => Number.isSafeInteger(value) && Number(value) > 0;
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -402,8 +404,9 @@ export async function relinkDesktopMedia(projectId: string, mediaId: string, str
   });
 }
 
-function registerOwners(): void {
+function registerOwners(importing?: string): void {
   const owners = new Map<string, string>();
+  if (importing) owners.set(importing, importing);
   for (const {manifest: {project, videos}} of projects.values()) {
     owners.set(project.id, project.id);
     for (const video of videos) owners.set(video.id, project.id);
@@ -430,6 +433,7 @@ export function initializeDesktopLibrary(): Promise<void> {
     for (const id of ids) {
       if (isDesktopId(id) && !generated(id, 'p')) continue;
       try {
+        if (await readOptional(desktopPath(id, '.importing')) !== null) continue;
         const text = await readOptional(desktopPath(id, MANIFEST));
         if (text === null) {
           if (isDesktopId(id) || await readOptional(desktopPath(id, MEMBERSHIP)) !== null) continue;
@@ -487,7 +491,7 @@ export async function desktopLibrary(): Promise<DesktopLibrary> {
   });
 }
 
-async function publish(manifest: Manifest): Promise<void> {
+async function publish(manifest: Manifest, options: {importing?: boolean} = {}): Promise<void> {
   const {id} = manifest.project;
   const file = desktopPath(id, MANIFEST);
   const temporary = file + '.' + randomUUID();
@@ -502,6 +506,7 @@ async function publish(manifest: Manifest): Promise<void> {
   } finally {
     await fs.rm(temporary, {force: true}).catch(() => {});
   }
+  if (options.importing) await fs.unlink(desktopPath(id, '.importing'));
   projects.set(id, {manifest, text});
   registerOwners();
 }
@@ -515,6 +520,55 @@ async function newFolder<T>(id: string, write: (folder: string) => Promise<T>): 
     await fs.rm(folder, {recursive: true, force: true}).catch(() => {});
     throw error;
   }
+}
+
+// Delayed filesystem events from an import must not prune a full history.
+const importedEdits = new Map<string, string>();
+export function isImportedEdit(id: string, text: string): boolean {
+  const baseline = importedEdits.get(id);
+  if (baseline === undefined) return false;
+  if (baseline === digest(text)) return true;
+  importedEdits.delete(id);
+  return false;
+}
+
+export async function registerImportedProject({stage, id, title: label, hashes, verifyStage}: ImportedProject): Promise<void> {
+  requireValid(DESKTOP && generated(id, 'import') && path.dirname(stage) === VIDEOS && /^\.import-[a-zA-Z0-9]+$/.test(path.basename(stage)));
+  requireValid((await fs.lstat(stage)).isDirectory());
+  const name = title(label);
+  return serialized(() => newFolder(id, async folder => {
+    // Reserve the destination, and skip any interrupted copy on the next launch.
+    await fs.writeFile(path.join(folder, '.importing'), '', {flag:'wx', flush:true});
+    await verifyStage();
+    for (const entry of await fs.readdir(stage, {withFileTypes: true})) {
+      requireValid((entry.isFile() || entry.isDirectory()) && entry.name !== '.importing');
+      await fs.rename(path.join(stage, entry.name), desktopPath(id, entry.name));
+    }
+    await fs.rmdir(stage);
+    const saved = await fs.readFile(desktopPath(id, 'edit.json'), 'utf8');
+    const imported = await standalone(id);
+    requireValid(imported && imported.manifest.media.length === hashes.size);
+    const {manifest} = imported;
+    manifest.project.title = manifest.videos[0].title = name;
+    const identical = new Map<string, string>();
+    // Only the private writer can address this new owner until publish() succeeds.
+    registerOwners(id);
+    try {
+      for (const row of manifest.media) {
+        const sha = hashes.get(row.src);
+        requireValid(sha && /^[a-f0-9]{64}$/.test(sha));
+        row.sha256 = sha;
+        const other = identical.get(sha);
+        if (other) await registerSourceAlias(id, other, row.src, {identical: true});
+        else identical.set(sha, row.src);
+      }
+      await initializeSourcePrivacy([id]);
+      await publish(manifest, {importing: true});
+      importedEdits.set(id, digest(saved));
+    } finally {
+      registerOwners();
+    }
+  }));
 }
 
 async function createProject(input: unknown): Promise<DesktopProject> {

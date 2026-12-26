@@ -9,7 +9,7 @@ import express from 'express';
 import type {Request, Response} from 'express';
 import {desktopHost, desktopMediaAllowed, reportDesktopExport, serveDesktopUI} from './desktop.ts';
 import {allowDesktopMedia, editorMedia, readSpeech, registerDesktopRoutes, validateRecordingChanges} from './desktopRoutes.ts';
-import {desktopLibrary, importDesktopMedia, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {desktopLibrary, importDesktopMedia, isImportedEdit, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
 import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
@@ -162,6 +162,7 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
       const name = rel.split('/')[0];
       if (DESKTOP) requireDesktopVideo(name);
       text = await fs.readFile(projectPath(name, 'edit.json'), 'utf8');
+      if (DESKTOP && isImportedEdit(name, text)) return;
       const doc = JSON.parse(text);
       if (DESKTOP) {
         const saved = normalizeEdit(doc).edit;
