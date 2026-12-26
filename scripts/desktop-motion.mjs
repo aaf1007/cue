@@ -169,12 +169,12 @@ export async function checkDesktopMotion({page, root, project, folder}) {
   await reopen(page);
   assert.deepEqual(await page.evaluate('__studio.edit'), good);
   console.log('ok    Rejected missing and untrusted designs, reopened and edited the saved two-layer drawing');
-  const file = await exportMotion(page, endpoint, folder);
+  const file = await exportDesktopCut(page, endpoint, folder);
   await compareExport(page, root, file);
   assert.deepEqual(await saved(), good);
 }
 
-async function exportMotion(page, endpoint, folder) {
+export async function exportDesktopCut(page, endpoint, folder) {
   const read = route => `fetch('${endpoint}/${route}').then(r => r.json())`;
   const old = await page.evaluate(read('render'));
   const prior = await page.evaluate(read('exports'));

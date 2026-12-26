@@ -1,5 +1,7 @@
-// node scripts/check-desktop-agent.mjs [--packaged] [--screenshots]
+// node scripts/check-desktop-agent.mjs [--packaged] [--screenshots] [--export-cuts]
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {exportDesktopCut} from './desktop-motion.mjs';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -474,6 +476,100 @@ async function lateReply(origin) {
   console.log('ok    Late reply stays reviewable only on the originating video and leaves its same-title sibling untouched');
 }
 
+// Save only the drawing, leave its original words and edit behind, and use it
+// on a different phrase after relaunch. Both videos have the same display name.
+async function reuseDrawing(origin, {exportCuts}) {
+  const {videos} = await library();
+  const sibling = videos.find(video => video.id !== origin.id);
+  const original = await saved(origin);
+  const source = original.texts[0];
+  assert.deepEqual(source.originalMotion.design, design);
+  const firstChat = await page.evaluate(chat(origin));
+  const styleName = 'Hook on a phrase';
+  const stored = 'localStorage.getItem("cue.desktop.styles.v1")';
+  const render = async video => {
+    const file = await exportDesktopCut(page, '/api/project/' + video.id, path.join(root, 'videos', video.id));
+    // The bar under the words is turquoise. Neither the red nor green
+    // recording, its counter, nor the caption has that color.
+    const pixels = execFileSync('node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg',
+      ['-nostdin', '-v', 'error', '-ss', '0.9', '-i', file, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
+      {maxBuffer:8 * 1024 ** 2});
+    let ink = 0;
+    for (let i = 0; i < pixels.length; i += 3) {
+      if (pixels[i] < 120 && pixels[i+1] > 185 && pixels[i+2] > 155) ink++;
+    }
+    assert.ok(ink > 100, 'Exported drawing was missing from ' + video.id + ' (' + ink + ' pixels)');
+    return file;
+  };
+  const firstFile = exportCuts && await render(origin);
+  await button('.cue-nav-list', 'Styles');
+  await page.press('[aria-label="Customize Bold"]');
+  const drawing = '[aria-label="Drawing from caption"]';
+  await page.waitFor('!!' + q(drawing));
+  await page.evaluate(`(() => {
+    const input=${q(drawing)};
+    input.value=${JSON.stringify(source.id)};
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+  await page.waitFor('!!' + q('[aria-label="Saved timing"]'));
+  await fill('[aria-label="Style name"]', styleName);
+  await button('.style-bar', 'Save style');
+  await page.waitFor('!!' + stored);
+  const raw = await page.evaluate(stored);
+  const [style] = JSON.parse(raw);
+  assert.equal(style.title, styleName);
+  assert.deepEqual(style.design, design);
+  assert.doesNotMatch(raw, /Hold the spark|Private interview|Numbered source|fingerprint|anchor/);
+  await page.close();
+  await launch();
+  await page.press(recent('Draft'));
+  await page.waitFor(ready + ' && __studio.edit.clips.length === 0');
+  assert.equal(await page.evaluate(stored), raw);
+  assert.equal(await page.evaluate(q(message) + '.value'), otherDraft);
+  const before = await snapshot(sibling);
+  const reply = {
+    text:'Try this four-second opening.', title:'Start a different story',
+    operations:[
+      {op:'addClip',id:'opening',src:'source1',in:0,out:4},
+      {op:'addText',id:'line',set:{kind:'caption',text:'New words here',clip:'opening'}},
+    ],
+  };
+  const plan = await preview({text:'Start with the first four seconds.', details:'Source aliases & durations'});
+  await send(plan,reply);
+  await compare({reply,current:'0 clips',proposed:'1 clip · 4.00 s'});
+  const plain = await apply(sibling,before);
+  await button('.cue-nav-list', 'Styles');
+  await page.press('[aria-label="Customize ' + styleName + '"]');
+  await page.waitFor('!!' + q('[aria-label="Target caption"]'));
+  await select('[aria-label="Target caption"]',plain.edit.texts[0].id);
+  await button('.style-words','New');
+  await button('.style-words','words');
+  await button('.style-bar','Apply style');
+  await page.waitFor(ready + ' && __studio.edit.preset?.title === ' + JSON.stringify(styleName));
+  const changed = await snapshot(sibling);
+  const [caption] = changed.edit.texts;
+  assert.equal(changed.depth,plain.depth + 1);
+  assert.equal(caption.text,'New words here');
+  assert.deepEqual(caption.originalMotion.design, design);
+  assert.deepEqual([caption.originalMotion.anchor.first,caption.originalMotion.anchor.count],[0,2]);
+  await page.key('z',4);
+  await page.waitFor(ready + ' && !__studio.edit.preset');
+  assert.deepEqual((await snapshot(sibling)).edit, plain.edit);
+  await page.key('z',12);
+  await page.waitFor(ready + ' && !!__studio.edit.preset');
+  assert.deepEqual((await snapshot(sibling)).edit, changed.edit);
+  if (exportCuts) assert.notEqual(await render(sibling),firstFile);
+  await page.close();
+  await launch();
+  await page.waitFor(ready + ' && __studio.edit.preset?.title === ' + JSON.stringify(styleName));
+  assert.deepEqual((await snapshot(sibling)).edit, changed.edit);
+  assert.deepEqual(await page.evaluate(chat(origin)),firstChat);
+  assert.deepEqual(await saved(origin),original);
+  if (firstFile) assert.ok((await readFile(firstFile)).length > 0);
+  console.log('ok    Reused the proposed drawing on different words after relaunch, undid and redid it, and kept the first edit and chat intact');
+  if (exportCuts) console.log('ok    Both independent MP4s contain the drawing');
+}
+
 try {
   const origin = await setup();
   await advice(origin);
@@ -484,6 +580,9 @@ try {
   await stopRequest(origin);
   assert.equal((await requests()).length, sent);
   assert.doesNotMatch(await page.evaluate('document.querySelector(".cue-chat-thread").innerText'), /This cancelled reply/);
+  assert.deepEqual(page.errors, []);
+  await reuseDrawing(origin,{exportCuts:process.argv.includes('--export-cuts')});
+  assert.equal((await requests()).length, sent);
   assert.deepEqual(page.errors, []);
 } catch (error) {
   const evidence = await mkdtemp(path.join(tmpdir(), 'cue-agent-failure-'));
