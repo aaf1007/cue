@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {boundRange, initialScreen, previewClock, scopedSelection, selectedFootage} from '../src/desktop/session.ts';
+import {DEFAULT_PREFERENCES} from '../src/desktop/preferences.ts';
+import type {DesktopMedia, DesktopVideo} from '../shared/desktopLibrary.ts';
+
+const video: DesktopVideo = {id:'v1', projectId:'p1', title:'First', mediaIds:['m2','m1'], createdAt:1};
+const media = (id:string, projectId = 'p1'):DesktopMedia => ({
+  id, projectId, src:'raw/' + id + '.mov', duration:5, width:640,height:360, rotation:0,hdr:false,proxy:null,thumb:null,
+});
+
+test('remembered view belongs to the video being reloaded, cold opens use the creator preference', () => {
+  for (const view of ['agent','timeline'] as const) {
+    assert.deepEqual(initialScreen({prefs:{...DEFAULT_PREFERENCES,view},videos:[video],lastId:'v1'}), {view,videoId:'v1'});
+  }
+  assert.deepEqual(initialScreen({prefs:DEFAULT_PREFERENCES,videos:[video],lastId:'gone'}), {view:'new',videoId:''});
+  assert.deepEqual(initialScreen({prefs:{...DEFAULT_PREFERENCES,startup:'library'},videos:[video],lastId:'v1'}), {view:'library',videoId:''});
+  assert.deepEqual(initialScreen({prefs:DEFAULT_PREFERENCES,videos:[video],lastId:'v1',reloadView:'timeline'}), {view:'timeline',videoId:'v1'});
+});
+
+test('a selection cannot follow a switch, and a changed transcript range is exclusive at its end', () => {
+  assert.deepEqual(scopedSelection({videoId:'v1',from:4,to:30}, 'v1', 7), {from:4,to:7});
+  assert.equal(scopedSelection({videoId:'v1',from:4,to:30}, 'v2', 30), undefined);
+  assert.equal(scopedSelection({videoId:'v1',from:4,to:30}, 'v1', 3), undefined);
+  assert.deepEqual(boundRange(32,12,30), {from:12,to:30});
+  assert.deepEqual(boundRange(14,14,15), {from:14,to:15});
+});
+
+test('media stays in selection order, omitting lookalike rows from other projects', () => {
+  const first = media('m1');
+  const second = {...media('m2'),protected:true};
+  assert.deepEqual(selectedFootage(video, [first,media('m3'),second,media('m1','p2')]),[second,first]);
+});
+
+test('the transport clock shows source duration independently from preview speed', () => {
+  for (const [frames, expected] of [[0,'00:00'],[449,'00:14'],[450,'00:15'],[3750,'02:05'],[108000,'1:00:00']] as const) {
+    assert.equal(previewClock(frames,30),expected);
+  }
+});
