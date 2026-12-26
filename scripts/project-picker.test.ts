@@ -4,12 +4,12 @@ import type {ProjectSummary} from '../shared/types.ts';
 import {emptyMessage, listProjects, loadSort, saveSort, sortFrom, type ProjectFilter, type ProjectSort} from '../src/components/projectList.ts';
 
 const project = (name: string, more: Partial<ProjectSummary> = {}): ProjectSummary => ({
-  name, hasEdit: true, title: null, status: null, style: null, coverTitle: null, clips: 1, seconds: 4, raw: 1, cover: null, render: null, updated: 0, ...more,
+  name, hasEdit: true, style: null, coverTitle: null, clips: 1, seconds: 4, raw: 1, cover: null, render: null, updated: 0, ...more,
 });
 const projects: ProjectSummary[] = [
   project('ep-10', {updated: 300}),
   project('walk', {hasEdit: false}),
-  project('ep-2', {updated: 500, title: 'First Day', render: {file: 'out/ep-2.mp4', at: 400}}),
+  project('ep-2', {updated: 500, render: {file: 'out/ep-2.mp4', at: 400}}),
   project('coffee', {updated: 900, render: {file: 'out/coffee.mp4', at: 900}}),
   project('airport', {hasEdit: false}),
   project('ep-1', {updated: 300}),
@@ -35,17 +35,17 @@ test('each project is under exactly one filter, and a cut edited since its expor
   assert.deepEqual(names('', 'footage', 'name'), {videos: [], footage: ['airport', 'walk']});
 });
 
-test('search reads the folder name and the title, within the filter', () => {
-  assert.deepEqual(names('  FIRST day ', 'all', 'name').videos, ['ep-2']);
+test('search reads the project name, within the filter', () => {
+  assert.deepEqual(names('  COFFEE ', 'all', 'name').videos, ['coffee']);
   assert.deepEqual(names('ep-', 'unexported', 'updated').videos, ['ep-1', 'ep-10']);
-  assert.deepEqual(names('first', 'unexported', 'name'), {videos: [], footage: []});
+  assert.deepEqual(names('coffee', 'unexported', 'name'), {videos: [], footage: []});
 });
 
 test('an empty list says which search and filter emptied it', () => {
-  assert.equal(emptyMessage(' ', 'all'), 'No videos yet. Make one with + New video.');
-  assert.equal(emptyMessage('', 'exported'), 'No exported videos yet.');
-  assert.equal(emptyMessage(' walk ', 'all'), 'No videos match “walk”.');
-  assert.equal(emptyMessage('walk', 'unexported'), 'No videos match “walk” in “Not exported yet”.');
+  assert.equal(emptyMessage(' ', 'all'), 'No projects yet.');
+  assert.equal(emptyMessage('', 'exported'), 'No exported projects yet.');
+  assert.equal(emptyMessage(' walk ', 'all'), 'No projects match “walk”.');
+  assert.equal(emptyMessage('walk', 'unexported'), 'No projects match “walk” in “Not exported yet”.');
 });
 
 test('the sort is kept, and unknown values or blocked storage fall back to name', (t) => {

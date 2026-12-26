@@ -568,7 +568,7 @@ test('frames for the assistant come from the hashed proxy of a listed recording,
   };
   const both = ['copy of playable red', 'copy of playable green'];
   assert.deepEqual(await framesOf([red, green]), both);
-  assert.deepEqual(await framesOf([]), both, 'no clips yet');
+  assert.deepEqual([...new Set(await framesOf([]))], both, 'no clips yet: some from each');
   assert.deepEqual(await framesOf([ownCopies(red)[0]]), [], 'a clip of the proxy itself');
 
   const hash = hashOf(red);

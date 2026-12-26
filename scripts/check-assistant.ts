@@ -86,6 +86,102 @@ test('a first cut can add owned sources and attach a label in one step', () => {
   assert.equal(targetFrame(result.after, {kind: 'text', id: 'when'}), 0);
 });
 
+test('a suggestion reads in clip numbers and names, without ids, paths or field names', () => {
+  const {changes} = planEdit({before, selection: null, policy: 'Review', media, operations: [
+    {op: 'addClip', id: 'last', src: 'raw/3.mp4', in: 0.3, out: 2},
+    {op: 'addText', id: 'when', set: {kind: 'label', text: 'on the *bus*', time: '8:00 am', clip: 'last', dur: 1.25}},
+    {op: 'clip', id: 'bus', set: {in: 0.5, muted: true}},
+    {op: 'split', id: 'walk', frame: 30, newId: 'right'},
+    {op: 'deleteClip', id: 'bus'},
+    {op: 'deleteText', id: 'hook'},
+  ]})!;
+  assert.deepEqual(changes, [
+    'Add 3 · 0.3–2 s',
+    'Add label “on the bus” · time 8:00 am, on clip 3, lasts 1.25 s',
+    'Change clip 2 · from 0.5 s, mute',
+    'Split clip 1 in two',
+    'Remove clip 3 · 2',
+    'Remove title “day in my life”',
+  ]);
+});
+
+test('a transition is asked for by name, and never on the first shot', () => {
+  const ask = (...operations: object[]) => planEdit({before, operations, selection: null, policy: 'Review', media});
+  const plan = ask(clip({transition: {type: 'whip-left', dur: 0.5}}), {op: 'clip', id: 'bus', set: {transition: {type: 'dip-black'}, muted: true}})!;
+  assert.deepEqual(plan.after.clips.map(({transition}) => transition), [undefined, {type: 'dip-black'}]);
+  assert.deepEqual(plan.changes, ['Change clip 2 · dip to black transition, mute']);
+  assert.equal(ask(clip({transition: {type: 'spin'}})), null);
+  const cleared = planEdit({before: plan.after, operations: [{op: 'clip', id: 'bus', set: {transition: null}}], selection: null, policy: 'Review', media})!;
+  assert.ok(!('transition' in cleared.after.clips[1]));
+  assert.deepEqual(cleared.changes, ['Change clip 2 · plain cut']);
+  for (const transition of ['whip-left', {type: 'sparkle'}, {type: 'spin', dur: 9}, {type: 'spin', speed: 2}]) {
+    assert.throws(() => ask({op: 'clip', id: 'bus', set: {transition}}), InvalidSuggestion);
+  }
+});
+
+test('sounds are asked for by name and kept to the file they play', () => {
+  const kettle = {src: 'sounds/0a1b2c3d-0000-4000-8000-0123456789ab.flac', name: 'kettle.wav', duration: 3};
+  const heard: EditDoc = {...before, sounds: [{id: 'hit', src: 'whoosh', clip: 'bus', start: -0.3, in: 0.1, dur: 0.4}, {id: 'boil', ...kettle}]};
+  const mine: AgentTarget = {kind: 'sound', id: 'hit'};
+  const ask = (from: EditDoc, ...operations: object[]) => planEdit({before: from, operations, selection: mine, policy: 'Hybrid', media});
+  const set = (fields: object) => ({op: 'sound', id: 'hit', set: fields});
+
+  const added = ask(before, {op: 'addSound', id: 'new', set: {src: 'riser', clip: 'bus', start: -2, volume: 0.6}})!;
+  assert.deepEqual(added.after.sounds, [{id: 'new', src: 'riser', clip: 'bus', start: -2, volume: 0.6}]);
+  assert.deepEqual(added.changes, ['Add sound Riser · on clip 2, starts at −2 s, volume 60%']);
+  assert.deepEqual([added.automatic, added.target], [false, {kind: 'sound', id: 'new'}]);
+
+  const quieter = ask(heard, set({volume: 0.5}))!;
+  assert.deepEqual([quieter.automatic, quieter.changes], [true, ['Change sound Whoosh · volume 50%']]);
+  const swapped = ask(heard, set({src: 'boom'}))!;
+  assert.deepEqual(swapped.after.sounds![0], {id: 'hit', src: 'boom', clip: 'bus', start: -0.3}, 'another sound plays whole');
+  assert.deepEqual(swapped.changes, ['Change sound Whoosh · now Boom']);
+  assert.deepEqual(ask(heard, set({src: kettle.src, dur: 1}))!.after.sounds![0], {id: 'hit', ...kettle, clip: 'bus', start: -0.3, dur: 1});
+  assert.deepEqual(ask(heard, {op: 'sound', id: 'boil', set: {src: 'pop'}})!.after.sounds![1], {id: 'boil', src: 'pop'});
+  const freed = ask(heard, set({clip: null, start: 1}))!;
+  assert.deepEqual([freed.after.sounds![0].clip, freed.automatic, freed.changes], [undefined, false, ['Change sound Whoosh · off its clip, starts at 1 s']]);
+  const gone = ask(heard, {op: 'deleteSound', id: 'hit'}, {op: 'deleteSound', id: 'boil'})!;
+  assert.ok(!('sounds' in gone.after));
+  assert.deepEqual([gone.changes, gone.automatic], [['Remove sound Whoosh', 'Remove sound kettle.wav'], false]);
+  assert.equal(ask(heard, set({src: 'whoosh'})), null, 'the sound it has already');
+  assert.deepEqual(ask(heard, {op: 'deleteClip', id: 'bus'})!.after.sounds, [heard.sounds![1]]);
+
+  for (const bad of [{src: 'explosion'}, {src: 'https://example.com/a.wav'}, {src: 'sounds/other.wav'}, {volume: 3}, {in: 5}, {dur: 0}, {clip: 'nowhere'}, {start: 60}, {muted: 'yes'}, {name: 'x'}]) {
+    assert.throws(() => ask(heard, set(bad)), InvalidSuggestion, JSON.stringify(bad));
+  }
+  assert.throws(() => ask(heard, {op: 'addSound', id: 'hit', set: {src: 'pop'}}), /Repeated id/);
+  assert.throws(() => ask(heard, {op: 'addText', id: 'boil', set: {kind: 'caption', text: 'x'}}), /Repeated id/);
+  assert.throws(() => ask(heard, {op: 'addSound', id: 'new', set: {clip: 'bus'}}), InvalidSuggestion);
+  assert.throws(() => ask(heard, {op: 'sound', id: 'nope', set: {volume: 1}}), InvalidSuggestion);
+});
+
+test('text animations are asked for by name, taken off with null, and left alone on a popup', () => {
+  const popup = {id: 'ask', kind: 'popup' as const, text: 'Late again?'};
+  const cutWithPopup = {...before, texts: [...before.texts, popup]};
+  const ask = (from: EditDoc, ...operations: object[]) => planEdit({before: from, operations, selection: selected, policy: 'Hybrid', media});
+  const plan = ask(cutWithPopup, text({enter: 'slide', exit: 'none', shake: true}))!;
+  assert.deepEqual(plan.after.texts[1], {...before.texts[1], enter: 'slide', exit: 'none', shake: true});
+  assert.deepEqual(plan.changes, ['Change caption “running late” · slide in, out at once, shake']);
+  assert.equal(plan.automatic, true, 'a small change to the selected text');
+  const back = ask(plan.after, text({enter: null, exit: null, shake: false}))!;
+  assert.deepEqual(back.after, cutWithPopup);
+  assert.deepEqual(back.changes, ['Change caption “running late” · default way in, default way out, no shake']);
+  assert.equal(ask(before, text({shake: false})), null);
+  assert.equal(ask(cutWithPopup, {op: 'text', id: 'ask', set: {enter: 'pop', shake: true}}), null);
+  assert.deepEqual(ask(before, {op: 'addText', id: 'new', set: {kind: 'popup', text: 'Again?', enter: 'pop'}})!.after.texts.at(-1), {id: 'new', kind: 'popup', text: 'Again?'});
+  for (const set of [{enter: 'sparkle'}, {exit: 'Slide'}, {shake: 'yes'}, {enter: 1}]) assert.throws(() => ask(before, text(set)), InvalidSuggestion);
+});
+
+test('words put at a margin without an align start or end there, instead of hanging off the frame', () => {
+  const placed = (set: object): unknown => {
+    const plan = planEdit({before, operations: [{op: 'addText', id: 'new', set: {kind: 'label', text: '6:45 pm', ...set}}], selection: null, policy: 'Review', media});
+    return plan!.after.texts.find(t => t.id === 'new')!.align;
+  };
+  assert.deepEqual([placed({x: 0.06}), placed({x: 0.94}), placed({x: 0.5}), placed({y: 0.2})], ['left', 'right', undefined, undefined]);
+  assert.equal(placed({x: 0.06, align: 'center'}), 'center', 'asked for');
+  assert.equal(placed({x: 0.06, kind: 'title'}), undefined, 'a title starts at its left anyway');
+});
+
 test('a privacy mask requires review for timing, removal and reframing', async () => {
   const masked = structuredClone(before);
   masked.clips[0].blur = [{x: 0.1, y: 0.3, w: 0.2, h: 0.2}];

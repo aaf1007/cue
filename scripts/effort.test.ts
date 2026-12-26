@@ -10,6 +10,7 @@ import {EFFORTS, MODELS, type ModelId} from '../shared/assistant.ts';
 
 const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-effort-'));
 after(() => fs.rm(sandbox, {recursive: true, force: true}));
+await fs.mkdir(path.join(sandbox, 'videos', 'effort'), {recursive: true});
 process.env.STUDIO_REPO = sandbox;
 process.env.PATH = sandbox;
 delete process.env.STUDIO_CHAT_STUB;
@@ -42,7 +43,7 @@ async function ask(model: ModelId, effort?: unknown): Promise<Turn> {
     write: (line: string): void => {events.push(JSON.parse(line));},
   } as unknown as Response;
   // Untyped JSON, like the body of a real request.
-  const request = JSON.parse(JSON.stringify({message: 'Suggest a hook', context: '', model, effort, role: 'Director', policy: 'Ask'}));
+  const request = JSON.parse(JSON.stringify({message: 'Suggest a hook', context: '', project: 'effort', turn: 'turn-1', base: '', model, effort, role: 'Director', policy: 'Ask'}));
   await runChat(request, res);
   return {claude: await recordedArgs('claude'), codex: await recordedArgs('codex'), last: events.at(-1)};
 }

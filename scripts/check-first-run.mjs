@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {HOST, IDEAS, PORT, VIDEOS, checkStub} from '../server/paths.ts';
+import {HOST, PORT, VIDEOS, checkStub} from '../server/paths.ts';
 import {launch, sleep} from './cdp.mjs';
 
 checkStub();
@@ -37,25 +37,25 @@ const click = async selector => {
 const shot = name => page.screenshot().then(bytes => fs.writeFileSync(path.join(output, name + '.png'), bytes));
 const missing = 'gone-' + randomUUID().slice(0, 8);
 const broken = path.join(VIDEOS, 'broken-' + randomUUID().slice(0, 8));
-const ideasBefore = fs.existsSync(IDEAS) ? fs.readFileSync(IDEAS) : null;
 try {
   // Remember a project that is not in the library, as an old session might.
   await page.goto(origin + '/api/chat/stub');
-  await page.evaluate(`localStorage.setItem('studio.project', ${JSON.stringify(missing)})`);
+  await page.evaluate(`localStorage.setItem('studio.tab', 'edit'); localStorage.setItem('studio.project', ${JSON.stringify(missing)})`);
   await page.goto(origin);
-  await page.waitFor('document.body.innerText.includes("Start your first video")');
+  await page.waitFor('document.querySelector(".home .start-drop")?.offsetWidth > 0 && document.querySelectorAll(".home-card").length === 1', {what: 'Home, with nothing but a new project to open'});
   assert.equal(await page.evaluate('!!window.__studio?.edit'), false, 'A missing saved project must not open an editor');
-  console.log('ok    Missing saved project shows the empty library welcome');
-  await click('.library-start .primary');
-  await click('.pp-new input');
+  console.log('ok    Missing saved project shows Home with an empty library');
+  await click('.home-new');
+  await page.waitFor('!!document.querySelector("dialog[open] input")');
   await page.type(id);
   await page.key('Enter');
-  await page.waitFor('!!window.__studio?.edit && !document.querySelector(".pp-new")');
+  await page.waitFor('!!window.__studio?.edit && !document.querySelector("dialog[open]")');
   assert.ok(fs.existsSync(path.join(dir, 'edit.json')));
+  await page.waitFor('document.querySelector(".bin-import")?.offsetWidth > 0', {what: 'the import panel'});
   await shot('empty');
   console.log('ok    Empty library to a new project, with the import panel open');
   // The creator may have been looking at a different tab when choosing Import.
-  await click('.asset-tabs button:nth-child(2)');
+  await click('.asset-tabs button:nth-child(4)');
   await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
   let input;
   const detach = page.on('Page.fileChooserOpened', e => {input = e;});
@@ -78,37 +78,37 @@ try {
     execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=' + colour + ':size=240x426', '-frames:v', '1', file]);
     return file;
   };
-  const trigger = () => page.evaluate(`document.querySelector('.pp-trigger img')?.getAttribute('src') ?? null`);
+  // The address of the cover on the project's card.
+  const coverSrc = `(() => {
+    const css = document.querySelector('.pp-card .pp-cover')?.style.backgroundImage;
+    return css ? new URL(css.slice(4, -1).replace(/^"|"$/g, ''), location.href).href : null;
+  })()`;
   const shows = test => page.waitFor(`(async () => {
-    const img = document.querySelector('.pp-trigger img');
-    await img?.decode().catch(() => {});
-    if (!img?.naturalWidth) return false;
+    const src = ${coverSrc};
+    if (!src) return false;
+    const img = new Image();
+    img.src = src;
+    await img.decode().catch(() => {});
+    if (!img.naturalWidth) return false;
     const c = document.createElement('canvas');
     c.width = c.height = 1;
     const g = c.getContext('2d');
     g.drawImage(img, 0, 0, 1, 1);
     const [r, gr, b] = g.getImageData(0, 0, 1, 1).data;
     return ${test};
-  })()`, {what: 'picker thumbnail with ' + test});
-  const cardShows = () => page.evaluate(`(() => {
-    const css = document.querySelector('.pp-card .pp-cover')?.style.backgroundImage ?? '';
-    const img = document.querySelector('.pp-trigger img');
-    return !!css && !!img && new URL(css.slice(4, -1).replace(/^"|"$/g, ''), location.href).href === img.src;
-  })()`);
+  })()`, {what: 'picker cover with ' + test});
   try {
     fs.copyFileSync(frame('red'), thumb);
     await click('.pp-trigger');
     await shows('r > 200 && gr < 60 && b < 60');
-    assert.ok(await cardShows(), 'picker card does not show the trigger thumbnail');
-    const before = await trigger();
+    const before = await page.evaluate(coverSrc);
     await click('.pp-trigger');
     fs.renameSync(frame('lime'), thumb);
     await click('.pp-trigger');
-    await page.waitFor(`document.querySelector('.pp-trigger img')?.getAttribute('src') !== ${JSON.stringify(before)}`, {what: 'a new picker thumbnail URL'});
+    await page.waitFor(`![null, ${JSON.stringify(before)}].includes(${coverSrc})`, {what: 'a new address for the cover'});
     await shows('gr > 200 && r < 60 && b < 60');
-    assert.ok(await cardShows(), 'picker card does not show the new thumbnail');
     await click('.pp-trigger');
-    console.log('ok    Picker thumbnail and card show a replaced cover image under a new URL');
+    console.log('ok    The picker shows a replaced cover image under a new URL');
   } finally {
     fs.writeFileSync(thumb, originalThumb);
   }
@@ -178,7 +178,7 @@ try {
     await page.waitFor('document.querySelector(".versions video")?.readyState >= 2', {what: 'the saved version preview'});
     const result = await poll('.versions video', lime);
     await click('[aria-label="Close versions"]');
-    await page.waitFor('!document.querySelector("dialog[open].versions")');
+    await page.waitFor('!document.querySelector(".versions")');
     return result;
   };
   await page.waitFor('(' + centreRgb('.player-wrap video') + ') !== null', {what: 'the imported clip shown in the preview'});
@@ -202,7 +202,8 @@ try {
       '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '3', '-c:v', 'libx264', '-c:a', 'aac', replacement]);
     fs.utimesSync(replacement, original.atime, original.mtime);
     fs.renameSync(replacement, target);
-    await click('[aria-label="Rescan raw/"]');
+    await click('.bin-filter');
+    await click('.bin-rescan');
     // Wait for the decoded frame to be lime, polling until Rescan's replacement reaches the preview.
     await page.waitFor('(' + isLime.toString() + ')(' + centreRgb('.player-wrap video') + ')', {timeout: 30000, what: 'the lime-green replacement in the preview'});
     assert.deepEqual(read(), savedCut, 'Rescan must leave the saved cut unchanged');
@@ -220,17 +221,23 @@ try {
   }
   console.log('ok    Rescan showed a replaced file of the same length in the preview, cut and undo unchanged');
   console.log('ok    Picked and imported a file, marked it into a cut and loaded its filmstrip');
-  // The saved cut's project is the real one; the missing name must not win the reload.
+  // A name that is gone leads Home, where the real project opens on its saved cut. A reload then comes back to it.
   await page.evaluate(`localStorage.setItem('studio.project', ${JSON.stringify(missing)})`);
   await page.goto(origin);
-  await page.waitFor('window.__studio?.edit?.clips.length === 1');
-  assert.equal(await page.evaluate('__studio.edit.clips[0].src'), 'raw/Sample reel.mp4');
-  console.log('ok    Saved cut restored on reload');
+  await page.waitFor(q(`.home-open[title="${id}"]`) + '?.offsetWidth > 0', {what: 'the project on Home'});
+  assert.equal(await page.evaluate('!!window.__studio?.edit'), false, 'A missing saved project must not open an editor');
+  await click(`.home-open[title="${id}"]`);
+  for (const again of [false, true]) {
+    if (again) await page.goto(origin);
+    await page.waitFor('window.__studio?.edit?.clips.length === 1');
+    assert.equal(await page.evaluate('__studio.edit.clips[0].src'), 'raw/Sample reel.mp4');
+  }
+  console.log('ok    A missing saved project leads Home, and the saved cut opens from there and on reload');
   // Subtitle files on the restored cut: a preview leaves it alone, Add places the timed captions, the SRT
   // download says the same, and one Undo removes them all. The SRT is generated here, not a real file.
   const srt = path.join(output, 'Captions.srt');
   fs.writeFileSync(srt, '1\n00:00:00,500 --> 00:00:01,500\nHello there\n\n2\n00:00:02,000 --> 00:00:02,600\nSecond line\n');
-  await click('.asset-tabs button:nth-child(2)');
+  await click('.asset-tabs button:nth-child(3)');
   const cut = read();
   await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
   let subtitlePicker;
@@ -261,20 +268,14 @@ try {
   // One bad entry written by hand must not hide the library.
   fs.mkdirSync(broken);
   fs.writeFileSync(path.join(broken, 'edit.json'), JSON.stringify({...empty, clips: [null]}));
-  fs.writeFileSync(IDEAS, JSON.stringify({version: 1, ideas: [
-    null, 'idea', {project: 3}, {project: 'videos/' + id, title: {}, status: []}, {project: 'videos/' + path.basename(broken), title: 'Fix me', status: 'idea'},
-  ]}));
   const listed = await fetch(origin + '/api/projects').then(r => r.json());
-  assert.deepEqual(listed.map(p => [p.name, p.title, p.status, p.clips]).sort(), [[path.basename(broken), null, null, 0], [id, null, null, 1]].sort());
+  assert.deepEqual(listed.map(p => [p.name, p.clips]).sort(), [[path.basename(broken), 0], [id, 1]].sort());
   await page.goto(origin);
   await page.waitFor('window.__studio?.edit?.clips.length === 1');
-  await page.evaluate('[...document.querySelectorAll(".tabs button")].find(b => b.textContent === "Ideas").click(); true');
-  await page.waitFor('document.querySelectorAll(".card").length === 4'); // all but the null
-  await page.evaluate('[...document.querySelectorAll(".card")].at(-1).click(); true');
-  await page.waitFor('document.querySelector(".title-input")?.value === "Fix me"');
+  await click('.tb-home');
+  await page.waitFor('document.querySelectorAll(".home-open:not(.home-new)").length === 2', {what: 'both projects on Home'});
   assert.deepEqual(page.errors, []);
-  await page.evaluate('localStorage.setItem("studio.tab", "edit"); true');
-  console.log('ok    A malformed idea and a cut with a missing clip leave the library and the Ideas board open');
+  console.log('ok    A cut with a missing clip leaves the library and Home open');
 } catch (error) {
   await shot('failed').catch(() => {});
   console.error('Check evidence in ' + output, page.errors.slice(-2));
@@ -283,7 +284,5 @@ try {
   await page.close();
   fs.rmSync(dir, {force: true, recursive: true, maxRetries: 4});
   fs.rmSync(broken, {force: true, recursive: true});
-  if (ideasBefore) fs.writeFileSync(IDEAS, ideasBefore);
-  else fs.rmSync(IDEAS, {force: true});
   fs.rmSync(sample, {force: true});
 }

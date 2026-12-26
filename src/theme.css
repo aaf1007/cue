@@ -1,0 +1,158 @@
+/* Every colour in the app, light and dark. The other stylesheets only name these. main.tsx loads it first and
+   index.html picks the set before the first paint (theme.ts keeps it in step with the setting and the system).
+   Two things stay outside: the outlines drawn on the video (canvasUI.ts) and, last here, what sits on footage,
+   which looks the same in both. */
+:root, html[data-theme="light"] {
+  color-scheme: light;
+  --stage: #f4f4f5; /* the ground: behind the video, the top bar and between the cards */
+  --panel: #ffffff; /* a card */
+  --raised: #ffffff; /* menus, dialogs, notices */
+  --card-line: #e9eaed;
+  --ghost: rgba(0, 0, 0, 0.03); /* a button on the ground */
+  --fill: rgba(20, 20, 60, 0.042); /* a button or a search box, on any surface */
+  --fill-hover: rgba(20, 20, 60, 0.08);
+  --fill-on: rgba(20, 20, 60, 0.09); /* the chosen tab, row or segment */
+  --hover: rgba(20, 20, 60, 0.042);
+  --field: #f5f5f7; /* where a value is set */
+  --field-on: #d6d6da; /* how much of it is set */
+  --field-mark: #3f3f49;
+  --track: #dfdfe1; /* the line of a slider */
+  --dot: #d4d4d8; /* a round button in the composer */
+  --seg: #ececf0;
+  --seg-on: #ffffff;
+  --off: #c9c9cf; /* a switch that is off */
+  --knob: #ffffff;
+  --line: #e4e4e8;
+  --line-strong: #d2d2d8;
+  --control: #85858f; /* a boundary that has to be seen */
+  --text: #1a1a2e;
+  --muted: #4d4f5c;
+  --dim: #62646f;
+  --faint: #6b6d78; /* the times on the ruler */
+  --solid: #0b0b0c;
+  --solid-hover: #2c2c31;
+  --on-solid: #ffffff;
+  --accent: #0072ee; /* under white words */
+  --accent-line: #007aff; /* a ring, a line, an icon */
+  --accent-soft: rgba(0, 122, 255, 0.12);
+  --on-accent: #ffffff;
+  --danger: #c9291d;
+  --danger-dot: #d92d20;
+  --danger-soft: rgba(217, 45, 32, 0.09);
+  --warn: #855600;
+  --warn-soft: rgba(200, 140, 0, 0.12);
+  --ok: #1a7446;
+  --mark: #ffe58a; /* a found word */
+  --thumb: #dcdce0; /* a picture still loading */
+  --scroll: rgba(0, 0, 0, 0.22);
+  --scroll-hover: rgba(0, 0, 0, 0.36);
+  --lane: #f6f6f8; /* a track's band */
+  --row-on: #d1e7ff; /* the track the selection is on */
+  --tk-text: #2f6fe0;
+  --tk-caption: #b23b95;
+  --glyph: #71717a; /* an icon at rest */
+  --blue: #3b82f6; /* the three ways to start a conversation */
+  --amber: #b97a00;
+  --violet: #7a80ea;
+  --playhead: #1a1a2e;
+  --backdrop: rgba(12, 12, 16, 0.28);
+  --shadow-card: 0 2px 10px rgba(20, 20, 40, 0.05);
+  --shadow-video: 0 14px 36px rgba(20, 20, 40, 0.13);
+  --shadow-pop: 0 12px 32px rgba(20, 20, 40, 0.14), 0 2px 6px rgba(20, 20, 40, 0.06);
+  --shadow-dialog: 0 24px 56px rgba(20, 20, 40, 0.2), 0 2px 6px rgba(20, 20, 40, 0.08);
+  --shadow-seg: 0 1px 2px rgba(20, 20, 40, 0.14);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4.2 6.2 3.8 3.8 3.8-3.8' fill='none' stroke='%234d4f5c' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --stage: #18181b;
+  --panel: #27272a;
+  --raised: #27272a;
+  --card-line: rgba(255, 255, 255, 0.05);
+  --ghost: rgba(255, 255, 255, 0.03);
+  --fill: rgba(213, 213, 255, 0.052);
+  --fill-hover: rgba(240, 240, 255, 0.09);
+  --fill-on: rgba(240, 240, 255, 0.115);
+  --hover: rgba(213, 213, 255, 0.052);
+  --field: #3f3f46;
+  --field-on: #5b5b62;
+  --field-mark: #cfcfd3;
+  --track: #444447;
+  --dot: #3f3f46;
+  --seg: #3f3f46;
+  --seg-on: #5b5b62;
+  --off: #55555b;
+  --knob: #27272a;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: #47474e;
+  --control: #82828d;
+  --text: #f7f8f8;
+  --muted: #b6b6c0;
+  --dim: #a6adb7;
+  --faint: #8d929b;
+  --solid: #ffffff;
+  --solid-hover: #e4e4e8;
+  --on-solid: #18181b;
+  --accent: #0a74e6;
+  --accent-line: #0a84ff;
+  --accent-soft: rgba(10, 132, 255, 0.16);
+  --on-accent: #ffffff;
+  --danger: #ff7a75;
+  --danger-dot: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --warn: #e6b453;
+  --warn-soft: rgba(230, 180, 83, 0.13);
+  --ok: #6fcb98;
+  --mark: #6b5710;
+  --thumb: #36363b;
+  --scroll: rgba(255, 255, 255, 0.24);
+  --scroll-hover: rgba(255, 255, 255, 0.38);
+  --lane: #2d2d30;
+  --row-on: #223850;
+  --tk-text: #3a73dc;
+  --tk-caption: #cb37a6;
+  --glyph: #7b7b84;
+  --blue: #4a8df8;
+  --amber: #ffb900;
+  --violet: #8f97e6;
+  --playhead: #f7f8f8;
+  --backdrop: rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.18);
+  --shadow-video: 0 14px 40px rgba(0, 0, 0, 0.32);
+  --shadow-pop: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-dialog: 0 24px 56px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4.2 6.2 3.8 3.8 3.8-3.8' fill='none' stroke='%23b6b6c0' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* The same in both: the blocks on the tracks, whose words are white, and what sits on footage. */
+:root {
+  --tk-clip: #2f71e7;
+  --tk-popup: #1e78b0;
+  --tk-bubble: #a24bc4;
+  --tk-end: #5560cf;
+  --tk-sound: #15806b;
+  --on-block: #ffffff;
+  --wave: rgba(255, 255, 255, 0.7);
+  --wave-hot: #ffc46b; /* sound that clips */
+  --ring: #ffffff; /* around the selected block, with a thin edge outside it and a line on its ends */
+  --ring-edge: rgba(0, 0, 0, 0.75);
+  --grip: rgba(0, 0, 0, 0.55);
+  --on-mark: #18181b; /* on a block's white marker */
+  --of-ground: #000000;
+  --of-ink: #ffffff;
+  --of-ink-dim: #d9d9de;
+  --of-scrim: rgba(0, 0, 0, 0.66);
+  --of-dim: rgba(0, 0, 0, 0.12);
+  --of-guide: rgba(244, 245, 248, 0.6);
+  --of-guide-faint: rgba(244, 245, 248, 0.28);
+  --of-outside: rgba(8, 10, 14, 0.3);
+  --of-face: repeating-conic-gradient(#525258 0 25%, #47474c 0 50%) 0 0 / 16px 16px; /* stands in for footage under a text sample */
+  --of-scene-first: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 90' preserveAspectRatio='xMidYMid slice'%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%23f08a5d'/%3E%3Cstop offset='.62' stop-color='%23ffd79a'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23s)' d='M0 0h120v90H0z'/%3E%3Ccircle cx='76' cy='42' r='12' fill='%23fff5dc'/%3E%3Cpath fill='%23dc7f5a' d='M0 60C18 47 36 48 56 57s42 10 64-4v37H0z'/%3E%3Cpath fill='%23a94f4b' d='M0 76c24-14 46-11 68-3s38 6 52-4v21H0z'/%3E%3C/svg%3E"); /* the two pictures a transition's tile plays between */
+  --of-scene-second: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 90' preserveAspectRatio='xMidYMid slice'%3E%3ClinearGradient id='s' x2='0' y2='1'%3E%3Cstop stop-color='%2314225a'/%3E%3Cstop offset='.72' stop-color='%236fa8e6'/%3E%3C/linearGradient%3E%3Cpath fill='url(%23s)' d='M0 0h120v90H0z'/%3E%3Ccircle cx='42' cy='26' r='8' fill='%23eef5ff'/%3E%3Cpath fill='%2335589f' d='m0 68 24-23 15 14 24-27 26 29 13-11 18 17v23H0z'/%3E%3Cpath fill='%2316274f' d='m0 82 28-17 22 12 28-17 42 21v9H0z'/%3E%3C/svg%3E");
+  --of-paper: #f3f3f5; /* the bubble and popup samples, drawn as the video draws them */
+  --of-paper-bar: #dcdce2;
+  --of-paper-ink: #111111;
+  --of-paper-button: #2f6fe4;
+  --of-review: #111113;
+  --of-flash: #ff3dd8; /* canvasUI.ts GUIDE: what just changed on disk, and a snap */
+}

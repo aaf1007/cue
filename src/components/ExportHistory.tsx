@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {IconClose} from './icons.tsx';
 import {createPortal} from 'react-dom';
 import {exportName, readableSize, sharesSecond, type ExportFile} from '../../shared/exports.ts';
 import {api, mediaUrl} from '../api.ts';
@@ -92,12 +93,11 @@ export function ExportHistory({project, onClose}: Props): React.ReactPortal {
   };
 
   return createPortal(
-    // React passes a cancel on to the Saved versions dialog around this one, which would close as well.
     <dialog ref={dialog} className="cut-review exports-view" aria-label="Exports"
-      onCancel={e => {e.preventDefault(); e.stopPropagation(); leave();}}>
+      onCancel={e => {e.preventDefault(); leave();}}>
       <div className="review-top">
-        <b>Exports</b>
-        <button aria-label="Close exports" onClick={leave}>×</button>
+        <b>Past exports</b>
+        <button className="icon-btn" aria-label="Close exports" onClick={leave}><IconClose/></button>
       </div>
       <div className="review-body">
         <div className="review-player">
@@ -127,7 +127,7 @@ export function ExportHistory({project, onClose}: Props): React.ReactPortal {
             ))}
           </div>}
           <div className="row">
-            <button onClick={leave}>Back</button>
+            <button onClick={leave}>Close</button>
             {selected && failed?.readable !== false && <a className="exports-download"
               href={mediaUrl(project, selected.file)} download={exportName(selected.file)}>Download</a>}
           </div>

@@ -1,24 +1,41 @@
-// The editor's left panel: footage, text presets and the video's text style, one tab each.
-import React, {useState} from 'react';
+// The library, left: footage, sounds and music, captions, text presets, transitions and the video's text style, one tab each
+// on a rail.
+import React from 'react';
+import type {SoundFile} from '../../shared/sounds.ts';
+import {withMusic} from '../../shared/soundtrack.ts';
 import {clipAtFrame} from '../../shared/texts.ts';
 import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
 import {lookFor, type Look} from '../../remotion/styles.ts';
 import type {SourceRange} from '../mediaEdit.ts';
+import type {LibraryTab, Workspace} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
 import {MediaBin} from './MediaBin.tsx';
+import {SoundsPanel} from './SoundsPanel.tsx';
+import {SoundtrackPanel, useAudioImport} from './SoundtrackPanel.tsx';
 import {SubtitleFiles} from './SubtitleFiles.tsx';
-import {IconMedia, IconPlus, IconSparkle, IconStyle, IconText} from './icons.tsx';
+import {TransitionsPanel} from './TransitionsPanel.tsx';
+import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
 
-type Tab = 'media' | 'text' | 'styles';
+const TABS: [id: LibraryTab, name: string, icon: React.ReactNode][] = [
+  ['media', 'Media', <IconMedia size={20}/>],
+  ['sounds', 'Sounds', <IconSounds size={20}/>],
+  ['captions', 'Captions', <IconCaptions size={20}/>],
+  ['text', 'Text', <IconText size={20}/>],
+  ['transitions', 'Transitions', <IconTransition size={20}/>],
+  ['styles', 'Styles', <IconStyle size={20}/>],
+];
 
 type Props = {
+  ws: Workspace;
   importVideos: React.RefObject<(() => void) | null>;
   project: string;
   edit: EditDoc;
   frame: number;
+  cut: number; // the cut the transitions are for (TransitionsPanel)
+  onPlayCut: (id: string) => void;
   media: MediaInfo[];
   unreadable?: string[];
-  proxyMsg: string | null;
+  preparing: boolean;
   selectedId?: string;
   onPreview?: () => void;
   onAdd: (m: MediaInfo | import('../batchEdit.ts').BatchRequest, range?: SourceRange) => void;
@@ -26,18 +43,10 @@ type Props = {
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onAddCaption: () => void; // a caption at the playhead, typing open (the T key)
+  onAddSound: (file: SoundFile) => void; // at the playhead
   onStyle: (s: StyleName) => void;
-  onFirstCut: () => void;
   update: Update; // a subtitle file's captions, added in one step
-};
-
-const loadTab = (): Tab => {
-  try {
-    const t = localStorage.getItem('studio.assetTab');
-    return t === 'text' || t === 'styles' ? t : 'media';
-  } catch {
-    return 'media';
-  }
+  endGroup: () => void;
 };
 
 // A look's part shrunk to a tile: its family, weight and case at `size` px, letter spacing scaled with it.
@@ -51,7 +60,9 @@ const mini = (s: React.CSSProperties, size: number, extra?: React.CSSProperties)
   };
 };
 
-const Sample: React.FC<{kind: TextKind | 'opening'; look: Look}> = ({kind, look}) => {
+type Tile = {kind: TextKind | 'opening'; name: string; hint: string; off?: string; add: () => void};
+
+const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   if (kind === 'label') {
     return (
       <span className="tp-sample">
@@ -86,44 +97,46 @@ const Sample: React.FC<{kind: TextKind | 'opening'; look: Look}> = ({kind, look}
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame, selectedId, onPreview, media, unreadable, proxyMsg, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onStyle, onFirstCut, update}) => {
-  const [tab, setTab] = useState<Tab>(() => edit.clips.length ? loadTab() : 'media');
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, onStyle, update, endGroup}) => {
+  const tab = ws.library;
   const picker = React.useRef<HTMLInputElement>(null);
-  React.useImperativeHandle(importVideos, () => () => {
-    setTab('media');
-    picker.current?.click();
-  }, []);
-  const pick = (t: Tab) => {
-    setTab(t);
-    try {
-      localStorage.setItem('studio.assetTab', t);
-    } catch {}
-  };
+  React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
+  // Here, so another tab doesn't stop an import.
+  const music = useAudioImport(project, 'soundtrack', (file) => update((doc) => withMusic(doc, file)));
+  const sounds = useAudioImport(project, 'sounds', onAddSound);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
-  const hasOpening = edit.texts.some((t) => t.kind === 'title' && !t.clip);
-  const hasEnd = edit.texts.some((t) => t.kind === 'end');
-  const atClip = at ? `on clip ${edit.clips.findIndex((c) => c.id === at.clip.id) + 1}` : 'no clip at the playhead';
-
-  const tiles: {kind: TextKind | 'opening'; name: string; hint: string; off?: string; add: () => void}[] = [
-    {kind: 'label', name: 'Label', hint: `Time and what you're doing, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText('label', at.clip.id)},
-    {kind: 'caption', name: 'Caption', hint: `A line of words, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText('caption', at.clip.id)},
-    {kind: 'bubble', name: 'Bubble', hint: `A chat bubble, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText('bubble', at.clip.id)},
-    {kind: 'popup', name: 'Popup', hint: `A reminder a cursor clicks away, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText('popup', at.clip.id)},
-    {kind: 'title', name: 'Title here', hint: `A big title from the start of the clip at the playhead`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText('title', at.clip.id)},
-    {kind: 'opening', name: 'Opening title', hint: 'The title over the first seconds', off: hasOpening ? 'This video has its opening title' : undefined, add: () => onAddText('title')},
-    {kind: 'end', name: 'End card', hint: 'The last seconds', off: hasEnd ? 'This video has its end card' : undefined, add: () => onAddText('end')},
+  const atClip = at ? `on clip ${edit.clips.findIndex((c) => c.id === at.clip.id) + 1}` : '';
+  const onClip = (kind: TextKind, name: string, hint: string): Tile =>
+    ({kind, name, hint: `${hint}, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText(kind, at.clip.id)});
+  const titles: Tile[] = [
+    {kind: 'opening', name: 'Opening title', hint: 'The title over the first seconds', off: edit.texts.some((t) => t.kind === 'title' && !t.clip) ? 'This video has its opening title' : undefined, add: () => onAddText('title')},
+    {kind: 'end', name: 'End card', hint: 'The last seconds', off: edit.texts.some((t) => t.kind === 'end') ? 'This video has its end card' : undefined, add: () => onAddText('end')},
   ];
+  const words: Tile[] = [
+    onClip('label', 'Label', "Time and what you're doing"),
+    onClip('caption', 'Caption', 'A line of words'),
+    onClip('bubble', 'Bubble', 'A chat bubble'),
+    onClip('popup', 'Popup', 'A reminder a cursor clicks away'),
+  ];
+  const tiles = (list: Tile[]) => (
+    <div className="preset-grid">
+      {list.map((x) => (
+        <button key={x.name} className="preset" onClick={x.add} disabled={!!x.off} title={x.off ?? x.hint}>
+          <span className="preset-face"><Sample kind={x.kind} look={look} /></span>
+          <span className="preset-name">{x.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+  const newCaption = <button className="big-add" onClick={onAddCaption} disabled={!edit.clips.length} title="New caption at the playhead (T)">Add caption</button>;
+  const captions = edit.texts.filter((t) => t.kind === 'caption').length;
 
   return (
     <aside className="assets">
-      <nav className="asset-tabs" role="tablist">
-        {([
-          ['media', 'Media', <IconMedia key="i" size={18} />],
-          ['text', 'Text', <IconText key="i" size={18} />],
-          ['styles', 'Styles', <IconStyle key="i" size={18} />],
-        ] as const).map(([t, name, icon]) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={`asset-tab ${tab === t ? 'on' : ''}`} onClick={() => pick(t)}>
+      <nav className="asset-tabs" role="tablist" aria-label="Library">
+        {TABS.map(([id, name, icon]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={`asset-tab ${tab === id ? 'on' : ''}`} onClick={() => ws.showLibrary(id)}>
             {icon}
             <span>{name}</span>
           </button>
@@ -131,39 +144,38 @@ export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame,
       </nav>
       <div className="asset-body">
         <div hidden={tab !== 'media'}>
-            {media.length && !edit.clips.length ? (
-              <button className="ai-card" onClick={onFirstCut} title="Ask the selected model for a first cut based on your footage and brief">
-                <IconSparkle size={16} />
-                <b>Suggest a first cut</b>
-              </button>
-            ) : null}
-            <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} proxyMsg={proxyMsg} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
+          <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} preparing={preparing} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
         </div>
-        {tab === 'text' ? (
+        {tab === 'sounds' ? (
           <div className="presets">
-            <button className="preset-default" onClick={onAddCaption} disabled={!edit.clips.length} title="A caption at the playhead, ready to type (T)">
-              <span className="preset-plus"><IconPlus size={14} /></span>
-              <span>
-                <b>Add text</b>
-                <span className="muted small">at the playhead · T</span>
-              </span>
-            </button>
-            <SubtitleFiles project={project} edit={edit} update={update} />
-            <div className="panel-title">Kinds, in this video's style</div>
-            <div className="preset-grid">
-              {tiles.map((x) => (
-                <button key={x.name} className={`preset k-${x.kind === 'opening' ? 'title' : x.kind}`} onClick={x.add} disabled={!!x.off} title={x.off ?? x.hint}>
-                  <span className="preset-face">
-                    <Sample kind={x.kind} look={look} />
-                  </span>
-                  <span className="preset-name">{x.name}</span>
-                </button>
-              ))}
+            <div className="seg sound-parts" role="group" aria-label="Sounds">
+              <button type="button" aria-pressed={ws.sounds === 'effects'} onClick={() => ws.showSounds('effects')}>Sound effects</button>
+              <button type="button" aria-pressed={ws.sounds === 'music'} onClick={() => ws.showSounds('music')}>Music</button>
             </div>
+            {ws.sounds === 'music' ? <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={music} />
+              : <SoundsPanel project={project} edit={edit} imports={sounds} onAdd={onAddSound} />}
           </div>
+        ) : tab === 'captions' ? (
+          <div className="presets">
+            <h3>{captions ? `${captions} caption${captions === 1 ? '' : 's'}` : 'No captions'}</h3>
+            {newCaption}
+            <SubtitleFiles project={project} edit={edit} update={update} />
+          </div>
+        ) : tab === 'text' ? (
+          <div className="presets">
+            <h3>Basic</h3>
+            <button className="big-add heading" onClick={() => at && onAddText('title', at.clip.id)} disabled={!at} title={at ? 'A big title from the start of the clip at the playhead' : 'Move the playhead over a clip first'}>Add title</button>
+            {newCaption}
+            <h3>On a clip</h3>
+            {tiles(words)}
+            <h3>Whole video</h3>
+            {tiles(titles)}
+          </div>
+        ) : tab === 'transitions' ? (
+          <TransitionsPanel edit={edit} cut={cut} update={update} endGroup={endGroup} onPlay={onPlayCut} />
         ) : tab === 'styles' ? (
           <div className="presets">
-            <div className="panel-title">Text style for the whole video</div>
+            <h3>Text style</h3>
             <div className="style-grid">
               {STYLE_NAMES.map((s) => {
                 const l = lookFor(s);
@@ -176,6 +188,7 @@ export const AssetPanel: React.FC<Props> = ({importVideos, project, edit, frame,
                         <span style={mini(l.time, 10)}>9:57 am</span>
                         <span style={mini(l.activity, 10)}>walking in</span>
                       </span>
+                      {on ? <i className="style-on"><IconCheck size={12}/></i> : null}
                     </span>
                     <span className="preset-name">{s}</span>
                   </button>

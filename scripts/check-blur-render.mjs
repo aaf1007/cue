@@ -244,7 +244,13 @@ async function checkAsked() {
     await page.waitFor('!!window.__studio?.player && __studio.edit?.clips.length === 2', {timeout: 30000, what: 'the editor'});
     await page.evaluate(`(() => {
       const send = window.fetch;
-      Object.assign(window, {asked: [], exported: 0, answer: null, confirm: (question) => !window.asked.push(question)});
+      Object.assign(window, {asked: [], exported: 0, answer: null});
+      let card = null;
+      new MutationObserver(() => {
+        const last = card;
+        card = document.querySelector('.export-ask');
+        if (card && card !== last) window.asked.push(card.textContent);
+      }).observe(document.body, {childList: true, subtree: true});
       window.fetch = async (url, options) => {
         if (options?.method === 'PUT' && !window.answer) await new Promise((resolve) => { window.answer = resolve; });
         if (options?.method === 'POST' && String(url).endsWith('/render')) {
@@ -260,6 +266,8 @@ async function checkAsked() {
     await page.waitFor('!!window.answer', {what: 'the autosave'});
     await page.evaluate('document.querySelector("[data-render]").click(); true');
     await new Promise((resolve) => setTimeout(resolve, 500)); // past the question, which has nothing to ask
+    await page.evaluate('document.querySelector(".strip-btn[aria-label=\\"Blur boxes\\"]").click(); true');
+    await page.waitFor('!!document.querySelector("[aria-label=\\"Remove blur box 1\\"]")', {what: 'the copy\'s blur box'});
     await page.evaluate('document.querySelector("[aria-label=\\"Remove blur box 1\\"]").click(); window.answer(); true');
     await page.waitFor('document.body.textContent.includes("The cut changed while it was being saved")', {what: 'the export given up'});
     assert.deepEqual(await page.evaluate('[window.asked.length, window.exported]'), [0, 0]);
@@ -267,6 +275,8 @@ async function checkAsked() {
     await page.evaluate('document.querySelector("[data-render]").click(); true');
     await page.waitFor('window.asked.length === 1', {what: 'the question about the bare shot'});
     assert.match(await page.evaluate('window.asked[0]'), /Shot 3 \(numbered-30\.mp4\) shows 1–1\.8 s/);
+    await page.evaluate('[...document.querySelectorAll(".export-ask button")].find((b) => b.textContent === "Cancel").click(); true');
+    await page.waitFor('!document.querySelector(".export-ask") && !document.querySelector("[data-render]").disabled', {what: 'the question answered'});
     assert.equal(await page.evaluate('window.exported'), 0);
   } finally {
     await page.close();

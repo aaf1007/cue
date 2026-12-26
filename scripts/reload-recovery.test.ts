@@ -77,7 +77,7 @@ test('an unsaved cut keeps coming back until it is saved or given up, with the v
 
 test('the projects with a cut waiting are listed, and nothing else in storage', () => {
   assert.deepEqual(recoverable(), []);
-  stored.set('studio.ideasDraft', '{}');
+  stored.set('studio.tab', 'home');
   stashRecovery({project, base: 'h1', edit});
   stashRecovery({project: 'a.first', base: 'h1', edit});
   assert.deepEqual(recoverable(), ['a.first', project]);

@@ -6,9 +6,9 @@ export type ProjectFilter = 'all' | 'unexported' | 'exported' | 'footage';
 
 // In the order the picker shows them. none: what an empty list says when nothing was searched for.
 export const FILTERS: Record<ProjectFilter, {label: string; none: string}> = {
-  all: {label: 'All', none: 'No videos yet. Make one with + New video.'},
+  all: {label: 'All', none: 'No projects yet.'},
   unexported: {label: 'Not exported yet', none: 'No cuts waiting for a first export.'},
-  exported: {label: 'Exported', none: 'No exported videos yet.'},
+  exported: {label: 'Exported', none: 'No exported projects yet.'},
   footage: {label: 'Footage', none: 'No footage waiting to be cut.'},
 };
 
@@ -21,7 +21,7 @@ const byUpdated = (a: ProjectSummary, b: ProjectSummary): number => b.updated - 
 
 export function listProjects(projects: ProjectSummary[], query: string, filter: ProjectFilter, sort: ProjectSort): {videos: ProjectSummary[]; footage: ProjectSummary[]} {
   const s = query.trim().toLowerCase();
-  const hit = (p: ProjectSummary): boolean => !s || p.name.toLowerCase().includes(s) || (p.title ?? '').toLowerCase().includes(s);
+  const hit = (p: ProjectSummary): boolean => !s || p.name.toLowerCase().includes(s);
   const list = projects.filter((p) => (filter === 'all' || filterOf(p) === filter) && hit(p)).sort(sort === 'updated' ? byUpdated : byName);
   return {videos: list.filter((p) => p.hasEdit), footage: list.filter((p) => !p.hasEdit)};
 }
@@ -29,7 +29,7 @@ export function listProjects(projects: ProjectSummary[], query: string, filter: 
 export function emptyMessage(query: string, filter: ProjectFilter): string {
   const s = query.trim();
   if (!s) return FILTERS[filter].none;
-  return `No videos match “${s}”${filter === 'all' ? '' : ` in “${FILTERS[filter].label}”`}.`;
+  return `No projects match “${s}”${filter === 'all' ? '' : ` in “${FILTERS[filter].label}”`}.`;
 }
 
 const SORT_KEY = 'studio.projectSort';
@@ -47,4 +47,17 @@ export function saveSort(sort: ProjectSort): void {
   try {
     localStorage.setItem(SORT_KEY, sort);
   } catch {}
+}
+
+// 75.3 → "1:15"
+export const clock = (s: number): string => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+
+export function ago(then: number, now: number): string {
+  const minutes = Math.floor((now - then) / 60000);
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / 60 / 24)}d ago`;
+  const day = new Date(then);
+  return day.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: day.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric'});
 }

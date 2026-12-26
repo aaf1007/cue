@@ -9,18 +9,17 @@ import {createServer as createVite} from 'vite';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import type {ExportFile} from '../shared/exports.ts';
-import {readIdeas} from '../shared/ideas.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
-import type {Idea, IdeasDoc, ProjectSummary} from '../shared/types.ts';
+import type {ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
 import {requireRenderInputs} from './renderInputs.ts';
-import {HOST, IDEAS, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
+import {HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
-import {importMusic} from './soundtrack.ts';
+import {importAudio, studioSound} from './soundtrack.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
@@ -120,13 +119,12 @@ function writeOnBase(file: string, text: string, base?: string, archiveProject?:
   });
 }
 
-// Watch edit.json files and ideas.json so changes made in other windows show up live.
+// Watch edit.json files so changes made in other windows show up live.
 const pending = new Map<string, NodeJS.Timeout>();
 watch(VIDEOS, {recursive: true}, (_ev, filename) => {
   if (!filename) return;
   const rel = filename.toString();
-  const isEdit = /^[^/]+\/edit\.json$/.test(rel);
-  if (!isEdit && rel !== 'ideas.json') return;
+  if (!/^[^/]+\/edit\.json$/.test(rel)) return;
   clearTimeout(pending.get(rel));
   pending.set(rel, setTimeout(async () => {
     let text: string;
@@ -138,7 +136,7 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
     }
     // The editors hear first: a snapshot that fails (a full disk) must not hide the change.
     broadcast({type: 'file', path: rel, hash: hash(text)});
-    if (isEdit) snapshot(rel.split('/')[0], text).catch((e) => console.error(`history snapshot of ${rel} failed: ${e.message}`));
+    snapshot(rel.split('/')[0], text).catch((e) => console.error(`history snapshot of ${rel} failed: ${e.message}`));
   }, 150));
 });
 
@@ -149,7 +147,7 @@ const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Re
 const ls = (abs: string) => fs.readdir(abs).catch(() => [] as string[]);
 const mtime = (abs: string) => fs.stat(abs).then((s) => s.mtimeMs, () => 0);
 
-async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | null> {
+async function summarize(name: string): Promise<ProjectSummary | null> {
   const dir = path.join(VIDEOS, name);
   // No raw/ is an archived project; null is a raw/ that can't be read, so its originals are unknown.
   const originals = await fs.readdir(path.join(dir, 'raw')).then(
@@ -170,13 +168,10 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
     (await exportFiles(path.join(dir, 'out')).catch(() => [] as ExportFile[])).map(({file, at}) => ({file, at})),
   );
   const render = renders[0] ?? null; // newest first
-  const idea = ideas.find((i) => i.project?.replace(/\/+$/, '') === `videos/${name}`);
   const clips = edit?.clips.length ?? 0;
   return {
     name,
     hasEdit: !!edit,
-    title: typeof idea?.title === 'string' ? idea.title : null,
-    status: typeof idea?.status === 'string' ? idea.status : null,
     style: edit?.style ?? null,
     // The opening title (not a clip's own one further in), else the first title shown.
     coverTitle: edit?.texts.find((t) => t.kind === 'title' && !t.hidden && !t.clip) ?? edit?.texts.find((t) => t.kind === 'title' && !t.hidden) ?? null,
@@ -192,18 +187,12 @@ async function summarize(name: string, ideas: Idea[]): Promise<ProjectSummary | 
 // A project whose edit.json holds something that can't be summed up (a clip that is null) stays in the list, bare,
 // so it can be opened and repaired, and the others still show.
 const bareSummary = (name: string): ProjectSummary => ({
-  name, hasEdit: true, title: null, status: null, style: null, coverTitle: null, clips: 0, seconds: 0, raw: 0, cover: null, render: null, updated: 0,
+  name, hasEdit: true, style: null, coverTitle: null, clips: 0, seconds: 0, raw: 0, cover: null, render: null, updated: 0,
 });
 
 app.get('/api/projects', wrap(async (_req, res) => {
   const dirs = (await fs.readdir(VIDEOS, {withFileTypes: true})).filter((d) => d.isDirectory() && !d.name.startsWith('.'));
-  let ideas: Idea[] = [];
-  try {
-    const listed: unknown = JSON.parse(await fs.readFile(IDEAS, 'utf8'))?.ideas;
-    // Written by hand, an idea may be anything: only one that names its project is looked up.
-    if (Array.isArray(listed)) ideas = listed.filter((i) => typeof i?.project === 'string');
-  } catch {}
-  const out = await Promise.all(dirs.map((d) => summarize(d.name, ideas).catch(() => bareSummary(d.name))));
+  const out = await Promise.all(dirs.map((d) => summarize(d.name).catch(() => bareSummary(d.name))));
   res.json(out.filter(Boolean));
 }));
 
@@ -315,9 +304,16 @@ app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
   res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
 }));
 
-app.post('/api/project/:name/soundtrack', wrap(async (req, res) => {
-  if (!req.is('application/octet-stream')) throw new Error('Upload a music file.');
-  res.json(await importMusic(String(req.params.name), String(req.query.name ?? ''), req));
+for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound']] as const) {
+  app.post(`/api/project/:name/${route}`, wrap(async (req, res) => {
+    if (!req.is('application/octet-stream')) throw new Error(`Upload a ${kind} file.`);
+    res.json(await importAudio(String(req.params.name), kind, String(req.query.name ?? ''), req));
+  }));
+}
+
+app.get('/api/sounds/:name.flac', wrap(async (req, res) => {
+  const {root, file} = await studioSound(String(req.params.name));
+  res.sendFile(file, {root});
 }));
 
 app.post('/api/project/:name/proxies', wrap(async (req, res) => {
@@ -341,8 +337,9 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   }
   const source = JSON.parse(raw);
   const {edit} = normalizeEdit(source);
-  // Reading a hand-written edit.json leaves out music it can't use. An export must not do that quietly.
-  if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Soundtrack, then export.');
+  // Reading a hand-written edit.json leaves out music and sounds it can't use. An export must not do that quietly.
+  if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Sounds, then export.');
+  if (Array.isArray(source.sounds) && source.sounds.length > (edit.sounds?.length ?? 0)) throw new Error('A sound in edit.json is neither one of Studio’s nor imported into this project. Take it out or import it in Sounds, then export.');
   validate(edit);
   await requireRenderInputs(project, edit, renderStatus);
   res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
@@ -351,21 +348,6 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
 app.post('/api/project/:name/render/:id/cancel', (req, res) => {
   res.json(cancelRender(req.params.name, req.params.id));
 });
-
-// ---------- ideas ----------
-app.get('/api/ideas', wrap(async (_req, res) => {
-  const text = await readDocument(IDEAS);
-  res.json(text == null ? {doc: {version: 1, ideas: []}, hash: ''} : {doc: readIdeas(text), hash: hash(text)});
-}));
-
-app.put('/api/ideas', wrap(async (req, res) => {
-  const doc = req.body as IdeasDoc;
-  if (doc?.version !== 1 || !Array.isArray(doc.ideas)) throw new Error('not an ideas doc');
-  const text = JSON.stringify(doc, null, 2) + '\n';
-  const current = await writeOnBase(IDEAS, text, req.get('X-Base-Hash'));
-  if (current != null) return res.status(409).json({error: 'The Ideas board changed on disk.', hash: current});
-  res.json({hash: hash(text)});
-}));
 
 // ---------- project conversations ----------
 app.post('/api/chat', (req, res) => {

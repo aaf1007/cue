@@ -12,7 +12,6 @@ const root = path.resolve(import.meta.dirname, '..');
 const library = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-check-'));
 const videos = path.join(library, 'videos');
 await fs.mkdir(videos);
-await fs.writeFile(path.join(videos, 'ideas.json'), JSON.stringify({version: 1, ideas: []}));
 
 const probe = net.createServer();
 probe.listen(0, '127.0.0.1');
@@ -74,7 +73,7 @@ try {
   await waitForReady(server, 'Studio running at http://127.0.0.1:' + port);
   console.log('Using an isolated library with generated footage and local chat fixtures.');
   await run('check-first-run.mjs');
-  await run('check-ideas.mjs');
+  await run('check-home.mjs');
   await run('check-workspaces.mjs', '--keep');
   const projects = (await fs.readdir(videos)).filter(name => name.startsWith('zz-workspaces-'));
   assert.equal(projects.length, 1);
@@ -86,6 +85,9 @@ try {
   }
   await run('check-audio-render.mjs');
   await run('check-blur-render.mjs');
+  await run('check-transitions.mjs');
+  await run('check-text-motion.mjs');
+  await run('check-sounds.mjs');
   passed = true;
   console.log('Editor verification passed.');
 } finally {

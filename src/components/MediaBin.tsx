@@ -8,7 +8,8 @@ import type {BatchRequest} from '../batchEdit.ts';
 import {AddMultiple} from './AddMultiple.tsx';
 import {mediaUrl} from '../api.ts';
 import {sourceNames} from '../util.ts';
-import {IconFolder, IconPlus, IconRefresh} from './icons.tsx';
+import {IconCheck, IconChevron, IconAddMedia, IconFilter, IconPlus, IconRefresh, IconSearch} from './icons.tsx';
+import {Menu} from './Menu.tsx';
 import '../mediaBin.css';
 
 type Props = {
@@ -16,7 +17,7 @@ type Props = {
   project: string;
   media: MediaInfo[];
   unreadable?: string[];
-  proxyMsg: string | null;
+  preparing: boolean; // preview copies are being made
   selected?: Clip;
   used: Set<string>;
   onPreview?: () => void;
@@ -41,7 +42,7 @@ const noMatch = ({query, usage}: BinView): string => {
   return usage === 'used' ? 'No clips used in this cut yet.' : 'Every clip is already used in this cut.';
 };
 
-export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = [], proxyMsg, selected, used, onPreview, onAdd, onProxies, onRefresh}) => {
+export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = [], preparing, selected, used, onPreview, onAdd, onProxies, onRefresh}) => {
   const [view, setView] = useState<BinView>({query: '', usage: 'all', order: 'default'});
   const changeView = (change: Partial<BinView>): void => setView(current => ({...current, ...change}));
   const search = useRef<HTMLInputElement>(null);
@@ -79,51 +80,56 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
       onDragOver={e => {if (e.dataTransfer.types.includes('Files')) {e.preventDefault(); setDragging(true);}}}
       onDragLeave={e => {if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);}}
       onDrop={e => {e.preventDefault(); setDragging(false); void importFiles(Array.from(e.dataTransfer.files));}}>
-      <div className="bin-head">
-        <span className="panel-title">Footage</span>
-        <span className="muted small bin-count" role="status">{`${narrowed ? shown.length + ' of ' : ''}${media.length} clip${media.length === 1 ? '' : 's'}`}</span>
-        <div className="spacer" />
-        <button className="icon-btn" onClick={onRefresh} title="Rescan raw/" aria-label="Rescan raw/">
-          <IconRefresh />
-        </button>
+      <div className="bin-tools" role="search" aria-label="Footage">
+        <label className="bin-search">
+          <IconSearch/>
+          <input ref={search} type="search" aria-label="Search footage by filename" placeholder="Search" autoComplete="off" spellCheck={false}
+            value={view.query} onChange={event => changeView({query: event.target.value})}
+            onKeyDown={event => {if (event.key === 'Escape' && !event.nativeEvent.isComposing) changeView({query: ''});}}/>
+        </label>
+        <AddMultiple project={project} media={media} selected={selected} used={used} onOpen={onPreview} onInsert={onAdd}/>
+        <Menu label="Filter and sort footage" title="Filter and sort" className={`bin-filter ${view.usage !== 'all' || view.order !== 'default' ? 'on' : ''}`} align="end" button={<><IconFilter/><IconChevron/></>}>
+          {(close) => (
+            <>
+              <div className="card-field">
+                <span id="bin-use">Show</span>
+                <div className="seg" role="group" aria-labelledby="bin-use">
+                  {USAGES.map(([usage, label]) => (
+                    <button key={usage} type="button" className={view.usage === usage ? 'on' : ''} aria-pressed={view.usage === usage}
+                      onClick={() => changeView({usage})}>{label}</button>
+                  ))}
+                </div>
+              </div>
+              <label className="card-field">
+                <span>Sort</span>
+                <select aria-label="Sort footage" value={view.order} onChange={event => changeView({order: event.target.value as BinOrder})}>
+                  {ORDERS.map(([order, label]) => <option key={order} value={order}>{label}</option>)}
+                </select>
+              </label>
+              <button type="button" className="card-row bin-rescan" title="Look for new and changed recordings" onClick={() => {close(); onRefresh();}}><IconRefresh/><span>Rescan the folder</span></button>
+            </>
+          )}
+        </Menu>
       </div>
       <input hidden disabled={!!progress} type="file" multiple accept=".mov,.mp4,.m4v,.mkv,.webm" ref={picker}
         onChange={event => {void importFiles(Array.from(event.target.files ?? [])); event.target.value = '';}}/>
-      <button className="bin-import" disabled={!!progress} onClick={() => picker.current?.click()}
-        title="Copy videos into this project's raw folder and prepare preview copies">
-        <IconFolder size={14}/>{progress || 'Import or drop videos'}
-      </button>
-      <AddMultiple project={project} media={media} selected={selected} used={used} onOpen={onPreview} onInsert={onAdd}/>
+      {progress ? <div className="bin-line" role="status">{progress}</div> : null}
       {errors.map((msg, index) => <div role="alert" className="bin-error" key={index}>{msg}</div>)}
       {unreadable.map(file => <div key={file} className="bin-error bin-unreadable" role="status">
         <b>{file.replace(/^raw\//, '')}</b>
         <span>Can’t read this recording. Check the file, then rescan.</span>
       </div>)}
       {source && <SourceMonitor key={source.src + ':' + source.duration} project={project} media={source} selected={selected}
-        onPrepare={onProxies} preparing={!!proxyMsg} onClose={() => setSource(null)}
+        onPrepare={onProxies} preparing={preparing} onClose={() => setSource(null)}
         onInsert={range => {onAdd(source, range); setSource(null);}}/>}
       {missing ? (
-        <button className="bin-prep" onClick={onProxies} disabled={!!proxyMsg}>
-          {proxyMsg ? proxyMsg : `Prepare ${missing} clip${missing > 1 ? 's' : ''} for preview`}
-        </button>
-      ) : null}
-      {/* One clip needs no finding, unless a filter is still hiding it. */}
-      {media.length > (narrowed ? 0 : 1) ? (
-        <div className="bin-tools" role="search" aria-label="Footage">
-          <input ref={search} type="search" aria-label="Search footage by filename" placeholder="Search filenames" autoComplete="off" spellCheck={false}
-            value={view.query} onChange={event => changeView({query: event.target.value})}
-            onKeyDown={event => {if (event.key === 'Escape' && !event.nativeEvent.isComposing) changeView({query: ''});}}/>
-          <div className="seg" role="group" aria-label="Filter by use in this cut">
-            {USAGES.map(([usage, label]) => (
-              <button key={usage} className={'seg-word' + (view.usage === usage ? ' on' : '')} aria-pressed={view.usage === usage}
-                onClick={() => changeView({usage})}>{label}</button>
-            ))}
-          </div>
-          <select aria-label="Sort footage" title="Sort footage" value={view.order} onChange={event => changeView({order: event.target.value as BinOrder})}>
-            {ORDERS.map(([order, label]) => <option key={order} value={order}>{label}</option>)}
-          </select>
+        <div className="bin-line">
+          <span>{preparing ? `Preparing ${missing} preview${missing > 1 ? 's' : ''}…` : `${missing} clip${missing > 1 ? 's' : ''} without a preview copy`}</span>
+          {preparing ? null : <button className="bin-prep" onClick={onProxies}>Prepare</button>}
         </div>
       ) : null}
+      {/* Said when it changes, and shown while something is left out. */}
+      <div className={narrowed ? 'bin-line bin-count' : 'bin-count unseen'} role="status">{`${narrowed ? shown.length + ' of ' : ''}${media.length} clip${media.length === 1 ? '' : 's'}`}</div>
       {media.length && !shown.length ? (
         <div className="bin-no-match">
           <p>{noMatch(view)}</p>
@@ -134,7 +140,8 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
           }}>Show all clips</button>
         </div>
       ) : null}
-      <div className="bin-grid">
+      <div className={media.length || unreadable.length ? 'bin-grid' : 'bin-grid none'}>
+        <button className="bin-import" disabled={!!progress} onClick={() => picker.current?.click()} title="Import videos, or drop them here"><IconAddMedia size={22}/><span>Add</span></button>
         {shown.map((m) => (
           <div key={m.src} className="source-tile">
           <button className="bin-item" onClick={() => {onPreview?.(); setSource(m.src);}} title={`${m.src}\n${m.duration.toFixed(1)}s · ${m.width}×${m.height}${m.hdr ? ' · HDR' : ''}${m.proxy ? '' : ' · no proxy'}\nPreview and mark In / Out`}>
@@ -145,19 +152,19 @@ export const MediaBin: React.FC<Props> = ({picker, project, media, unreadable = 
               {m.hdr || Math.max(m.width, m.height) >= 3840 ? (
                 <span className="bin-tags">
                   {Math.max(m.width, m.height) >= 3840 ? <span className="bin-tag">4K</span> : null}
-                  {m.hdr ? <span className="bin-tag hdr">HDR</span> : null}
+                  {m.hdr ? <span className="bin-tag">HDR</span> : null}
                 </span>
               ) : null}
-              {used.has(m.src) && <span className="bin-used" title="Used in this cut">✓</span>}
+              {used.has(m.src) && <span className="bin-used" title="Used in this cut"><IconCheck size={11}/></span>}
             </span>
             <span className="name">{nameOf(m.src)}</span>
           </button>
           <button className="bin-add" aria-label={'Quick add ' + m.src} onClick={() => onAdd(m)}
-            title="Quick add the first 2.5 seconds"><IconPlus size={12}/></button>
+            title="Add the first 2.5 seconds"><IconPlus size={14}/></button>
           </div>
         ))}
       </div>
-      {!media.length && !unreadable.length ? <p className="muted small bin-none">No clips found yet.</p> : null}
+
     </div>
   );
 };

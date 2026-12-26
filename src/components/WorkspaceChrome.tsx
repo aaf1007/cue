@@ -1,64 +1,34 @@
-// The workspace's own controls: the layout switch in the top bar, the chat column's resize handle, A's dock bar
-// (media or properties, or a folded rail), the side tabs of narrow windows, the player's frame layers (its
-// shadow and the safe-area guides) and the selection line in the player's head. Which of them shows where is
-// styles.css's (by the classes workspace.ts puts on .app); none of them owns a panel, so switching remounts nothing.
+// What frames the editor's panels: the right panel's resize handle, the strip of buttons beside the video, the tabs of
+// narrow windows, and the top bar's frame and zoom controls. None of them owns a panel (workspace.ts says what shows),
+// so using them remounts nothing.
 import React, {useEffect, useRef, useState} from 'react';
-import {clipAtFrame, textName} from '../../shared/texts.ts';
-import {clipVolume, type EditDoc} from '../../shared/types.ts';
-import {setChatWidth, type DockTab, type SideTab, type Workspace} from '../workspace.ts';
-import type {Sel} from './EditView.tsx';
-import {IconMedia, IconMute, IconSparkle, IconSpeaker, IconText} from './icons.tsx';
+import type {EditDoc} from '../../shared/types.ts';
+import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
+import {
+  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconFindText, IconMotion, IconNotes, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
+  IconWords, IconZoomIn, IconZoomOut,
+} from './icons.tsx';
+import {Menu} from './Menu.tsx';
 
-type P = {size?: number};
-const Svg: React.FC<P & {children: React.ReactNode}> = ({size = 16, children}) => (
-  <svg className="icon" width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {children}
-  </svg>
-);
-export const IconLayoutChat: React.FC<P> = (p) => <Svg {...p}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8" /><path d="M7.2 2.8v10.4M3.7 6h1.6M3.7 8.4h1.6M10 6.4v3.2l2.3-1.6Z" /></Svg>;
-export const IconLayoutTimeline: React.FC<P> = (p) => <Svg {...p}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8" /><path d="M1.8 8.8h12.4M5.4 2.8v6M10.6 2.8v6M4 11h3.4M9 11h3" /></Svg>;
-export const IconSliders: React.FC<P> = (p) => <Svg {...p}><path d="M2.8 4.6h4.4M10.6 4.6h2.6M2.8 11.4h1.8M8 11.4h5.2" /><circle cx="8.9" cy="4.6" r="1.6" /><circle cx="6.3" cy="11.4" r="1.6" /></Svg>;
-export const IconPanelLeft: React.FC<P> = (p) => <Svg {...p}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8" /><path d="M6.2 2.8v10.4M3.6 6h1M3.6 8h1" /></Svg>;
-export const IconPanelRight: React.FC<P> = (p) => <Svg {...p}><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.8" /><path d="M9.8 2.8v10.4M11.4 6h1M11.4 8h1" /></Svg>;
-export const IconSafe: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 5.4V2.5h2.9M10.6 2.5h2.9v2.9M13.5 10.6v2.9h-2.9M5.4 13.5H2.5v-2.9" /><rect x="5.3" y="5.3" width="5.4" height="5.4" rx=".9" /></Svg>;
-export const IconChevronUp: React.FC<P> = (p) => <Svg {...p}><path d="m4.5 9.8 3.5-3.6 3.5 3.6" /></Svg>;
-
-// Top bar: Conversation | Timeline.
-export const LayoutSwitch: React.FC<{ws: Workspace}> = ({ws}) => (
-  <div className="ws-switch" role="group" aria-label="Workspace layout">
-    <button type="button" className={ws.layout === 'A' ? 'on' : ''} aria-pressed={ws.layout === 'A'} onClick={() => ws.setLayout('A')} title="Conversation: Chat beside the preview, the cut in a compact strip">
-      <IconLayoutChat size={15} />
-      <span>Conversation</span>
-    </button>
-    <button type="button" className={ws.layout === 'C' ? 'on' : ''} aria-pressed={ws.layout === 'C'} onClick={() => ws.setLayout('C')} title="Timeline: media, preview and properties over every track">
-      <IconLayoutTimeline size={15} />
-      <span>Timeline</span>
-    </button>
-  </div>
-);
-
-// The chat column's inner edge: drag to resize (a CSS variable, so nothing re-renders), double-click for the
-// default, arrow keys in steps of 16 px (64 with Shift). It sits beside the chat in .app; styles.css places it.
-export const ChatResizer: React.FC = () => {
+// The right panel's inner edge: drag to resize (a CSS variable, so nothing re-renders), double-click for the default,
+// arrow keys in steps of 16 px (64 with Shift). The chat always has the panel's box, in view or not, so it is what is
+// measured.
+export const SideResizer: React.FC = () => {
   const ref = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(false);
   const app = () => ref.current?.parentElement ?? null;
-  const chat = () => app()?.querySelector<HTMLElement>(':scope > .chat') ?? null;
-  // Which column it resizes, by the same test styles.css places it by: Conversation's chat, left of the player
-  // (the handle on its right edge), or else a chat on the right (Timeline's, the Ideas board's, or beside an
-  // editor that isn't showing: no project, or one that failed to open).
-  const sideNow = (): 'left' | 'right' => (app()?.matches('.ws-a:has(.ws-chat-slot)') ? 'left' : 'right');
+  const panel = () => app()?.querySelector<HTMLElement>(':scope > .chat') ?? null;
   const report = () => {
     const el = ref.current;
-    const c = chat()?.getBoundingClientRect();
+    const c = panel()?.getBoundingClientRect();
     const a = app()?.getBoundingClientRect();
     if (!el || !c || !a || !c.width) return;
     el.setAttribute('aria-valuenow', String(Math.round((c.width / a.width) * 100)));
-    el.setAttribute('aria-valuetext', `Chat panel ${Math.round(c.width)} pixels wide`);
+    el.setAttribute('aria-valuetext', `${Math.round(c.width)} pixels wide`);
   };
   useEffect(() => {
     report();
-    const c = chat();
+    const c = panel();
     if (!c) return;
     const ro = new ResizeObserver(report);
     ro.observe(c);
@@ -66,17 +36,16 @@ export const ChatResizer: React.FC = () => {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The rendered width (styles.css clamps the variable to the window) is what's kept.
-  const keep = (side: 'left' | 'right') => {
-    const w = chat()?.getBoundingClientRect().width;
-    if (w) setChatWidth(side, w, true);
+  const keep = () => {
+    const w = panel()?.getBoundingClientRect().width;
+    if (w) setSideWidth(w, true);
     report();
   };
 
   const begin = (e: React.PointerEvent<HTMLDivElement>) => {
-    const w0 = chat()?.getBoundingClientRect().width;
+    const w0 = panel()?.getBoundingClientRect().width;
     if (e.button !== 0 || e.ctrlKey || !w0) return;
     e.preventDefault();
-    const side = sideNow();
     const el = e.currentTarget;
     const x0 = e.clientX;
     let moved = false;
@@ -87,8 +56,7 @@ export const ChatResizer: React.FC = () => {
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < 2) return;
       moved = true;
-      // The chat's inner edge follows the pointer (Conversation's chat is on the left, so it grows rightwards).
-      setChatWidth(side, w0 + (side === 'left' ? 1 : -1) * (ev.clientX - x0));
+      setSideWidth(w0 + x0 - ev.clientX);
     };
     const end = () => {
       if (done) return;
@@ -99,7 +67,7 @@ export const ChatResizer: React.FC = () => {
       el.removeEventListener('lostpointercapture', end);
       document.documentElement.classList.remove('ws-resizing');
       setActive(false);
-      if (moved) keep(side);
+      if (moved) keep();
       el.blur(); // the editor's arrow keys step frames again, not this width
     };
     el.addEventListener('pointermove', move);
@@ -112,17 +80,10 @@ export const ChatResizer: React.FC = () => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     e.stopPropagation(); // not the editor's frame step
-    const w = chat()?.getBoundingClientRect().width;
+    const w = panel()?.getBoundingClientRect().width;
     if (!w) return;
-    const side = sideNow();
-    const grow = (e.key === 'ArrowRight') === (side === 'left');
-    setChatWidth(side, w + (grow ? 1 : -1) * (e.shiftKey ? 64 : 16));
-    keep(side);
-  };
-
-  const reset = () => {
-    setChatWidth(sideNow(), null, true);
-    report();
+    setSideWidth(w + (e.key === 'ArrowLeft' ? 1 : -1) * (e.shiftKey ? 64 : 16));
+    keep();
   };
 
   return (
@@ -131,122 +92,139 @@ export const ChatResizer: React.FC = () => {
       className={`chat-resize ${active ? 'on' : ''}`}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize chat"
+      aria-label="Resize panel"
       aria-valuemin={0}
       aria-valuemax={100}
       tabIndex={0}
       title="Drag to resize · double-click for the default width"
       onPointerDown={begin}
-      onDoubleClick={reset}
+      onDoubleClick={() => {
+        setSideWidth(null, true);
+        report();
+      }}
       onKeyDown={onKey}
     />
   );
 };
 
-// A, Conversation: the dock's header (open) or rail (folded): Media | Properties, and the fold button.
-export const DockBar: React.FC<{ws: Workspace | null; selected: boolean}> = ({ws, selected}) => {
-  if (!ws) return <div className="ws-dockbar" />;
-  const on = (t: DockTab) => ws.dockOpen && ws.dock === t;
+// What the inspector shows of a clip and of a text, one of them at a time. A sound's properties are all on one.
+export type ClipTab = 'video' | 'transform' | 'speed' | 'audio' | 'blur' | 'words';
+export type TextTab = 'text' | 'position' | 'motion' | 'timing';
+type Tab<T> = [id: T, name: string, icon: React.ReactNode];
+const CLIP_TABS: Tab<ClipTab>[] = [
+  ['video', 'Video', <IconClip size={20}/>],
+  ['transform', 'Transform', <IconTransform size={20}/>],
+  ['speed', 'Speed', <IconSpeed size={20}/>],
+  ['audio', 'Audio', <IconSpeaker size={20}/>],
+  ['blur', 'Blur boxes', <IconBlur size={20}/>],
+  ['words', 'Words on this clip', <IconWords size={20}/>],
+];
+const TEXT_TABS: Tab<TextTab>[] = [
+  ['text', 'Text', <IconText size={20}/>],
+  ['position', 'Position', <IconPosition size={20}/>],
+  ['motion', 'Animation', <IconMotion size={20}/>],
+  ['timing', 'Timing', <IconTiming size={20}/>],
+];
+const SOUND_TABS: Tab<'sound'>[] = [['sound', 'Sound', <IconSounds size={20}/>]];
+
+type StripProps = {
+  ws: Workspace;
+  selected?: 'clip' | 'text' | 'sound';
+  clipTab: ClipTab;
+  textTab: TextTab;
+  onClipTab: (tab: ClipTab) => void;
+  onTextTab: (tab: TextTab) => void;
+  onFind: () => void;
+  warnings: number; // texts and sounds that need a look, on the Video button
+  busy: boolean; // the assistant is at work, on the button that shows Chat
+};
+
+export const Strip: React.FC<StripProps> = ({ws, selected, clipTab, textTab, onClipTab, onTextTab, onFind, warnings, busy}) => {
+  const button = (name: string, icon: React.ReactNode, on: boolean, press: () => void, more?: React.ReactNode, title = name) => (
+    <button key={name} type="button" className={`strip-btn ${on ? 'on' : ''}`} aria-label={name} aria-pressed={on} title={title} onClick={press}>{icon}{more}</button>
+  );
+  const shows = (side: Side) => ws.sideOpen && ws.side === side;
+  const working = busy ? <i className="strip-busy" data-claude-busy/> : null;
+  const tabs = <T extends string>(list: Tab<T>[], current: T, pick: (tab: T) => void) => list.map(([id, name, icon]) =>
+    button(name, icon, ws.sideOpen && id === current, () => {pick(id); ws.showItem({asked: true});}));
   return (
-    <div className="ws-dockbar" role="group" aria-label="Side panel">
-      <button type="button" className="icon-btn ws-fold" aria-expanded={ws.dockOpen} onClick={() => ws.setDockOpen(!ws.dockOpen)} title={ws.dockOpen ? 'Fold the side panel' : 'Open the side panel'} aria-label="Side panel">
-        <IconPanelRight size={15} />
-      </button>
-      <button type="button" className={`ws-tab ${on('media') ? 'on' : ''}`} aria-pressed={on('media')} onClick={() => ws.toggleDock('media')} title="Media: footage, text presets and styles">
-        <IconMedia size={15} />
-        <span>Media</span>
-      </button>
-      <button type="button" className={`ws-tab ${on('props') ? 'on' : ''}`} aria-pressed={on('props')} onClick={() => ws.toggleDock('props')} title="Properties of the selected clip or text">
-        <IconSliders size={15} />
-        <span>Properties</span>
-        {selected && !on('props') ? <i className="ws-dot" aria-hidden="true" /> : null}
-      </button>
+    <div className="strip" role="toolbar" aria-label="Panel" aria-orientation="vertical">
+      {ws.side === 'item' && selected ? (
+        <>
+          <button type="button" className="strip-btn strip-back" aria-label="Back to Chat" title={busy ? 'Back to Chat · the assistant is working' : 'Back to Chat'} onClick={ws.showChat}><IconBack size={18}/>{working}</button>
+          {selected === 'clip' ? tabs(CLIP_TABS, clipTab, onClipTab) : selected === 'text' ? tabs(TEXT_TABS, textTab, onTextTab) : tabs(SOUND_TABS, 'sound', () => {})}
+        </>
+      ) : (
+        <>
+          {button('Chat', <IconChat size={20}/>, shows('chat'), ws.showChat, working, busy ? 'Chat · the assistant is working' : 'Chat')}
+          <button type="button" className="strip-btn find-open" aria-haspopup="dialog" aria-keyshortcuts="/" aria-label="Find and replace text" title="Find and replace text (/)" onClick={onFind}><IconFindText size={20}/></button>
+          {button('Video', <IconNotes size={20}/>, shows('video'), ws.showVideo, warnings ? <b className="strip-count">{warnings}</b> : null,
+            warnings ? `Video · ${warnings} to look at` : 'Video: brief, title and end card')}
+        </>
+      )}
+      <span className="strip-line"/>
+      <button type="button" className="strip-btn strip-hide" aria-label={ws.sideOpen ? 'Hide panel' : 'Show panel'} title={ws.sideOpen ? 'Hide panel' : 'Show panel'} aria-expanded={ws.sideOpen} onClick={() => ws.setSideOpen(!ws.sideOpen)}><IconPanel size={20}/></button>
     </div>
   );
 };
 
-// Narrow windows, and Timeline with chat open: one side panel at a time.
-export const SideTabs: React.FC<{ws: Workspace | null}> = ({ws}) => {
-  if (!ws) return <div className="ws-sidetabs" />;
-  const tab = (t: SideTab, label: string, icon: React.ReactNode, onClick: () => void, title: string) => (
-    <button type="button" className={`ws-tab ws-tab-${t} ${ws.side === t ? 'on' : ''}`} aria-pressed={ws.side === t} onClick={onClick} title={title}>
-      {icon}
-      <span>{label}</span>
-    </button>
+// Narrow windows: Chat, the properties or the library, one at a time.
+export const SideTabs: React.FC<{ws: Workspace; selected: boolean}> = ({ws, selected}) => {
+  const chat = ws.side === 'chat' && !ws.onLibrary;
+  const tab = (id: string, name: string, on: boolean, press: () => void) => (
+    <button type="button" className={`ws-tab ws-tab-${id} ${on ? 'on' : ''}`} aria-pressed={on} onClick={press}><span>{name}</span></button>
   );
   return (
-    <div className="ws-sidetabs" role="group" aria-label="Side panel">
-      {tab('chat', 'Chat', <IconSparkle size={15} />, ws.showChat, ws.chatOpen ? 'Chat' : 'Open Chat')}
-      {tab('props', 'Properties', <IconSliders size={15} />, () => ws.setSide('props'), 'Properties of the selected clip or text')}
-      {tab('media', 'Media', <IconMedia size={15} />, () => ws.setSide('media'), 'Footage, text presets and styles')}
+    <div className="ws-sidetabs" role="group" aria-label="Panel">
+      {tab('chat', 'Chat', chat, ws.showChat)}
+      {tab('props', 'Properties', !chat && !ws.onLibrary, () => (selected ? ws.showItem({asked: true}) : ws.showVideo()))}
+      {tab('media', 'Media', ws.onLibrary, () => ws.showLibrary())}
     </div>
   );
 };
 
-// A box over (or under) the player with exactly the video frame's place: the Player fits the frame inside its
-// own box and centres it, which this does in CSS from the same sizes. Under: the frame's shadow. Over: the
-// safe-area guides. Neither takes the pointer.
-export const FrameLayer: React.FC<{width: number; height: number; over?: boolean; children?: React.ReactNode}> = ({width, height, over, children}) => (
-  <div className={`ws-frame-layer ${over ? 'over' : 'under'}`} aria-hidden="true">
-    <div className="ws-frame" style={{'--fw': width, '--fh': height} as React.CSSProperties}>
-      {children}
+// Where Instagram's own buttons and caption cover a Reel (12% top, 15% right, 20% bottom, 6% left), and the frame's
+// centre lines. Over the player, taking no clicks.
+export const SafeGuides: React.FC = () => (
+  <div className="safe" aria-hidden="true">
+    <div className="safe-box" data-safe-guides>
+      <span className="safe-label">Safe area</span>
     </div>
+    <div className="safe-center" />
   </div>
 );
 
-// Where Instagram's own buttons and caption cover a Reel (the prototype's margins: 12% top, 15% right, 20%
-// bottom, 6% left), and the frame's centre lines.
-export const SafeGuides: React.FC<{width: number; height: number}> = ({width, height}) => (
-  <FrameLayer width={width} height={height} over>
-    <div className="safe-box" data-safe-guides>
-      <span className="safe-label">safe area</span>
-    </div>
-    <div className="safe-center" />
-  </FrameLayer>
+// The frame's shape as a ratio, 1080×1920 → 9:16.
+const ratioOf = (w: number, h: number) => {
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = w > 0 && h > 0 ? gcd(Math.round(w), Math.round(h)) : 0;
+  return g ? `${Math.round(w) / g}:${Math.round(h) / g}` : `${w}×${h}`;
+};
+
+export const FrameMenu: React.FC<{edit: EditDoc; guides: boolean; onGuides: () => void}> = ({edit, guides, onGuides}) => (
+  <Menu label="Frame" name={`Frame ${ratioOf(edit.width, edit.height)}`} title="Frame size and safe area" className="tb-btn tb-frame" button={<><i className="tb-ratio"/><span>{ratioOf(edit.width, edit.height)}</span><IconChevron/></>}>
+    {() => (
+      <>
+        <div className="card-note"><b>{ratioOf(edit.width, edit.height)}</b><span>{edit.width} × {edit.height}</span></div>
+        <button type="button" className="card-row ws-guides-btn" role="switch" aria-checked={guides} aria-label="Safe-area guides" onClick={onGuides}>
+          <IconSafe/><span>Safe area</span><i className="switch"/>
+        </button>
+      </>
+    )}
+  </Menu>
 );
 
-// The player head's left side: what's selected, with its quick actions, or where the playhead is.
-export const StageInfo: React.FC<{edit: EditDoc; selection: Sel; frame: number; onType: (id: string) => void; onProps: () => void; onAudio: () => void}> = ({edit, selection, frame, onType, onProps, onAudio}) => {
-  const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
-  if (text) {
-    return (
-      <div className="stage-info sel">
-        <span className={`kind ${text.kind}`}>{text.kind}</span>
-        <span className="stage-name" title={textName(text)}>{textName(text)}</span>
-        <button type="button" className="stage-act" onClick={() => onType(text.id)} title="Type on the video (Enter)">
-          <IconText size={13} />
-          <span>Type</span>
-        </button>
-        <button type="button" className="stage-act stage-props" onClick={onProps} title="Show its properties">
-          <IconSliders size={13} />
-          <span>Properties</span>
-        </button>
-      </div>
-    );
-  }
-  const n = selection?.kind === 'clip' ? edit.clips.findIndex((c) => c.id === selection.id) : -1;
-  if (n >= 0) {
-    const c = edit.clips[n];
-    return (
-      <div className="stage-info sel">
-        <span className="stage-clip">Clip {n + 1}</span>
-        <span className="stage-name" title={c.src}>{c.src.replace(/^raw\//, '')}</span>
-        <button type="button" className="stage-act stage-audio" onClick={onAudio} title="Edit camera volume and fades" aria-label="Edit clip audio">
-          {c.muted ? <IconMute size={13} /> : <IconSpeaker size={13} />}
-          <span>{c.muted ? 'Muted' : Math.round(clipVolume(c) * 100) + '%'}</span>
-        </button>
-        <button type="button" className="stage-act stage-props" onClick={onProps} title="Show its properties">
-          <IconSliders size={13} />
-          <span>Properties</span>
-        </button>
-      </div>
-    );
-  }
-  const i = clipAtFrame(edit, frame)?.index ?? -1;
+// The size of the video on the stage: 1 fits it, and more than that scrolls.
+export const ZOOMS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+export const CanvasZoom: React.FC<{zoom: number; onZoom: (zoom: number) => void}> = ({zoom, onZoom}) => {
+  const at = ZOOMS.indexOf(zoom);
   return (
-    <div className="stage-info">
-      <span className="stage-title">Preview</span>
-      {i >= 0 ? <span className="stage-name muted">clip {i + 1} of {edit.clips.length}</span> : null}
+    <div className="tb-group" role="group" aria-label="Preview size">
+      <button type="button" className="tb-btn" aria-label="Smaller preview" title="Smaller preview" disabled={at <= 0} onClick={() => onZoom(ZOOMS[at - 1])}><IconZoomOut/></button>
+      <select className="tb-btn tb-zoom" aria-label="Preview size" title="Preview size" value={zoom} onChange={(e) => onZoom(Number(e.target.value))}>
+        {ZOOMS.map((z) => <option key={z} value={z}>{z === 1 ? 'Fit' : `${z * 100}%`}</option>)}
+      </select>
+      <button type="button" className="tb-btn" aria-label="Larger preview" title="Larger preview" disabled={at === ZOOMS.length - 1} onClick={() => onZoom(ZOOMS[at + 1])}><IconZoomIn/></button>
     </div>
   );
 };

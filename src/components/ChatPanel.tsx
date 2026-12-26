@@ -1,16 +1,20 @@
-import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
+import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
-import {EFFORTS, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type IdeaSuggestion, type ModelId, type Suggestion} from '../../shared/assistant.ts';
+import {EFFORTS, FRAMES, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type ModelId, type Suggestion} from '../../shared/assistant.ts';
 import {api, chatStream} from '../api.ts';
+import {firstCutRequest} from '../newProject.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {savesOf, type EditorHandle} from './EditView.tsx';
-import {IconChevron, IconCursor, IconPlus, IconSend, IconSparkle} from './icons.tsx';
+import {
+  IconCheck, IconChevron, IconClip, IconClose, IconCompose, IconCursor, IconFindText, IconImport, IconNotes, IconPlus, IconScissors, IconSend, IconSounds, IconSpeaker, IconSpeed, IconStop, IconStyle,
+  IconText, IconTiming, IconWords,
+} from './icons.tsx';
 import {useActivity} from './AgentActivity.tsx';
+import {Menu} from './Menu.tsx';
 import {ProposalCard, ProposalPreview} from './ProposalPreview.tsx';
-import {acceptIdea, flushIdeas} from './IdeasView.tsx';
+import {sendsFrames} from './SendFrames.tsx';
+import {SourcePoster} from './TimelineMedia.tsx';
 import {startingOver} from '../startOver.ts';
-import '../effort.css';
 
 type Msg = {
   role: 'user' | 'assistant' | 'error' | 'info' | 'turn';
@@ -20,7 +24,6 @@ type Msg = {
   agent?: AgentRole;
   target?: AgentTarget;
   suggestion?: Suggestion;
-  ideas?: IdeaSuggestion[];
   project?: string;
   turn?: string;
   undone?: boolean;
@@ -28,9 +31,13 @@ type Msg = {
 };
 type SavedChat = {date: number; messages: Msg[]; draft: string};
 
-export type ChatHandle = {send: (message: string) => void};
+// frames: send stills of the cut along. firstCut: Home's "Edit my video" asked for the edit itself.
+type SendOptions = {frames?: boolean; firstCut?: boolean};
+export type ChatHandle = {send: (message: string, options?: SendOptions) => void};
 export type AssistantEditor = {
   selection: () => AgentTarget | null;
+  deselect: () => void;
+  importVideos: () => void;
   apply: (before: EditDoc, after: EditDoc, expected?: AgentTarget, signal?: AbortSignal) => Promise<void>;
   focus: (target: AgentTarget) => void;
   pause: () => void;
@@ -38,8 +45,7 @@ export type AssistantEditor = {
 
 type Props = {
   hidden: boolean;
-  view: 'edit' | 'ideas';
-  project?: string;
+  project: string;
   getContext: () => string;
   getEditor: () => (EditorHandle & {assistant?: AssistantEditor}) | null;
   onBusy: (busy: boolean) => void;
@@ -58,7 +64,7 @@ function remember(key: string, value: string): boolean {
 const asEffort = (value: string): Effort | undefined => EFFORTS.find(e => e.id === value)?.id;
 const savedEffort = (model: ModelId): Effort | undefined => asEffort(read('studio.effort.' + model));
 
-function previousChats(scope: string, project?: string): SavedChat[] {
+function previousChats(scope: string, project: string): SavedChat[] {
   const recent = read(scope + '.recent');
   if (recent) {
     try {
@@ -68,35 +74,10 @@ function previousChats(scope: string, project?: string): SavedChat[] {
   }
   // Before project conversations, only turn records carried their project.
   // Keep those restore points available without attaching unrelated prompts.
-  if (!project) return [];
   const turns = loadMessages('studio.chat.messages').filter(message => message.role === 'turn' && message.project === project);
   return turns?.length ? [{date: 0, messages: turns, draft: ''}] : [];
 }
 
-function ChatHistory({chats, open, close}: {
-  chats: SavedChat[]; open: (chat: SavedChat) => void; close: () => void;
-}): React.ReactPortal {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return createPortal(<dialog ref={dialog} className="cut-review chat-history" onCancel={close}
-    aria-label="Recent conversations" onKeyDown={event => event.stopPropagation()}>
-    <div className="review-top">
-      <b>Recent conversations</b>
-      <button aria-label="Close history" onClick={close}>×</button>
-    </div>
-    <div className="chat-history-list">
-      <p>Up to ten previous chats for this project are kept in this browser. Opening one keeps your current draft.</p>
-      {chats.map((chat, i) => <button key={i} onClick={() => open(chat)}>
-        <span>{chat.messages.find(m => m.role === 'user')?.text || chat.draft || 'Previous Studio edits'}</span>
-        <small>{chat.date ? new Date(chat.date).toLocaleString() : 'Earlier restore points'} · {chat.messages.length} messages</small>
-      </button>)}
-    </div>
-  </dialog>, document.body);
-}
 function loadMessages(key: string): Msg[] {
   try {
     const saved = JSON.parse(read(key));
@@ -104,24 +85,36 @@ function loadMessages(key: string): Msg[] {
   } catch {return [];}
 }
 
-const policies: Record<EditPolicy, string> = {
-  Hybrid: 'Apply small changes to the current selection. Review everything else.',
-  Review: 'Preview every proposed edit first.',
-  Ask: 'Advice only. No changes.',
+const policies: Record<EditPolicy, [name: string, does: string]> = {
+  Hybrid: ['Apply small edits', 'Small changes to the selection go straight in. The rest is shown first.'],
+  Review: ['Ask first', 'Every edit is shown first.'],
+  Ask: ['Advice only', 'Nothing in the cut changes.'],
 };
 
-// A session survives layout changes. Leaving the project cancels the stream,
+// An empty conversation: a question on two lines, and three ways to start. The words go in the message box, unless
+// there is something to do first.
+type Starter = [icon: React.ReactNode, words: string, act?: () => void];
+type Opening = {ask: [string, string]; starters: Starter[]};
+const OPENINGS = {
+  footage: {ask: ['Ready for', 'a first cut?'], starters: [[<IconScissors/>, 'Suggest a first cut'], [<IconNotes/>, 'Plan a 20-second reel'], [<IconText/>, 'Help me choose a hook']]},
+  advice: {ask: ['What should', 'I look at?'], starters: [[<IconClip/>, 'How strong is the hook?'], [<IconTiming/>, 'Check the text timing'], [<IconSpeed/>, 'Where could I cut faster?']]},
+  text: {ask: ['How should', 'this text change?'], starters: [[<IconStyle/>, 'Make this 15% bigger'], [<IconWords/>, 'Shorten the wording'], [<IconFindText/>, 'Check readability']]},
+  clip: {ask: ['How should', 'this clip change?'], starters: [[<IconScissors/>, 'Trim 0.2 s off the end'], [<IconText/>, 'Add a time label'], [<IconSounds/>, 'Fade the sound out']]},
+  sound: {ask: ['How should', 'this sound change?'], starters: [[<IconSpeaker/>, 'Make it quieter'], [<IconTiming/>, 'Move it onto the cut'], [<IconSounds/>, 'Try another sound here']]},
+  cut: {ask: ['How should', 'this cut change?'], starters: [[<IconScissors/>, 'Tighten the opening'], [<IconText/>, 'Suggest a title'], [<IconSpeed/>, 'Review the pacing']]},
+} satisfies Record<string, Opening>;
+
+// A session survives everything that changes around the video, and Home. Leaving the project cancels the stream,
 // including any pending automatic apply, and restores that project's own draft on return.
 export const ChatPanel = forwardRef<ChatHandle, Props>((props, ref) =>
-  <Conversation key={props.view + ':' + props.project} ref={ref} {...props}/>
+  <Conversation key={props.project} ref={ref} {...props}/>
 );
 
-const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getContext, getEditor, onBusy}, ref) => {
-  const scope = 'studio.conversation.' + (view === 'ideas' ? '@ideas' : project?.replaceAll('.', '%2E') || '@empty');
+const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext, getEditor, onBusy}, ref) => {
+  const scope = 'studio.conversation.' + project.replaceAll('.', '%2E');
   const [msgs, setMsgs] = useState<Msg[]>(() => loadMessages(scope));
   const [input, setInput] = useState(() => read(scope + '.draft'));
   const [recent, setRecent] = useState<SavedChat[]>(() => previousChats(scope, project));
-  const [showHistory, setShowHistory] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [model, setModel] = useState<ModelId>(() => MODELS.find(m => m.id === read('studio.model'))?.id ?? MODELS[0].id);
   const [effort, setEffort] = useState<Effort | undefined>(() => savedEffort(model));
@@ -142,7 +135,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
   const claude = modelProvider === 'Claude';
   const effortLabel = claude ? EFFORTS.find(e => e.id === effort)?.label : undefined;
   const team = role === 'Team review';
-  const currentItem = view === 'edit' && project === state.selection?.project ? state.selection : undefined;
+  const currentItem = project === state.selection?.project ? state.selection : undefined;
 
   useEffect(() => {
     alive.current = true;
@@ -155,6 +148,18 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     if (!hidden) list.current?.scrollTo({top: list.current.scrollHeight});
   }, [msgs, confirm, hidden, busy]);
   useEffect(() => onBusy(busy), [busy, onBusy]);
+  // The words sit between the buttons while they fit on one line, and over them after that.
+  const fitInput = useCallback(() => {
+    const box = inputBox.current!;
+    box.form!.classList.remove('tall');
+    box.form!.classList.toggle('tall', box.scrollHeight > 46);
+  }, []);
+  useLayoutEffect(fitInput, [fitInput, input]);
+  useEffect(() => {
+    const panel = new ResizeObserver(fitInput); // resized, or in view again
+    panel.observe(inputBox.current!.closest('.chat')!);
+    return () => panel.disconnect();
+  }, [fitInput]);
 
   const push = (m: Msg) => {if (alive.current) setMsgs(xs => [...xs, m]);};
   const follow = (target: AgentTarget) => getEditor()?.assistant?.focus(target);
@@ -179,17 +184,21 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     finally {setSaving(false);}
   };
 
-  const receive = async (reply: AgentReply, selection: AgentTarget | null, signal: AbortSignal) => {
+  const receive = async (reply: AgentReply, selection: AgentTarget | null, firstCut: boolean, signal: AbortSignal) => {
     if (signal.aborted || !alive.current) return;
     const {role: agent, target, suggestion} = reply;
     setState(prev => ({...prev, project, pointers: [
       ...prev.pointers.filter(p => p.role !== agent), ...(target ? [{role: agent, target, pending: false}] : []),
     ]}));
-    push({role: 'assistant', text: reply.text, model: modelLabel, effort: effortLabel, agent, target, ideas: reply.ideas});
+    push({role: 'assistant', text: reply.text, model: modelLabel, effort: effortLabel, agent, target});
     if (!suggestion) return;
-    if (suggestion.automatic && selection && !signal.aborted) {
+    // A first cut asked for on Home goes straight in, as long as the cut open here still has no clips.
+    const editor = firstCut ? getEditor() : null;
+    const wanted = editor?.project === suggestion.project && editor.current()?.edit.clips.length === 0;
+    const expected = suggestion.automatic ? selection : null;
+    if ((wanted || expected) && !signal.aborted) {
       try {
-        await apply(suggestion, selection, signal);
+        await apply(suggestion, expected ?? undefined, signal);
         push({role: 'turn', project, turn: suggestion.turn, text: suggestion.title});
         return;
       } catch (e) {
@@ -218,45 +227,47 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     } catch { /* Stopped before writing. */ }
   };
 
-  const send = async (text: string) => {
-    const message = text.trim();
+  const send = async (text: string, {frames: withFrames = frames, firstCut = false}: SendOptions = {}) => {
+    const message = text.trim() || (firstCut ? 'Make a first cut' : '');
     if (!message || abort.current || saving) return;
     const ed = getEditor();
-    if (view === 'edit' && (!ed || !project || ed.project !== project)) {
-      push({role: 'error', text: 'Open a video project before asking about a cut.'});
+    if (ed?.project !== project) {
+      push({role: 'error', text: `Open ${project} before asking about its cut.`});
       return;
     }
-    const selection = ed?.assistant?.selection() ?? null;
+    const selection = ed.assistant?.selection() ?? null;
     const context = getContext();
-    const turn = ed ? {project: ed.project, turn: newId('turn-')} : undefined;
+    const turn = {project, turn: newId('turn-')};
+    const sendFrames = withFrames && !team;
+    // How it edits was not chosen for a cut that doesn't exist yet.
+    const approval = team ? 'Ask' : firstCut && policy === 'Ask' ? 'Review' : policy;
     const controller = new AbortController();
     abort.current = controller;
     let initialSaves = 0;
     let external = false;
     push({role: 'user', text: message});
     setBusy(true);
-    setSentFrames(frames && !team ? 0 : null);
+    setSentFrames(sendFrames ? 0 : null);
     setConfirm(null);
     setFrames(false);
     setState(prev => ({...prev, project, pointers: []}));
     try {
-      await ed?.flush();
-      const boardBase = view === 'ideas' ? await flushIdeas() : undefined;
+      await ed.flush();
       if (!alive.current || controller.signal.aborted) return;
-      if (turn) initialSaves = savesOf(turn.project);
+      initialSaves = savesOf(project);
       const history: ChatOptions['history'] = msgs.flatMap<ChatOptions['history'][number]>(m =>
         m.role === 'user' || m.role === 'assistant' ? [{role: m.role, text: m.text.slice(0, 3000)}] : []);
       const options: ChatOptions = {
-        model, effort: claude ? effort : undefined, role, policy: team ? 'Ask' : policy, selection, base: ed?.current()?.base ?? boardBase,
-        frames: !team && frames, history: history.slice(-14),
+        model, effort: claude ? effort : undefined, role, policy: approval, selection, base: ed.current()?.base,
+        frames: sendFrames, history: history.slice(-14),
       };
-      for await (const ev of chatStream(message, context, controller.signal, options, turn)) {
+      for await (const ev of chatStream(firstCut ? firstCutRequest(text) : message, context, controller.signal, options, turn)) {
         if (controller.signal.aborted || !alive.current) break;
         if (ev.type === 'studio_start') {
           setSentFrames(ev.frames || null);
           if (selection) setState(prev => ({...prev, project, pointers: [...prev.pointers, {role: ev.role, target: selection, pending: true}]}));
         } else if (ev.type === 'studio_reply') {
-          await receive(ev, selection, controller.signal);
+          await receive(ev, selection, firstCut, controller.signal);
         } else if (ev.type === 'studio_error' || ev.type === 'studio_info') {
           push({role: ev.type === 'studio_error' ? 'error' : 'info', text: ev.message ?? ev.text});
         } else if (ev.type === 'system' && ev.session_id === 'stub') {
@@ -266,10 +277,10 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
         }
       }
     } catch (e) {
-      if (controller.signal.aborted) push({role: 'info', text: 'stopped'});
+      if (controller.signal.aborted) push({role: 'info', text: 'Stopped'});
       else push({role: 'error', text: errorText(e)});
     } finally {
-      if (external && turn) await externalTurn(turn.project, turn.turn, initialSaves);
+      if (external) await externalTurn(turn.project, turn.turn, initialSaves);
       if (alive.current) {
         setState(prev => ({...prev, pointers: prev.pointers.filter(p => !p.pending)}));
         setBusy(false);
@@ -278,7 +289,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     }
   };
 
-  useImperativeHandle(ref, () => ({send: (m) => void send(m)}));
+  useImperativeHandle(ref, () => ({send: (message, options) => void send(message, options)}));
 
   const markUndone = (turn: string) => setMsgs((xs) => xs.map((m) => (m.turn === turn ? {...m, undone: true} : m)));
 
@@ -290,7 +301,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     const ed = getEditor();
     if (!m.project || !m.turn) return;
     if (!ed || ed.project !== m.project) {
-      push({role: 'info', text: `Open ${m.project} in Edit to undo that turn.`});
+      push({role: 'info', text: `Open ${m.project} to undo that turn.`});
       return;
     }
     setSaving(true);
@@ -327,7 +338,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     if (!c || busy || saving) return;
     // The editor may have moved to another project while the question was up.
     if (!ed || ed.project !== c.project) {
-      push({role: 'info', text: `Open ${c.project} in Edit to undo that turn.`});
+      push({role: 'info', text: `Open ${c.project} to undo that turn.`});
       return;
     }
     setSaving(true);
@@ -344,7 +355,6 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     }
   };
 
-
   const submit = () => {
     if (!input.trim() || busy || saving) return;
     void send(input);
@@ -358,7 +368,6 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     const page = saved.slice(0, 10);
     if (!remember(scope + '.recent', JSON.stringify(page))) setStorageError(true);
     setRecent(page);
-    setShowHistory(false);
     setMsgs(next?.messages ?? []);
     setInput(next?.draft ?? '');
     setFrames(false);
@@ -366,44 +375,42 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
     setState(prev => ({...prev, pointers: []}));
     requestAnimationFrame(() => inputBox.current?.focus());
   };
-  const empty = view === 'edit' && state.cut?.project === project && state.cut?.clips === 0;
-  const hasMedia = !!state.cut?.sources;
-  const starters = view === 'ideas'
-    ? ['Suggest five video ideas', 'Sharpen the selected hook', 'Write a shot list']
-    : empty
-      ? hasMedia ? ['Suggest a first cut', 'Plan a 20-second reel', 'Help me choose a hook']
-        : ['Plan a day in my life', 'Write a shot list', 'Help me choose a hook']
-    : team || policy === 'Ask'
-      ? ['How strong is the hook?', 'Check the text timing', 'Where could I cut faster?']
-      : currentItem?.target.kind === 'text'
-        ? ['Lift this text', 'Make this 15% bigger', 'Shorten the wording', 'Check readability']
-        : currentItem?.target.kind === 'clip'
-          ? ['Trim 0.2 s off the end', 'Add a time label', 'Fade the sound out', 'Make this the opening shot']
-          : ['Tighten the opening', 'Suggest a title', 'Review the pacing', 'Try a different first shot'];
   const disabled = busy || saving;
+  const title = msgs.find(m => m.role === 'user')?.text ?? 'New chat';
+  const empty = state.cut?.project === project && state.cut.clips === 0;
+  const opening: Opening = !empty ? OPENINGS[team || policy === 'Ask' ? 'advice' : currentItem?.target.kind ?? 'cut']
+    : state.cut?.sources ? OPENINGS.footage
+      : {ask: ['Start with', 'your footage'], starters: [[<IconImport/>, 'Import videos', () => getEditor()?.assistant?.importVideos()], [<IconText/>, 'Write the title'], [<IconSpeed/>, 'How long should it be?']]};
   return (
     <aside className="chat studio-chat" hidden={hidden}>
       <div className="chat-head">
-        <span className="chat-title">Conversation</span>
+        <Menu label="Recent chats" name={title} title={title} className="chat-recent" card="chat-history" disabled={disabled} button={<><span>{title}</span><IconChevron/></>}>
+          {(close) => <div className="chat-history-list">
+            {recent.map((chat, i) => <button key={i} type="button" onClick={() => {switchConversation(chat); close();}}>
+              <span>{chat.messages.find(m => m.role === 'user')?.text || chat.draft || 'Previous Studio edits'}</span>
+              <small>{chat.date ? new Date(chat.date).toLocaleString() : 'Earlier restore points'} · {chat.messages.length} messages</small>
+            </button>)}
+            <p>{recent.length ? 'The last ten chats are kept in this browser.' : 'No other chats in this project yet.'}</p>
+          </div>}
+        </Menu>
         <div className="spacer"/>
-        {busy ? <button onClick={() => abort.current?.abort()}>Stop</button> : null}
-        {recent.length > 0 && !busy && <button className="chat-recent" onClick={() => setShowHistory(true)} disabled={disabled}>History</button>}
-        <button className="chat-new" onClick={() => switchConversation()} disabled={disabled} title="Start a new conversation in this project">
-          <IconPlus size={13}/> New
+        {state.pointers.length > 0 && <button className="icon-btn pointer-toggle" aria-pressed={!state.hidden} aria-label="Timeline pointers"
+          title={state.hidden ? 'Show timeline pointers' : 'Hide timeline pointers'}
+          onClick={() => setState(prev => ({...prev, hidden: !prev.hidden}))}><IconCursor/></button>}
+        <button className="icon-btn chat-new" onClick={() => switchConversation()} disabled={disabled} title="New chat" aria-label="New chat">
+          <IconCompose size={18}/>
         </button>
       </div>
-      {showHistory && <ChatHistory chats={recent} open={switchConversation} close={() => setShowHistory(false)}/>}
       {storageError && <p className="chat-storage-warning" role="alert">Browser storage is full or unavailable. Chats may be lost when you leave.</p>}
       <div className="chat-list" ref={list} role="log" aria-label="Project conversation">
         {!msgs.length && <div className="chat-hint">
-          <div className="assistant-mark"><IconSparkle size={22}/></div>
-          <h2>{view === 'ideas' || empty ? 'What are you filming?' : 'What do you want to change?'}</h2>
-          <p>{view === 'ideas' ? 'Plan a hook, a script or a shot list for the next reel.' :
-            empty ? hasMedia ? 'Describe your reel for a first cut. Turn on Send frames to include stills from your recordings.' :
-            'Describe the story you want to tell. We can plan the shots here before you import footage.' :
-            'Select a clip or text to edit it directly. You can preview bigger changes before applying them.'}</p>
+          <h2>{opening.ask[0]} <br/>{opening.ask[1]}</h2>
           <div className="chat-chips">
-            {starters.map(s => <button key={s} onClick={() => {setInput(s); inputBox.current?.focus();}}>{s}</button>)}
+            {opening.starters.map(([icon, words, act]) => <button key={words} type="button" onClick={act ?? (() => {
+              setInput(words);
+              if (opening === OPENINGS.footage) setFrames(sendsFrames());
+              inputBox.current?.focus();
+            })}>{icon}<span>{words}</span></button>)}
           </div>
         </div>}
         {msgs.map((m, i) => m.suggestion ? (
@@ -415,10 +422,11 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
             })}/>
         ) : m.role === 'turn' ? (
           <div key={i} className="msg turn" data-turn={m.turn}>
-            {m.undone ? <span>Turn undone</span> : <>
-              {m.text && <span>Applied · {m.text}</span>}
+            {m.undone ? <span className="muted">Turn undone</span> : <div className="turn-row">
+              <IconCheck/>
+              <span>{m.text || 'Cut changed'}</span>
               <button disabled={disabled} onClick={() => void undoTurn(m)} title="Restore the cut from before this turn">Undo this turn</button>
-            </>}
+            </div>}
             {confirm && confirm.turn === m.turn && <div className="turn-confirm" data-confirm={m.turn}>
               {!!confirm.lost.length && <div>Changed since this turn, and lost if you undo it: {confirm.lost.join(', ')}.</div>}
               {confirm.mine && <div>This turn also holds changes you saved while the assistant was working. Undoing it takes them too (⌘Z brings everything back).</div>}
@@ -430,92 +438,77 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, view, project, getC
           </div>
         ) : (
           <div key={i} className={'msg ' + m.role}>
-            {m.model && <div className="answer-by"><IconSparkle size={16}/><b>{m.model}</b><span>{m.agent}{m.effort && ' · ' + m.effort + ' effort'}</span></div>}
+            {m.model && <div className="answer-by">{m.agent} · {m.model}{m.effort && ' · ' + m.effort + ' effort'}</div>}
             {m.text}
-            {m.target && <button className="agent-jump" title="Select this item in the timeline" onClick={() => follow(m.target!)}><IconCursor size={13}/> {m.target.kind} · {m.target.id}</button>}
-            {m.ideas?.map((idea, index) => <div className="suggestion idea-suggestion" key={index}>
-              <b>{idea.title}</b>
-              <span>{idea.hook}</span>
-              {(idea.script || idea.shots.length > 0) && <details><summary>Script and shots</summary>
-                {idea.script}<ul>{idea.shots.map((shot, j) => <li key={j}>{shot.text}</li>)}</ul>
-              </details>}
-              <button onClick={() => {
-                if (!acceptIdea(idea)) return push({role: 'error', text: 'This idea changed or is unavailable. Check the board and ask for an updated suggestion.'});
-                setMsgs(xs => xs.map(item => item === m ? {...item, ideas: item.ideas?.filter(x => x !== idea)} : item));
-                push({role: 'info', text: 'Updated the board · ' + idea.title});
-              }}>{idea.id ? 'Apply to idea' : 'Add to board'}</button>
-            </div>)}
+            {m.target && <button className="agent-jump" title="Select this item in the timeline" onClick={() => follow(m.target!)}><IconCursor size={14}/>Show {m.target.kind}</button>}
           </div>
         ))}
-        {busy && <div className="agent-working" role="status"><IconSparkle size={15}/>
+        {busy && <div className="agent-working" role="status">
           {team ? 'Pacing and Type are reviewing…' : sentFrames === 0 ? 'Preparing frames…' :
             modelLabel + (sentFrames ? ' is reviewing ' + sentFrames + (sentFrames === 1 ? ' frame…' : ' frames…') : ' is working…')}
         </div>}
       </div>
-      {view === 'edit' && <div className="agent-options">
-        <label className="role-picker"><IconCursor size={14}/>
-          <select aria-label="Agent role" value={role} disabled={disabled} onChange={e => {setRole(e.target.value as AgentRole); setFrames(false);}}>
-            {ROLES.map(r => <option key={r}>{r}</option>)}
-          </select>
-          <IconChevron size={13}/>
-        </label>
-        {team ? <span className="team-note">2 calls · read-only</span> :
-          <label title="Include up to 18 small source frames from the sequence, or footage for an empty cut. Clips with blur masks are skipped. Resets after each message.">
-            <input type="checkbox" checked={frames} onChange={e => setFrames(e.target.checked)} disabled={disabled}/> Send frames
-          </label>}
-        <div className="spacer"/>
-        {state.pointers.length > 0 && <button className="pointer-toggle" aria-pressed={!state.hidden} title={state.hidden ? 'Show timeline pointers' : 'Hide timeline pointers'}
-          onClick={() => setState(prev => ({...prev, hidden: !prev.hidden}))}><IconCursor size={14}/> {state.hidden ? 'Show' : 'Hide'}</button>}
-      </div>}
       <form className="chat-input" onSubmit={e => {e.preventDefault(); submit();}}>
-        {currentItem && <button type="button" className="chat-target" title={'Jump to ' + currentItem.label}
-          onClick={() => follow(currentItem.target)}>
-          <IconCursor size={13}/><span>{currentItem.label}</span>
-        </button>}
-        <textarea ref={inputBox} value={input} maxLength={16000} aria-label="Message the assistant"
-          placeholder={busy ? 'Draft your next request…' : view === 'ideas' ? 'Ask about an idea…' :
-            currentItem ? 'Ask about this ' + currentItem.target.kind + '…' : 'Ask about this cut…'}
+        {(currentItem || frames || team) && <div className="chat-context">
+          {currentItem && <div className="chat-item">
+            <button type="button" className="chat-target" title={'Jump to ' + currentItem.name} onClick={() => follow(currentItem.target)}>
+              {currentItem.poster ? <SourcePoster project={project} {...currentItem.poster}/> : <i>{currentItem.target.kind === 'sound' ? <IconSounds/> : <IconText/>}</i>}
+              <span><b>{currentItem.name}</b><small>Selected{currentItem.when && ' · ' + currentItem.when}</small></span>
+            </button>
+            <button type="button" className="chat-drop" aria-label="Deselect" title="Deselect" onClick={() => getEditor()?.assistant?.deselect()}><IconClose size={14}/></button>
+          </div>}
+          {frames && !team && <button type="button" className="chat-frames" title="Don't send frames" onClick={() => setFrames(false)}>
+            {empty ? 'Frames of your clips' : 'Frames of the cut'}<IconClose size={14}/></button>}
+          {team && <span className="team-note">2 calls, advice only</span>}
+        </div>}
+        <label className={'chat-add' + (frames ? ' on' : '')} title={team ? 'A team review reads no frames' : `Send frames: up to ${empty ? FRAMES.clips : FRAMES.cut} small stills with your next message. Clips with blur boxes are left out.`}>
+          <input type="checkbox" aria-label="Send frames" checked={frames && !team} onChange={e => setFrames(e.target.checked)} disabled={disabled || team}/>
+          <IconPlus/>
+        </label>
+        <textarea ref={inputBox} value={input} rows={1} maxLength={16000} aria-label="Message the assistant"
+          placeholder={busy ? 'Draft your next request…' : currentItem ? 'Ask about this ' + currentItem.target.kind + '…' : 'Ask about this cut…'}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {e.preventDefault(); submit();}
             e.stopPropagation();
           }}/>
-        <div className="composer-controls">
-          <label className="model-picker">
-            <select aria-label="Model" value={model} disabled={disabled} onChange={e => {
-              const next = e.target.value as ModelId;
-              setModel(next); setEffort(savedEffort(next)); remember('studio.model', next);
-            }}>
-              {['Claude', 'Codex'].map(provider => <optgroup label={provider} key={provider}>
-                {MODELS.filter(m => m.provider === provider).map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </optgroup>)}
-            </select>
-            <IconChevron size={13}/>
-          </label>
-          {claude && <label className="model-picker effort-picker" title="Claude effort. Higher can take longer and use more tokens. Default lets Claude Code decide.">
-            <select aria-label="Claude effort" value={effort ?? ''} disabled={disabled} onChange={e => {
-              setEffort(asEffort(e.target.value)); remember('studio.effort.' + model, e.target.value);
-            }}>
-              <optgroup label="Effort">
+        {busy ? <button type="button" className="chat-send chat-stop" title="Stop" aria-label="Stop" onClick={() => abort.current?.abort()}><IconStop/></button>
+          : <button type="submit" className="chat-send" disabled={disabled || !input.trim()} title="Send (Enter)" aria-label="Send"><IconSend/></button>}
+      </form>
+      <div className="composer-controls">
+        <select className="policy-picker" aria-label="Edit approval" title={policies[team ? 'Ask' : policy][1]}
+          value={team ? 'Ask' : policy} disabled={disabled || team} onChange={e => {setPolicy(e.target.value as EditPolicy); remember(scope + '.policy', e.target.value);}}>
+          {Object.entries(policies).map(([id, [name]]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <div className="spacer"/>
+        <Menu label="Who answers" name={[modelLabel, effortLabel, role === 'Director' ? '' : role].filter(Boolean).join(', ')} className="chat-model" align="end" disabled={disabled}
+          button={<><span>{modelLabel}{effortLabel && <small> · {effortLabel}</small>}{role !== 'Director' && <small> · {role}</small>}</span><IconChevron size={14}/></>}>
+          {() => <>
+            <label className="card-field"><span>Model</span>
+              <select aria-label="Model" value={model} onChange={e => {
+                const next = e.target.value as ModelId;
+                setModel(next); setEffort(savedEffort(next)); remember('studio.model', next);
+              }}>
+                {['Claude', 'Codex'].map(provider => <optgroup label={provider} key={provider}>
+                  {MODELS.filter(m => m.provider === provider).map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </optgroup>)}
+              </select>
+            </label>
+            {claude && <label className="card-field"><span>Effort</span>
+              <select aria-label="Claude effort" title="Higher can take longer and use more tokens. Default lets Claude Code decide."
+                value={effort ?? ''} onChange={e => {setEffort(asEffort(e.target.value)); remember('studio.effort.' + model, e.target.value);}}>
                 <option value="">Default</option>
                 {EFFORTS.map(({id, label}) => <option key={id} value={id}>{label}</option>)}
-              </optgroup>
-            </select>
-            <IconChevron size={13}/>
-          </label>}
-          <div className="spacer"/>
-          {view === 'edit' && <label className="policy-picker" title={policies[team ? 'Ask' : policy]}>
-            <select aria-label="Edit approval" value={team ? 'Ask' : policy} disabled={disabled || team}
-              onChange={e => {setPolicy(e.target.value as EditPolicy); remember(scope + '.policy', e.target.value);}}>
-              {Object.keys(policies).map(name => <option key={name}>{name}</option>)}
-            </select>
-            <IconChevron size={13}/>
-          </label>}
-          <button type="submit" className="chat-send" disabled={disabled || !input.trim()} title="Send (Enter)" aria-label="Send">
-            <IconSend size={15}/>
-          </button>
-        </div>
-      </form>
+              </select>
+            </label>}
+            <label className="card-field"><span>Answers as</span>
+              <select aria-label="Agent role" value={role} onChange={e => {setRole(e.target.value as AgentRole); setFrames(false);}}>
+                {ROLES.map(r => <option key={r}>{r}</option>)}
+              </select>
+            </label>
+          </>}
+        </Menu>
+      </div>
       {preview && <ProposalPreview plan={preview} onClose={() => setPreview(null)} onApply={() => accept(preview)}/>}
     </aside>
   );

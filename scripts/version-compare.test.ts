@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {emptyEdit, type Clip, type EditDoc, type TextItem} from '../shared/types.ts';
+import {emptyEdit, type Clip, type EditDoc, type Sound, type TextItem} from '../shared/types.ts';
+import {reviewMoments} from '../shared/comparison.ts';
 import {compareVersions, type VersionGroup} from '../src/versionCompare.ts';
 
 const clip = (id: string, extra: Partial<Clip> = {}): Clip => ({id, src: 'raw/' + id + '.mp4', in: 0, out: 2, ...extra});
@@ -51,6 +52,13 @@ test('changed text reads from the current words to the saved ones', () => {
   ]]);
 });
 
+test('text animations read by their names', () => {
+  const now = cut([clip('a')], [caption('line', 'Coffee', {enter: 'words', shake: true})]);
+  const saved = cut([clip('a')], [caption('line', 'Coffee', {exit: 'none', shake: false})]);
+  assert.deepEqual(rows(compareVersions(now, saved)), [['Caption · “Coffee”', 'way in from word by word to default · way out from default to none · shake from on to off']]);
+  assert.deepEqual(compareVersions(saved, cut([clip('a')], [caption('line', 'Coffee', {exit: 'none'})])), [], 'a shake turned on and off again');
+});
+
 test('shot adjustments are named, with exact differences that print the same', () => {
   const now = clip('a', {speed: 2, blur: [{x: 0, y: 0, w: 0.1, h: 0.1}], note: 'Too dark'});
   const saved = clip('a', {in: 0.5, out: 3, muted: true, zoom: {scale: 1.2, x: 0.5, y: 0.5}, blur: [{x: 0.5, y: 0, w: 0.1, h: 0.1}]});
@@ -68,6 +76,22 @@ test('project settings, notes and unknown metadata keep their direction', () => 
   assert.deepEqual(titles(compareVersions(saved, now)), ['Add 2 project details', 'Change 1 project detail']);
   const other = cut([clip('a')], [], {style: 'bold', notes: 'Check the ending', soundtrack: {src: 'music/two.mp3'}});
   assert.deepEqual(rows(compareVersions(now, other)), [['Soundtrack', 'changed']]);
+});
+
+test('sound effects go by their names, and their order says nothing', () => {
+  const heard = (...sounds: Sound[]): EditDoc => cut([clip('a'), clip('b')], [], {sounds});
+  const whoosh: Sound = {id: 'one', src: 'whoosh', clip: 'b', start: -0.5};
+  const kettle: Sound = {id: 'two', src: 'sounds/0a1b2c3d-0000-4000-8000-0123456789ab.flac', name: 'kettle.wav', duration: 3};
+  const plain = cut([clip('a'), clip('b')]);
+  assert.deepEqual(titles(compareVersions(plain, heard(whoosh, kettle))), ['Add 2 sounds']);
+  assert.deepEqual(compareVersions(plain, heard(whoosh))[0].changes, [{verb: 'add', noun: 'sound', label: 'Sound · Whoosh', detail: '', jump: {inCurrent: false, frame: 45, seconds: 1.5}}]);
+  assert.deepEqual(rows(compareVersions(heard(whoosh, kettle), heard(whoosh))), [['Sound · kettle.wav', '']]);
+  assert.deepEqual(compareVersions(heard(whoosh, kettle), heard(kettle, whoosh)), []);
+  assert.deepEqual(rows(compareVersions(heard(whoosh), heard({...whoosh, src: 'boom', start: 0, in: 0.2, volume: 0.5, muted: true}))), [[
+    'Sound · Whoosh', 'becomes Boom · timing from 1.50–2.20 s to 2.00–3.60 s · trim from 0 s to 0.2 s · sound from on to muted · volume from 100% to 50%',
+  ]]);
+  assert.deepEqual(reviewMoments(plain, heard(whoosh)), [{frame: 45, label: 'sound · Whoosh'}]);
+  assert.deepEqual(reviewMoments(heard(whoosh, kettle), heard({...whoosh, volume: 0.5})), [{frame: 0, label: 'Remove sound · kettle.wav'}, {frame: 45, label: 'sound · 50% volume · Whoosh'}]);
 });
 
 const track = (extra: Record<string, unknown> = {}): Record<string, unknown> =>

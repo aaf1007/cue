@@ -11,7 +11,6 @@ const LIBRARY = path.join(homedir(), process.platform === 'darwin' ? 'Movies' : 
 const original = path.basename(STUDIO) === 'studio' && existsSync(path.join(PARENT, 'videos'));
 export const REPO = process.env.STUDIO_REPO ? path.resolve(process.env.STUDIO_REPO) : original ? PARENT : LIBRARY;
 export const VIDEOS = path.join(REPO, 'videos');
-export const IDEAS = path.join(VIDEOS, 'ideas.json');
 // With a sandbox repo and no STUDIO_STATE, the chat state goes in the sandbox too (never this copy's
 // own .state, which a cut-over would carry into the live Studio).
 export const STATE = process.env.STUDIO_STATE ? path.resolve(process.env.STUDIO_STATE) : process.env.STUDIO_REPO ? path.join(REPO, '.state') : path.join(STUDIO, '.state');

@@ -1,5 +1,5 @@
-// Find and replace for the words of the cut: the Text track's button (and the / key) and its dialog. The
-// dialog sits beside the video, so a result picked in it shows in the preview while it stays open.
+// Find and replace for the words of the cut: its dialog, opened by the button beside the video or the / key. It
+// sits over the right panel, so a result picked in it shows in the preview while it stays open.
 import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {createPortal, flushSync} from 'react-dom';
 import type {PlayerRef} from '@remotion/player';
@@ -7,9 +7,12 @@ import type {EditDoc} from '../../shared/types.ts';
 import {findMatches, matchCount, matchPage, matchSummary, matchTime, PAGE_SIZE, pageOf, replaceMatches, type TextMatch} from '../findText.ts';
 import type {TextPart} from './canvasUI.ts';
 import type {Sel, Update} from './EditView.tsx';
+import {IconClose} from './icons.tsx';
 import '../findText.css';
 
 type Props = {
+  open: boolean;
+  setOpen: (open: boolean) => void;
   player: PlayerRef | null;
   edit: EditDoc;
   onSelect: (selection: Sel) => void;
@@ -22,40 +25,27 @@ type DialogProps = Props & {terms: Terms; setTerms: (terms: Terms) => void; onCl
 const FIELD_NAMES: Record<TextPart, string> = {text: '', time: 'time · ', sub: 'subtitle · ', bar: 'title bar · ', button: 'button · '};
 const CHANGED = 'The cut changed, so nothing was replaced. Check the matches again.';
 
-export function FindText(props: Props): React.ReactElement {
-  const {player} = props;
-  const [open, setOpen] = useState(false);
+export function FindText(props: Props): React.ReactElement | null {
+  const {open, setOpen, player} = props;
   const [terms, setTerms] = useState<Terms>({query: '', replacement: '', matchCase: false}); // kept for the next time it opens
-  const show = (): void => {
-    player?.pause();
-    setOpen(true);
-  };
 
   useEffect(() => {
-    if (open) return;
+    if (open) {
+      player?.pause();
+      return;
+    }
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return; // Shift types it on some keyboards
       if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
       if (document.querySelector('dialog[open], [role="dialog"]')) return;
       event.preventDefault();
-      show();
+      setOpen(true);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, player]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, setOpen, player]);
 
-  return (
-    <>
-      <button type="button" className="find-open" aria-haspopup="dialog" aria-keyshortcuts="/" aria-label="Find and replace text"
-        title="Find and replace text (/)" onClick={(event) => {event.stopPropagation(); show();}}>
-        <svg className="icon" width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true">
-          <circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.1 3.1" />
-        </svg>
-        <span>Text</span>
-      </button>
-      {open ? <FindDialog {...props} terms={terms} setTerms={setTerms} onClose={() => setOpen(false)} /> : null}
-    </>
-  );
+  return open ? <FindDialog {...props} terms={terms} setTerms={setTerms} onClose={() => setOpen(false)} /> : null;
 }
 
 function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, onClose}: DialogProps): React.ReactPortal {
@@ -178,12 +168,10 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
   };
 
   return createPortal(
-    // Clicks and keys stay in here: React would pass them on to the timeline the button sits in.
-    <dialog ref={dialog} className="find-dialog" aria-label="Find and replace text" onClose={onClose}
-      onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+    <dialog ref={dialog} className="find-dialog" aria-label="Find and replace text" onClose={onClose} onKeyDown={(event) => event.stopPropagation()}>
       <div className="review-top">
         <b>Find and replace</b>
-        <button type="button" aria-label="Close find and replace" onClick={onClose}>×</button>
+        <button type="button" className="icon-btn" aria-label="Close find and replace" onClick={onClose}><IconClose /></button>
       </div>
       <div className="find-fields">
         <label className="field col">
@@ -200,7 +188,7 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
           <input type="checkbox" checked={matchCase} onChange={(event) => change({matchCase: event.target.checked})} />
           <span>Match case</span>
         </label>
-        <p id="find-scope" className="muted small">Searches every text in the cut, including hidden and off-screen ones. Notes and a popup’s default words are left out.</p>
+        <p id="find-scope" className="muted small">Hidden texts are searched too. Notes and a popup’s default words are not.</p>
       </div>
       {/* aria-disabled at either end, not disabled: the button keeps focus. Before the list, so Tab goes on to its first result. */}
       {last > 0 ? (
@@ -216,7 +204,7 @@ function FindDialog({player, edit, onSelect, onSeek, update, terms, setTerms, on
             <li key={match.key}>
               <button type="button" className="find-hit" aria-current={match.key === active ? 'true' : undefined} title="Show in the preview" onClick={() => show(match)}>
                 <span className="find-source">
-                  <span className={`kind ${match.kind}`}>{match.kind}</span> {FIELD_NAMES[match.field]}{matchTime(match.from, edit.fps)}
+                  <span className="kind">{match.kind}</span> {FIELD_NAMES[match.field]}{matchTime(match.from, edit.fps)}
                   {match.unseen ? <em> · {match.unseen}</em> : null}
                 </span>
                 <span className="find-words">

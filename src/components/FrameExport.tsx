@@ -1,14 +1,11 @@
-// The stage's camera button: downloads the frame under the playhead as a full-size PNG. The server draws it
-// from the saved cut with the composition the MP4 uses (server/frameExport.ts), so no guides or selection.
-import React, {useEffect, useRef, useState} from 'react';
-import '../frameExport.css';
-import {IconCamera} from './icons.tsx';
+// "Save this frame": downloads the frame under the playhead as a full-size PNG. The server draws it from the saved
+// cut with the composition the MP4 uses (server/frameExport.ts), so no guides or selection.
+import {useEffect, useRef, useState} from 'react';
 
 export type FrameCut = {frame: number; base: string}; // base: the hash of the saved cut the frame is from
 
 type Props = {
   project: string;
-  empty: boolean;
   capture: () => Promise<FrameCut | null>; // null: the creator changed their mind
   notify: (message: string, ms?: number, warn?: boolean) => void;
 };
@@ -20,7 +17,7 @@ async function fetchFrame(project: string, {frame, base}: FrameCut, signal: Abor
     body: JSON.stringify({frame}),
     signal,
   }).catch(() => {
-    throw new Error('The editor did not answer. Check that it is still running, then try again.');
+    throw new Error('Studio isn’t answering. Check that it is running, then try again.');
   });
   if (!response.ok) {
     const failure: {error?: string} = await response.json().catch(() => ({}));
@@ -38,7 +35,8 @@ function download(png: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000); // some browsers read the file after the click returns
 }
 
-export function FrameExport({project, empty, capture, notify}: Props): React.ReactElement {
+// status: the last thing it said, to be read out.
+export function useFrameExport({project, capture, notify}: Props): {busy: boolean; status: string; saveFrame: () => Promise<void>} {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -50,7 +48,7 @@ export function FrameExport({project, empty, capture, notify}: Props): React.Rea
     setStatus(message);
     notify(message, ms, warn);
   };
-  const exportFrame = async (): Promise<void> => {
+  const saveFrame = async (): Promise<void> => {
     if (request.current) return;
     const controller = new AbortController();
     const {signal} = controller;
@@ -71,16 +69,5 @@ export function FrameExport({project, empty, capture, notify}: Props): React.Rea
       setBusy(false);
     }
   };
-
-  // While it saves, the button is aria-disabled rather than disabled, so it keeps the keyboard's place.
-  return (
-    <>
-      <button type="button" className="icon-btn frame-export" aria-label="Save frame as PNG" disabled={empty} aria-disabled={busy}
-        title={empty ? 'Add clips first' : busy ? 'Saving this frame…' : 'Save this frame as a full-size PNG, without guides'}
-        onClick={() => void exportFrame()}>
-        <IconCamera size={15} />
-      </button>
-      <span className="frame-export-status" role="status">{status}</span>
-    </>
-  );
+  return {busy, status, saveFrame};
 }

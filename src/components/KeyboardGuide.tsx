@@ -1,32 +1,9 @@
-// The keyboard guide: its button in the timeline's bar, and the dialog the button and the ? key open (EditView).
-import React, {Fragment, createContext, useContext, useLayoutEffect, useRef} from 'react';
+// The keyboard guide, opened from the settings menu and with the ? key.
+import React, {Fragment, useLayoutEffect, useRef} from 'react';
 import {createPortal} from 'react-dom';
 import {shortcutGroups} from '../keyboard.ts';
 import '../keyboard.css';
-import {IconKeyboard} from './icons.tsx';
-
-export const KeyboardGuideContext = createContext<(open: boolean) => void>(() => {});
-
-export function KeyboardButton(): React.ReactElement {
-  const setOpen = useContext(KeyboardGuideContext);
-  return (
-    <button
-      type="button"
-      className="icon-btn tl-keys"
-      aria-haspopup="dialog"
-      title="Keyboard shortcuts (?)"
-      aria-label="Keyboard shortcuts"
-      onClick={(e) => {
-        // Closing the guide puts the focus back where it was. After a mouse click (detail counts them, a key has
-        // none) that must not be this button, so the editor's keys work again (focusRelease.ts).
-        if (e.detail) e.currentTarget.blur();
-        setOpen(true);
-      }}
-    >
-      <IconKeyboard />
-    </button>
-  );
-}
+import {IconClose} from './icons.tsx';
 
 function Keys({keys}: {keys: string[]}): React.ReactElement {
   return (
@@ -53,7 +30,7 @@ export function KeyboardGuide({onClose}: {onClose: () => void}): React.ReactPort
     <dialog ref={dialog} className="cut-review keys-guide" aria-label="Keyboard shortcuts" onCancel={onClose} onKeyDown={(e) => e.stopPropagation()}>
       <div className="review-top">
         <b>Keyboard shortcuts <kbd>?</kbd></b>
-        <button type="button" aria-label="Close keyboard shortcuts" onClick={onClose}>×</button>
+        <button type="button" className="icon-btn" aria-label="Close keyboard shortcuts" onClick={onClose}><IconClose /></button>
       </div>
       <div className="keys-groups">
         {shortcutGroups(navigator.userAgent.includes('Mac OS X')).map(({title, shortcuts}) => (

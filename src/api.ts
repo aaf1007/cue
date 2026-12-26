@@ -1,7 +1,8 @@
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {ExportFile} from '../shared/exports.ts';
-import type {EditDoc, IdeasDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
+import {isStudioSound} from '../shared/sounds.ts';
+import type {EditDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
 import {onStay, startingOver} from './startOver.ts';
 
 export class HttpError extends Error {
@@ -61,9 +62,6 @@ export const api = {
   // Only the export with this id. Not accepted: it had finished, or `status` is another one.
   cancelRender: (name: string, id: string) => req<{accepted: boolean; status: RenderStatus | null}>(
     'POST', `/api/project/${encodeURIComponent(name)}/render/${encodeURIComponent(id)}/cancel`),
-  ideas: () => req<{doc: IdeasDoc; hash: string}>('GET', '/api/ideas'),
-  saveIdeas: (doc: IdeasDoc, base: string | undefined, keepalive = false) =>
-    req<{hash: string}>('PUT', '/api/ideas', doc, base != null ? {'X-Base-Hash': base} : {}, keepalive),
   chatStub: () => req<{stub: boolean}>('GET', '/api/chat/stub'),
   // The project as it was just before and just after a chat turn (after is null while it runs).
   turn: (name: string, turn: string) => req<{before: EditDoc; after: EditDoc | null}>('GET', `/api/project/${encodeURIComponent(name)}/turn/${encodeURIComponent(turn)}`),
@@ -76,6 +74,18 @@ export const mediaUrl = (project: string, rel: string | MediaInfo, revision?: st
   const url = `/media/${encodeURIComponent(project)}/${rel.split('/').map(encodeURIComponent).join('/')}`;
   return revision ? `${url}?v=${encodeURIComponent(revision)}` : url;
 };
+export const soundUrl = (project: string, src: string): string => (isStudioSound(src) ? `/api/sounds/${src}.flac` : mediaUrl(project, src));
+
+// Where a preview of a cut finds each of its files.
+export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Record<string, string> {
+  const files = new Map(media.map((file) => [file.src, file]));
+  const {clips, soundtrack, sounds = []} = edit;
+  return Object.fromEntries([
+    ...clips.map(({src}) => [src, mediaUrl(project, files.get(src) ?? src)]),
+    ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
+    ...sounds.map(({src}) => [src, soundUrl(project, src)]),
+  ]);
+}
 
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}

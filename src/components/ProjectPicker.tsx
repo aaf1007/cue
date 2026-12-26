@@ -1,71 +1,40 @@
+// The project's name in the top bar, and the card it opens: every project, and a new one.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {lookFor} from '../../remotion/styles.ts';
-import {TextLook} from '../../remotion/text.tsx';
 import type {ProjectSummary} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
 import {mousePicker} from '../focusRelease.ts';
+import {slug} from '../newProject.ts';
+import {IconChevron} from './icons.tsx';
+import {coverUrl, ProjectCover} from './ProjectCover.tsx';
 import {emptyMessage, FILTERS, listProjects, loadSort, saveSort, sortFrom, type ProjectFilter, type ProjectSort} from './projectList.ts';
-import {SourcePoster} from './TimelineMedia.tsx';
 import '../projectPicker.css';
 
-const COVER_W = 124; // px; the cover is a 9:16 mini frame, the title drawn at 1080 scale and shrunk
+const COVER_W = 120;
 
-const fmtLen = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
-const fmtWhen = (ms: number) => {
+const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}).toLowerCase();
+const fmtDay = (ms: number) => {
   const d = new Date(ms);
-  const time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}).toLowerCase();
-  return d.toDateString() === new Date().toDateString() ? `today ${time}` : `${d.toLocaleDateString([], {month: 'short', day: 'numeric'})} ${time}`;
-};
-const nameOf = (p: ProjectSummary) => p.title ?? p.name;
-// The folder name the server makes from what was typed (server/index.ts, POST /api/projects).
-const slug = (s: string) => s.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
-
-// A thumbnail drawn again keeps its path: its revision makes the browser fetch the new one.
-const coverUrl = (p: ProjectSummary, cover: string): string =>
-  mediaUrl(p.name, cover) + (p.coverRevision ? `?v=${encodeURIComponent(p.coverRevision)}` : '');
-
-// The video's first shot with its title in its own font: what the reel opens on.
-const Cover: React.FC<{p: ProjectSummary}> = ({p}) => {
-  const look = lookFor(p.style ?? undefined);
-  return (
-    <div className="pp-cover" style={p.cover ? {backgroundImage: `url("${coverUrl(p, p.cover)}")`} : undefined}>
-      {p.coverFrame && <SourcePoster project={p.name} {...p.coverFrame}/>}
-      {p.coverTitle ? (
-        // The title as frame 0 draws it (the sub hasn't typed on yet), with its own look fields.
-        <div className="pp-frame" style={{transform: `scale(${COVER_W / 1080})`}}>
-          <TextLook item={p.coverTitle} look={look} anim={{fade: 1, typed: {chars: 0, cursor: false}}} />
-        </div>
-      ) : null}
-      {p.status ? <span className={`pp-status ${p.status}`}>{p.status}</span> : null}
-      {p.seconds ? <span className="pp-len">{fmtLen(p.seconds)}</span> : null}
-    </div>
-  );
+  return d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString([], {month: 'short', day: 'numeric'});
 };
 
 export const ProjectPicker: React.FC<{
-  startNew: React.Ref<() => void>;
   projects: ProjectSummary[];
   current: string;
   onPick: (name: string) => void;
   onNew: (name: string) => Promise<void>;
   onOpen: () => void; // refresh the list
-}> = ({startNew, projects, current, onPick, onNew, onOpen}) => {
+}> = ({projects, current, onPick, onNew, onOpen}) => {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<ProjectFilter>('all');
   const [sort, setSort] = useState<ProjectSort>(loadSort);
-  const [naming, setNaming] = useState<string | null>(null); // "+ New video": the name being typed
+  const [naming, setNaming] = useState<string | null>(null); // "New project": the name being typed
   const [failed, setFailed] = useState<string | null>(null);
   const [creating, setCreating] = useState(false); // Create is at work: a click or Enter meanwhile does nothing
   const busy = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null); // the search box, or the new video's name
+  const field = useRef<HTMLInputElement>(null); // the search box, or the new project's name
   const list = useRef<HTMLDivElement>(null);
-  const cur = projects.find((p) => p.name === current);
-  React.useImperativeHandle(startNew, () => () => {
-    setOpen(true);
-    setNaming('');
-  }, []);
 
   useEffect(() => {
     if (!open) {
@@ -135,21 +104,16 @@ export const ProjectPicker: React.FC<{
 
   return (
     <div className="pp" ref={root}>
-      <button className={`pp-trigger ${open ? 'on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {cur?.cover ? <img src={coverUrl(cur, cur.cover)} alt="" /> :
-          cur?.coverFrame ? <SourcePoster project={cur.name} {...cur.coverFrame}/> : <span className="pp-noimg" />}
-        <span className="pp-trigger-text">
-          <span className="pp-trigger-title">{cur ? nameOf(cur) : 'choose a video'}</span>
-          {cur ? <span className="pp-trigger-sub">{cur.title || !cur.hasEdit ? cur.name : cur.clips + (cur.clips === 1 ? ' clip' : ' clips')}{cur.seconds ? ` · ${fmtLen(cur.seconds)}` : ''}</span> : null}
-        </span>
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <button className={`pp-trigger ${open ? 'on' : ''}`} title="Switch project" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="pp-trigger-title">{current}</span>
+        <IconChevron size={14}/>
       </button>
 
       {open ? (
         <div
           className="pp-panel"
           role="dialog"
-          aria-label="Choose a video"
+          aria-label="Projects"
           onKeyDown={(e) => {
             if (e.key !== 'Escape') e.stopPropagation(); // Space or Enter presses the focused button, not the editor's shortcut
           }}
@@ -159,8 +123,8 @@ export const ProjectPicker: React.FC<{
               <input
                 ref={field}
                 autoFocus
-                aria-label="Search videos"
-                placeholder="Search videos"
+                aria-label="Search projects"
+                placeholder="Search projects"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
@@ -168,7 +132,7 @@ export const ProjectPicker: React.FC<{
                   if (e.key === 'Enter' && first) pick(first.name);
                 }}
               />
-              <button className="primary" onClick={() => setNaming('')}>+ New video</button>
+              <button className="primary" onClick={() => setNaming('')}>New project</button>
             </div>
           ) : (
             // Its own key: a fresh field that takes the focus (not the search box reused).
@@ -176,7 +140,7 @@ export const ProjectPicker: React.FC<{
               <input
                 ref={field}
                 autoFocus
-                aria-label="The new video's name"
+                aria-label="Project name"
                 placeholder="Name, e.g. intern-ep-1"
                 value={naming}
                 onChange={(e) => {
@@ -221,28 +185,28 @@ export const ProjectPicker: React.FC<{
                 Sort
                 <select value={sort} onChange={sortBy}>
                   <option value="name">Name</option>
-                  <option value="updated">Recently updated</option>
+                  <option value="updated">Last edited</option>
                 </select>
               </label>
             </div>
           ) : null}
 
           <div className="pp-scroll" ref={list}>
-            {videos.length ? <h4>Videos · {videos.length}</h4> : null}
+            {videos.length ? <h4>Projects · {videos.length}</h4> : null}
             <div className="pp-grid">
               {videos.map((p) => (
                 <div key={p.name} className={`pp-card ${p.name === current ? 'on' : ''}`}>
                   <button className="pp-open" onClick={() => pick(p.name)} title={`Open ${p.name}`}>
-                    <Cover p={p} />
-                    <span className="pp-name">{nameOf(p)}</span>
-                    <span className="pp-meta">{p.style ?? 'clean'} · {p.clips} clips</span>
+                    <ProjectCover p={p} width={COVER_W}/>
+                    <span className="pp-name">{p.name}</span>
+                    <span className="pp-meta">{p.style ?? 'clean'} · {p.clips} clip{p.clips === 1 ? '' : 's'}</span>
                   </button>
                   {p.render ? (
-                    <a className="pp-render" href={mediaUrl(p.name, p.render.file)} target="_blank" rel="noreferrer" title={`Play the last render: ${p.render.file}`}>
-                      ▶ {fmtWhen(p.render.at)}
+                    <a className="pp-render" href={mediaUrl(p.name, p.render.file)} target="_blank" rel="noreferrer" title={`Play the last export: ${p.render.file}, ${fmtTime(p.render.at)}`}>
+                      Exported {fmtDay(p.render.at)}
                     </a>
                   ) : (
-                    <span className="pp-render none">not rendered yet</span>
+                    <span className="pp-render none">Not exported</span>
                   )}
                 </div>
               ))}
@@ -279,7 +243,7 @@ export const ProjectPicker: React.FC<{
                     Clear search
                   </button>
                 ) : null}
-                {filter !== 'all' ? <button type="button" onClick={() => show('all', true)}>Show all videos</button> : null}
+                {filter !== 'all' ? <button type="button" onClick={() => show('all', true)}>Show all projects</button> : null}
               </div>
             ) : null}
           </div>

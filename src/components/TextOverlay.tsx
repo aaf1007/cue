@@ -17,10 +17,23 @@ const HANDLE_HIT = 18; // screen px
 const GRAB = 6; // screen px around a text that still counts as on it
 const round4 = (v: number) => Math.round(v * 10000) / 10000;
 
+// Texts are measured where they come to rest, whatever moment of their way in or out is on screen: what is
+// dragged, snapped and saved is that place. (Its animation is only a transform on [data-text-moves].)
+function atRest<T>(host: HTMLElement, measure: () => T): T {
+  const moving = [...host.querySelectorAll<HTMLElement>('[data-text-moves]')].map((el) => ({el, transform: el.style.transform}));
+  for (const {el} of moving) el.style.transform = 'none';
+  try {
+    return measure();
+  } finally {
+    for (const {el, transform} of moving) el.style.transform = transform;
+  }
+}
+export const measureTexts = (root: HTMLElement, edit: EditDoc): Map<string, Box> => atRest(root.parentElement!, () => measureDrawn(root, edit));
+
 // Where each drawn text's glyphs are, in composition px: the union of its lines (a Range over each
 // [data-text-part]), since every text sits in a full-frame box. A bubble's box is its own div, and a
 // popup's is its window ([data-text-box]).
-export function measureTexts(root: HTMLElement, edit: EditDoc): Map<string, Box> {
+function measureDrawn(root: HTMLElement, edit: EditDoc): Map<string, Box> {
   const host = root.parentElement!;
   const o = root.getBoundingClientRect();
   const s = o.width / edit.width;
@@ -71,14 +84,16 @@ export function measureBlock(id: string, edit: EditDoc): Box | null {
   let x1 = -Infinity;
   let y1 = -Infinity;
   const box = el.querySelector<HTMLElement>('[data-text-box]');
-  for (const part of box ? [box] : el.querySelectorAll<HTMLElement>('[data-text-part]')) {
-    const r = part.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) continue;
-    x0 = Math.min(x0, r.left);
-    y0 = Math.min(y0, r.top);
-    x1 = Math.max(x1, r.right);
-    y1 = Math.max(y1, r.bottom);
-  }
+  atRest(host, () => {
+    for (const part of box ? [box] : el.querySelectorAll<HTMLElement>('[data-text-part]')) {
+      const r = part.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      x0 = Math.min(x0, r.left);
+      y0 = Math.min(y0, r.top);
+      x1 = Math.max(x1, r.right);
+      y1 = Math.max(y1, r.bottom);
+    }
+  });
   return x1 > x0 ? {x: (x0 - o.left) / s, y: (y0 - o.top) / s, width: (x1 - x0) / s, height: (y1 - y0) / s} : null;
 }
 
@@ -341,14 +356,13 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     releaseFocus();
     if (ui.playing) ui.pause();
     const m = root.current ? measureTexts(root.current, edit) : rects; // the frame on screen now
+    const drawn = root.current ? measureDrawn(root.current, edit) : rects;
     const p = toComp(e);
     const pad = GRAB / p.s;
+    const over = (r: Box | undefined) => !!r && p.x >= r.x - pad && p.x <= r.x + r.width + pad && p.y >= r.y - pad && p.y <= r.y + r.height + pad;
     const hits = [...edit.texts]
       .reverse() // later texts draw on top
-      .filter((t) => {
-        const r = m.get(t.id);
-        return !!r && p.x >= r.x - pad && p.x <= r.x + r.width + pad && p.y >= r.y - pad && p.y <= r.y + r.height + pad;
-      })
+      .filter((t) => over(m.get(t.id)) || over(drawn.get(t.id))) // on its way too, it is picked where it is seen
       .map((t) => t.id);
     let id = hits[0] ?? null;
     if (e.altKey && ui.selection?.kind === 'text' && hits.includes(ui.selection.id)) id = hits[(hits.indexOf(ui.selection.id) + 1) % hits.length]; // ⌥-click: the one below

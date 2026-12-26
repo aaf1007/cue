@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import type {Effort, StudioModel} from '../shared/assistant.ts';
+import {FRAMES, type Effort, type StudioModel} from '../shared/assistant.ts';
 import type {Clip, MediaInfo} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
 import {protectedSources} from './privacy.ts';
@@ -12,38 +12,55 @@ const run = promisify(execFile);
 export type Sample = {description: string; jpeg: Buffer};
 type Shot = {src: string; at: number; id: string};
 
+// With nothing on the timeline yet, a first cut's moments are picked by these stills alone. Every recording gets one,
+// and the longer ones get what is left, about one for every two seconds at most.
+function survey(media: MediaInfo[]): Shot[] {
+  const seconds = media.reduce((sum, m) => sum + m.duration, 0);
+  const spare = Math.max(0, FRAMES.clips - media.length);
+  return media.flatMap(({src, duration}) => {
+    const count = 1 + (Math.floor(Math.min(duration / 2, spare * duration / seconds)) || 0);
+    return Array.from({length: count}, (_, i) => ({src, at: duration * (i + 0.5) / count, id: src}));
+  });
+}
+
 // Another use of the same recording may overlap a privacy mask. Don't send any
 // copy of that recording, even when the other clip has no masks of its own.
 export function frameCandidates(clips: Clip[], media: MediaInfo[]): Shot[] {
-  if (!clips.length) return media.map(m => ({src: m.src, at: m.duration / 2, id: m.src}));
+  if (!clips.length) return survey(media);
   const isProtected = protectedSources(clips, media);
   return clips.filter(c => !isProtected(c.src)).map(c => ({src: c.src, at: (c.in + c.out) / 2, id: c.id}));
 }
 
-// Frames are attached only when the creator enables them for this turn. Limit each
-// survey to representative shots so the browser never uploads the originals.
+// Frames are attached only to a message sent with "Send frames" on. A few small stills stand for each recording, so
+// the originals never leave this Mac.
 export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal): Promise<Sample[]> {
   const bySrc = new Map(media.map(m => [m.src, m]));
   const candidates = frameCandidates(clips, media);
-  const count = Math.min(18, candidates.length);
-  const samples: Sample[] = [];
-  for (let i = 0; i < count; i++) {
-    signal.throwIfAborted();
-    const shot = candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))];
+  const count = Math.min(clips.length ? FRAMES.cut : FRAMES.clips, candidates.length);
+  const shots = Array.from({length: count}, (_, i) => candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))]);
+  const read = async (shot: Shot): Promise<Sample[]> => {
     const proxy = bySrc.get(shot.src)?.proxy;
     const src = proxy ?? shot.src;
     // Recordings that share a stem have hashed proxies in by-source/. Only the media list can point there, not a clip.
     const hashedProxy = /^proxies\/by-source\/[0-9a-f]{40}\.mp4$/.test(proxy ?? '');
-    if (!hashedProxy && !/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) continue;
+    if (!hashedProxy && !/^(?:raw|proxies|mezz|capcut\/shots)\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src)) return [];
     try {
       const {stdout} = await run('ffmpeg', [
-        '-nostdin', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
+        '-nostdin', '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
         '-frames:v', '1', '-vf', 'scale=320:384:force_original_aspect_ratio=decrease', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
-      ], {encoding: 'buffer', timeout: 6000, signal});
-      if (stdout.length) samples.push({description: shot.id + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout});
+      ], {encoding: 'buffer', timeout: 15000, signal});
+      if (stdout.length) return [{description: shot.id + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout}];
     } catch {
       signal.throwIfAborted();
     }
+    return [];
+  };
+  // Six at once on two threads each: a 4K recording just imported has no preview copy yet, and one ffmpeg with every
+  // core to itself is slower than several that share them.
+  const samples: Sample[] = [];
+  for (let i = 0; i < shots.length; i += 6) {
+    signal.throwIfAborted();
+    samples.push(...(await Promise.all(shots.slice(i, i + 6).map(read))).flat());
   }
   return samples;
 }
@@ -78,7 +95,10 @@ export async function runProvider({model, effort, prompt, samples, signal}: Prov
     let input = prompt;
     if (samples.length && claude) {
       args.push('--input-format', 'stream-json');
-      const images = samples.map(({jpeg}) => ({type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64')}}));
+      const images = samples.flatMap(({description, jpeg}) => [
+        {type: 'text', text: description},
+        {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64')}},
+      ]);
       input = JSON.stringify({type: 'user', message: {role: 'user', content: [{type: 'text', text: prompt}, ...images]}});
     } else if (!claude) {
       for (const [i, sample] of samples.entries()) {

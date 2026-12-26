@@ -1,18 +1,16 @@
-// The timeline's pictures and sound: a filmstrip inside each clip block (ClipFilm) and the camera audio's
-// waveform on its own lane under the clips (AudioLane). The server makes one filmstrip sprite and one
-// peaks file per source video (server/timelineMedia.ts); everything a clip changes (trim, speed, zoom,
-// order, volume, fades, mute) is drawn from those here, without asking the server again.
+// The timeline's pictures and sound, inside each clip block: its filmstrip (ClipFilm) and the waveform of its
+// camera audio under it (ClipWave). The server makes one filmstrip sprite and one peaks file per source
+// video (server/timelineMedia.ts); everything a clip changes (trim, speed, zoom, order, volume, fades,
+// mute) is drawn from those here, without asking the server again.
 //
-// One store per project asks the server what is ready for every source a mounted ClipFilm or AudioLane
+// One store per project asks the server what is ready for every source a mounted ClipFilm or ClipWave
 // wants, in one request, again with backoff while anything is still being made, and again when the
 // window comes back into focus (a file replaced in Finder is made again). Sprites and peaks stay loaded
 // for the session; a newer version replaces the old one only once it has loaded.
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import type {PlayerRef} from '@remotion/player';
-import {clipSpans} from '../../shared/texts.ts';
-import {clipFadeIn, clipFadeOut, clipFrames, clipGainAt, clipHasGain, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {clipFadeIn, clipFadeOut, clipFrames, clipGainAt, clipHasGain, clipSpeed, clipVolume, type Clip, type MediaInfo} from '../../shared/types.ts';
 import {mediaUrl} from '../api.ts';
-import {IconMute} from './icons.tsx';
 import '../timelineMedia.css';
 
 // ---------- what the server says ----------
@@ -277,7 +275,8 @@ export function filmTiles(o: {inS: number; speed: number; pps: number; width: nu
 
 // Reuse the same cached frame in the bin and on suggestions. Older projects
 // have no JPGs, and decoding every offscreen movie would slow down playback.
-export function SourcePoster({project, src, at}: {project: string; src: string; at: number}): React.ReactElement {
+// media: its thumbnail shows until that frame is ready.
+export function SourcePoster({project, src, at, media}: {project: string; src: string; at: number; media?: MediaInfo}): React.ReactElement {
   const box = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [{width, height}, setSize] = useState({width: 0, height: 0});
@@ -294,13 +293,14 @@ export function SourcePoster({project, src, at}: {project: string; src: string; 
     return () => {observer.disconnect(); resize.disconnect();};
   }, []);
   const cell = film && width && height ? filmTiles({inS: at, speed: 0, pps: 1, width, height, single: true, film}) : null;
+  const thumb = !cell && media?.thumb ? mediaUrl(project, media.thumb, media.revision) : null;
   const error = status?.film.status === 'error' ? status.film.error : status?.error;
-  return <span ref={box} className="tm-poster" aria-hidden="true" title={error} data-ready={!!cell}
+  return <span ref={box} className="tm-poster" aria-hidden="true" title={error} data-ready={!!cell || !!thumb}
     style={cell && film ? {
       backgroundImage: `url("${film.url}")`,
       backgroundSize: `${cell.size[0]}px ${cell.size[1]}px`,
       backgroundPosition: `${cell.tiles[0].bx}px ${cell.tiles[0].by}px`,
-    } : undefined}/>;
+    } : thumb ? {background: `url("${thumb}") center / cover`} : undefined}/>;
 }
 
 export type ClipFilmProps = {
@@ -309,15 +309,13 @@ export type ClipFilmProps = {
   fps: number;
   pps: number; // timeline pixels per second
   media?: MediaInfo; // its thumbnail shows until the filmstrip is ready (or if it can't be made)
-  selected?: boolean;
-  className?: string;
 };
 
-// Fills its clip block (absolutely positioned; the bottom leaves --tm-film-bottom, default 15px, for the
-// block's audio strip). Draws nothing that takes the pointer, so reordering and trimming work through it.
-export const ClipFilm: React.FC<ClipFilmProps> = React.memo(function ClipFilm({project, clip, fps, pps, media, selected, className}) {
+// Fills the middle of its clip block. Draws nothing that takes the pointer, so reordering and trimming work
+// through it.
+export const ClipFilm: React.FC<ClipFilmProps> = React.memo(function ClipFilm({project, clip, fps, pps, media}) {
   const ref = useRef<HTMLDivElement>(null);
-  const height = useHeight(ref, 47);
+  const height = useHeight(ref, 24);
   const m = useSourceMedia(project, clip.src, 'film');
   const width = (clipFrames(clip, fps) / fps) * pps;
   const film = m.film;
@@ -329,7 +327,7 @@ export const ClipFilm: React.FC<ClipFilmProps> = React.memo(function ClipFilm({p
   return (
     <div
       ref={ref}
-      className={`tm-film ${selected ? 'sel' : ''} ${missing ? 'missing' : ''} ${className ?? ''}`}
+      className={`tm-film ${missing ? 'missing' : ''}`}
       data-film={state}
       aria-hidden="true"
       style={thumb ? {backgroundImage: `url(${thumb})`} : undefined}
@@ -346,7 +344,7 @@ export const ClipFilm: React.FC<ClipFilmProps> = React.memo(function ClipFilm({p
   );
 });
 
-// ---------- the audio lane ----------
+// ---------- the waveform ----------
 const BAR = 2; // px between bars
 
 export type WaveDrawing = {bars: string; hot: string; shade: string; line: string};
@@ -403,7 +401,10 @@ export function waveBars(o: {clip: Clip; fps: number; pps: number; width: number
 
 const dbText = (v: number) => (v === 0 ? 'silent' : `${v > 1 ? '+' : '−'}${Math.abs(20 * Math.log10(v)).toFixed(1)} dB`);
 
-const WaveBlock: React.FC<{project: string; clip: Clip; fps: number; pps: number; left: number; width: number; selected: boolean; onSelect?: (id: string) => void}> = React.memo(function WaveBlock({project, clip, fps, pps, left, width, selected, onSelect}) {
+// The bottom of a clip block. A click on it opens the clip's sound; the block itself is what the keyboard
+// reaches, and the strip beside the video has a button for its sound.
+export const ClipWave: React.FC<{project: string; clip: Clip; fps: number; pps: number; onPress: () => void}> = function ClipWave({project, clip, fps, pps, onPress}) {
+  const width = (clipFrames(clip, fps) / fps) * pps;
   const m = useSourceMedia(project, clip.src, 'peaks');
   const st = m.status;
   const peaks = m.peaks;
@@ -413,7 +414,6 @@ const WaveBlock: React.FC<{project: string; clip: Clip; fps: number; pps: number
     [peaks, clip.in, clip.out, clip.speed, clip.volume, clip.fadeIn, clip.fadeOut, fps, pps, width],
   );
   const state = st?.status === 'missing' ? 'missing' : st?.peaks.status === 'none' ? 'silent' : st?.peaks.status === 'error' || st?.status === 'error' ? 'error' : drawing ? 'wave' : 'loading';
-  const note = state === 'missing' ? 'missing' : state === 'silent' ? 'no audio' : state === 'error' ? 'no waveform' : '';
   const vol = clipVolume(clip);
   const reason = st?.peaks.status === 'none' ? st.peaks.reason : st?.peaks.status === 'error' ? st.peaks.error : st?.error;
   const title = [
@@ -424,18 +424,15 @@ const WaveBlock: React.FC<{project: string; clip: Clip; fps: number; pps: number
     reason ?? '',
   ].filter(Boolean).join(' · ');
   return (
-    <button
-      type="button"
-      aria-label={`Edit ${title}`}
-      aria-pressed={selected}
-      className={`tm-wave ${state} ${clip.muted ? 'muted' : ''} ${selected ? 'sel' : ''}`}
+    <div
+      className={`tm-wave ${state}`}
       data-wave={state}
       data-wave-id={clip.id}
-      style={{left, width}}
+      aria-hidden="true"
       title={title}
       onClick={(e) => {
         e.stopPropagation();
-        onSelect?.(clip.id);
+        onPress();
       }}
     >
       <svg className="tm-wave-svg" viewBox={`0 0 ${Math.max(1, width).toFixed(1)} 100`} preserveAspectRatio="none" aria-hidden="true">
@@ -445,42 +442,11 @@ const WaveBlock: React.FC<{project: string; clip: Clip; fps: number; pps: number
         {drawing?.hot ? <path className="tm-bars tm-hot" d={drawing.hot} /> : null}
         {drawing?.line ? <path className="tm-env-line" d={drawing.line} /> : null}
       </svg>
-      {clip.muted || vol !== 1 || note ? (
-        <span className="tm-wave-tags">
-          {clip.muted ? <span className="tm-wave-tag" aria-label="muted"><IconMute size={10} /></span> : null}
-          {!clip.muted && vol !== 1 ? <span className={`tm-wave-tag ${vol > 1 ? 'up' : ''}`}>{dbText(vol)}</span> : null}
-          {note && width >= (clip.muted || vol !== 1 ? 90 : 62) ? <span className="tm-wave-tag note">{note}</span> : null}
-        </span>
-      ) : null}
-    </button>
-  );
-});
-
-export type AudioLaneProps = {
-  project: string;
-  edit: EditDoc;
-  pps: number; // timeline pixels per second, as the clip blocks
-  pad?: number; // px before the first clip (the Timeline's PAD)
-  selectedClipId?: string | null;
-  playerMuted?: boolean; // the preview is muted: every waveform dims (the prototype's mute)
-  onSelectClip?: (id: string) => void;
-  className?: string;
-  style?: React.CSSProperties;
-};
-
-// One block per clip, at the clip block's place and width (frames, as the Timeline lays them out).
-export const AudioLane: React.FC<AudioLaneProps> = ({project, edit, pps, pad = 12, selectedClipId, playerMuted, onSelectClip, className, style}) => {
-  const fps = edit.fps;
-  return (
-    <div className={`tm-audio-lane ${playerMuted ? 'off' : ''} ${className ?? ''}`} style={style} data-audio-lane>
-      {clipSpans(edit).map(({clip, from, len}) => (
-        <WaveBlock key={clip.id} project={project} clip={clip} fps={fps} pps={pps} left={pad + (from / fps) * pps} width={(len / fps) * pps} selected={selectedClipId === clip.id} onSelect={onSelectClip} />
-      ))}
     </div>
   );
 };
 
-// Whether the Player is muted, for AudioLane's playerMuted.
+// Whether the preview is muted.
 export function usePlayerMuted(player: PlayerRef | null | undefined): boolean {
   const [muted, setMuted] = useState(() => !!player?.isMuted());
   useEffect(() => {

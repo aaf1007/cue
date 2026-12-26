@@ -19,8 +19,8 @@ type Draft = {clip: Clip; field: Field; text: string};
 type Problem = {clip: Clip; field?: Field; text: string};
 
 const EDGES: {edge: BlurEdge; label: string; mark: string; hint: string}[] = [
-  {edge: 'from', label: 'Start (s)', mark: 'Start here', hint: 'Blur from this frame on'},
-  {edge: 'to', label: 'End (s)', mark: 'End here', hint: 'Blur up to and including this frame'},
+  {edge: 'from', label: 'Start', mark: 'Start here', hint: 'Blur from this frame on'},
+  {edge: 'to', label: 'End', mark: 'End here', hint: 'Blur up to and including this frame'},
 ];
 const STATUS: Record<BlurStatus, string> = {
   on: 'Blurred on this frame.',
@@ -90,7 +90,7 @@ export const BlurTiming: React.FC<Props> = ({edit, clip, box, index, frame, onCh
   return (
     <>
       <div className="row grid4 blur-area" role="group" aria-label={`Blur ${index + 1} position and size`} onKeyDown={keepKeys}>
-        {BLUR_SIDES.map((side) => numberField(side, side, showSide(box, side), {step: 0.02, min: 0, max: 1}))}
+        {BLUR_SIDES.map((side) => numberField(side, side.toUpperCase(), showSide(box, side), {step: 0.02, min: 0, max: 1}))}
       </div>
       {inArea ? problemText : null}
       <div className="blur-time" role="group" aria-label={`Blur ${index + 1} timing`} onKeyDown={keepKeys}>

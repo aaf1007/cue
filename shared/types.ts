@@ -12,6 +12,17 @@ export type Box = {x: number; y: number; w: number; h: number} & BoxTimes & {
   was?: Record<string, BoxTimes>; // its times on the recordings the shot played before, by src: a swap back brings them back
 };
 
+// How a shot comes in over the one before it. Their names and lengths are in transitions.ts, and how each one looks is
+// in remotion/transitions.tsx. A direction is the way the pictures move: with push-left the new shot comes from the right.
+export const TRANSITION_TYPES = [
+  'dissolve', 'dip-black', 'dip-white', 'flash', 'light-leak', 'blur',
+  'push-left', 'push-right', 'push-up', 'push-down', 'whip-left', 'whip-right', 'whip-up', 'whip-down',
+  'wipe-left', 'wipe-right', 'wipe-up', 'wipe-down', 'circle', 'split',
+  'zoom-in', 'zoom-out', 'spin',
+] as const;
+export type TransitionType = (typeof TRANSITION_TYPES)[number];
+export type Transition = {type: TransitionType; dur?: number}; // dur: seconds, 0.4 when left out
+
 export type Clip = {
   id: string; // stable id, e.g. "c7"
   src: string; // path relative to the project folder, e.g. "raw/IMG_0412.MOV"
@@ -20,6 +31,7 @@ export type Clip = {
   speed?: number; // playback rate, 1 = normal, 2 = twice as fast (output length = (out - in) / speed)
   zoom?: {scale: number; x: number; y: number} | null; // reframe: scale >= 1 around focus point x,y (0..1)
   blur?: Box[]; // boxes to blur, in output-frame fractions (hide screens, logos, badges)
+  transition?: Transition; // from the clip before into this one, over this clip's first moments (the first clip has none)
   muted?: boolean; // drop this clip's camera audio
   volume?: number; // camera audio gain, linear 0..2 (1 = as recorded, the default; 2 = +6 dB)
   fadeIn?: number; // camera audio fade-in from silence over the clip's first seconds (output seconds)
@@ -37,6 +49,10 @@ export const POPUP_WORDS = {bar: 'A friendly reminder', button: 'Thanks!'} as co
 export const FONT_NAMES = ['Inter', 'Montserrat', 'Instrument Serif', 'Courier Prime', 'Special Elite', 'Pixelify Sans', 'Silkscreen', 'Caveat', 'System'] as const;
 export type FontName = (typeof FONT_NAMES)[number];
 export type TextAlign = 'left' | 'center' | 'right';
+
+// How a text comes on or goes ('type' and 'words': its characters or words one after another).
+export const TEXT_MOTIONS = ['none', 'fade', 'slide', 'scale', 'pop', 'fall', 'blur', 'zoom', 'rise', 'spin', 'type', 'words'] as const;
+export type TextMotion = (typeof TEXT_MOTIONS)[number];
 
 export type TextItem = {
   id: string; // stable; migrated ids look like "a05.label", "c06.caption", "f05.bubble", "d13.popup", "b01.title", "title", "end"
@@ -60,6 +76,10 @@ export type TextItem = {
   font?: FontName;
   color?: string; // #RRGGBB
   highlight?: string; // #RRGGBB for *starred* words
+  // How it moves (not a popup, which opens and closes by itself). Leave enter or exit unset for the kind's own way
+  enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
+  exit?: TextMotion; // how it goes, in its last ones
+  shake?: boolean; // it trembles for as long as it shows
   note?: string; // never rendered
 };
 
@@ -76,6 +96,28 @@ export type Soundtrack = {
   fadeOut?: number; // output seconds up to where the music stops
 };
 
+// The sounds Studio has. Their names and lengths are in sounds.ts, and server/soundMaker.ts makes them.
+export const SOUND_NAMES = ['whoosh', 'swipe', 'deep-whoosh', 'riser', 'boom', 'thud', 'pop', 'click', 'glitch', 'ding', 'chime', 'sparkle'] as const;
+export type SoundName = (typeof SOUND_NAMES)[number];
+
+// A sound at one moment of the cut, in the preview and in the MP4. It plays once, up to the cut's end at the latest.
+export type Sound = {
+  id: string; // stable
+  src: string; // one of SOUND_NAMES, or the project's own copy of a file, "sounds/<generated id>.flac"
+  name?: string; // a file: what it was called, for the editor
+  duration?: number; // a file: seconds of audio in it, measured on import
+  // When, in seconds of the finished video
+  clip?: string; // stick to this clip: it moves with it
+  start?: number; // seconds after the clip starts (below 0: before it); without clip, after 0:00
+  dur?: number; // seconds it plays; unset: to its own end
+  in?: number; // seconds into the sound to start from
+  muted?: boolean; // kept but not heard
+  volume?: number; // gain, linear 0..2 (1 = as it is, the default)
+  fadeIn?: number; // seconds from its start
+  fadeOut?: number; // seconds up to where it stops
+  note?: string; // never rendered
+};
+
 export type EditDoc = {
   version: 2;
   fps: number; // 30
@@ -86,6 +128,7 @@ export type EditDoc = {
   texts: TextItem[]; // later entries draw on top
   notes?: string; // brief, open corrections, decisions (not rendered)
   soundtrack?: Soundtrack; // music to time the cut to, in the MP4 only when included (shared/soundtrack.ts)
+  sounds?: Sound[]; // sound effects, in any order (shared/sounds.ts)
 };
 
 // Version 1, before texts[]: words were fields on clips and the doc. Only normalizeEdit() reads it.
@@ -126,23 +169,6 @@ export type MediaInfo = {
   revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 
-export type IdeaStatus = 'idea' | 'scripted' | 'shooting' | 'editing' | 'posted';
-
-export type Idea = {
-  id: string;
-  title: string;
-  pillar: string; // e.g. "intern series", "work + eat", "build", "relatable", "advice"
-  template: string; // e.g. "A: intern ep. N (music clock)"
-  hook: string;
-  status: IdeaStatus;
-  script: string; // markdown
-  shots: {text: string; done: boolean}[];
-  project: string | null; // e.g. "videos/intern-ep-1"
-  created: string; // ISO date
-};
-
-export type IdeasDoc = {version: 1; ideas: Idea[]};
-
 export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
@@ -163,8 +189,6 @@ export const canCancelRender = (status: RenderStatus): boolean =>
 export type ProjectSummary = {
   name: string;
   hasEdit: boolean; // false: footage only, no cut yet
-  title: string | null; // the linked idea's title
-  status: IdeaStatus | null; // the linked idea's status
   style: StyleName | null;
   coverTitle: TextItem | null; // the video's title text, drawn over the cover
   clips: number;

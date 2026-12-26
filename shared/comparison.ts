@@ -1,6 +1,9 @@
 import {focusFrame} from './assistant.ts';
-import {clipSpans, textName} from './texts.ts';
-import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc} from './types.ts';
+import {motionWords, movingFrame} from './motion.ts';
+import {soundName} from './sounds.ts';
+import {clipSpans, textName, textSpan} from './texts.ts';
+import {transitionFrames, transitionName} from './transitions.ts';
+import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc, type Sound, type TextItem} from './types.ts';
 
 // JSON with sorted keys, so two docs compare equal whatever order their keys were written in.
 export const canon = (v: unknown): string =>
@@ -18,9 +21,38 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (clipVolume(from) !== clipVolume(to)) details.push(Math.round(clipVolume(to) * 100) + '% volume');
   if (clipFadeIn(from) !== clipFadeIn(to)) details.push('fade in ' + clipFadeIn(to) + ' s');
   if (clipFadeOut(from) !== clipFadeOut(to)) details.push('fade out ' + clipFadeOut(to) + ' s');
+  if (canon(from.transition) !== canon(to.transition)) details.push(to.transition ? transitionName(to.transition.type).toLowerCase() + ' transition' : 'plain cut');
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
   return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
+}
+
+// The words a change to a text is told by, and the frame that shows it: halfway in or out when only that changed, since
+// both look the same at rest.
+function textChange(edit: EditDoc, from: TextItem, to: TextItem): {details: string[]; frame?: number} {
+  const details: string[] = [];
+  if (from.scale !== to.scale) details.push(Math.round((to.scale ?? 1) * 100) + '%');
+  const sides = (['enter', 'exit'] as const).filter((side) => from[side] !== to[side]);
+  for (const side of sides) details.push(motionWords(side, to[side]));
+  if (!!from.shake !== !!to.shake) details.push(to.shake ? 'shake' : 'no shake');
+  const span = textSpan(edit, to);
+  if (!sides.length || !span || canon({...from, enter: to.enter, exit: to.exit, shake: to.shake}) !== canon(to)) return {details};
+  return {details, frame: span.from + movingFrame(to[sides[0]] && to[sides[0]] !== 'none' ? to : from, sides[0], span.len, edit.fps)};
+}
+
+function soundChange(from: Sound, to: Sound): string[] {
+  const details: string[] = [];
+  if (!!from.muted !== !!to.muted) details.push(to.muted ? 'muted' : 'unmuted');
+  if ((from.volume ?? 1) !== (to.volume ?? 1)) details.push(Math.round((to.volume ?? 1) * 100) + '% volume');
+  return details;
+}
+
+// Each item that is new, gone or different, as it was and as it is.
+function changedItems<T extends {id: string}>(before: T[] = [], after: T[] = []): {id: string; old?: T; item?: T}[] {
+  const was = new Map(before.map(item => [item.id, item]));
+  const next = new Map(after.map(item => [item.id, item]));
+  return [...new Set([...was.keys(), ...next.keys()])].map(id => ({id, old: was.get(id), item: next.get(id)}))
+    .filter(({old, item}) => canon(old) !== canon(item));
 }
 
 // The same timeline frame is compared on both sides. Seeking to the moved
@@ -34,19 +66,23 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     const to = changed[i];
     if (canon(from?.clip) === canon(to?.clip)) continue;
     const label = shotLabel(i, from?.clip, to?.clip);
-    moments.push({frame: to?.from ?? from.from, label});
+    // A transition that is new or different is seen halfway through it.
+    const into = canon(from?.clip.transition) !== canon(to?.clip.transition) ? transitionFrames(after, i) || transitionFrames(before, i) : 0;
+    moments.push({frame: (to?.from ?? from.from) + Math.floor(into / 2), label});
   }
-  const was = new Map(before.texts.map(text => [text.id, text]));
-  const next = new Map(after.texts.map(text => [text.id, text]));
-  for (const id of new Set([...was.keys(), ...next.keys()])) {
-    const old = was.get(id);
-    const text = next.get(id);
-    if (canon(old) === canon(text)) continue;
+  for (const {id, old, item: text} of changedItems(before.texts, after.texts)) {
     const target = {kind: 'text' as const, id};
+    const change = old && text ? textChange(after, old, text) : {details: []};
+    const frame = change.frame ?? focusFrame(after, target) ?? focusFrame(before, target);
+    if (frame == null) continue;
+    const label = [text ? text.kind : 'Remove ' + old!.kind, ...change.details, textName(text ?? old!)].join(' · ');
+    moments.push({frame, label});
+  }
+  for (const {id, old, item: sound} of changedItems(before.sounds, after.sounds)) {
+    const target = {kind: 'sound' as const, id};
     const frame = focusFrame(after, target) ?? focusFrame(before, target);
     if (frame == null) continue;
-    const size = text && old && text.scale !== old.scale ? Math.round((text.scale ?? 1) * 100) + '% · ' : '';
-    const label = (text ? text.kind : 'Remove ' + old!.kind) + ' · ' + size + textName(text ?? old!);
+    const label = [sound ? 'sound' : 'Remove sound', ...(old && sound ? soundChange(old, sound) : []), soundName(sound ?? old!)].join(' · ');
     moments.push({frame, label});
   }
   return moments.sort((a, b) => a.frame - b.frame);

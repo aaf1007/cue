@@ -1,0 +1,5 @@
+/* Copying one text's typography or animation to the others of its kind, under its own (src/components/CopyToOthers.tsx). */
+.to-peers { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.to-peers .insp-btns { flex-wrap: wrap; }
+.to-peers-ask { padding: 12px; border-radius: var(--rm); background: var(--warn-soft); line-height: 1.5; }
+.to-peers-ask p { margin: 0 0 10px; }

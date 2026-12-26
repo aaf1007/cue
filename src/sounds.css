@@ -1,0 +1,41 @@
+/* Sound effects: their tiles in the library (components/SoundsPanel.tsx), their rows on the timeline
+   (components/SoundLane.tsx) and the properties of one (components/SoundInspector.tsx). This loads before styles.css, so a
+   rule over one of the shared button styles carries a second class. */
+.presets > .sound-parts { flex: none; margin-bottom: 16px; }
+.seg.sound-parts button[aria-pressed="true"] { background: var(--seg-on); color: var(--text); box-shadow: var(--shadow-seg); }
+.sound-tile { position: relative; min-width: 0; }
+.sound-tile > .cut-tile { width: 100%; }
+.sound-tile .sound-face { display: block; background: var(--tk-sound); color: var(--on-block); }
+.sound-bars { position: absolute; inset: 0 9px; display: flex; align-items: center; justify-content: space-between; opacity: 0.8; }
+.sound-bars > i { width: 2px; height: calc(2px + var(--level) * 40px); border-radius: 1px; background: currentColor; }
+.sound-tile.on .sound-bars:not(.played) { opacity: 0.4; }
+/* What has been heard of it, wiped across in the sound's own time. */
+.sound-bars.played { opacity: 1; animation: sound-played var(--sound-seconds) linear both; }
+@keyframes sound-played { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.sound-press { position: absolute; inset: 0; display: grid; place-content: center; background: color-mix(in srgb, var(--tk-sound) 70%, transparent); opacity: 0; }
+.sound-tile > .cut-tile:is(:hover, :focus-visible) .sound-press { opacity: 1; }
+.sound-tile.on > .cut-tile .sound-press { inset: 5px auto auto 5px; background: none; opacity: 1; }
+.sound-tile > .sound-add { position: absolute; top: 38px; right: 4px; display: grid; place-content: center; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 50%; background: var(--of-ink); color: var(--of-ground); opacity: 0; }
+.sound-tile:is(:hover, :focus-within) > .sound-add { opacity: 1; }
+.sound-tile > .sound-add:hover { background: var(--of-ink); }
+.sound-tile > .sound-add:disabled { color: var(--muted); }
+@media (hover: none) { .sound-tile > .sound-add { opacity: 1; } }
+
+.tl-heads.tl-heads-sound, .lane.sound-lane { grid-row: sound; }
+.tl-heads.tl-heads-sound { padding-top: 8px; }
+.lane-block.sound-block { background: var(--tk-sound); background-clip: padding-box; align-items: start; }
+.sound-block > .lane-text { line-height: 14px; }
+.sound-block > .sound-wave { top: 13px; height: 16px; color: var(--wave); }
+.sound-block > .sound-wave .tm-env { fill: var(--tk-sound); }
+.sound-block.quiet > .sound-wave { opacity: 0.45; }
+/* Most sounds are too short to hold their name: it stands beside them where nothing else does. */
+.lane-block.sound-block.beside { overflow: visible; }
+.sound-block.beside > .lane-text { position: absolute; left: calc(100% + 5px); top: 0; overflow: visible; line-height: 30px; color: var(--muted); font-weight: 500; }
+
+.sound-card { display: flex; align-items: center; gap: 8px; height: 36px; margin-bottom: 8px; }
+.sound-card > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; white-space: nowrap; }
+.sound-card > span { flex: none; color: var(--muted); font-size: var(--size-s); font-variant-numeric: tabular-nums; }
+.sound-card > .icon-btn { width: 28px; height: 28px; background: var(--field); }
+.sound-whole { position: relative; height: 48px; margin-bottom: 14px; overflow: hidden; border-radius: var(--rs); background: var(--tk-sound); color: var(--wave); }
+.sound-whole > .sound-wave { width: 100%; }
+.sound-whole > .sound-wave .tm-env { fill: var(--tk-sound); }

@@ -31,7 +31,7 @@ let results = [];
 try {
   // Set the editor's saved tab and project on a page of the same origin that doesn't run the app.
   await page.goto(`${origin}/api/projects`);
-  await page.evaluate(`localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat','0'); true`);
+  await page.evaluate(`localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.side','video'); true`);
   await page.goto(origin);
   await page.waitFor('!!(window.__studio && window.__studio.player && document.querySelector(".player-wrap video"))', {timeout: 30000, what: 'the editor and its player'});
   await sleep(1500);

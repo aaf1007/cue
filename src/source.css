@@ -1,53 +1,34 @@
-
-.bin .bin-import {
-  align-items: center;
-  justify-content: center;
-  padding: 9px 6px;
-  border: 1px dashed var(--line2);
-  background: var(--bg);
-  color: var(--muted);
-  white-space: normal;
-}
-.bin.dropping .bin-import, .bin .bin-import:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-hi);
-}
-.bin-error { color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
-.source-tile { position: relative; min-width: 0; }
-.source-tile .bin-item { width: 100%; align-items: stretch; }
-.source-tile .bin-thumb { aspect-ratio: 1.46; }
-.assets .bin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 7px; }
-.bin-grid .bin-item .name { font-size: 11px; color: var(--text); }
-.source-tile .bin-add { padding: 0; opacity: 0; border: 0; }
-.source-tile:is(:hover, :focus-within) .bin-add { opacity: 1; transform: none; }
-.source-tile .bin-add:hover { color: var(--accent-ink); background: var(--accent-hi); }
-.bin-used {
-  position: absolute; bottom: 4px; left: 3px; font-size: 10px; line-height: 15px;
-  text-align: center; width: 14px; border-radius: 4px; color: var(--ok); background: #000b;
-}
-@media (hover: none) {
-  .source-tile .bin-add { opacity: 1; transform: none; }
-}
+/* The source preview (src/components/SourceMonitor.tsx), on the shared review dialog. */
+.source-monitor { overscroll-behavior: contain; }
 .source-monitor video { width: 100%; height: 100%; object-fit: contain; }
-.source-monitor .review-player p { padding: 14px; color: var(--muted); }
-.source-monitor .review-meta { font-variant-numeric: tabular-nums; gap: 10px; }
-.source-time { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--accent-hi); }
-.source-progress { position: relative; height: 5px; flex: none; background: var(--bg); border-radius: 5px; overflow: hidden; }
-.source-progress span { position: absolute; inset-block: 0; background: var(--accent); }
-.source-monitor input[type=range] { accent-color: var(--accent); width: 100%; padding: 0; margin: -3px 0 2px; }
-.source-points { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.source-points button:nth-child(even) { color: var(--accent-hi); background: var(--accent-soft); border-color: transparent; }
-.source-monitor .review-meta button { padding: 8px 6px; }
-.source-monitor .review-meta button.primary { margin-top: 3px; }
-
-.bin-unreadable { display: grid; gap: 3px; padding: 7px 8px; background: var(--panel2); border-radius: 7px; }
-.bin-unreadable span { color: var(--muted); font-size: 11px; }
+.source-monitor .review-player p { padding: 12px; color: var(--of-ink-dim); }
+.source-monitor .review-meta { font-variant-numeric: tabular-nums; }
 .source-failed { text-align: center; }
-
-/* The camera track shares the clip grid so both move with one scrollbar. */
-.timeline .clip { --tm-film-bottom: 0px; }
-.timeline .clip-muted { display: flex; position: absolute; bottom: 3px; left: 6px; color: #eee; background: #0a0a0b9c; padding: 2px 3px; border-radius: 4px; pointer-events: none; }
-.timeline .clip.narrow .clip-muted { display: none; }
-.timeline .tl-head-audio { grid-column: 1; grid-row: audio; height: 44px; }
-.timeline .tm-audio-lane { grid-column: 2; grid-row: audio; height: 44px; }
+.source-play { display: flex; align-items: center; gap: 4px; margin: -4px -4px 0 0; }
+.source-time { margin-right: auto; }
+.source-play button:not(.icon-btn) { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; background: none; color: var(--muted); }
+.source-play button:not(.icon-btn):hover:enabled { background: var(--fill-hover); color: var(--text); }
+/* One line: the whole recording, the part between In and Out on it, and the position. */
+.source-scrub { position: relative; height: 16px; }
+.source-scrub::before, .source-progress { content: ""; position: absolute; top: 5px; height: 6px; border-radius: 3px; }
+.source-scrub::before { left: 0; right: 0; background: var(--track); }
+.source-progress { background: var(--accent-line); opacity: 0.55; pointer-events: none; }
+.source-scrub input { position: relative; z-index: 1; display: block; width: 100%; margin: 0; }
+.source-scrub input::-webkit-slider-runnable-track { background: none; }
+.source-scrub input::-moz-range-track, .source-scrub input::-moz-range-progress { background: none; }
+.source-points { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) 28px; align-items: center; gap: 4px; }
+.source-points button:nth-child(3) { margin-left: 4px; }
+.source-monitor kbd { min-width: 0; margin-left: 4px; padding: 0; background: none; color: var(--muted); }
+.source-range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.source-range label { display: flex; align-items: center; min-width: 0; background: var(--field); border: 1px solid transparent; border-radius: var(--r); }
+.source-range label:focus-within { border-color: var(--accent-line); }
+.source-range label > span { padding-left: 10px; color: var(--muted); }
+.source-range label > input { flex: 1; width: 0; height: 28px; padding-right: 4px; background: none; border: none; text-align: right; }
+.source-range .unit { padding-right: 10px; color: var(--muted); font-style: normal; }
+.source-range button { justify-self: start; margin-left: -8px; padding: 0 8px; background: none; color: var(--muted); }
+.source-range button:hover { background: var(--fill-hover); color: var(--text); }
+.source-monitor .source-note { color: var(--warn); }
+@media (max-width: 640px) {
+  .source-monitor .review-player { height: 37vh; }
+  .source-monitor .review-meta { max-height: 42vh; padding: 10px 12px; }
+}

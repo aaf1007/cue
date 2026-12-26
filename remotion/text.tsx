@@ -2,18 +2,22 @@
 // the version 1 composition used, so migrated videos stay pixel-identical.
 import React, {useMemo} from 'react';
 import {AbsoluteFill, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import {clipSpans, heldTexts, textName, textWindow} from '../shared/texts.ts';
+import {countUnits, graphemes, hasMotion, pieces, settledFrame, unitsOf, visibleLength} from '../shared/motion.ts';
+import {clipSpans, heldPairs, textName, textWindow} from '../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, withFont, type Look} from './styles.ts';
+import {motionAt, movedStyle, type Motion, type Reveal} from './textMotion.ts';
 
 // Animation values, worked out by TextBlock from the frame. TextLook itself uses no hooks.
 export type TextAnim = {
   fade?: number; // title, end card: opacity of the whole block
-  pop?: {opacity: number; transform: string}; // caption, bubble
-  rise?: React.CSSProperties; // label: fading up into place
+  pop?: Place; // caption, bubble
+  rise?: Place; // label: fading up into place
   typed?: {chars: number; cursor: boolean}; // title: how much of the sub has typed on
   popup?: PopupAnim; // popup: opening, the cursor's glide and click, closing
+  motion?: Motion; // the text's own way in or out, over the ones above
 };
+type Place = {opacity: number; transform: string};
 export type PopupAnim = {open: number; gone: number; pressed: boolean; cursor: {x: number; y: number; opacity: number}};
 
 type LookProps = {
@@ -27,17 +31,6 @@ type LookProps = {
 
 const ALIGN_ITEMS: Record<TextAlign, React.CSSProperties['alignItems']> = {left: 'flex-start', center: 'center', right: 'flex-end'};
 const HIDDEN_INK: React.CSSProperties = {color: 'transparent', textShadow: 'none'};
-
-// A line's plain and *starred* pieces, in order.
-const pieces = (text: string) =>
-  text.split(/(\*[^*]+\*)/g).map((part) => (part.length > 2 && part.startsWith('*') && part.endsWith('*') ? {words: part.slice(1, -1), starred: true} : {words: part, starred: false}));
-
-// A line's characters as the eye counts them: a flag emoji is one, not two halves.
-const segmenter = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
-const graphemes = (s: string) => Array.from(segmenter.segment(s), (x) => x.segment);
-
-// How many characters a line shows (the stars don't count): the title's sub types on this many.
-export const visibleLength = (text: string) => pieces(text).reduce((n, p) => n + graphemes(p.words).length, 0);
 
 // *starred* words switch to the look's highlight style (or the text's highlight colour). `chars`
 // shows only the first characters (the typed-on sub).
@@ -55,6 +48,40 @@ const Rich: React.FC<{text: string; style: React.CSSProperties; chars?: number}>
     </>
   );
 };
+
+// The same words, coming on one after another. The ones still to come keep their place, so no line moves or breaks
+// elsewhere when they do.
+const Revealed: React.FC<{text: string; style: React.CSSProperties; reveal: Reveal}> = ({text, style, reveal: {by, shown}}) => {
+  let left = shown;
+  return (
+    <>
+      {pieces(text).map(({words, starred}, i) => {
+        const units = unitsOf(words, by);
+        const whole = Math.max(0, Math.min(units.length, Math.floor(left)));
+        const part = by === 'words' && whole < units.length ? Math.max(0, left - whole) : 0; // a word fades on
+        left -= units.length;
+        const next = whole + (part > 0 ? 1 : 0);
+        const drawn = (
+          <>
+            {units.length ? units.slice(0, whole).join('') : words}
+            {part > 0 ? <span style={{opacity: part}}>{units[whole]}</span> : null}
+            {next < units.length ? <span style={{opacity: 0}}>{units.slice(next).join('')}</span> : null}
+          </>
+        );
+        return starred ? <span key={i} style={style}>{drawn}</span> : <React.Fragment key={i}>{drawn}</React.Fragment>;
+      })}
+    </>
+  );
+};
+
+// A text's own way in or out, over what its kind gives it. The mark is for the editor's overlay, which measures a text
+// where it comes to rest.
+const moving = (own: Place | undefined, motion: Motion | undefined): React.CSSProperties => {
+  if (!motion?.moved) return own ?? {};
+  const {opacity, transform, filter} = movedStyle(motion.moved);
+  return {opacity: opacity * (own?.opacity ?? 1), transform: own ? `${transform} ${own.transform}` : transform, filter};
+};
+const MOVES = {'data-text-moves': ''};
 
 export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width = 1080, height = 1920}) => {
   const k = item.scale && item.scale > 0 ? item.scale : 1;
@@ -75,6 +102,10 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
   // box stays on it.
   const rich = (text: string, name = 'text', chars?: number) =>
     editing === name ? (text ? <Rich text={text} style={{...hl, ...HIDDEN_INK}} /> : '​') : <Rich text={text} style={hl} chars={chars} />;
+  // A line that comes on by its characters or words: `before` is the line above it, which goes first.
+  const reveal = anim?.motion?.reveal;
+  const line = (text: string, before = '', name = 'text') =>
+    reveal ? <Revealed text={text} style={hl} reveal={{...reveal, shown: reveal.shown - countUnits(before, reveal.by)}} /> : rich(text, name);
   // The positioned frame: the look's default, or moved so the anchor lands on x and the top on y.
   const frame = (dflt: React.CSSProperties): React.CSSProperties =>
     placed
@@ -97,10 +128,10 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
     case 'label':
       return (
         <AbsoluteFill data-text-id={item.id} style={frame({alignItems: 'center', top: look.labelTop})}>
-          <div style={anim?.rise ?? riseStyle(1)}>
+          <div {...MOVES} style={moving(anim?.rise ?? riseStyle(1), anim?.motion)}>
             <div style={block({maxWidth: SAFE_W, textAlign: 'center'})}>
-              {item.time || editing === 'time' ? <div data-text-part="time" style={part(look.time, item.time ?? '', 'time')}>{rich(item.time ?? '', 'time')}</div> : null}
-              {item.text || editing === 'text' ? <div data-text-part="text" style={part(look.activity, item.text)}>{rich(item.text)}</div> : null}
+              {item.time || editing === 'time' ? <div data-text-part="time" style={part(look.time, item.time ?? '', 'time')}>{line(item.time ?? '', '', 'time')}</div> : null}
+              {item.text || editing === 'text' ? <div data-text-part="text" style={part(look.activity, item.text)}>{line(item.text, item.time)}</div> : null}
             </div>
           </div>
         </AbsoluteFill>
@@ -108,8 +139,8 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
     case 'caption':
       return (
         <AbsoluteFill data-text-id={item.id} style={frame({alignItems: 'center', top: look.captionTop})}>
-          <div data-text-part="text" style={{...part(block({maxWidth: SAFE_W, textAlign: 'center', ...look.caption}), item.text), ...anim?.pop}}>
-            {rich(item.text)}
+          <div {...MOVES} data-text-part="text" style={{...part(block({maxWidth: SAFE_W, textAlign: 'center', ...look.caption}), item.text), ...moving(anim?.pop, anim?.motion)}}>
+            {line(item.text)}
           </div>
         </AbsoluteFill>
       );
@@ -128,8 +159,8 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
       };
       return (
         <AbsoluteFill data-text-id={item.id} style={frame({top: BUBBLE_TOP, alignItems: 'center'})}>
-          <div style={{position: 'relative', ...anim?.pop}}>
-            <div data-text-part="text" style={{...part(bubble, item.text), borderRadius: 44 * k}}>{rich(item.text)}</div>
+          <div {...MOVES} style={{position: 'relative', ...moving(anim?.pop, anim?.motion)}}>
+            <div data-text-part="text" style={{...part(bubble, item.text), borderRadius: 44 * k}}>{line(item.text)}</div>
             <div
               style={{
                 position: 'absolute',
@@ -149,15 +180,23 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
     case 'title': {
       const sub = item.sub ?? '';
       const typed = anim?.typed ?? {chars: sub.length, cursor: false};
-      return fade(
-        <AbsoluteFill style={placed ? frame({}) : look.titleBox}>
-          <div data-text-part="text" style={part(block({...look.title, whiteSpace: 'pre-line'}), item.text)}>{rich(item.text)}</div>
+      // Only its last moments take the sub's words away: until then it types on by itself.
+      const leaving = !!reveal && typed.chars >= visibleLength(sub);
+      const lines = (
+        <>
+          <div data-text-part="text" style={part(block({...look.title, whiteSpace: 'pre-line'}), item.text)}>{line(item.text)}</div>
           {sub || editing === 'sub' ? (
             <div data-text-part="sub" style={part(subStyle(), sub, 'sub')}>
-              {rich(sub, 'sub', typed.chars)}
+              {leaving ? line(sub, item.text, 'sub') : rich(sub, 'sub', typed.chars)}
               <span style={{opacity: typed.cursor ? 1 : 0, fontWeight: 300}}>|</span>
             </div>
           ) : null}
+        </>
+      );
+      return fade(
+        <AbsoluteFill style={placed ? frame({}) : look.titleBox}>
+          {/* One that moves does so as one block, around its own middle. */}
+          {hasMotion(item) ? <div {...MOVES} style={{display: 'flex', flexDirection: 'column', ...(placed ? {alignItems: ALIGN_ITEMS[align]} : {alignSelf: 'flex-start'}), ...moving(undefined, anim?.motion)}}>{lines}</div> : lines}
         </AbsoluteFill>,
       );
     }
@@ -166,7 +205,7 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
     case 'end':
       return fade(
         <AbsoluteFill style={frame({alignItems: 'center', top: endTop(look)})}>
-          <div data-text-part="text" style={part(block({...look.end, maxWidth: SAFE_W, textAlign: 'center'}), item.text)}>{rich(item.text)}</div>
+          <div {...MOVES} data-text-part="text" style={{...part(block({...look.end, maxWidth: SAFE_W, textAlign: 'center'}), item.text), ...moving(undefined, anim?.motion)}}>{line(item.text)}</div>
         </AbsoluteFill>,
       );
     default:
@@ -174,59 +213,61 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
   }
 };
 
-// Fades out at the end; fades in over `fadeIn` frames (true: 4) when asked. A title stays visible on its
-// first frame (the cover frame) unless its look fades it in.
-const fadeAt = (f: number, frames: number, fadeIn: boolean | number | undefined) => {
+// Fades out at the end, unless asked not to; fades in over `fadeIn` frames (true: 4) when asked. A title stays
+// visible on its first frame (the cover frame) unless its look fades it in.
+const fadeAt = (f: number, frames: number, fadeIn: boolean | number | undefined, fadeOut: boolean) => {
   const inFrames = typeof fadeIn === 'number' ? Math.max(1, fadeIn) : 4;
   return frames > inFrames + 4 // interpolate needs 0 < inFrames < frames - 4 < frames
-    ? interpolate(f, [0, inFrames, frames - 4, frames], [fadeIn ? 0 : 1, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})
+    ? interpolate(f, [0, inFrames, frames - 4, frames], [fadeIn ? 0 : 1, 1, 1, fadeOut ? 0 : 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})
     : 1;
 };
 
 // A label fading up into place: k runs 0 to 1 (1 = settled, also a label that holds or doesn't fade).
-const riseStyle = (k: number): React.CSSProperties => {
+const riseStyle = (k: number): Place => {
   const ease = 1 - (1 - k) * (1 - k);
   return {opacity: ease, transform: `translateY(${(1 - ease) * 10}px)`};
 };
 
-// One text with its kind's animation. `len` is its length on screen, in frames. `held`: a label or
-// caption carried over from the one before it (texts.ts heldTexts), which doesn't rise or pop again.
-export const TextBlock: React.FC<LookProps & {len: number; held?: boolean}> = ({len, held, ...props}) => {
+// One text with its kind's animation, or its own on a side where it sets one. `len` is its length on screen,
+// in frames. `held`: a label or caption carried over from the one before it (texts.ts heldPairs), which
+// doesn't rise or pop again; `kept`: the one it is carried over from, which doesn't leave.
+export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?: boolean}> = ({len, held, kept, ...props}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const {item, look} = props;
   // Being typed into: the settled layout (no pop, the whole sub), so the typing box lines up.
   if (props.editing) return <TextLook {...props} />;
+  const motion = hasMotion(item) ? motionAt(item, f, len, fps, held, kept) : undefined;
   if (item.kind === 'caption' || item.kind === 'bubble') {
-    const still = held && item.kind === 'caption';
+    const still = (held && item.kind === 'caption') || !!item.enter;
     const s = still ? 1 : spring({frame: f, fps, config: {damping: 14, stiffness: 220}, durationInFrames: 8});
-    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}}} />;
+    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion}} />;
   }
   if (item.kind === 'label') {
-    const frames = look.labelFade && !held ? look.labelFade : 0;
+    const frames = look.labelFade && !held && !item.enter ? look.labelFade : 0;
     const k = frames > 0 ? interpolate(f, [0, frames], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'}) : 1;
-    return <TextLook {...props} anim={{rise: riseStyle(k)}} />;
+    return <TextLook {...props} anim={{rise: riseStyle(k), motion}} />;
   }
   if (item.kind === 'title') {
     const n = visibleLength(item.sub ?? '');
-    const start = Math.round(0.2 * fps);
+    const start = Math.max(Math.round(0.2 * fps), item.enter ? settledFrame(item, len, fps) : 0);
     const perChar = Math.max(1, Math.round(0.035 * fps));
     const chars = Math.max(0, Math.min(n, Math.floor((f - start) / perChar)));
     const cursor = chars < n || Math.floor(f / (fps / 2)) % 2 === 0;
-    return <TextLook {...props} anim={{fade: fadeAt(f, len, look.titleFade), typed: {chars, cursor}}} />;
+    return <TextLook {...props} anim={{fade: fadeAt(f, len, item.enter ? false : look.titleFade, !item.exit), typed: {chars, cursor}, motion}} />;
   }
   if (item.kind === 'popup') {
     const a = popupAt(f, len, fps);
     return a ? <TextLook {...props} anim={{popup: a}} /> : null;
   }
-  if (item.kind === 'end') return <TextLook {...props} anim={{fade: fadeAt(f, len, true)}} />;
+  if (item.kind === 'end') return <TextLook {...props} anim={{fade: fadeAt(f, len, !item.enter, !item.exit), motion}} />;
   return <TextLook {...props} />;
 };
 
 // All texts in array order (later ones on top), each in its own window.
 export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: string; part: string} | null}> = ({edit, look, hideText}) => {
   const spans = useMemo(() => new Map(clipSpans(edit).map((s) => [s.clip.id, s])), [edit]);
-  const held = useMemo(() => heldTexts(edit, spans), [edit, spans]);
+  const {held, kept} = useMemo(() => heldPairs(edit, spans), [edit, spans]);
   return (
     <>
       {edit.texts.map((t, i) => {
@@ -237,7 +278,7 @@ export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: str
         const fill = t.kind === 'title' || t.kind === 'end' || t.kind === 'popup';
         return (
           <Sequence key={`${t.id}:${i}`} from={w.from} durationInFrames={w.len} name={`${t.kind}: ${textName(t)}`} layout={fill ? 'absolute-fill' : 'none'}>
-            <TextBlock item={t} look={look} len={w.len} held={held.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} />
+            <TextBlock item={t} look={look} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} />
           </Sequence>
         );
       })}

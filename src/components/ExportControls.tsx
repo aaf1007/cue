@@ -1,26 +1,37 @@
+// Export, and what is made of a cut besides: a frame as a picture, and the MP4s so far. While an export runs, its
+// progress takes the button's place. What it has to ask first, and how it ended, open under it.
 import React, {useEffect, useRef, useState} from 'react';
 import {canCancelRender, isRendering, type RenderStatus} from '../../shared/types.ts';
 import {api, mediaUrl, onEvent} from '../api.ts';
-import styles from './ExportControls.module.css';
-import {IconChevron, IconExport} from './icons.tsx';
+import {ExportHistory} from './ExportHistory.tsx';
+import {useFrameExport, type FrameCut} from './FrameExport.tsx';
+import {IconCamera, IconChevron, IconClose, IconExport, IconFrames} from './icons.tsx';
+import {Card, Menu} from './Menu.tsx';
 
 const INTERRUPTED: RenderStatus = {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'};
 const STAGE_LABEL = {starting: 'Preparing', bundling: 'Preparing', rendering: 'Exporting', finishing: 'Finishing', cancelling: 'Cancelling'} as const;
+
+export type ExportQuestion = {text: string; answer: (yes: boolean) => void};
 
 type Props = {
   project: string;
   empty: boolean;
   audio: {silent: boolean; label: string}; // what the MP4 will carry (exportAudio)
   saveCut: () => Promise<string | null>;
+  captureFrame: () => Promise<FrameCut | null>;
+  notify: (message: string, ms?: number, warn?: boolean) => void;
+  question: ExportQuestion | null; // asked by saveCut or captureFrame
 };
 
-export function ExportControls({project, empty, audio, saveCut}: Props): React.ReactElement {
+export function ExportControls({project, empty, audio, saveCut, captureFrame, notify, question}: Props): React.ReactElement {
   const [render, setRender] = useState<RenderStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [cancelRequest, setCancelRequest] = useState<{id: string; failed: boolean} | null>(null);
+  const [history, setHistory] = useState(false);
+  const frame = useFrameExport({project, capture: captureFrame, notify});
+  const root = useRef<HTMLDivElement>(null);
   const revision = useRef(0);
   const storageKey = 'studio.dismissedExport.' + project;
-  const busy = isRendering(render);
   // A cancel sent for an earlier export says nothing about this one.
   const sent = cancelRequest?.id === render?.id ? cancelRequest : null;
   const cancellable = !!render && canCancelRender(render) && (!sent || sent.failed);
@@ -88,56 +99,58 @@ export function ExportControls({project, empty, audio, saveCut}: Props): React.R
     }
   };
 
+  const result = render && !isRendering(render) ? render : null;
+  const [asks, ...why] = question?.text.split('\n\n') ?? [];
   return (
-    <div className="export-ctl">
-      {render && (
-        <div className={`render ${render.stage}`} role={render.stage === 'error' ? 'alert' : 'status'}
-          title={render.stage === 'error' ? render.error : undefined}>
-          {render.stage === 'error' && <ErrorToggle />}
-          {render.stage === 'done' ? (
-            <>
-              <a href={mediaUrl(project, render.out)} target="_blank" rel="noreferrer" title={`Play ${render.out}`}>Open MP4</a>
-              <a href={mediaUrl(project, render.out)} download={render.out.split('/').at(-1)} title="Save a copy">Download</a>
-            </>
-          ) : render.stage === 'error' ? (
-            <span>Render failed · {render.error}</span>
-          ) : render.stage === 'cancelled' ? (
-            <span>Export cancelled</span>
-          ) : (
-            <>
-              <span>{cancelFailed ? 'Cancel failed ·' : STAGE_LABEL[render.stage]} {Math.round(render.progress * 100)}%</span>
-              <progress aria-label="MP4 export" value={render.progress} max={1} />
-              <button className="render-cancel" aria-label="Cancel export" disabled={!cancellable}
-                onClick={() => void cancel(render.id)}>Cancel</button>
-            </>
-          )}
-          {!busy && <button className="render-close" aria-label="Dismiss export status" onClick={dismiss}>×</button>}
+    <div className="export-ctl" ref={root}>
+      {render && isRendering(render) ? (
+        <div className={`render ${render.stage}`} role="status">
+          <progress aria-label="MP4 export" value={render.progress} max={1}/>
+          <span>{cancelFailed ? 'Cancel failed ·' : STAGE_LABEL[render.stage as keyof typeof STAGE_LABEL]} {Math.round(render.progress * 100)}%</span>
+          <button className="render-cancel" aria-label="Cancel export" title="Cancel export" disabled={!cancellable} onClick={() => void cancel(render.id)}><IconClose size={14}/></button>
         </div>
+      ) : (
+        <>
+          <button className="primary export-btn" data-render disabled={saving || empty} onClick={start} title={empty ? 'Add clips first' : audio.label}>
+            <IconExport/>
+            <span>Export</span>
+            {audio.silent && !empty && <span className="export-silent">Silent</span>}
+          </button>
+          <Menu label="More to export" className="primary export-more" align="end" button={<IconChevron/>}>
+            {(close) => (
+              <>
+                <button type="button" className="card-row frame-export" disabled={empty || frame.busy} title={empty ? 'Add clips first' : 'The frame at the playhead, full size and without guides'}
+                  onClick={() => {close(); void frame.saveFrame();}}><IconCamera/><span>Save this frame</span><small>PNG</small></button>
+                <button type="button" className="card-row exports-trigger" aria-haspopup="dialog" onClick={() => {close(); setHistory(true);}}><IconFrames/><span>Past exports</span></button>
+              </>
+            )}
+          </Menu>
+        </>
       )}
-      <button className="primary export-btn" data-render disabled={saving || busy || empty} onClick={start}
-        title={empty ? 'Add clips first' : audio.label}>
-        <IconExport />
-        <span>Export</span>
-        {audio.silent && <span className="export-silent">Silent</span>}
-      </button>
+      {result ? (
+        <div className={`export-card render ${result.stage}`} role={result.stage === 'error' ? 'alert' : 'status'}>
+          <b>{result.stage === 'done' ? 'Your MP4 is ready' : result.stage === 'error' ? 'Export failed' : 'Export cancelled'}</b>
+          <button className="icon-btn render-close" aria-label="Dismiss export status" title="Dismiss" onClick={dismiss}><IconClose/></button>
+          {result.stage === 'done' ? (
+            <div className="export-files">
+              <a className="button" href={mediaUrl(project, result.out)} target="_blank" rel="noreferrer" title={`Play ${result.out}`}>Open MP4</a>
+              <a className="button primary" href={mediaUrl(project, result.out)} download={result.out.split('/').at(-1)} title="Save a copy">Download</a>
+            </div>
+          ) : result.stage === 'error' ? <p>{result.error}</p> : null}
+        </div>
+      ) : null}
+      {question ? (
+        <Card anchor={root} label="Before you export" className="export-ask" align="end" onClose={() => question.answer(false)}>
+          <b>{asks}</b>
+          {why.map((line, i) => <p key={i}>{line}</p>)}
+          <div className="row">
+            <button type="button" onClick={() => question.answer(false)}>Cancel</button>
+            <button type="button" className="primary" onClick={() => question.answer(true)}>Export anyway</button>
+          </div>
+        </Card>
+      ) : null}
+      {history ? <ExportHistory project={project} onClose={() => setHistory(false)}/> : null}
+      <span className="unseen" role="status">{frame.status}</span>
     </div>
-  );
-}
-
-// Opens the line to the whole error, which touch can't read from its title (the CSS module follows
-// aria-expanded). It unmounts with the error, so the next one starts closed.
-function ErrorToggle(): React.ReactElement {
-  const [open, setOpen] = useState(false);
-  const keepKey = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
-    // The editor's own keys would play on Space, type on Enter and drop the selection on Escape.
-    if (event.key === 'Escape' && open) setOpen(false);
-    else if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.stopPropagation();
-  };
-  return (
-    <button type="button" className={styles.toggle} aria-label="Full export error" aria-expanded={open}
-      onKeyDown={keepKey} onClick={() => setOpen(!open)}>
-      <IconChevron size={12} />
-    </button>
   );
 }

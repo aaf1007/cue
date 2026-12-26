@@ -15,7 +15,7 @@ import {clipFrames, clipGain, emptyEdit, type Clip, type EditDoc, type Soundtrac
 const root = await mkdtemp(path.join(os.tmpdir(), 'cue-soundtrack-'));
 after(() => rm(root, {recursive: true, force: true}));
 process.env.STUDIO_REPO = root;
-const {checkMusic, importMusic} = await import('../server/soundtrack.ts');
+const {checkMusic, importAudio} = await import('../server/soundtrack.ts');
 const {validate} = await import('../server/validate.ts');
 
 const src = 'music/0a1b2c3d-0000-4000-8000-0123456789ab.mp3';
@@ -37,7 +37,7 @@ const generate = (name: string, ...args: string[]): string => {
 const tone = 'sine=frequency=440:sample_rate=48000:duration=1.5';
 const wav = generate('tone.wav', tone);
 const m4a = generate('tone.m4a', tone, '-c:a', 'aac');
-const add = (name: string, file: string): Promise<MusicFile> => importMusic('cut', name, createReadStream(file));
+const add = (name: string, file: string): Promise<MusicFile> => importAudio('cut', 'music', name, createReadStream(file));
 const imported = (): Promise<string[]> => readdir(path.join(project, 'music'));
 
 test('music covers the cut from frame 0, with fades in output seconds', () => {
@@ -173,7 +173,7 @@ test('invalid and interrupted uploads leave nothing behind', async () => {
     yield (await readFile(wav)).subarray(0, 4096);
     throw new Error('connection lost');
   })());
-  await assert.rejects(importMusic('cut', 'song.wav', dropped), /connection lost/);
+  await assert.rejects(importAudio('cut', 'music', 'song.wav', dropped), /connection lost/);
   assert.deepEqual(await imported(), before);
 });
 
@@ -182,8 +182,8 @@ test('an import stays inside its own project', async () => {
   await mkdir(elsewhere);
   await mkdir(path.join(root, 'videos', 'linked'));
   await symlink(elsewhere, path.join(root, 'videos', 'linked', 'music'), 'dir');
-  await assert.rejects(importMusic('linked', 'song.wav', createReadStream(wav)), /outside this project/);
-  await assert.rejects(importMusic('../elsewhere', 'song.wav', createReadStream(wav)), /bad project name/);
+  await assert.rejects(importAudio('linked', 'music', 'song.wav', createReadStream(wav)), /outside this project/);
+  await assert.rejects(importAudio('../elsewhere', 'music', 'song.wav', createReadStream(wav)), /bad project name/);
   assert.deepEqual(await readdir(elsewhere), []);
   const file = await add('../../escape.wav', wav);
   assert.equal(file.name, 'escape.wav');
@@ -196,24 +196,24 @@ test('an import creates nothing through a link, or for a project that is gone', 
   await mkdir(target);
   await symlink(target, path.join(videos, 'shortcut'), 'dir');
   for (const name of ['shortcut', 'gone']) {
-    await assert.rejects(importMusic(name, 'song.wav', createReadStream(wav)), /folder is missing, or is a link/, name);
+    await assert.rejects(importAudio(name, 'music', 'song.wav', createReadStream(wav)), /folder is missing, or is a link/, name);
   }
   assert.deepEqual(await readdir(target), []);
   await mkdir(path.join(videos, 'dangling'));
   await symlink(path.join(target, 'music'), path.join(videos, 'dangling', 'music'), 'dir');
-  await assert.rejects(importMusic('dangling', 'song.wav', createReadStream(wav)), /link to a missing folder/);
+  await assert.rejects(importAudio('dangling', 'music', 'song.wav', createReadStream(wav)), /link to a missing folder/);
   assert.deepEqual(await readdir(target), []);
   assert.equal((await readdir(videos)).includes('gone'), false);
 });
 
 test('an import creates the music folder, and can use a link inside the project', async () => {
   await mkdir(path.join(root, 'videos', 'fresh'));
-  const first = await importMusic('fresh', 'song.wav', createReadStream(wav));
+  const first = await importAudio('fresh', 'music', 'song.wav', createReadStream(wav));
   assert.deepEqual(await readdir(path.join(root, 'videos', 'fresh', 'music')), [path.basename(first.src)]);
   const audio = path.join(root, 'videos', 'inner', 'audio');
   await mkdir(audio, {recursive: true});
   await symlink(audio, path.join(root, 'videos', 'inner', 'music'), 'dir');
-  const second = await importMusic('inner', 'song.wav', createReadStream(wav));
+  const second = await importAudio('inner', 'music', 'song.wav', createReadStream(wav));
   assert.deepEqual(await readdir(audio), [path.basename(second.src)]);
   const edit = included(second);
   assert.equal(await checkMusic('inner', edit), edit.soundtrack);

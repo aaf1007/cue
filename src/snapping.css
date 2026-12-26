@@ -1,20 +1,3 @@
-/* Text snapping (src/components/Timeline.tsx): the toolbar's switch and the guide a dragged text is held on. */
-.timeline .tl-snap { width: auto; padding: 0 8px; gap: 4px; font-size: 11px; }
-.timeline .tl-snap.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-hi); } /* hovered too */
-/* The canvas's guide colour, over the playhead. A border, so it still shows in forced colours. */
-.snap-guide {
-  position: absolute; top: 0; bottom: 0; width: 0; margin-left: -1px; border-left: 2px solid #FF3DD8; z-index: 11;
-  pointer-events: none; box-shadow: 0 0 4px rgba(0, 0, 0, 0.6);
-}
-/* Where the bar runs out of room: the icon alone, and a shorter zoom slider. */
-@media (max-width: 899px) {
-  .timeline .tl-snap { width: 30px; padding: 0; }
-  .timeline .tl-snap span { display: none; }
-  .timeline .tl-zoom input[type="range"] { width: 80px; }
-}
-@media (max-width: 619px) {
-  .timeline .tl-snap { width: 26px; }
-}
-@media (max-width: 360px) {
-  .timeline:not(.compact) .tl-tools { gap: 0; }
-}
+/* Text snapping (src/components/Timeline.tsx): the guide a dragged text is held on. The canvas's guide colour, over
+   the playhead. A border, so it still shows in forced colours. */
+.snap-guide { position: absolute; top: 37px; bottom: 0; width: 0; margin-left: -1px; border-left: 2px solid var(--of-flash); z-index: 5; pointer-events: none; }

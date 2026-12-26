@@ -122,12 +122,12 @@ async function holdLoadsAndChecks(h) {
     },
   };
 }
-// Switch to the Ideas tab and say whether the last change was still waiting for its autosave (neither
-// saved nor on its way) as the tab switched: read in the same task as the click, so the 500 ms timer
-// can't fire in between.
+// Go Home and say whether the last change was still waiting for its autosave (neither saved nor on its
+// way) as the editor closed: read in the same task as the click, so the 500 ms timer can't fire in
+// between.
 async function leaveWithChangeWaiting(h) {
-  const waiting = await h.page.evaluate(`(() => { const w = __studio.dirty && !__studio.saving; const b = [...document.querySelectorAll('nav.tabs button')].find((x) => x.textContent === 'Ideas'); if (!b) return 'no tab'; b.click(); return w; })()`);
-  check(waiting !== 'no tab', 'no "Ideas" button in nav.tabs');
+  const waiting = await h.page.evaluate(`(() => { const w = __studio.dirty && !__studio.saving; const b = document.querySelector('.tb-home'); if (!b?.checkVisibility({visibilityProperty: true})) return 'no way Home'; b.click(); return w; })()`);
+  check(waiting !== 'no way Home', 'no Home button in the header');
   await sleep(120);
   return waiting === true;
 }
@@ -176,31 +176,49 @@ function helpers(page) {
       await sleep(250); // a change the last page still had goes out as it closes; let it land before the reset
       fs.writeFileSync(file, doc ? JSON.stringify(doc, null, 2) + '\n' : baseText);
       await sleep(150); // let the server's watcher see the write before the editor loads
-      await page.evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.layout','C'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.chat', ${JSON.stringify(chat ? '1' : '0')}); true`);
+      await page.evaluate(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(project)}); localStorage.setItem('studio.side', ${JSON.stringify(chat ? 'chat' : 'video')}); true`);
       await page.goto(origin);
       await page.waitFor(`!!(window.__studio && window.__studio.edit${player ? ' && window.__studio.player' : ''})`, {timeout: 30000, what: 'the editor and its player'});
       await page.evaluate('document.fonts.ready.then(() => true)');
       await sleep(300);
     },
-    // Click the button with this text inside `scope`.
+    // Click the button with this text inside `scope`. One behind another panel isn't there for a person.
     async button(scope, label) {
-      const ok = await page.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find((x) => x.textContent === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`);
-      check(ok, `no "${label}" button in ${scope}`);
+      const ok = await page.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope + ' button')})].find((x) => x.textContent === ${JSON.stringify(label)}); if (!b?.checkVisibility({visibilityProperty: true})) return false; b.click(); return true; })()`);
+      check(ok, `no "${label}" button in view in ${scope}`);
       await sleep(120);
     },
-    tab: (label) => h.button('nav.tabs', label),
+    // Home, by its button in the header (the editor may refuse to be left).
+    home: () => h.clickOn('.tb-home'),
+    // From Home into a project, found by its name.
+    async openFromHome(name = project) {
+      await h.clickOn('.home-item[aria-label="Search"]');
+      await page.waitFor(`!!document.activeElement?.closest('.home-search')`, {what: "Home's search box"});
+      await page.type(name);
+      const sel = `.home-open[title="${name}"]`;
+      await page.waitFor(`!!document.querySelector(${JSON.stringify(sel)})`, {what: `${name} on Home`});
+      await h.clickOn(sel);
+    },
+    // What the panel right of the video shows, by the name of its button on the strip beside the video.
+    async panel(name) {
+      const sel = `.strip-btn[aria-label="${name}"]`;
+      if ((await page.evaluate(`document.querySelector(${JSON.stringify(sel)})?.getAttribute('aria-pressed')`)) !== 'true') await h.clickOn(sel);
+    },
+    // Chat in front, with whatever is selected still selected. An editor that failed or is loading has no
+    // strip: Chat is in view there.
+    async chat() {
+      if (await page.evaluate(`document.querySelector('.chat-input textarea').checkVisibility({visibilityProperty: true})`)) return;
+      await h.clickOn(await h.rect('.strip-back') ? '.strip-back' : '.strip-btn[aria-label="Chat"]');
+    },
     // Open a project from the picker the way a person finds it among many: search, then click its card
-    // (checked to be the thing under the pointer, so a missed click can't pass as a refused switch).
+    // (clickOn checks it is the thing under the pointer, so a missed click can't pass as a refused switch).
     async pickProject(name) {
       await h.clickOn('.pp-trigger');
       await page.waitFor(`document.activeElement === document.querySelector('.pp-panel input')`, {what: 'the picker search box'});
       await page.type(name);
       const sel = `.pp-card button.pp-open[title="Open ${name}"]`;
       await page.waitFor(`!!document.querySelector(${JSON.stringify(sel)})`, {what: `${name} in the picker`});
-      const r = await h.rect(sel);
-      check(await page.evaluate(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${r.cx}, ${r.cy}))`), `the picker card for ${name} is not under the pointer`);
-      await page.click(r.cx, r.cy);
-      await sleep(120);
+      await h.clickOn(sel);
     },
     // Pick a <select> option the way the browser reports it (React sees a change event).
     setSelect: (sel, value) => page.evaluate(`(() => { const s = document.querySelector(${JSON.stringify(sel)}); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, ${JSON.stringify(value)}); s.dispatchEvent(new Event('change', {bubbles: true})); return true; })()`),
@@ -225,13 +243,22 @@ function helpers(page) {
     },
     rect: (sel) => page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; const r = el.getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width, height: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2}; })()`),
     async clickOn(sel, opts) {
-      // A field low in the properties panel, or a chat row above the fold, is scrolled to first, as a
-      // person would.
-      await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el?.closest('.inspector, .chat-list')) el.scrollIntoView({block: 'nearest'}); return true; })()`);
+      // A field low in the properties panel, a chat row above the fold, or a clip past the timeline's edge is
+      // scrolled to first, as a person would.
+      await page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el?.closest('.inspector, .chat-list, .tl-scroll')) el.scrollIntoView({block: 'nearest'}); return true; })()`);
       const r = await h.rect(sel);
       check(r && r.width > 0, `nothing to click: ${sel}`);
+      check(await page.evaluate(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${r.cx}, ${r.cy}))`), `${sel} is not under the pointer: something covers it, or its panel is not in view`);
       await page.click(r.cx, r.cy, opts);
       await sleep(120);
+    },
+    // Where to press to drag a clip or a block of the timeline: scrolled into view first, as a person would, and
+    // checked to be what is under the pointer.
+    async grab(sel) {
+      await page.evaluate(`document.querySelector(${JSON.stringify(sel)})?.scrollIntoView({block: 'nearest', inline: 'center'}); true`);
+      const r = await h.rect(sel);
+      check(r && await page.evaluate(`document.querySelector(${JSON.stringify(sel)}).contains(document.elementFromPoint(${r?.cx}, ${r?.cy}))`), `${sel} is not under the pointer`);
+      return r;
     },
     text: (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`),
     value: (sel) => page.evaluate(`document.querySelector(${JSON.stringify(sel)})?.value ?? null`),
@@ -299,6 +326,7 @@ async function requireStub() {
   check(stub === true, 'refused: this Studio is not running the chat stub (start it with STUDIO_CHAT_STUB=1); this check never calls Claude');
 }
 async function sendChat(h, msg, pendingKey) {
+  await h.chat();
   await h.clickOn('.chat-input textarea');
   await h.page.type('[external-write]' + msg);
   await h.page.evaluate('document.activeElement.blur(); true');
@@ -309,6 +337,15 @@ async function sendChat(h, msg, pendingKey) {
   return pending;
 }
 const turnRows = (h) => h.page.evaluate(`[...document.querySelectorAll('.msg.turn')].map((m) => m.dataset.turn)`);
+// A turn's Undo in Chat, which a selected clip's or text's properties may have in front of it.
+async function undoTurn(h, turn) {
+  await h.chat();
+  await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+}
+async function stopTurn(h) {
+  await h.chat();
+  await h.clickOn('.chat-stop');
+}
 const readTurn = (id, after) => JSON.parse(fs.readFileSync(path.join(dir, '.studio/turns', `${id}${after ? '.after' : ''}.json`), 'utf8'));
 
 // ---------- scenarios ----------
@@ -316,12 +353,13 @@ const readTurn = (id, after) => JSON.parse(fs.readFileSync(path.join(dir, '.stud
 const scenarios = [
   {
     name: 'inspector-text',
-    // 1c: the clip panel lists the clip's words; picking one opens the text panel; editing a field
-    // saves it; one undo puts the whole typing session back; the chat context names the text.
+    // 1c: the clip panel lists the clip's words (their own button on the strip); picking one opens the
+    // text panel; editing a field saves it; one undo puts the whole typing session back; the chat context names the text.
     async run(h) {
       await h.open();
       await h.clickOn('.clip[data-clip-id="k6"]'); // label, caption and bubble
       check((await h.state()).selection?.id === 'k6', 'clicking clip k6 did not select it');
+      await h.panel('Words on this clip');
       const items = await h.page.evaluate(`[...document.querySelectorAll('[data-panel="clip"] .text-item')].map((b) => b.title)`);
       check(JSON.stringify(items) === JSON.stringify(['k6.label', 'k6.caption', 'k6.bubble']), `clip panel lists ${JSON.stringify(items)}`);
       await h.clickOn('[data-panel="clip"] .text-item[title="k6.caption"]');
@@ -348,7 +386,9 @@ const scenarios = [
     async run(h) {
       await h.open();
       await h.clickOn('.clip[data-clip-id="k8"]');
+      await h.panel('Words on this clip');
       await h.clickOn('[data-panel="clip"] .text-item[title="k8.label"]');
+      await h.panel('Timing');
       const before = await h.page.evaluate(`document.querySelector('[data-text-when]').textContent`);
       await h.clickOn('[data-panel="text"] .field.check input[type="checkbox"]'); // Sticks to clip: off
       let d = await h.saved();
@@ -377,8 +417,10 @@ const scenarios = [
         await h.keysInto(sel, keys);
         return {d: await h.saved(), shown: await h.value(sel)};
       };
+      await h.panel('Text');
       let r = await typed('[data-panel="text"] [data-field="scale"]', '150');
       check(textOf(r.d, 'k6.caption').scale === 1.5 && r.shown === '150', `Size % typed 150: scale ${textOf(r.d, 'k6.caption').scale}, the field shows "${r.shown}"`);
+      await h.panel('Timing');
       r = await typed('[data-panel="text"] [data-field="start"]', '1.05');
       check(textOf(r.d, 'k6.caption').start === 1.05 && r.shown === '1.05', `Start typed 1.05: start ${textOf(r.d, 'k6.caption').start}, the field shows "${r.shown}"`);
       // Replace the start, key by key, and read it before the last key.
@@ -403,6 +445,7 @@ const scenarios = [
       // the 5 rather than being cleared.
       s = await retype(['.'], '5');
       check(s.mid === 2.5 && s.start === 0.5 && s.shown === '0.5', `Start typed .5: after "." the start was ${s.mid}, then ${s.start}; the field shows "${s.shown}"`);
+      await h.panel('Position');
       r = await typed('[data-panel="text"] [data-field="x"]', '12.5');
       check(textOf(r.d, 'k6.caption').x === 0.125 && r.shown === '12.5', `x % typed 12.5: x ${textOf(r.d, 'k6.caption').x}, the field shows "${r.shown}"`);
       await h.clickOn('.clip[data-clip-id="k3"]');
@@ -411,6 +454,7 @@ const scenarios = [
       const out = r.d.clips.find((c) => c.id === 'k3').out;
       check(out === 1.75 && r.shown === '1.75', `Out typed 1.75: out ${out}, the field shows "${r.shown}"`);
       // Zoom typed "1.5" over 2: it reads 1 (no zoom) on the way, and the focus point must outlive that.
+      await h.panel('Transform');
       r = await typed('[data-panel="clip"] [data-field="zoom"]', '1.5');
       const z = r.d.clips.find((c) => c.id === 'k3').zoom;
       check(z?.scale === 1.5 && z.x === 0.3 && z.y === 0.7, `Zoom typed 1.5 over a zoom focused at 0.3, 0.7: ${JSON.stringify(z)}`);
@@ -476,8 +520,8 @@ const scenarios = [
       const k8l = await lane('k8.label');
       check(Math.abs(k8.x - k8l.x) <= 1, `k8.label's block starts at ${k8l.x.toFixed(1)} px, its clip at ${k8.x.toFixed(1)} px`);
       // Body drag: k6.caption (whole k6) onto k5, 10 px past k5's left edge.
+      const b0 = await h.grab('[data-lane-id="k6.caption"]');
       const k5 = await clipRect('k5');
-      const b0 = await lane('k6.caption');
       const depth0 = (await h.state()).undoDepth;
       await h.page.drag(b0.x + 30, b0.cy, k5.x + 10 + 30, b0.cy, {steps: 16});
       let d = await h.saved();
@@ -493,16 +537,17 @@ const scenarios = [
       t = textOf(d, 'k6.caption');
       check(t.clip === 'k6' && t.start === undefined && t.dur === undefined, `after undo k6.caption is ${JSON.stringify(t)}`);
       // Right-edge drag: k1.label (whole k1, 2 s) shortened by about 30 px.
-      const e0 = await lane('k1.label');
+      const e0 = await h.grab('[data-lane-id="k1.label"]');
       await h.page.drag(e0.x + e0.width - 2, e0.cy, e0.x + e0.width - 32, e0.cy, {steps: 10});
       d = await h.saved();
       t = textOf(d, 'k1.label');
       const pps = e0.width / 2;
       const want = Math.round((2 - 30 / pps) * 30) / 30;
       check(t.clip === 'k1' && t.start === undefined && Math.abs(t.dur - want) <= 1 / 30 + 1e-9, `after the edge drag k1.label is ${JSON.stringify(t)} (want dur ≈ ${want.toFixed(2)})`);
-      // Ruler scrub: press at 1 s, drag to 3 s.
+      // Ruler scrub: press at 1 s, drag to 3 s (0:00 is where the first clip starts).
       const r = await h.rect('.ruler');
-      await h.page.drag(r.x + 12 + pps, r.cy, r.x + 12 + 3 * pps, r.cy, {steps: 8});
+      const zero = (await clipRect('k0')).x;
+      await h.page.drag(zero + pps, r.cy, zero + 3 * pps, r.cy, {steps: 8});
       await sleep(150);
       const f = (await h.state()).frame;
       check(Math.abs(f - 90) <= 1, `scrubbing the ruler to 3 s left the playhead at frame ${f}`);
@@ -514,7 +559,7 @@ const scenarios = [
     // 1d: reordering clips moves their texts with them.
     async run(h) {
       await h.open();
-      const k1 = await h.rect('.clip[data-clip-id="k1"]');
+      const k1 = await h.grab('.clip[data-clip-id="k1"]');
       const k3 = await h.rect('.clip[data-clip-id="k3"]');
       await h.page.drag(k1.cx, k1.cy, k3.cx + 4, k3.cy, {steps: 20, holdMs: 250});
       const d = await h.saved();
@@ -1015,9 +1060,9 @@ const scenarios = [
       await h.page.waitFor(`!!document.querySelector('[data-editor-failed]')`, {what: 'the editor saying it failed'});
       const msg = await h.text('[data-editor-failed]');
       check(msg?.includes(`Studio can't show ${project}:`) && msg.includes('split'), `the message: ${msg}`);
-      check(await h.rect('.topbar .tabs') && await h.rect('.pp-trigger'), 'the top bar or the project picker went');
+      check(await h.rect('.topbar .tb-home') && await h.rect('.pp-trigger'), 'the way Home or the project picker went');
       check((await h.page.evaluate(`fetch('/api/projects').then((r) => r.status)`)) === 200, 'the project list fails');
-      check(await h.page.evaluate(`!!document.querySelector('aside.chat')`), 'the chat panel went');
+      check(await h.page.evaluate(`document.querySelector('aside.chat')?.checkVisibility({visibilityProperty: true})`), 'the chat panel went');
       await h.shot(`${h.size}-bad-doc-failed`);
       // Fixed on disk: the editor comes back by itself.
       fs.writeFileSync(file, JSON.stringify({...structuredClone(baseDoc), notes: 'fixed'}, null, 2) + '\n');
@@ -1229,6 +1274,7 @@ const scenarios = [
     async run(h) {
       // Opens the menu and picks the kind, with real clicks.
       const addText = async (kind) => {
+        await h.panel('Words on this clip');
         await h.clickOn('[data-panel="clip"] .add-menu-btn');
         await h.clickOn(`[data-panel="clip"] .add-menu-list.open .k-${kind}`);
       };
@@ -1470,11 +1516,12 @@ const scenarios = [
   },
   {
     name: 'bold-look',
-    // The bold look, chosen in the video panel: labels and captions in Montserrat 700, the title in
+    // The bold look, chosen in the library's Styles: labels and captions in Montserrat 700, the title in
     // Inter 600 at 186 px.
     async run(h) {
       await h.open();
-      await h.setSelect('[data-panel="video"] select', 'bold');
+      await h.button('.asset-tabs', 'Styles');
+      await h.clickOn('.style-tile[title="Use the bold style"]');
       const d = await h.saved();
       check(d.style === 'bold', `style on disk: ${d.style}`);
       await h.seek(40);
@@ -1514,7 +1561,7 @@ const scenarios = [
       await sleep(150);
       check(await h.rect(`.lane-block.flash[data-lane-id="${first}"]`), `${first}, which the reply changed, does not flash on the lane`);
       await h.page.waitFor('document.querySelectorAll(".msg.turn").length === 1', {timeout: 10000, what: 'the end of the turn'});
-      check(!(await h.rect('[data-claude-busy]')), '"Claude is editing…" stayed up after the turn');
+      await h.page.waitFor('!document.querySelector("[data-claude-busy]")', {timeout: 1000, what: '"Claude is editing…" to go away after the turn'});
       const reply = await h.page.evaluate(`[...document.querySelectorAll('.msg.assistant')].map((m) => m.textContent).join(' / ')`);
       check(reply.includes('Stub reply') && reply.includes('selected=text k6.caption'), `the reply does not echo the [studio] line naming the selection: ${reply.slice(0, 240)}`);
       const [turn] = await turnRows(h);
@@ -1526,7 +1573,7 @@ const scenarios = [
       await h.shot(`${h.size}-chat-turn`);
 
       // Nothing changed after the turn: one click, no question.
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       check(!(await h.rect('[data-confirm]')), 'it asked before an undo that loses nothing');
       let d = await h.saved();
       check(canon(d) === canon(before), '"Undo this turn" did not restore the copy from before the turn');
@@ -1547,7 +1594,7 @@ const scenarios = [
       await h.clickOn('[data-lane-id="k6.caption"]');
       await h.page.key('ArrowDown', 1);
       const mine = await h.saved();
-      await h.clickOn(`.msg.turn[data-turn="${turn2}"] button`);
+      await undoTurn(h, turn2);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before the undo'});
       const asked = await h.text('[data-confirm]');
       check(asked.includes('k6.caption') && !asked.includes(first), `the question should name k6.caption only: ${asked}`);
@@ -1555,7 +1602,7 @@ const scenarios = [
       await h.page.evaluate(`[...document.querySelectorAll('[data-confirm] button')].find((b) => b.textContent === 'Cancel').click(); true`);
       await sleep(600);
       check(!(await h.rect('[data-confirm]')) && canon(disk()) === canon(mine), 'Cancel changed the edit');
-      await h.clickOn(`.msg.turn[data-turn="${turn2}"] button`);
+      await undoTurn(h, turn2);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question again'});
       await h.page.evaluate(`[...document.querySelectorAll('[data-confirm] button')].find((b) => b.textContent === 'Undo anyway').click(); true`);
       d = await h.saved();
@@ -1716,7 +1763,7 @@ const scenarios = [
     name: 'save-conflict',
     // A save based on an older edit.json is refused (409), so a write by Claude that lands just before
     // the autosave (before the watcher reports it) is never overwritten: the banner asks. While it
-    // asks, leaving for Ideas or another project is refused. "Keep mine" saves the editor's version;
+    // asks, leaving for Home or another project is refused. "Keep mine" saves the editor's version;
     // "Load disk version" loads the file and clears redo. Leaving with a save pending saves it.
     async run(h) {
       await h.open();
@@ -1752,8 +1799,8 @@ const scenarios = [
         await h.page.key('ArrowRight', 1); // ...then the editor saves a nudge, based on the old file
         await h.page.waitFor(`!!document.querySelector('.banner')`, {timeout: 5000, what: 'the banner after the refused save'});
         check(canon(disk()) === canon(outside), 'the nudge overwrote the write on disk');
-        await h.tab('Ideas');
-        check((await h.page.evaluate(`document.querySelector('nav.tabs button.on')?.textContent`)) === 'Edit' && (await h.text('.toast'))?.includes('First choose'), 'leaving for Ideas was not refused while the banner asked');
+        await h.home();
+        check(await h.rect('.edit') && !(await h.rect('.home')) && (await h.text('.toast'))?.includes('First choose'), 'leaving for Home was not refused while the banner asked');
         await h.pickProject(project2);
         await sleep(300);
         check((await h.page.evaluate(`localStorage.getItem('studio.project')`)) === project && (await h.rect('.banner')), 'switching project was not refused while the banner asked');
@@ -1776,12 +1823,12 @@ const scenarios = [
         // (well before the 500 ms autosave would have).
         await h.clickOn('[data-lane-id="k1.label"]');
         await h.page.key('ArrowRight', 1);
-        await h.tab('Ideas');
+        await h.home();
         await sleep(300);
         check(textOf(disk(), 'k1.label').x != null && textOf(disk(), 'k6.label').text === 'second write', `a change waiting for its autosave when leaving: ${JSON.stringify(textOf(disk(), 'k1.label'))}`);
         // Leaving just as Claude writes (the editor hasn't heard): the save on the way out is refused,
         // the app says so, and the change comes back, with the banner, when the project opens again.
-        await h.tab('Edit');
+        await h.openFromHome();
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor again'});
         await sleep(300);
         const xLeft = textOf(disk(), 'k1.label').x;
@@ -1790,15 +1837,26 @@ const scenarios = [
         const outside3 = disk();
         textOf(outside3, 'k3.bubble').text = 'third write';
         fs.writeFileSync(file, JSON.stringify(outside3, null, 2) + '\n');
-        await h.tab('Ideas');
+        await h.home();
         await h.page.waitFor('!!document.querySelector("[data-unsaved-notice]")', {timeout: 4000, what: 'the notice that the change was not saved'});
-        // With no editor open, the notice is a pill in the top bar that names the project; it covers nothing.
-        const pill = await h.page.evaluate(`(() => { const n = document.querySelector('[data-unsaved-notice]'); const r = n.getBoundingClientRect(), c = document.querySelector('.claude-toggle').getBoundingClientRect(); return {inTopbar: !!n.closest('.topbar-right'), names: n.textContent.includes(${JSON.stringify(project)}), clear: r.right <= c.left && r.bottom <= document.querySelector('.topbar').getBoundingClientRect().bottom}; })()`);
-        check(pill.inTopbar && pill.names && pill.clear, `the notice with no editor open: ${JSON.stringify(pill)}`);
+        // With no editor open, the notice heads Home's page and names the project; it covers nothing.
+        const head = await h.page.evaluate(`(() => { const n = document.querySelector('.home-main > [data-unsaved-notice]'); if (!n) return null; const r = n.getBoundingClientRect(); return {names: n.textContent.includes(${JSON.stringify(project)}), clear: r.bottom <= n.nextElementSibling.getBoundingClientRect().top && n.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))}; })()`);
+        check(head?.names && head.clear, `the notice with no editor open: ${JSON.stringify(head)}`);
+        // Where the open editor failed there is no column of notices either: it is a pill in the top bar.
+        const broken = structuredClone(baseDoc);
+        broken.clips[0].src = 7;
+        fs.writeFileSync(file2, JSON.stringify(broken, null, 2) + '\n');
+        await h.openFromHome(project2);
+        await h.page.waitFor(`!!document.querySelector('[data-editor-failed]')`, {what: 'the other project failing to open'});
+        const pill = await h.page.evaluate(`(() => { const n = document.querySelector('[data-unsaved-notice]'); if (!n) return null; const r = n.getBoundingClientRect(), c = document.querySelector('.claude-toggle').getBoundingClientRect(); return {inTopbar: !!n.closest('.topbar-right'), names: n.textContent.includes(${JSON.stringify(project)}), clear: r.right <= c.left && r.bottom <= document.querySelector('.topbar').getBoundingClientRect().bottom}; })()`);
+        check(pill?.inTopbar && pill.names && pill.clear, `the notice over an editor that failed: ${JSON.stringify(pill)}`);
+        await h.home();
+        fs.writeFileSync(file2, baseText);
+        check(dropPageErrors(h, 'rel.split is not a function') > 0, 'the other project logged no error, so it did not fail');
         check(canon(disk()) === canon(outside3), 'the refused save on the way out changed the file');
         // The kept change lives only in this page: reloading or closing it now, the browser asks first.
         check(await h.page.evaluate(`(() => { const ev = new Event('beforeunload', {cancelable: true}); window.dispatchEvent(ev); return ev.defaultPrevented; })()`), 'with a change kept from leaving (no editor open), reloading the page would not ask first');
-        await h.tab('Edit');
+        await h.openFromHome();
         await h.page.waitFor(`!!window.__studio?.edit && !!document.querySelector('.edit .banner')`, {timeout: 6000, what: 'the banner over the change kept from leaving'});
         const kept = textOf(await h.edit(), 'k1.label').x;
         check(kept > xLeft && canon(disk()) === canon(outside3), `the change kept from leaving: x ${xLeft} → ${kept} on screen, disk changed: ${canon(disk()) !== canon(outside3)}`);
@@ -1820,9 +1878,6 @@ const scenarios = [
         await h.page.waitFor(`!document.querySelector('.edit .banner') && __studio.dirty === false && __studio.edit.texts.find((t) => t.id === 'k3.bubble').text === 'third write'`, {timeout: 6000, what: 'the clean load of the disk version'});
         check(canon(await h.edit()) === canon(disk()) && canon(disk()) === canon(outside3), 'the screen differs from the disk after "Load disk version"');
         // Reloading the page right after a change (before the autosave's 500 ms): it goes out as the page closes.
-        await h.tab('Edit');
-        await h.page.waitFor('!!window.__studio?.player', {what: 'the editor again'});
-        await sleep(300);
         const x0 = textOf(disk(), 'k1.label').x;
         await h.clickOn('[data-lane-id="k1.label"]');
         await h.page.key('ArrowRight', 1);
@@ -1851,7 +1906,7 @@ const scenarios = [
       await h.clickOn('[data-lane-id="k6.caption"]');
       await h.page.key('ArrowDown', 1); // a change after the turn, so the undo asks first
       const mine = await h.saved();
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before the undo'});
       await h.pickProject(project2);
       await h.page.waitFor(`localStorage.getItem('studio.project') === ${JSON.stringify(project2)} && !!window.__studio?.player`, {what: 'the other project in the editor'});
@@ -1864,7 +1919,7 @@ const scenarios = [
       await h.pickProject(project);
       await h.page.waitFor(`localStorage.getItem('studio.project') === ${JSON.stringify(project)} && !!window.__studio?.player && !!document.querySelector('.msg.turn[data-turn="${turn}"]')`, {what: 'the original conversation restored'});
       check(!(await h.rect('[data-confirm]')), 'an old confirmation stayed open on return');
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'a fresh undo comparison'});
       await h.button('[data-confirm]', 'Undo anyway');
       await until(() => canon(disk()) === canon(readTurn(turn)), 'first project restored');
@@ -1884,13 +1939,13 @@ const scenarios = [
       await h.page.waitFor('document.querySelectorAll(".msg.turn").length === 1', {timeout: 10000, what: 'the end of the turn'});
       const [turn] = await turnRows(h);
       const after = canon(disk());
-      await h.tab('Ideas');
+      await h.home();
       const hold = await holdRequests(h, `${origin}/api/project/${project}`); // the exact URL: not /hash or /turn
       try {
-        await h.tab('Edit');
+        await h.openFromHome();
         await until(() => hold.paused.length === 1, "the editor's load");
-        check(await h.page.evaluate(`[...document.querySelectorAll('.empty')].some((e) => e.textContent === 'loading…')`), 'the editor is not loading');
-        await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+        check(await h.page.evaluate(`[...document.querySelectorAll('.empty')].some((e) => e.textContent === 'Loading…')`), 'the editor is not loading');
+        await undoTurn(h, turn);
         await until(() => hold.paused.length === 2, "the undo's look at the file");
         await hold.release(hold.paused[1]);
         await h.page.waitFor(`[...document.querySelectorAll('.msg.error')].some((m) => m.textContent.includes('Could not undo that turn'))`, {what: 'the chat saying the editor is loading'});
@@ -1902,7 +1957,7 @@ const scenarios = [
         await hold.stop();
       }
       await h.page.waitFor('!!window.__studio?.edit && !!window.__studio?.player', {what: 'the editor, loaded'});
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       await h.page.waitFor(`(document.querySelector('.msg.turn[data-turn="${turn}"]')?.textContent ?? '').includes('Turn undone')`, {what: 'the undo once loaded'});
       await until(() => canon(disk()) === canon(readTurn(turn)), 'the copy from before the turn on disk', 6000);
       return 'an undo while the editor was loading said to try again and changed nothing; once loaded it undid the turn';
@@ -1960,13 +2015,13 @@ const scenarios = [
       await sendChat(h, 'make it pop');
       await h.page.waitFor('document.querySelectorAll(".msg.turn").length === 1', {timeout: 10000, what: 'the end of the turn'});
       const [turn] = await turnRows(h);
-      await h.tab('Ideas');
+      await h.home();
       const hold = await holdRequests(h, `${origin}/api/project/${project}`, 'Response'); // both reads of the file, as it was
       let mine;
       try {
-        await h.tab('Edit');
+        await h.openFromHome();
         await until(() => hold.paused.length === 1, "the editor's load");
-        await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+        await undoTurn(h, turn);
         await until(() => hold.paused.length === 2, "the undo's look at the file");
         await hold.release(hold.paused[0]); // the editor's answer first
         await h.page.waitFor('!!window.__studio?.edit && !!window.__studio?.player', {what: 'the editor, loaded'});
@@ -2019,7 +2074,7 @@ const scenarios = [
 
       // 1. The banner is up when the row is clicked.
       const [outside1, mine1] = await clash('written while I nudge');
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       const said1 = await lastUndoError(1, 'the chat saying to choose first');
       check(said1.includes('first choose'), `the chat: ${said1}`);
       check(!(await h.rect('[data-confirm]')), 'the undo asked its question with the banner up');
@@ -2028,9 +2083,10 @@ const scenarios = [
       // 2. The banner rises while the undo's question is up.
       await h.button('.edit .banner', 'Load disk version');
       await h.page.waitFor(`!document.querySelector('.edit .banner') && __studio.edit.notes === 'written while I nudge'`, {what: 'the disk version loaded'});
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before the undo'});
       const [outside2, mine2] = await clash('written while it asks');
+      await h.chat();
       await h.button('[data-confirm]', 'Undo anyway');
       const said2 = await lastUndoError(2, 'the chat saying to choose first (the banner rose while it asked)');
       check(said2.includes('first choose'), `the chat: ${said2}`);
@@ -2070,7 +2126,7 @@ const scenarios = [
 
       // (a)
       const t1 = await turnThenNudge(1);
-      await h.clickOn(`.msg.turn[data-turn="${t1}"] button`);
+      await undoTurn(h, t1);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before undoing turn 1'});
       fs.writeFileSync(file, JSON.stringify(broken('broken while asked'), null, 2) + '\n');
       await h.page.waitFor(failedUp, {what: 'the editor failing while the question is up'});
@@ -2089,7 +2145,7 @@ const scenarios = [
       try {
         fs.writeFileSync(file, JSON.stringify(broken('broken, not loaded yet'), null, 2) + '\n');
         await until(() => hold.paused.length === 1, "the editor's reload of the broken file");
-        await h.clickOn(`.msg.turn[data-turn="${t2}"] button`);
+        await undoTurn(h, t2);
         await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before undoing turn 2'});
         await hold.release(hold.paused[0]);
         await h.page.waitFor(failedUp, {what: 'the editor failing on the file it was loading'});
@@ -2118,14 +2174,14 @@ const scenarios = [
       await sendChat(h, 'change something (slow)'); // the stub works on for 20 s after its edit unless stopped
       await h.page.waitFor(`__studio.edit.texts[0].text.endsWith('(stub)')`, {what: 'the stub edit live-reloading'});
       const t0 = Date.now();
-      await h.button('.chat-head', 'Stop');
+      await stopTurn(h);
       await h.page.waitFor('document.querySelectorAll(".msg.turn").length === 1', {timeout: 6000, what: 'the turn row after Stop (the copy from after the turn is written when Claude has exited)'});
       const took = Date.now() - t0;
       check(took < 2500, `the turn row came ${took} ms after Stop: Stop did not end the turn`);
       const said = await h.page.evaluate(`[...document.querySelectorAll('.msg.info')].map((m) => m.textContent).join(' / ')`);
-      check(said.includes('stopped'), `no "stopped" notice: ${said}`);
+      check(said.includes('Stopped'), `no "Stopped" notice: ${said}`);
       const [turn] = await turnRows(h);
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       const d = await h.saved();
       check(canon(d) === canon(readTurn(turn)) && !textOf(d, first).text.endsWith('(stub)'), '"Undo this turn" after Stop did not restore the copy from before the turn');
       return `stopped after the stub's edit; the turn row came ${took} ms later (Stop ended a turn that would have run 20 s more); undo restored ${first}`;
@@ -2162,7 +2218,7 @@ const scenarios = [
       check(reply.includes(`I was told: [studio] view=edit project=${project} `) && reply.includes("can't show this project"), `the [studio] line while the editor was down: ${reply.slice(0, 300)}`);
       check(textOf(disk(), first).text === `${firstText} (stub)`, 'the stub did not edit the file');
       const [t1] = await turnRows(h);
-      await h.clickOn(`.msg.turn[data-turn="${t1}"] button`);
+      await undoTurn(h, t1);
       await until(() => textOf(disk(), first).text === firstText, 'the undo of the turn made while the editor was down', 6000);
       check(canon(disk()) === canon(readTurn(t1)), 'the file is not the copy from before the turn');
       await h.page.waitFor(`(document.querySelector('.msg.turn[data-turn="${t1}"]')?.textContent ?? '').includes('Turn undone')`, {what: 'the row marked undone'});
@@ -2176,10 +2232,10 @@ const scenarios = [
       bad.clips[0].src = 7;
       fs.writeFileSync(file, JSON.stringify(bad, null, 2) + '\n');
       await h.page.waitFor(failedUp, {what: 'the editor failing on what the turn wrote'});
-      await h.button('.chat-head', 'Stop');
+      await stopTurn(h);
       await rows(2, 'the row of the stopped turn');
       const t2 = (await turnRows(h))[1];
-      await h.clickOn(`.msg.turn[data-turn="${t2}"] button`);
+      await undoTurn(h, t2);
       await h.page.waitFor(editorBack('good'), {timeout: 8000, what: 'the editor back with the copy from before the turn'});
       check(textOf(disk(), first).text === firstText, `after the undo: ${textOf(disk(), first).text}`);
 
@@ -2193,7 +2249,7 @@ const scenarios = [
       const t3 = (await turnRows(h))[2];
       fs.writeFileSync(file, JSON.stringify({...structuredClone(baseDoc), notes: 'good again'}, null, 2) + '\n');
       await h.page.waitFor(editorBack('good again'), {what: 'the editor back on a good file again'});
-      await h.clickOn(`.msg.turn[data-turn="${t3}"] button`);
+      await undoTurn(h, t3);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before the undo'});
       await h.page.evaluate(`[...document.querySelectorAll('[data-confirm] button')].find((b) => b.textContent === 'Undo anyway').click(); true`);
       await h.page.waitFor(failedUp, {what: 'the editor failing on the restored copy'});
@@ -2211,7 +2267,7 @@ const scenarios = [
       check(await leaveWithChangeWaiting(h), 'the nudge after "Try again" was saved (or on its way) before leaving: this check proves nothing');
       await sleep(300);
       check(textOf(disk(), 'k1.label').x != null, `a change made after "Try again" was not saved as the editor closed: ${JSON.stringify(textOf(disk(), 'k1.label'))}`);
-      await h.tab('Edit');
+      await h.openFromHome();
       await h.page.waitFor(editorBack('good again'), {what: 'the editor again'});
 
       // 4. An undo the server refuses while the editor is down (the copy from before the turn has a clip
@@ -2224,7 +2280,7 @@ const scenarios = [
       await rows(4, 'the row of the turn made on it');
       const t4 = (await turnRows(h))[3];
       const before4 = canon(disk());
-      await h.clickOn(`.msg.turn[data-turn="${t4}"] button`);
+      await undoTurn(h, t4);
       await lastUndoError(2, 'the chat saying the undo failed');
       await sleep(300);
       await notUndone(t4, 'an undo the server refused');
@@ -2246,7 +2302,7 @@ const scenarios = [
       };
       fs.writeFileSync(file, JSON.stringify(hand(1), null, 2) + '\n');
       await h.page.waitFor(failedUp, {what: 'the editor failing on hand edit 1'});
-      await h.clickOn(`.msg.turn[data-turn="${t5}"] button`);
+      await undoTurn(h, t5);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {what: 'the question before undoing t5'});
       fs.writeFileSync(file, JSON.stringify(hand(2), null, 2) + '\n');
       await sleep(800); // the editor tries again on the file event, and fails again
@@ -2259,17 +2315,17 @@ const scenarios = [
 
       // 5. Leaving the editor while it is down, then coming back to a fixed file: it saves as usual (a
       // change made just before leaving goes out as it closes).
-      await h.tab('Ideas');
+      await h.home();
       fs.writeFileSync(file, JSON.stringify({...structuredClone(baseDoc), notes: 'fixed while away'}, null, 2) + '\n');
       await sleep(300);
-      await h.tab('Edit');
+      await h.openFromHome();
       await h.page.waitFor(editorBack('fixed while away'), {what: 'the editor on the file fixed while away'});
       await h.clickOn('[data-lane-id="k1.label"]');
       await h.page.key('ArrowRight', 1);
       check(await leaveWithChangeWaiting(h), 'the nudge on the fixed file was saved (or on its way) before leaving: this check proves nothing');
       await sleep(300);
       check(textOf(disk(), 'k1.label').x != null, `a change made after coming back to a fixed file was not saved as the editor closed: ${JSON.stringify(textOf(disk(), 'k1.label'))}`);
-      await h.tab('Edit');
+      await h.openFromHome();
       await h.page.waitFor(editorBack('fixed while away'), {what: 'the editor again'});
       let expected = 0;
       for (let i = h.page.errors.length - 1; i >= 0; i--) {
@@ -2296,10 +2352,10 @@ const scenarios = [
       await h.page.key('ArrowDown', 1); // a change of mine while the turn runs
       const mine = await h.saved();
       check(textOf(mine, 'k6.caption').y != null && (await h.rect('[data-claude-busy]')), 'the change was not saved while the turn was still running');
-      await h.button('.chat-head', 'Stop');
+      await stopTurn(h);
       await h.page.waitFor('document.querySelectorAll(".msg.turn").length === 1', {timeout: 6000, what: 'the turn row'});
       const [turn] = await turnRows(h);
-      await h.clickOn(`.msg.turn[data-turn="${turn}"] button`);
+      await undoTurn(h, turn);
       await h.page.waitFor('!!document.querySelector("[data-confirm]")', {timeout: 2000, what: 'the question before undoing a turn with my own change in it'});
       const asked = await h.text('[data-confirm]');
       check(/changes you saved while the assistant was working/.test(asked), `the question does not say that my changes made during the turn go too: ${asked}`);
@@ -2324,7 +2380,7 @@ const scenarios = [
       await h.clickOn('[data-lane-id="k6.caption"]');
       const w6 = textWindow(doc, textOf(doc, 'k6.caption'));
       await h.page.waitFor(`__studio.frame === ${w6.from + Math.min(8, w6.len - 1)}`, {timeout: 3000, what: `a lane click to seek to frame ${w6.from + Math.min(8, w6.len - 1)}, past the pop`});
-      const b = await h.rect('[data-lane-id="k6.caption"]');
+      const b = await h.grab('[data-lane-id="k6.caption"]');
       const lane = await h.rect('.lane');
       await h.page.drag(b.cx, b.cy, b.cx + 40, lane.y + lane.height - 2, {steps: 12});
       await sleep(500);
@@ -2461,6 +2517,7 @@ const scenarios = [
       const g = await h.glyph('k5.caption');
       await h.page.click(g.cx, g.cy);
       await sleep(150);
+      await h.panel('Text');
       const field = '[data-panel="text"] [data-field="align"]';
       check(await h.rect(field), 'no align field in the text panel');
       const {reported: s, origin: o} = await h.scale();
@@ -2747,9 +2804,9 @@ const scenarios = [
       };
       try {
         await h.page.key('ArrowRight', 1);
-        await h.tab('Ideas'); // the editor closes: its save goes out, and is held
+        await h.home(); // the editor closes: its save goes out, and is held
         const put = await next('PUT', 'the save on the way out');
-        await h.tab('Edit'); // open again while that save is out
+        await h.openFromHome(); // open again while that save is out
         await hold.release(await next('GET', 'the load of the editor opened again'));
         await h.page.waitFor('!!window.__studio?.player', {what: 'the editor opened again'});
         await sleep(300);
@@ -2768,8 +2825,8 @@ const scenarios = [
         await hold.stop();
       }
       check(textOf(disk(), 'k3.bubble').text === 'written by Claude' && textOf(disk(), 'k1.label').x === x0, 'the refused save changed the file');
-      await h.tab('Ideas');
-      await h.tab('Edit');
+      await h.home();
+      await h.openFromHome();
       await h.page.waitFor(`!!window.__studio?.edit && !!document.querySelector('.edit .banner')`, {timeout: 6000, what: 'the banner over the change kept from leaving'});
       const kept = textOf(await h.edit(), 'k1.label').x;
       check(kept != null && kept !== x0 && textOf(disk(), 'k3.bubble').text === 'written by Claude', `the change kept from leaving: x ${x0} → ${kept} on screen`);
@@ -2784,7 +2841,7 @@ const scenarios = [
       const holdPut = await holdRequests(h, `*/api/project/${project}/edit`);
       try {
         await h.page.key('ArrowRight', 1);
-        await h.tab('Ideas'); // the save on the way out is held...
+        await h.home(); // the save on the way out is held...
         await until(() => holdPut.paused.length === 1, 'the save on the way out');
         const outside2 = disk();
         textOf(outside2, 'k3.bubble').text = 'written by Claude again';
@@ -2797,16 +2854,16 @@ const scenarios = [
       }
       const holdGet = await holdRequests(h, `${origin}/api/project/${project}`);
       try {
-        await h.tab('Edit');
+        await h.openFromHome();
         await until(() => holdGet.paused.length === 1, 'the first load of the editor opened again');
-        await h.tab('Ideas'); // closed before that load came back
+        await h.home(); // closed before that load came back
         await sleep(200);
         await holdGet.release(holdGet.paused[0]);
         await sleep(500);
       } finally {
         await holdGet.stop();
       }
-      await h.tab('Edit');
+      await h.openFromHome();
       await h.page.waitFor(`!!window.__studio?.edit && !!document.querySelector('.edit .banner')`, {timeout: 6000, what: 'the banner over the kept change, after an editor closed mid-load'});
       const kept2 = textOf(await h.edit(), 'k1.label').x;
       check(kept2 != null && kept2 !== x1 && textOf(disk(), 'k3.bubble').text === 'written by Claude again', `the change kept from leaving, after an editor closed mid-load: x ${x1} → ${kept2} on screen`);
@@ -2825,7 +2882,8 @@ const scenarios = [
       await h.seek(w.from + 20);
       const canvas = await h.rect('[data-overlay]');
       const right = canvas.x + canvas.width;
-      // Pixels brighter than the stage in a part of the page; text is white.
+      // Pixels brighter than the stage in a part of the page; text is white, so the light stage goes black here.
+      await h.page.evaluate(`document.querySelector('.stage').style.background = '#000'; true`);
       const bright = async (name, clip) => {
         const f = path.join(out, `${h.size}-off-frame-${name}.png`);
         fs.writeFileSync(f, await h.page.screenshot(clip));
@@ -2907,13 +2965,13 @@ const scenarios = [
       await sleep(300);
       st = await h.state();
       check(textOf(await h.edit(), 'k1.label').w == null && textOf(await h.edit(), 'k1.label').scale == null && st.undoDepth === depth0 && !st.holding, `a ctrl-drag on a resize handle changed k1.label: ${JSON.stringify(textOf(await h.edit(), 'k1.label'))}`);
-      const b = await h.rect('[data-lane-id="k6.caption"]');
+      const b = await h.grab('[data-lane-id="k6.caption"]');
       await h.page.drag(b.cx, b.cy, b.cx + 50, b.cy, {modifiers: 2});
       await sleep(300);
       st = await h.state();
       check(st.selection?.id === 'k1.label' && canon(await h.edit()) === canon(baseDoc) && st.undoDepth === depth0 && !st.holding, `a ctrl-drag on the k6.caption lane block: selection ${JSON.stringify(st.selection)}, k6.caption ${JSON.stringify(textOf(await h.edit(), 'k6.caption'))}`);
       // A ctrl-drag of clip k2 onto k4 doesn't reorder (a plain one does: clip-reorder).
-      const c2 = await h.rect('.clip[data-clip-id="k2"]');
+      const c2 = await h.grab('.clip[data-clip-id="k2"]');
       const c4 = await h.rect('.clip[data-clip-id="k4"]');
       await h.page.drag(c2.cx, c2.cy, c4.cx, c4.cy, {modifiers: 2, steps: 20});
       await sleep(400);
@@ -2924,10 +2982,10 @@ const scenarios = [
   },
   {
     name: 'render-error',
-    // A render that fails part way (a clip whose file is cut in half) ends on "Render failed", and stays
-    // there: Remotion still reports progress for a moment after it gives up, which must not put the
-    // line back on "rendering N%" with Render mp4 disabled. Tested at the render's end, not its start:
-    // the first clip renders fine.
+    // A render that fails part way (a clip whose file is cut in half) ends on "Export failed", and stays
+    // there: Remotion still reports progress for a moment after it gives up, which must not put its
+    // progress back in the place of the Export button. Tested at the render's end, not its start: the
+    // first clip renders fine.
     async run(h) {
       const name = `zz-ui-renderfail-${stamp.toLowerCase()}-${h.size}`;
       const rdir = path.join(VIDEOS, name);
@@ -2940,20 +2998,20 @@ const scenarios = [
       fs.writeFileSync(path.join(rdir, 'edit.json'), JSON.stringify(doc, null, 2) + '\n');
       try {
         await h.page.goto(`${origin}/api/projects`);
-        await h.page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(name)}); localStorage.setItem('studio.chat','0'); true`);
+        await h.page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(name)}); localStorage.setItem('studio.side','video'); true`);
         await h.page.goto(origin);
         await h.page.waitFor(`!!(window.__studio && window.__studio.edit && window.__studio.player)`, {timeout: 30000, what: 'the project in the editor'});
         await h.page.evaluate(`document.querySelector('[data-render]').click(); true`);
         await h.page.waitFor(`!!document.querySelector('.render.error, .render.done')`, {timeout: 90000, interval: 250, what: 'the render to end'});
         const said = await h.text('.render');
-        check(said?.startsWith('Render failed'), `the render of a broken clip ended on: ${said}`);
+        check(said?.startsWith('Export failed'), `the render of a broken clip ended on: ${said}`);
         await sleep(5000);
         const later = await h.text('.render');
-        const enabled = await h.page.evaluate(`!document.querySelector('[data-render]').disabled`);
+        const enabled = await h.page.evaluate(`document.querySelector('[data-render]')?.disabled === false`);
         await h.shot(`${h.size}-render-error`);
-        check(later?.startsWith('Render failed'), `5 s after "Render failed" the line went back to: ${later}`);
-        check(enabled, 'Render mp4 is still disabled after the render failed');
-        return `a render that fails part way (clip 2 is half a file) shows "${said.slice(0, 60)}…", still 5 s later, with Render mp4 enabled`;
+        check(later?.startsWith('Export failed'), `5 s after "Export failed" the line went back to: ${later}`);
+        check(enabled, 'Export is still gone or disabled after the render failed');
+        return `a render that fails part way (clip 2 is half a file) shows "${said.slice(0, 60)}…", still 5 s later, with Export enabled`;
       } finally {
         if (!keep) fs.rmSync(rdir, {recursive: true, force: true});
       }
@@ -2963,7 +3021,7 @@ const scenarios = [
     name: 'v6-render',
     // 1g: the overlay can't reach an mp4. Root.tsx registers Vlog alone and nothing under remotion/
     // imports from src/, where the overlay lives. Then a throwaway copy of v6 is rendered with
-    // "Render mp4" while the editor shows a caption's outline and handles, and every frame is scanned
+    // Export while the editor shows a caption's outline and handles, and every frame is scanned
     // for the outline, the guides and the handles (scripts/scan-overlay.mjs). The scan is first shown
     // to find them: in the real overlay rendered to h264 (the editor's canvas with that caption
     // selected, from the test-only composition in scripts/overlay-probe/), and in lines and handles
@@ -2982,7 +3040,7 @@ const scenarios = [
       try {
         const doc = JSON.parse(fs.readFileSync(path.join(v6dir, 'edit.json'), 'utf8'));
         await h.page.goto(`${origin}/api/projects`);
-        await h.page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(v6)}); localStorage.setItem('studio.chat','0'); true`);
+        await h.page.evaluate(`localStorage.clear(); localStorage.setItem('studio.tab','edit'); localStorage.setItem('studio.project', ${JSON.stringify(v6)}); localStorage.setItem('studio.side','video'); true`);
         await h.page.goto(origin);
         await h.page.waitFor('!!(window.__studio && window.__studio.edit && window.__studio.player)', {timeout: 30000, what: 'the v6 copy in the editor'});
         await h.page.evaluate('document.fonts.ready.then(() => true)');

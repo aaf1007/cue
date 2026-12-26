@@ -1,8 +1,13 @@
-/* A mark that can't be used keeps the keyboard's focus and says why, so it is aria-disabled, not disabled. */
-.blur-time .insp-btns { flex-wrap: wrap; }
-.blur-time button[aria-disabled="true"] { color: var(--dim); cursor: default; border-color: var(--line2); background: var(--panel2); }
-:is(.blur-area, .blur-time) input[aria-invalid="true"] { border-color: var(--danger); }
-.blur-time p { color: var(--muted); }
-.blur-time .blur-on { color: var(--ok); }
-.blur-time .blur-never { color: var(--warn); }
-.blur-area + .blur-problem, .blur-time .blur-problem { color: var(--danger); }
+/* A blur box's place and the part of the shot it covers (src/components/BlurTiming.tsx). A mark that can't be used keeps
+   the keyboard's focus and says why, so it is aria-disabled, not disabled. */
+.inspector .row.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.blur-area, .blur-time .row { margin-bottom: 12px; }
+.blur-area > .field, .blur-time .row > .field { margin-bottom: 0; }
+.blur-time .insp-btns { flex-wrap: wrap; margin-bottom: 10px; }
+.blur-time button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.blur-time .insp-btns button.on { background: var(--accent); color: var(--on-accent); }
+:is(.blur-area, .blur-time) input[aria-invalid="true"] { border-color: var(--danger-dot); }
+.inspector .blur-time p { margin: 0; color: var(--muted); }
+.inspector .blur-time .blur-on { color: var(--ok); }
+.inspector .blur-time .blur-never { color: var(--warn); }
+.inspector :is(.blur-area + .blur-problem, .blur-time .blur-problem) { color: var(--danger); }

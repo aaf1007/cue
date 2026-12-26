@@ -12,7 +12,7 @@ type Props = {
   onKept: (cut: KeptCut) => void;
 };
 
-// Saves the current cut by name. The hash from when the dialog opened goes with it, so a cut written
+// Saves the current cut by name. The hash from when the panel opened goes with it, so a cut written
 // since (by Chat or another window) is refused, never saved in place of the one on screen.
 export function KeepCut({project, base, disabled, status, onStatus, onKept}: Props): React.ReactElement {
   const id = useId();
@@ -44,7 +44,7 @@ export function KeepCut({project, base, disabled, status, onStatus, onKept}: Pro
       setOpen(false);
       toggle.current?.focus();
     } catch (err) {
-      setError(err instanceof HttpError ? err.message : 'Cue did not answer. Check that it is still running, then try again.');
+      setError(err instanceof HttpError ? err.message : 'Studio isn’t answering. Check that it is running, then try again.');
       field.current?.focus();
     }
     setSaving(false);
@@ -52,7 +52,7 @@ export function KeepCut({project, base, disabled, status, onStatus, onKept}: Pro
   return (
     <div className="keep-cut" onKeyDown={e => {
       if (!open || e.key !== 'Escape' || e.nativeEvent.isComposing) return;
-      e.preventDefault(); // Escape closes the form first, then the dialog
+      e.preventDefault(); // Escape closes the form first, then the panel
       show(false);
     }}>
       <button ref={toggle} type="button" aria-expanded={open} disabled={disabled} onClick={() => show(!open)}>Keep the current cut…</button>

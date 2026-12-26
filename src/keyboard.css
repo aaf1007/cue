@@ -1,27 +1,16 @@
-/* The keyboard guide (src/components/KeyboardGuide.tsx): its button in the timeline's bar and its dialog. This file
-   loads before styles.css and assistant.css, so a rule over one of theirs needs two classes. */
-.timeline .tl-keys { flex: none; }
-@media (max-width: 619px) {
-  .timeline .tl-keys { width: 26px; } /* as the bar's other tools */
-}
-@media (max-width: 350px) {
-  .timeline .tl-title { display: none; } /* room for every tool */
-}
-
-/* The whole dialog scrolls under its header, so the arrow keys scroll it from the Close button. */
-.keys-guide.cut-review { width: min(640px, 94vw); max-height: 92dvh; overscroll-behavior: contain; }
-.keys-guide .review-top { position: sticky; top: 0; z-index: 1; background: var(--panel); }
-.keys-guide .keys-groups { columns: 2; column-gap: 32px; padding: 14px 16px 2px; }
-.keys-guide section { break-inside: avoid; padding-bottom: 14px; }
+/* The keyboard guide (src/components/KeyboardGuide.tsx). This file loads before styles.css and assistant.css, so a rule
+   over one of theirs needs two classes. The whole dialog scrolls under its header, so the arrow keys scroll it from
+   the Close button. */
+.keys-guide.cut-review { width: min(760px, 94vw); max-height: 92dvh; overscroll-behavior: contain; }
+.keys-guide .review-top { position: sticky; top: 0; z-index: 1; background: var(--raised); }
+.keys-guide .keys-groups { columns: 2; column-gap: 40px; padding: 16px 16px 0; }
+.keys-guide section { break-inside: avoid; padding-bottom: 18px; }
 .keys-guide h3 { margin-bottom: 4px; }
 .keys-guide dl { margin: 0; }
-.keys-guide .keys-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 12px; }
+.keys-guide .keys-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 27px; }
 .keys-guide dt { color: var(--muted); }
 .keys-guide dd { flex: none; margin: 0; color: var(--muted); }
-.keys-guide kbd {
-  display: inline-block; min-width: 22px; padding: 1px 6px; font: inherit; font-size: 11px; line-height: 16px; text-align: center;
-  color: var(--text); background: var(--inset); border: 1px solid var(--line2); border-radius: 5px;
-}
+kbd { display: inline-block; min-width: 20px; padding: 0 6px; font: inherit; font-size: var(--size-s); line-height: 19px; text-align: center; color: var(--text); background: var(--fill-hover); border-radius: 5px; }
 @media (max-width: 559px) {
   .keys-guide .keys-groups { columns: 1; }
 }

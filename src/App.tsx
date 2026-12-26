@@ -1,54 +1,45 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {api, onEvent, type ProjectSummary} from './api.ts';
 import {ChatPanel, type ChatHandle} from './components/ChatPanel.tsx';
 import {EditView, type EditorHandle} from './components/EditView.tsx';
 import {EditorBoundary} from './components/EditorBoundary.tsx';
-import {IdeasView} from './components/IdeasView.tsx';
+import {HomeView, type HomeProps} from './components/HomeView.tsx';
+import {IconHome} from './components/homeIcons.tsx';
+import {IconChat, Logo} from './components/icons.tsx';
+import {KeyboardGuide} from './components/KeyboardGuide.tsx';
 import {ProjectPicker} from './components/ProjectPicker.tsx';
-import {IconEdit, IconIdeas, IconSparkle, Logo} from './components/icons.tsx';
-import {NoticeSlot, TopbarSlot} from './components/slots.ts';
-import {ChatResizer, LayoutSwitch} from './components/WorkspaceChrome.tsx';
+import {SettingsMenu} from './components/SettingsMenu.tsx';
+import {NoticeSlot, TopbarSlots} from './components/slots.ts';
+import {SideResizer} from './components/WorkspaceChrome.tsx';
 import {releaseFocusAfterMouse} from './focusRelease.ts';
-import {readDraft, sameIdeas} from './ideaRecovery.ts';
 import {recoverable, stillUnsaved} from './reloadRecovery.ts';
-import {WorkspaceContext, useChatSlotFallback, useWorkspaceState, workspaceClasses} from './workspace.ts';
+import {read, useChatSlotFallback, useWorkspaceState, workspaceClasses, WorkspaceContext, write} from './workspace.ts';
 
-type Tab = 'ideas' | 'edit';
-const IDEAS = '@ideas'; // the Ideas board in the unsaved notice (no project folder can be named this)
-
-const load = (k: string, d: string) => {
-  try {
-    return localStorage.getItem(k) ?? d;
-  } catch {
-    return d;
-  }
-};
-const store = (k: string, v: string) => {
-  try {
-    localStorage.setItem(k, v);
-  } catch {}
-};
+type View = 'home' | 'edit';
 
 export const App: React.FC = () => {
-  const [tab, setTab] = useState<Tab>(() => (load('studio.tab', 'edit') as Tab));
+  // A reload with a project open comes back to it, once the library lists it. Anything else starts on Home.
+  const [startWith, setStartWith] = useState(() => (read('studio.tab') === 'edit' && read('studio.project')) || '');
+  const [view, setView] = useState<View>(startWith ? 'edit' : 'home');
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [projectError, setProjectError] = useState('');
-  const startNew = useRef<(() => void) | null>(null);
-  const [project, setProject] = useState<string>(''); // none until the library lists it, or the creator opens one
-  // The project to start on: the last one open, which may be gone from the library by now.
-  const startWith = useRef<string>(load('studio.project', ''));
-  // The layout (Conversation or Timeline), Chat open or closed, and the panels around them (workspace.ts).
-  const ws = useWorkspaceState();
-  const {chatOpen, setChatOpen} = ws;
-  const hasContext = tab === 'ideas' || !!project;
+  // The project in the editor. On Home it stays the last one open, and Chat with it: an answer on its way arrives.
+  const [project, setProject] = useState('');
+  const editing = view === 'edit' && !!project;
+  const ws = useWorkspaceState(); // what the editor shows around the video (workspace.ts)
   const [appEl, setAppEl] = useState<HTMLDivElement | null>(null);
   useChatSlotFallback(appEl);
   const chat = useRef<ChatHandle>(null);
-  // The top bar's right end, where the open editor puts its Export button.
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  // The open editor (Edit tab), for the chat's save-before-send and "Undo this turn".
+  const [guide, setGuide] = useState(false); // the keyboard guide
+  // The top bar's places for the open editor's own controls (slots.ts).
+  const [status, setStatus] = useState<HTMLElement | null>(null);
+  const [tools, setTools] = useState<HTMLElement | null>(null);
+  const [actions, setActions] = useState<HTMLElement | null>(null);
+  const places = useMemo(() => ({status, tools, actions}), [status, tools, actions]);
+  const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)
+  // The open editor, for the chat's save-before-send and "Undo this turn".
   const editor = useRef<EditorHandle | null>(null);
   const register = useCallback((h: EditorHandle | null) => {
     editor.current = h;
@@ -60,27 +51,27 @@ export const App: React.FC = () => {
     standInRef.current = h;
   }, []);
   const [assistantBusy, setAssistantBusy] = useState(false);
-  // Changes that couldn't be saved as their editor (a project's name) or the Ideas board (IDEAS) closed, or as
-  // the page was last left: they come back when it opens again, and then its name leaves the notice.
+  // Changes that couldn't be saved as their editor closed, or as the page was last left, by project: they come
+  // back when it opens again, and then its name leaves the notice.
   const [unsaved, setUnsaved] = useState<string[]>([]);
   const onUnsaved = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u : [...u, p])), []);
-  const onRestored = useCallback((p: string) => setUnsaved((u) => (u.includes(p) ? u.filter((x) => x !== p) : u)), []);
+  // A project just made on Home, until its editor has loaded it.
+  const opening = useRef<{project: string; opened: () => void; left: () => void} | null>(null);
+  const onRestored = useCallback((p: string) => {
+    setUnsaved((u) => (u.includes(p) ? u.filter((x) => x !== p) : u));
+    if (opening.current?.project === p) opening.current.opened();
+  }, []);
   // What was kept in this tab, once the disk is known not to have it (the save sent on leaving may have got through).
   // A project that can't be read, as when its folder was renamed, is named too. The one open asks by itself.
   const openNow = useRef('');
-  openNow.current = tab === 'ideas' ? IDEAS : project;
+  openNow.current = view === 'edit' ? project : '';
   useEffect(() => {
     if (loading) return; // until then no project is open
-    const name = async (what: string, unsavedStill: () => Promise<boolean>): Promise<void> => {
-      if (what !== openNow.current && await unsavedStill() && what !== openNow.current) onUnsaved(what);
-    };
     for (const p of recoverable()) {
-      void name(p, () => api.project(p).then((d) => stillUnsaved(p, d.edit), () => recoverable().includes(p)));
+      const unsavedStill = () => api.project(p).then((d) => stillUnsaved(p, d.edit), () => recoverable().includes(p));
+      if (p !== openNow.current) void unsavedStill().then((still) => {if (still && p !== openNow.current) onUnsaved(p);});
     }
-    const ideas = readDraft();
-    if (ideas) void name(IDEAS, () => api.ideas().then(({doc}) => !sameIdeas(ideas.doc, doc), () => true));
   }, [loading, onUnsaved]);
-  const [noticeSlot, setNoticeSlot] = useState<HTMLElement | null>(null); // the open editor's (NoticeSlot)
   // What the creator is looking at, sent with every chat message.
   const context = useRef<string>('');
   const setContext = useCallback((c: string) => {
@@ -98,26 +89,28 @@ export const App: React.FC = () => {
 
   const refreshProjects = useCallback(async () => {
     try {
-      const p = await loadProjects();
+      const list = await loadProjects();
       setProjectError('');
-      const initial = p.find(({name}) => name === startWith.current) ?? p[0];
-      if (initial) setProject(current => current || initial.name);
+      if (!startWith) return;
+      if (list.some(({name}) => name === startWith)) setProject(startWith);
+      else setView('home'); // gone since
+      setStartWith('');
     } catch (error) {
       setProjectError(error instanceof Error ? error.message : 'Could not load the video library.');
       throw error;
     } finally {
       setLoading(false);
     }
-  }, [loadProjects]);
+  }, [loadProjects, startWith]);
 
   // Controls the mouse used give the keyboard back (focusRelease.ts).
   useEffect(() => releaseFocusAfterMouse(), []);
 
   useEffect(() => {
     refreshProjects().catch(() => {});
-    // Keep the picker's covers, titles and render links current.
+    // Keep the covers, lengths and render links current.
     return onEvent((e) => {
-      if (e.type === 'resync' || (e.type === 'render' && e.stage === 'done') || (e.type === 'file' && /(^|\/)(edit|ideas)\.json$/.test(e.path))) {
+      if (e.type === 'resync' || (e.type === 'render' && e.stage === 'done') || (e.type === 'file' && /(^|\/)edit\.json$/.test(e.path))) {
         loadProjects().catch(() => {});
       }
     });
@@ -125,143 +118,146 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const remember = (): void => {
-      store('studio.tab', tab);
-      if (project) store('studio.project', project); // with none open, the last one stays remembered
+      write('studio.tab', view);
+      if (project) write('studio.project', project); // with none open, the last one stays remembered
     };
     remember();
     window.addEventListener('pageshow', remember); // Back to this page (startOver.ts): it loads on what it had open
     return () => window.removeEventListener('pageshow', remember);
-  }, [tab, project]);
+  }, [view, project]);
 
   // The editor may hold a choice the creator hasn't made yet (the "changed on disk" banner).
   const leave = () => editor.current?.canLeave() ?? true;
-  const pickTab = (t: Tab) => {
-    if (t !== tab && tab === 'edit' && !leave()) return;
-    setTab(t);
-  };
-  const pickProject = (name: string) => {
-    if (name !== project && tab === 'edit' && !leave()) return;
+  const goTo = (next: View, name = project): void => {
+    if (opening.current?.project !== name || next === 'home') opening.current?.left();
     setProject(name);
+    setView(next);
   };
-
-  const openProject = async (name: string) => {
-    startWith.current = name; // if this list fails with nothing open yet, Try again opens it
-    await refreshProjects();
-    setProject(name);
-    setTab('edit');
+  const goHome = () => {
+    if (!leave()) return;
+    goTo('home');
+    loadProjects().catch(() => {});
   };
 
   const newProject = async (name: string) => {
-    const r = await api.createProject(name);
-    await openProject(r.name);
+    const made = await api.createProject(name);
+    await loadProjects();
+    goTo('edit', made.name);
   };
 
-  // The notice heads the open editor's column of notices; with no editor open, it sits in the top bar (it
-  // never floats over the board or a panel).
-  // In the top bar it is kept short, so the instruction stays in view next to the board's notes: two or more are
-  // counted, and the sentence ends at "open it again." (the names and the rest are in the tooltip).
-  const gone = (p: string): boolean => p !== IDEAS && !loading && !projectError && !projects.some(({name}) => name === p);
-  const names = unsaved.map((u) => (u === IDEAS ? 'the Ideas board' : gone(u) ? `${u} (not in the library now)` : u));
-  const say = (what: string, whole = true) => `Changes not saved in ${what}: open ${names.length < 2 ? 'it' : 'them'} again${whole ? ' to get them back' : ''}.`;
-  const noticeText = names.length ? say(names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`) : '';
-  const videos = unsaved.filter((u) => u !== IDEAS).length;
-  const counted = `${videos} video${videos === 1 ? '' : 's'}`;
-  const shown = noticeSlot ? noticeText : say(names.length < 2 ? names[0] : unsaved.includes(IDEAS) ? `${counted} and the Ideas board` : counted, false);
+  const ask: (...message: Parameters<ChatHandle['send']>) => void = (...message) => {
+    ws.showChat();
+    chat.current?.send(...message);
+  };
+
+  // Home hands over a project whose footage is in its folder. It opens, and once its editor has loaded, Chat gets the
+  // request. Refused while Home is still up when the project can't be read, and later if the creator leaves first.
+  const start: HomeProps['onStart'] = async (name, words, {frames}) => {
+    await api.project(name);
+    await loadProjects();
+    const loaded = new Promise<void>((resolve, reject) => {
+      goTo('edit', name);
+      const settle = (done: () => void) => () => {
+        opening.current = null;
+        done();
+      };
+      opening.current = {project: name, opened: settle(resolve), left: settle(() => reject(new Error('You left before it opened.')))};
+    });
+    await loaded;
+    await new Promise((drawn) => setTimeout(drawn)); // the editor says what it shows as it draws it
+    if (words !== null) ask(words, {frames, firstCut: true});
+  };
+
+  // It heads the open editor's column of notices, or Home's page. An editor that failed has neither, so there it sits
+  // in the top bar, kept short: two or more are counted, and the sentence ends at "open it again." (its tooltip has
+  // the rest).
+  const gone = (p: string): boolean => !loading && !projectError && !projects.some(({name}) => name === p);
+  const names = unsaved.map((p) => (gone(p) ? `${p} (not in the library now)` : p));
+  const them = names.length < 2 ? 'it' : 'them';
+  const noticeText = `Changes not saved in ${names.length < 2 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`}: open ${them} again to get them back.`;
+  const inBar = view === 'edit' && !noticeSlot;
   const notice = names.length ? (
     <div className="app-notice" data-unsaved-notice title={`${noticeText} Reopen unsaved work before closing or reloading this tab. It stays only in this tab and can be lost.`}>
-      <span>{shown}</span>
+      <span>{inBar ? `Changes not saved in ${names.length < 2 ? names[0] : `${names.length} projects`}: open ${them} again.` : noticeText}</span>
       <button onClick={() => setUnsaved([])}>OK</button>
     </div>
   ) : null;
-
-  const ask = (message: string) => {
-    ws.showChat(); // open, and in front of the properties where they share a column
-    chat.current?.send(message);
-  };
+  const settings = <SettingsMenu onKeys={() => setGuide(true)}/>;
 
   return (
     <WorkspaceContext.Provider value={ws}>
-    <div className={`app ${workspaceClasses(hasContext ? ws : {...ws, chatOpen: false})}`} ref={setAppEl}>
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="brand">
-            <Logo />
-            <span>Studio</span>
-          </div>
-          <nav className="tabs">
-            <button className={tab === 'ideas' ? 'on' : ''} onClick={() => pickTab('ideas')}><IconIdeas />Ideas</button>
-            <button className={tab === 'edit' ? 'on' : ''} onClick={() => pickTab('edit')}><IconEdit />Edit</button>
-          </nav>
-        </div>
-        <div className="topbar-center">
-          {tab === 'edit' ? (
-            <ProjectPicker
-              startNew={startNew}
-              projects={projects}
-              current={project}
-              onPick={pickProject}
-              onNew={async (name) => {
-                if (leave()) await newProject(name);
-              }}
-              onOpen={() => refreshProjects().catch(() => {})}
-            />
-          ) : (
-            <span className="topbar-title">Ideas board</span>
-          )}
-        </div>
-        <div className="topbar-right">
-          {notice && !noticeSlot ? notice : null}
-          {tab === 'edit' && project ? <LayoutSwitch ws={ws} /> : null}
-          {hasContext && <button className={`claude-toggle ${chatOpen ? 'on' : ''}`} onClick={() => setChatOpen(!chatOpen)} title={chatOpen ? 'Hide chat' : 'Show chat'} aria-pressed={chatOpen}>
-            <IconSparkle />
-            <span className="claude-toggle-word">Chat</span>
-          </button>}
-          <div className="topbar-slot" ref={setSlot} />
-        </div>
-      </header>
-      <TopbarSlot.Provider value={slot}>
-      <NoticeSlot.Provider value={setNoticeSlot}>
-      <main className="main">
-        {notice && noticeSlot ? createPortal(notice, noticeSlot) : null}
-        {tab === 'edit' ? (
-          project ? (
-            <EditorBoundary key={project} project={project} setContext={setContext} standIn={standIn}>
-              <EditView project={project} setContext={setContext} ask={ask} assistantBusy={assistantBusy} register={register} onUnsaved={onUnsaved} onRestored={onRestored} />
-            </EditorBoundary>
-          ) : (
-            <div className="library-start">
-              {loading ? <p role="status">Opening your library…</p> : projectError ? <>
-                <p role="alert">{projectError}</p>
-                <button onClick={() => void refreshProjects().catch(() => {})}>Try again</button>
-              </> : <>
-                <Logo />
-                <h1>Start your first video</h1>
-                <p>Name your project, bring in a few recordings and shape the cut by hand or in chat.</p>
-                <div className="row">
-                  <button className="primary" onClick={() => startNew.current?.()}>+ New video</button>
-                  <button onClick={() => pickTab('ideas')}>Plan an idea</button>
-                </div>
-              </>}
+    <div className={`app on-${view} ${editing ? workspaceClasses(ws) : ''}`} ref={setAppEl}>
+      {view === 'home' ? (
+        <HomeView projects={projects} loading={loading} error={projectError} onRetry={() => void refreshProjects().catch(() => {})}
+          onOpen={(name) => goTo('edit', name)} onStart={start} settings={settings} notice={notice}/>
+      ) : (
+        <>
+          <header className="topbar">
+            <div className="topbar-left">
+              <button className="tb-logo" aria-label="Studio home" title="Home" onClick={goHome}><Logo size={24}/></button>
+              <button className="tb-home" aria-label="Home" title="All your projects" onClick={goHome}><IconHome/><span>Home</span></button>
+              {project ? (
+                <ProjectPicker
+                  projects={projects}
+                  current={project}
+                  onPick={(name) => {
+                    if (name !== project && leave()) goTo('edit', name);
+                  }}
+                  onNew={async (name) => {
+                    if (leave()) await newProject(name);
+                  }}
+                  onOpen={() => loadProjects().catch(() => {})}
+                />
+              ) : null}
+              <div className="topbar-status" ref={setStatus}/>
             </div>
-          )
-        ) : (
-          <IdeasView setContext={setContext} ask={ask} openProject={openProject} onUnsaved={() => onUnsaved(IDEAS)} onRestored={() => onRestored(IDEAS)} />
-        )}
-      </main>
-      </NoticeSlot.Provider>
-      </TopbarSlot.Provider>
-      {/* Always mounted, beside the editor: styles.css places it over the editor's chat slot (or in the
-          board's right column), so changing layout never remounts it. */}
-      <ChatPanel
-        ref={chat}
-        hidden={!chatOpen || !hasContext}
-        view={tab}
-        project={tab === 'edit' ? project : undefined}
-        getContext={() => context.current}
-        getEditor={() => (tab === 'edit' ? editor.current ?? standInRef.current : null)}
-        onBusy={setAssistantBusy}
-      />
-      {chatOpen && hasContext ? <ChatResizer /> : null}
+            <div className="topbar-tools" ref={setTools}/>
+            <div className="topbar-right">
+              {inBar ? notice : null}
+              {editing && !noticeSlot ? ( // an editor that failed has no strip of buttons
+                <button className={`icon-btn claude-toggle ${ws.sideOpen ? 'on' : ''} ${assistantBusy ? 'busy' : ''}`} onClick={() => ws.setSideOpen(!ws.sideOpen)} title={ws.sideOpen ? 'Hide chat' : 'Show chat'} aria-label="Chat" aria-pressed={ws.sideOpen}>
+                  <IconChat/>
+                </button>
+              ) : null}
+              <div className="topbar-slot" ref={setActions}/>
+              {settings}
+            </div>
+          </header>
+          <TopbarSlots.Provider value={places}>
+          <NoticeSlot.Provider value={setNoticeSlot}>
+          <main className="main">
+            {notice && noticeSlot ? createPortal(notice, noticeSlot) : null}
+            {project ? (
+              <EditorBoundary key={project} project={project} setContext={setContext} standIn={standIn}>
+                <EditView project={project} setContext={setContext} ask={ask} assistantBusy={assistantBusy} register={register} onUnsaved={onUnsaved} onRestored={onRestored} onKeys={() => setGuide(true)}/>
+              </EditorBoundary>
+            ) : (
+              <div className="library-start">
+                {projectError ? <>
+                  <p role="alert">{projectError}</p>
+                  <button onClick={() => void refreshProjects().catch(() => {})}>Try again</button>
+                </> : <p role="status">Opening {startWith}…</p>}
+              </div>
+            )}
+          </main>
+          </NoticeSlot.Provider>
+          </TopbarSlots.Provider>
+        </>
+      )}
+      {/* Beside the editor, never inside it: styles.css places it over the editor's chat slot, so nothing that changes
+          around the video, nor going Home, remounts it. */}
+      {project ? (
+        <ChatPanel
+          ref={chat}
+          hidden={!editing}
+          project={project}
+          getContext={() => context.current}
+          getEditor={() => editor.current ?? standInRef.current}
+          onBusy={setAssistantBusy}
+        />
+      ) : null}
+      {editing ? <SideResizer/> : null}
+      {guide ? <KeyboardGuide onClose={() => setGuide(false)}/> : null}
     </div>
     </WorkspaceContext.Provider>
   );

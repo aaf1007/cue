@@ -1,6 +1,6 @@
 # Cue
 
-A local video editor for social posts. Use **Conversation** to work with the assistant next to a portrait preview. Use **Timeline** for footage, text tracks, clip timing and camera audio. Both views share the same edit, playhead, selection and undo history.
+A local video editor for social posts. Start on **Home** with your clips and a sentence about the video, or open a project. In the editor your footage is on the left, the video in the middle, the assistant on the right and the timeline below. Selecting a clip, a text or a sound shows its properties in the assistant's place, and **Settings** has a light and a dark theme.
 
 ## Run locally
 
@@ -24,33 +24,44 @@ npm run demo
 1. Press **Space** to play the short cut.
 2. Trim a shot, double-click the title to reword it, and mute a clip. Undo each change.
 3. Open **Media** and add **ripples**, the one recording the cut leaves out.
-4. Click the clock next to **Saved**, compare the earlier cut and restore it. Undo brings yours back.
-5. Open **Ideas** to see the linked shot list, then return to **Edit** and choose **Export**.
+4. Click the clock next to **Export**, compare the earlier cut and restore it. Undo brings yours back.
+5. Choose **Export**.
 
 Each run makes a new project in a temporary folder and leaves your own library alone. Chat is simulated and calls no model. Your system may clear the temporary folder, so copy any export you want to keep to another folder outside this checkout. The terminal prints where to find it.
 
-## Make a cut
+## Start from your clips
 
-1. Open the project picker, choose **+ New video**, and give it a name.
+1. On **Home**, drop your recordings on the card and say what the video should be: its length, its mood, how it opens.
+2. Choose **Edit my video**. Studio makes a project, copies the recordings in, opens the editor and asks the assistant for a first cut.
+3. The cut lands on the timeline. **Undo this turn** in Chat takes it off again.
+
+**Send frames** is on for a first cut. It sends up to 40 small stills of your recordings, so the shots are picked by what they show. Turn it off to send only file names and lengths. This needs a signed-in assistant, as **Chat** below explains. To start without one, make an empty project and build the cut yourself.
+
+## Make a cut by hand
+
+1. On **Home**, choose **New project**, or open the project menu at the top left of the editor and choose it there. Give it a name. The name is its folder's and stays.
 2. Use **Media** to import or drop recordings. Studio copies the files into the project. Choose a recording to preview it, mark **I** and **O**, then insert it. The **+** shortcut inserts up to 2.5 seconds. Select a timeline shot first to insert after it or to replace it while keeping its length.
-3. Drag shots to reorder them or pull the edges to trim. **Space** plays or pauses, **S** splits, and **T** adds text at the playhead. Double-click text on the preview to type. Drag it to move it. Use **Properties** to adjust the selected item.
-4. Click a waveform or the volume button above the preview to open **Properties → Audio**. Set the volume and fades there. Muting the preview affects monitoring only. Muting a clip affects export.
-5. To add music, press **Escape** to clear the selection, then choose **Properties → Soundtrack → Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in MP4** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the MP4. **Remove** takes it out of the cut and deletes neither your file nor the copy.
-6. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. The project picker also links to the last completed export. The MP4 carries the camera audio, and the soundtrack only when **Include music in MP4** is on. If included music is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
+3. Drag shots to reorder them or pull the edges to trim. **Space** plays or pauses, **S** splits, and **T** adds text at the playhead. **[** and **]** start and end the selected text or sound there. Double-click text on the preview to type. Drag it to move it. The buttons beside the video open the selected item's properties, such as **Speed**, **Audio** and **Timing**. In a window narrower than 900 pixels they are under a **Properties** tab.
+4. To blend one shot into the next, open **Transitions** on the left. It names the cut nearest the playhead, such as *Shot 3 → 4*. Point at a tile to see what it does and click it to use it. Studio then plays that cut once. Set its length there, and its direction if it has one, or choose **Apply to all**. A marker on the timeline shows each cut that has one. Click the marker to change it, or press **Delete** then to remove it. The next shot starts on its cut as before and plays under the transition, so the video keeps its length.
+5. To change how a text comes on and goes, select it and choose **Animation** beside the video. **In** is how it arrives, **Out** how it leaves. Point at a tile to see what it does and click it to use it. Studio then plays that part once. **Auto** is what the video's text style does by itself. **Shake** trembles the text for as long as it shows. The button under it gives the other texts of its kind the same animation. A popup only opens and closes its own way.
+6. Click a waveform, or select a clip and choose **Audio** beside the video. Set the volume and fades there. The speaker above the timeline affects monitoring only. Muting a clip affects export.
+7. To add a sound effect, open **Sounds** on the left. Press a tile to hear it, and its **+** to put it at the playhead. **Import sound** adds an MP3, PCM WAV or AAC M4A of your own, up to 10 minutes long. Each sound gets a block under the shots. Drag it to move it and pull its edges to trim it. It moves with the shot it starts on. Select it to set its volume, fades, start and length. Sound effects play in the preview and go into the MP4. Studio makes its built-in ones itself, so there is no licence to check.
+8. To add music, open **Sounds**, then **Music**, and choose **Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in MP4** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the MP4. **Remove** takes it out of the cut and deletes neither your file nor the copy.
+9. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. **Past exports**, in the menu beside **Export**, lists the finished ones, and Home and the project menu link to the last of them. The MP4 carries the camera audio and the sound effects, and the soundtrack only when **Include music in MP4** is on. If included music or a sound is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
 
-Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Saved** above the preview to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
+Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Export** to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
 
 ## Chat
 
-Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. Select the model, role and edit policy in the composer.
+Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. The controls under the message box set how edits are applied and who answers: the model, its effort and its role.
 
-- **Hybrid** applies small edits to the current selection. Review changes to the structure of the cut before applying them.
-- **Review** stages all edits for approval. Preview the original and proposed versions at the same timecode.
-- **Ask** gives advice only. **Team review** makes two read-only calls with the chosen model, one for pacing and one for typography.
+- **Apply small edits** applies small changes to the current selection. Review changes to the structure of the cut before applying them.
+- **Ask first** stages all edits for approval. Preview the original and proposed versions at the same timecode.
+- **Advice only** changes nothing in the cut. The **Team review** role makes two read-only calls with the chosen model, one for pacing and one for typography.
 
-Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations, or the Ideas board when that view is active. **Send frames** opts a single message into sharing up to 18 small stills. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
+Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations. The **+** beside the message box is **Send frames**, which opts a single message into sharing up to 18 small stills of the cut. It is already on for a first cut, unless you turned it off. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
 
-The local browser keeps project conversations and drafts. **New** saves the current conversation in **History**. Timeline pointers mark selections sent for review or items identified in a reply. Use **Undo this turn** to restore an earlier cut. If later edits would also be undone, Studio asks first.
+The local browser keeps project conversations and drafts. The pencil at the top of Chat starts a new conversation, and the menu beside it opens earlier ones. Timeline pointers mark selections sent for review or items identified in a reply. Use **Undo this turn** to restore an earlier cut. If later edits would also be undone, Studio asks first.
 
 ## Checks
 
@@ -65,7 +76,7 @@ npm run check:history
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the first import, Ideas board, edit approvals, undo, audio controls and layouts in Chrome, then exports an MP4 and measures the sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects and layouts in Chrome, then exports MP4s and measures their sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. The fonts need an internet connection.
 

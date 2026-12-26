@@ -3,6 +3,7 @@
 // that shows, with no box on, footage another shot of the cut blurs.
 import {blurAreaProblem, blursAnyFrame, boxOn, firstFrame, framesAround, hidesFrame, markedFrames, showSeconds, shownSeconds} from '../shared/blur.ts';
 import {clipAtFrame} from '../shared/texts.ts';
+import {transitionFrames} from '../shared/transitions.ts';
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from '../shared/types.ts';
 
 const MOST_SHOWN = 3; // the rest are counted
@@ -154,19 +155,28 @@ function bareIssue(edit: EditDoc, shot: number, runs: Seen[]): string {
   return `shows ${list} of its recording without the blur that shot ${shot + 1} has there.`;
 }
 
-// frame: ask about the PNG of this frame of the video, so only about its shot.
+// What a frame of the video shows: each shot, and the frame of it. While a transition leads into the one that is there,
+// the one before shows too, on its last.
+function shotsOn(edit: EditDoc, frame: number): Map<Clip, number> {
+  const at = clipAtFrame(edit, frame);
+  if (!at) return new Map();
+  const under = at.offset < transitionFrames(edit, at.index) ? edit.clips[at.index - 1] : undefined;
+  return new Map([[at.clip, at.offset], ...(under ? [[under, clipFrames(under, edit.fps) - 1] as const] : [])]);
+}
+
+// frame: ask about the PNG of this frame of the video, so only about what shows on it.
 // times: those of sharedFootage(edit), as far as they are known. A recording without them is judged by whole frames of
 // the video: it can ask about one frame too many after a slowed shot, or miss a picture that stays on longer than one.
 export function maskExportQuestion(edit: EditDoc, frame?: number, times?: FrameTimes): string | null {
-  const only = frame === undefined ? null : clipAtFrame(edit, frame);
+  const only = frame === undefined ? null : shotsOn(edit, frame);
   const issues = edit.clips.flatMap((clip, shot) => {
-    if (only && clip !== only.clip) return [];
+    if (only && !only.has(clip)) return [];
     const name = `Shot ${shot + 1} (${String(clip.src).split('/').at(-1)})`;
     const broken = savedBoxes(clip).flatMap((box, index) => {
       const problem = maskProblem(edit, clip, box);
       return problem ? [`${name}, box ${index + 1} ${problem}`] : [];
     });
-    const bare = [...bareFootage(edit, clip, only?.offset, times)].map(([by, runs]) => `${name} ${bareIssue(edit, by, runs)}`);
+    const bare = [...bareFootage(edit, clip, only?.get(clip), times)].map(([by, runs]) => `${name} ${bareIssue(edit, by, runs)}`);
     return [...broken, ...bare];
   });
   if (!issues.length) return null;
@@ -174,7 +184,7 @@ export function maskExportQuestion(edit: EditDoc, frame?: number, times?: FrameT
   return [
     `Something you blur may show in this ${frame === undefined ? 'MP4' : 'image'}:`,
     [...issues.slice(0, MOST_SHOWN), ...(more > 0 ? [`…and ${more} more.`] : [])].join('\n'),
-    'To fix this, cancel and check Properties → Blur boxes before sharing.',
+    'To fix this, cancel, select the shot and check its Blur boxes before sharing.',
     'Export anyway, without this protection?',
   ].join('\n\n');
 }
