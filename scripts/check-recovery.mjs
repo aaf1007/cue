@@ -39,6 +39,7 @@ const answer = (reply, signal) => new Promise((resolve, reject) => {
 Object.assign(desktopApi, {
   recovery: (id, signal) => {window.checks++; return answer(window.onCheck, signal);},
   repair: (id, input) => {window.posts.push(input); return answer(window.onRepair);},
+  reviewDraft: (id, input, signal) => {window.reviews.push(input); return answer(window.onReview, signal);},
 });
 // As in DesktopApp: every refresh renders the parent again with new callbacks.
 const render = () => root.render(<div className="cue-desktop"><Recovery projectId="p" title="Off Script"
@@ -48,7 +49,7 @@ const render = () => root.render(<div className="cue-desktop"><Recovery projectI
 window.start = (check, repair) => {
   root?.unmount();
   root = createRoot(document.querySelector('#root'));
-  Object.assign(window, {onCheck: check, onRepair: repair, checks: 0, posts: [], refreshes: 0, closes: 0, opens: [], hold: false, aborted: false, refreshFails: false});
+  Object.assign(window, {onCheck: check, onRepair: repair, checks: 0, posts: [], reviews: [], refreshes: 0, closes: 0, opens: [], hold: false, aborted: false, refreshFails: false});
   render();
 };
 window.rerender = render;
@@ -181,6 +182,31 @@ try {
   await run("onCheck=report(); press('Check again')");
   await ready('Project available');
   assert.equal(await run("!!button('Open video')"), false);
+
+  // A draft is offered only for the video it was kept for, sent only when asked, and left in storage.
+  const draft = {project: 'a', base: 'h1', edit: {version: 2, fps: 30, width: 1080, height: 1920, clips: [], texts: []}};
+  const lost = "report(broken('a', {action:null, revision:undefined, files:[{path:'edit.json', problem:'missing'}]}), broken('b', {action:null, revision:undefined}))";
+  await run(`sessionStorage.setItem('studio.recovery.a', ${JSON.stringify(JSON.stringify(draft))}); start(${lost}, report())`);
+  await ready('This project needs repair');
+  assert.deepEqual(await run("[!!button('Review draft for Video a'), !!button('Review draft for Video b'), reviews.length]"), [true, false, 0]);
+  await run("onReview=failure('This draft is incomplete.', 422); press('Review draft for Video a')");
+  await ready('This project needs repair');
+  assert.match(await run("$('dialog [role=alert]').textContent"), /incomplete\. The draft stays on this Mac/);
+  await run("onReview={videoId:'a', token:'first-a', receipt:'r1', clips:3, texts:1, seconds:9, masks:0}; press('Review draft for Video a')");
+  await ready('Restore this draft?');
+  assert.deepEqual(await run('reviews[1]'), {videoId: 'a', token: 'first-a', draft: {project: 'a', edit: draft.edit}});
+  assert.deepEqual(await run("[focused(), $('dialog input').checked, button('Restore draft').disabled, posts.length]"), [true, false, true, 0]);
+  assert.match(await run('text()'), /3 clips · 1 text · 0:09 · 0 privacy masks[\s\S]*Some privacy masks may be lost/);
+  await shot('draft');
+  await run("press('Back')");
+  await ready('This project needs repair');
+  await run("press('Review draft for Video a')");
+  await ready('Restore this draft?');
+  await run("$('dialog input').click(); press('Restore draft')");
+  await ready('Project available');
+  assert.deepEqual(await run('posts'), [{videoId: 'a', token: 'first-a', draftReceipt: 'r1', acceptUnverifiedMasks: true}]);
+  assert.equal(await run("!!sessionStorage.getItem('studio.recovery.a')"), true, 'only the editor drops it');
+  await run('sessionStorage.clear()');
 
   // A failed check can be tried again, and closing during one cancels it.
   await run("start(failure('Unknown project.', 400))");

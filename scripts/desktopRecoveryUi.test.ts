@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import type {DamagedVideo, DesktopRecovery, RecoveryRequest} from '../shared/desktopLibrary.ts';
+import type {DamagedVideo, DesktopRecovery, DraftOffer, RecoveryRequest} from '../shared/desktopLibrary.ts';
+import {emptyEdit} from '../shared/types.ts';
 import {HttpError} from '../src/api.ts';
 import {
-  canOpen, describeFile, describeReport, describeRevision, repairRequest, submitRepair, type RecoveryClient,
+  canOpen, canReviewDraft, describeDraft, describeFile, describeReport, describeRevision, repairRequest, submitRepair, type RecoveryClient,
 } from '../src/desktop/recovery.ts';
+import {leftover, lostCutDraft, recoverable, restoredDraft} from '../src/reloadRecovery.ts';
 
 const revision = {stamp: 1700000000002, kind: 'history', clips: 3, texts: 1, seconds: 64.6} as const;
 const broken = (id: string, change: Partial<DamagedVideo> = {}): DamagedVideo => ({
@@ -31,6 +33,70 @@ for (const [name, video] of Object.entries({
 
 test('setting versions aside needs no revision', () => {
   assert.deepEqual(repairRequest(broken('a', {action: 'set-aside', revision: undefined}), false), {videoId: 'a', token: 'token-a'});
+});
+
+const lost = broken('a', {action: null, revision: undefined, masksUncertain: true, files: [{path: 'edit.json', problem: 'missing'}]});
+const offer: DraftOffer = {videoId: 'a', token: 'token-a', receipt: 'r1', clips: 2, texts: 1, seconds: 9.6, masks: 1};
+
+test('a draft is restored only with its own review and mask consent', () => {
+  assert.deepEqual(repairRequest(lost, true, offer), {videoId: 'a', token: 'token-a', acceptUnverifiedMasks: true, draftReceipt: 'r1'});
+  assert.equal(repairRequest(lost, false, offer), null);
+  assert.equal(repairRequest(lost, true), null);
+  assert.equal(repairRequest(lost, true, {...offer, videoId: 'b'}), null);
+  assert.equal(repairRequest(lost, true, {...offer, token: 'older'}), null);
+  assert.equal(repairRequest(broken('a', {masksUncertain: true}), true, offer), null);
+});
+
+test('a draft is an option only when the current cut and every complete version are lost', () => {
+  assert.equal(canReviewDraft(lost), true);
+  assert.equal(canReviewDraft(broken('a')), false);
+  assert.equal(canReviewDraft({...lost, files: [{path: '.studio/history/edit-1700000000002.json', problem: 'damaged'}]}), false);
+  assert.match(describeReport(report([lost])).heading, /can’t repair/);
+  assert.match(describeReport(report([lost]), new Set(['a'])).heading, /needs repair/);
+  assert.match(describeReport(report([lost]), new Set(['b'])).heading, /can’t repair/);
+});
+
+test('a draft says how many masks it holds, even none', () => {
+  assert.equal(describeDraft(offer), '2 clips · 1 text · 0:10 · 1 privacy mask');
+  assert.equal(describeDraft({...offer, masks: 0}), '2 clips · 1 text · 0:10 · 0 privacy masks');
+});
+
+const edit = {...emptyEdit(), notes: 'draft'};
+function plant(value: unknown): void {
+  const entries = new Map([['studio.recovery.a', JSON.stringify(value)]]);
+  Object.defineProperties(globalThis, {
+    location: {configurable: true, value: new URL('cue://app/')},
+    localStorage: {configurable: true, value: {
+      get length() { return entries.size; },
+      key: (index: number) => [...entries.keys()][index] ?? null,
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, text: string) => void entries.set(key, text),
+      removeItem: (key: string) => void entries.delete(key),
+    }},
+  });
+}
+
+test('looking for a draft of a lost cut keeps it, and never takes another video’s', () => {
+  plant({project: 'a', base: 'h1', edit});
+  assert.deepEqual(lostCutDraft('a'), {project: 'a', edit});
+  assert.equal(lostCutDraft('b'), null);
+  assert.deepEqual(recoverable(), ['a']);
+  for (const value of [{project: 'b', base: 'h1', edit}, {project: 'a', base: 'h1', edit: null, older: {base: 'h0', edit}}, null]) {
+    plant(value);
+    assert.equal(lostCutDraft('a'), null);
+    assert.deepEqual(recoverable(), ['a'], 'left for the editor to judge');
+  }
+});
+
+test('a cut still held by a closed editor is the draft, until exactly that cut is restored', () => {
+  plant({project: 'a', base: 'h1', edit: emptyEdit()});
+  leftover.set('a', {edit, base: 'h1', recovered: true, order: 1});
+  assert.deepEqual(lostCutDraft('a'), {project: 'a', edit});
+  restoredDraft({project: 'a', edit: emptyEdit()});
+  assert.equal(leftover.has('a'), true);
+  restoredDraft({project: 'a', edit});
+  assert.equal(leftover.has('a'), false);
+  assert.deepEqual(recoverable(), ['a'], 'the stored copy waits for the editor');
 });
 
 test('project damage without a repairable video is never called healthy', () => {
@@ -83,7 +149,7 @@ const submit = (client: RecoveryClient) => submitRepair(client, 'p', request, ne
 
 test('a completed repair uses the server’s answer without another check', async () => {
   const {client, calls} = server(report([broken('b')]));
-  assert.deepEqual(await submit(client), {repaired: true, report: report([broken('b')])});
+  assert.deepEqual(await submit(client), {repaired: true, confirmed: true, report: report([broken('b')])});
   assert.deepEqual(calls, ['repair']);
 });
 
@@ -117,7 +183,8 @@ for (const [name, error, expected] of [
   });
 }
 
-test('a lost answer to a repair that finished is recognised', async () => {
+// Another tool can have fixed the video instead, so a draft held only in memory must stay.
+test('a lost answer to a repair that finished is recognised, but not confirmed', async () => {
   const result = await submit(server(new TypeError('Failed to fetch'), report([])).client);
   assert.deepEqual(result, {repaired: true, report: report([])});
 });

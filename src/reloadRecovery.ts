@@ -13,6 +13,7 @@ const KEEPALIVE_BYTES = 64 * 1024;
 // base: the hash of the edit.json the cut was based on. older: a closed editor's cut, also unsaved, to ask
 // about instead if this one turns out to be on disk.
 export type Recovery = {project: string; base: string; edit: EditDoc; older?: {base: string; edit: EditDoc}};
+export type LostCutDraft = Pick<Recovery, 'project' | 'edit'>;
 // An unsaved cut in this page. recovered: ask before saving it, even when its base is still on disk.
 export type Draft = {edit: EditDoc; base: string; recovered: boolean};
 
@@ -140,12 +141,13 @@ export function dropRecovery(project: string): void {
 }
 
 // A kept cut to ask about, or null when it isn't a sound one or the disk has it already (its save got through).
-function unsavedCut(project: string, kept: Partial<Recovery> | undefined, disk: EditDoc): Recovery | null {
+// disk: null when the saved cut is lost.
+function unsavedCut(project: string, kept: Partial<Recovery> | undefined, disk: EditDoc | null): Recovery | null {
   if (typeof kept?.base !== 'string') return null;
   if (kept.edit?.version !== 2 || !Array.isArray(kept.edit.texts)) return null;
   const {edit} = normalizeEdit(kept.edit); // read as the server reads edit.json; throws without clips[]
   if (!edit.clips.every(({id, src}) => typeof id === 'string' && id && typeof src === 'string' && src)) return null;
-  return canon(edit) === canon(disk) ? null : {project, base: kept.base, edit};
+  return disk && canon(edit) === canon(disk) ? null : {project, base: kept.base, edit};
 }
 
 function kept(project: string): string | null {
@@ -182,4 +184,23 @@ export function readRecovery(project: string, disk: EditDoc): Recovery | null {
   const found = fromText(project, text, disk);
   if (!found) dropRecovery(project);
   return found;
+}
+
+// The latest cut kept for a project whose edit.json is lost, exactly as it was kept. Never an older one. Only
+// looks: the draft stays until the editor opens the project and finds it on disk (readRecovery).
+export function lostCutDraft(project: string): LostCutDraft | null {
+  try {
+    const closed = closedDraft(project);
+    const latest: Partial<Recovery> | null = closed ? {project, ...closed} : JSON.parse(kept(project) ?? 'null');
+    if (latest?.project !== project || !latest.edit || !unsavedCut(project, latest, null)) return null;
+    return {project, edit: latest.edit};
+  } catch {
+    return null;
+  }
+}
+
+// The server read this draft back from disk. A copy still in this page would be asked about again. A later one stays.
+export function restoredDraft({project, edit}: LostCutDraft): void {
+  const left = leftover.get(project);
+  if (left && canon(left.edit) === canon(edit)) leftover.delete(project);
 }

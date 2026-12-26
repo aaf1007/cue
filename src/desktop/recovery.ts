@@ -1,11 +1,12 @@
-import type {DamagedVideo, DesktopRecovery, RecoveryRequest} from '../../shared/desktopLibrary.ts';
+import type {DamagedVideo, DesktopRecovery, DraftOffer, RecoveryRequest} from '../../shared/desktopLibrary.ts';
 import {HttpError} from '../api.ts';
 
 export type RecoveryClient = {
   recovery: (projectId: string, signal?: AbortSignal) => Promise<DesktopRecovery>;
   repair: (projectId: string, input: RecoveryRequest) => Promise<DesktopRecovery>;
 };
-export type RepairResult = {repaired: boolean; report?: DesktopRecovery; problem?: string};
+// confirmed: the server said so itself. Otherwise the video is healthy again, by this repair or another tool.
+export type RepairResult = {repaired: boolean; confirmed?: true; report?: DesktopRecovery; problem?: string};
 type Revision = NonNullable<DamagedVideo['revision']>;
 
 const when = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'medium'});
@@ -18,8 +19,17 @@ export function canRepair(video: DamagedVideo): boolean {
   return video.action === 'set-aside' || (video.action === 'restore' && !!video.revision);
 }
 
+// Only a video with no complete version left. The editor offers a draft of any other once its cut is open.
+export function canReviewDraft(video: DamagedVideo): boolean {
+  return !video.action && video.files.some(file => file.path === 'edit.json');
+}
+
 // Null until the creator has agreed to everything this repair can lose.
-export function repairRequest(video: DamagedVideo, masksAccepted: boolean): RecoveryRequest | null {
+export function repairRequest(video: DamagedVideo, masksAccepted: boolean, offer?: DraftOffer): RecoveryRequest | null {
+  if (offer) {
+    if (!canReviewDraft(video) || offer.videoId !== video.id || offer.token !== video.token || !masksAccepted) return null;
+    return {videoId: video.id, token: video.token, draftReceipt: offer.receipt, acceptUnverifiedMasks: true};
+  }
   if (!canRepair(video) || (video.masksUncertain && !masksAccepted)) return null;
   return {videoId: video.id, token: video.token, ...(video.masksUncertain ? {acceptUnverifiedMasks: true} : {})};
 }
@@ -28,11 +38,17 @@ export function canOpen(report: DesktopRecovery, videoId: string): boolean {
   return !report.damage && !includes(report, videoId);
 }
 
-export function describeRevision({kind, stamp, clips, texts, seconds}: Revision): {name: string; contents: string} {
+function describeContents({clips, texts, seconds}: Pick<Revision, 'clips' | 'texts' | 'seconds'>): string {
   const total = Math.round(seconds);
   const length = Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
-  return {name: versionName(kind, stamp), contents: [plural(clips, 'clip'), plural(texts, 'text'), length].join(' · ')};
+  return [plural(clips, 'clip'), plural(texts, 'text'), length].join(' · ');
 }
+
+export function describeRevision(revision: Revision): {name: string; contents: string} {
+  return {name: versionName(revision.kind, revision.stamp), contents: describeContents(revision)};
+}
+
+export const describeDraft = (offer: DraftOffer): string => describeContents(offer) + ' · ' + plural(offer.masks, 'privacy mask');
 
 export function describeFile(path: string): string {
   if (path === 'edit.json') return 'Current cut';
@@ -42,9 +58,10 @@ export function describeFile(path: string): string {
   return versionName(path.startsWith('.studio/kept/') ? 'named' : 'history', stamp);
 }
 
-export function describeReport({damage, videos}: DesktopRecovery): {heading: string; text: string} {
+// drafts: the videos with a draft to review.
+export function describeReport({damage, videos}: DesktopRecovery, drafts: ReadonlySet<string> = new Set()): {heading: string; text: string} {
   if (!damage && !videos.length) return {heading: 'Project available', text: 'Cue found no damaged edits in this project.'};
-  if (!videos.some(canRepair)) return {
+  if (!videos.some(video => canRepair(video) || drafts.has(video.id))) return {
     heading: 'Cue can’t repair this automatically',
     text: 'Restore the affected files from a backup, then check again.',
   };
@@ -65,7 +82,7 @@ export async function submitRepair(
 ): Promise<RepairResult> {
   try {
     const report = await client.repair(projectId, request);
-    if (!includes(report, request.videoId)) return {repaired: true, report};
+    if (!includes(report, request.videoId)) return {repaired: true, confirmed: true, report};
     return {repaired: false, report, problem: 'This video still needs repair. Its files may have changed, so review the details again.'};
   } catch (failure) {
     let report: DesktopRecovery;

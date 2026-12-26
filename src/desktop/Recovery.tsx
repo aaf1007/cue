@@ -1,8 +1,9 @@
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import type {DamagedVideo, DesktopRecovery} from '../../shared/desktopLibrary.ts';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import type {DamagedVideo, DesktopRecovery, DraftOffer} from '../../shared/desktopLibrary.ts';
+import {lostCutDraft, restoredDraft, type LostCutDraft} from '../reloadRecovery.ts';
 import {desktopApi} from './api.ts';
 import {
-  canOpen, canRepair, describeFile, describeReport, describeRevision, repairRequest, submitRepair,
+  canOpen, canRepair, canReviewDraft, describeDraft, describeFile, describeReport, describeRevision, repairRequest, submitRepair,
 } from './recovery.ts';
 import './recovery.css';
 
@@ -13,10 +14,11 @@ type Props = {
   onRefresh: () => Promise<void>;
   onOpen: (videoId: string) => void;
 };
-type Step = 'checking' | 'repairing' | 'refreshing' | 'ready';
+type Step = 'checking' | 'reviewing' | 'repairing' | 'refreshing' | 'ready';
 
 const progress = {
   checking: ['Checking files…', 'Cue is checking this project. This changes nothing.'],
+  reviewing: ['Checking the draft…', 'Cue is checking this draft. This changes nothing.'],
   repairing: ['Repairing…', 'Keep Cue open until this finishes.'],
   refreshing: ['Updating the library…', ''],
 } as const;
@@ -30,13 +32,19 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
   const [step, setStep] = useState<Step>('checking');
   const [report, setReport] = useState<DesktopRecovery>();
   const [reviewed, setReviewed] = useState<DamagedVideo>();
+  const [reviewedDraft, setReviewedDraft] = useState<{draft: LostCutDraft; offer: DraftOffer}>();
   const [masksAccepted, setMasksAccepted] = useState(false);
   const [repaired, setRepaired] = useState<DamagedVideo>();
   const [problem, setProblem] = useState('');
   const [stale, setStale] = useState(false);
 
-  const overview = report && describeReport(report);
+  const drafts = useMemo(() => new Map((report?.videos ?? []).filter(canReviewDraft).flatMap(({id}) => {
+    const draft = lostCutDraft(id);
+    return draft ? [[id, draft] as const] : [];
+  })), [report]);
+  const overview = report && describeReport(report, new Set(drafts.keys()));
   const headingText = step !== 'ready' ? progress[step][0]
+    : reviewedDraft ? 'Restore this draft?'
     : reviewed ? reviewed.action === 'restore' ? 'Restore this version?' : 'Set damaged versions aside?'
     : overview?.heading ?? 'Couldn’t check this project';
 
@@ -59,6 +67,7 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
     request.current = new AbortController();
     setStep(next);
     setReviewed(undefined);
+    setReviewedDraft(undefined);
     setMasksAccepted(false);
     setProblem('');
     return request.current.signal;
@@ -79,13 +88,32 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
     await refresh(signal);
   }
 
+  // The draft is read again here, as an editor behind this dialog can have kept a later one.
+  async function reviewDraft(video: DamagedVideo): Promise<void> {
+    const draft = lostCutDraft(video.id);
+    if (!draft) return void check();
+    const signal = begin('reviewing');
+    try {
+      const offer = await desktopApi.reviewDraft(projectId, {videoId: video.id, token: video.token, draft}, signal);
+      if (signal.aborted) return;
+      setReviewed(video);
+      setReviewedDraft({draft, offer});
+    } catch (error) {
+      if (signal.aborted) return;
+      setProblem((error instanceof Error ? error.message : 'Cue couldn’t check this draft.') +
+        ' The draft stays on this Mac. If you restore the video from a backup, Cue offers it when you open the video.');
+    }
+    setStep('ready');
+  }
+
   async function repair(): Promise<void> {
-    const input = reviewed && repairRequest(reviewed, masksAccepted);
+    const input = reviewed && repairRequest(reviewed, masksAccepted, reviewedDraft?.offer);
     if (!input || repairing.current) return;
     repairing.current = true;
     const signal = begin('repairing');
     const result = await submitRepair(desktopApi, projectId, input, signal);
     repairing.current = false;
+    if (result.confirmed && reviewedDraft) restoredDraft(reviewedDraft.draft);
     if (!signal.aborted) {
       setReport(result.report);
       setProblem(result.problem ?? '');
@@ -105,6 +133,7 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
 
   function review(video?: DamagedVideo): void {
     setReviewed(video);
+    setReviewedDraft(undefined);
     setMasksAccepted(false);
     setProblem('');
   }
@@ -135,13 +164,14 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
     {step !== 'ready' ? <progress aria-label={headingText}/> : <>
       {problem && <p role="alert">{problem}</p>}
       {stale && <p role="alert">Cue couldn’t update the library, so it may show an old state.</p>}
-      {reviewed ? <Review video={reviewed} accepted={masksAccepted} onAccept={setMasksAccepted}/> :
-        report && overview && <Overview report={report} text={overview.text} onReview={review}/>}
+      {reviewed ? <Review video={reviewed} offer={reviewedDraft?.offer} accepted={masksAccepted} onAccept={setMasksAccepted}/> :
+        report && overview && <Overview report={report} text={overview.text} drafts={drafts} onReview={review}
+          onReviewDraft={video => void reviewDraft(video)}/>}
       <footer>
         {reviewed ? <>
           <button type="button" className="cue-pill" onClick={() => review()}>Back</button>
-          <button type="button" className="cue-pill cue-primary" disabled={!repairRequest(reviewed, masksAccepted)}
-            onClick={() => void repair()}>{reviewed.action === 'restore' ? 'Restore version' : 'Set aside'}</button>
+          <button type="button" className="cue-pill cue-primary" disabled={!repairRequest(reviewed, masksAccepted, reviewedDraft?.offer)}
+            onClick={() => void repair()}>{reviewedDraft ? 'Restore draft' : reviewed.action === 'restore' ? 'Restore version' : 'Set aside'}</button>
         </> : <>
           <button type="button" className="cue-pill" onClick={close}>Close</button>
           {stale && <button type="button" className="cue-pill" onClick={() => void refresh(request.current!.signal)}>Update library</button>}
@@ -150,16 +180,18 @@ export function Recovery({projectId, title, onClose, onRefresh, onOpen}: Props):
         </>}
       </footer>
     </>}
-    {(step === 'checking' || step === 'refreshing') && <footer>
+    {(step === 'checking' || step === 'reviewing' || step === 'refreshing') && <footer>
       <button type="button" className="cue-pill" onClick={close}>Close</button>
     </footer>}
   </dialog>;
 }
 
-function Overview({report, text, onReview}: {
+function Overview({report, text, drafts, onReview, onReviewDraft}: {
   report: DesktopRecovery;
   text: string;
+  drafts: ReadonlyMap<string, LostCutDraft>;
   onReview: (video: DamagedVideo) => void;
+  onReviewDraft: (video: DamagedVideo) => void;
 }): React.ReactElement {
   return <>
     {report.damage && <p>{report.damage.message}</p>}
@@ -168,11 +200,14 @@ function Overview({report, text, onReview}: {
       {report.videos.map(video => <li key={video.id}>
         <div>
           <strong>{video.title}</strong>
-          {!canRepair(video) && <p>Cue found no complete version to restore. Its files were left as they are.</p>}
+          {!canRepair(video) && <p>Cue found no complete version to restore. {drafts.has(video.id)
+            ? 'It kept a draft with changes that weren’t saved.' : 'Its files were left as they are.'}</p>}
           <Files video={video}/>
         </div>
         {canRepair(video) && <button type="button" className="cue-pill" aria-label={'Review repair for ' + video.title}
           onClick={() => onReview(video)}>Review repair</button>}
+        {drafts.has(video.id) && <button type="button" className="cue-pill" aria-label={'Review draft for ' + video.title}
+          onClick={() => onReviewDraft(video)}>Review draft</button>}
       </li>)}
     </ul>}
   </>;
@@ -187,14 +222,22 @@ function Files({video: {files}}: {video: DamagedVideo}): React.ReactElement {
   </details>;
 }
 
-function Review({video, accepted, onAccept}: {
+function Review({video, offer, accepted, onAccept}: {
   video: DamagedVideo;
+  offer?: DraftOffer;
   accepted: boolean;
   onAccept: (accepted: boolean) => void;
 }): React.ReactElement {
   const version = video.action === 'restore' && video.revision ? describeRevision(video.revision) : undefined;
   return <>
-    {version ? <>
+    {offer ? <>
+      <section>
+        <strong>Draft kept on this Mac</strong>
+        <p>{describeDraft(offer)}</p>
+      </section>
+      <p>This becomes the current cut. Cue can’t compare it with the cut that was lost, so older or newer changes may be missing.
+        The draft is kept until the restored video opens.</p>
+    </> : version ? <>
       <section>
         <strong>{version.name}</strong>
         <p>{version.contents}</p>

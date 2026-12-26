@@ -1,4 +1,4 @@
-import type {MediaInfo, StyleName} from './types.ts';
+import type {EditDoc, MediaInfo, StyleName} from './types.ts';
 import type {DesktopStyle} from './desktopStyle.ts';
 
 // Files Cue could not verify when it opened them. Nothing is repaired without an explicit request.
@@ -49,7 +49,26 @@ export type DesktopRecovery = {
 export type RecoveryRequest = {
   videoId: string;
   token: string;
+  draftReceipt?: string; // restore this reviewed draft instead of a saved version
   acceptUnverifiedMasks?: true;
+};
+
+// Unsaved work the editor kept on this Mac, for a video with no complete saved cut left. The server can't
+// prove who wrote it, only that it is a complete cut of this video's own recordings. Reviewing writes nothing.
+export type DraftReviewRequest = {
+  videoId: string;
+  token: string;
+  draft: {project: string; edit: EditDoc}; // project: the video it was kept for
+};
+
+export type DraftOffer = {
+  videoId: string;
+  token: string;
+  receipt: string; // stands for exactly the draft that was reviewed. It works once
+  clips: number;
+  texts: number;
+  seconds: number;
+  masks: number;
 };
 
 export type DesktopMedia = MediaInfo & {
@@ -57,6 +76,7 @@ export type DesktopMedia = MediaInfo & {
   projectId: string;
   importedAt?: number;
   missing?: boolean;
+  unverified?: boolean; // A retained cut names this file but the imported project had no original to verify.
   protected?: boolean;
 };
 
