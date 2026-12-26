@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef} from 'react';
-import {AbsoluteFill, Freeze, OffthreadVideo, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Freeze, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
 import {matteKey} from '../shared/backdrop.ts';
 import {personShots, textsBehind} from '../shared/behind.ts';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
@@ -9,6 +9,7 @@ import {clipGain, clipHasGain, clipSpeed, type Clip, type EditDoc, type Transiti
 import {SoundLayer, SoundtrackLayer} from './Soundtrack.tsx';
 import {PersonLayers} from './backdrop.tsx';
 import {EffectLayer} from './effects.tsx';
+import {ShotVideo} from './shotVideo.tsx';
 import {SYSTEM_FONT, lookFor} from './styles.ts';
 import {TextLayer} from './text.tsx';
 import {transitionLook} from './transitionLook.ts';
@@ -32,7 +33,7 @@ const SEEK_PAST = 0.0003;
 // held: the shot is over and stays on its last frame while the next one comes in over it. That frame repeats, so its
 // sound must not: a render would carry on into the recording for it.
 // matte: where its person is, when something goes behind them: a backdrop, or `behind`.
-const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolean; held: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, paused, held, matte, behind}) => {
+const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; len: number; paused?: boolean; held: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, len, paused, held, matte, behind}) => {
   const frame = useCurrentFrame(); // output frames since the clip started
   const z = clip.zoom;
   const frameStyle: React.CSSProperties = {
@@ -54,12 +55,14 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
       if (video.readyState && Math.abs(video.currentTime - time) > 2e-6 && time < video.duration) video.currentTime = time;
     }
   }, [still, time]);
+  const step = Math.max(1, common.playbackRate) / fps;
+  const ending = {frames: len, last: (common.trimBefore + (len - 1) * common.playbackRate) / fps, step, still};
   // Preview and export use the waveform's gain curve. Keep one audio path throughout playback:
   // changing paths at 100% would require a fresh video element and drop a frame while adjusting gain.
   const level = clipHasGain(clip) ? {volume: clipGain(clip, fps, frame)} : {};
   const webAudio = !rendering && typeof AudioContext !== 'undefined' && typeof GainNode !== 'undefined';
-  const recording = <OffthreadVideo {...common} {...level} useWebAudioApi={webAudio} muted={!!clip.muted || held} style={frameStyle} />;
-  const {src: _, ...moment} = common;
+  const recording = <ShotVideo {...common} {...level} ending={ending} useWebAudioApi={webAudio} muted={!!clip.muted || held} style={frameStyle} />;
+  const {src: _, ...moment} = {...common, ending};
   const withPerson = (room: React.ReactNode): React.ReactNode => matte
     ? <PersonLayers room={room} backdrop={clip.backdrop} person={url} matte={matte} video={moment} style={frameStyle}>{behind}</PersonLayers>
     : room;
@@ -84,8 +87,8 @@ const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; paused?: boolea
             }}
           >
             {matte
-              ? <AbsoluteFill style={{filter: 'blur(28px)'}}>{withPerson(<OffthreadVideo {...common} muted style={frameStyle} />)}</AbsoluteFill>
-              : <OffthreadVideo {...common} muted style={{...frameStyle, filter: 'blur(28px)'}} />}
+              ? <AbsoluteFill style={{filter: 'blur(28px)'}}>{withPerson(<ShotVideo {...common} ending={ending} muted style={frameStyle} />)}</AbsoluteFill>
+              : <ShotVideo {...common} ending={ending} muted style={{...frameStyle, filter: 'blur(28px)'}} />}
           </AbsoluteFill>
         );
       })}
@@ -111,7 +114,7 @@ const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; heig
       <TransitionLayer layer={look && (held ? look.before : look.after)} width={width}>
         <Freeze frame={len - 1} active={held}>
           {url ? (
-            <Effects clip={clip} fps={fps} len={len} width={width} height={height}><ClipVideo clip={clip} url={url} fps={fps} held={held} {...video} /></Effects>
+            <Effects clip={clip} fps={fps} len={len} width={width} height={height}><ClipVideo clip={clip} url={url} fps={fps} len={len} held={held} {...video} /></Effects>
           ) : (
             <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontSize: 40, fontFamily: SYSTEM_FONT}}>
               missing: {clip.src}

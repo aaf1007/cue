@@ -2,11 +2,12 @@
 // black elsewhere. The picture is two layers added up: what is behind times (1 - matte), and the recording times the matte.
 // Both come from blend modes, so the person keeps the recording's own pixels, at its full size.
 import React from 'react';
-import {AbsoluteFill, OffthreadVideo} from 'remotion';
+import {AbsoluteFill} from 'remotion';
 import {BACKDROP_COLOR} from '../shared/backdrop.ts';
 import type {Backdrop} from '../shared/types.ts';
+import {ShotVideo} from './shotVideo.tsx';
 
-type Video = Omit<React.ComponentProps<typeof OffthreadVideo>, 'src' | 'style' | 'muted'>; // which moment of it
+type Video = Omit<React.ComponentProps<typeof ShotVideo>, 'src' | 'style' | 'muted'>; // which moment of it
 
 // A decoded matte's white can be a few levels short of white, which would darken the person: this brings it there.
 const SURE = 'contrast(1.06)';
@@ -24,11 +25,11 @@ export const PersonLayers: React.FC<{room: React.ReactNode; backdrop?: Backdrop;
       <AbsoluteFill style={backdrop && roomStyle(backdrop)}>{room}</AbsoluteFill>
       {backdrop?.type === 'color' ? <AbsoluteFill style={{backgroundColor: backdrop.color ?? BACKDROP_COLOR}} /> : null}
       {children}
-      <OffthreadVideo {...video} src={matte} muted style={{...style, position: 'absolute', inset: 0, filter: SURE + ' invert(1)', mixBlendMode: 'multiply'}} />
+      <ShotVideo {...video} src={matte} muted style={{...style, position: 'absolute', inset: 0, filter: SURE + ' invert(1)', mixBlendMode: 'multiply'}} />
     </AbsoluteFill>
     <AbsoluteFill style={{isolation: 'isolate', mixBlendMode: 'plus-lighter'}}>
-      <OffthreadVideo {...video} src={person} muted style={style} />
-      <OffthreadVideo {...video} src={matte} muted style={{...style, position: 'absolute', inset: 0, filter: SURE, mixBlendMode: 'multiply'}} />
+      <ShotVideo {...video} src={person} muted style={style} />
+      <ShotVideo {...video} src={matte} muted style={{...style, position: 'absolute', inset: 0, filter: SURE, mixBlendMode: 'multiply'}} />
     </AbsoluteFill>
   </AbsoluteFill>
 );
