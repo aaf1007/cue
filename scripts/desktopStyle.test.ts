@@ -118,3 +118,18 @@ for (const json of ['{', '{}', '[{}]', JSON.stringify([{...drawn,version:2}]), J
 test('storage failure is explicit', () => {
   assert.throws(() => saveStyle(drawn, {...memory(),setItem(){throw new Error('quota')}}), /save/i);
 });
+
+test('using caption timing on an untimed destination changes only the instance', () => {
+  const timing = {relativeTo:'caption' as const,offset:.2,duration:1.2};
+  const applied = applyDesktopStyle(cut, drawn, {captionId:'other',first:0,count:2,timing});
+  assert.deepEqual(applied.texts[1].originalMotion?.design.timing, timing);
+  assert.equal(resolveMotion(applied.texts[1],cut.fps)?.from,6);
+  assert.deepEqual(applied.preset?.design?.timing, yellowLoop.timing);
+  assert.equal(applied.texts[0].originalMotion, undefined);
+});
+
+test('reject hidden source, hidden destination and a drawing outside its new caption', () => {
+  assert.throws(() => withCaptionDrawing(personal,{...source,hidden:true}), /visible caption/);
+  assert.throws(() => applyDesktopStyle({...cut,texts:[{...cut.texts[0],hidden:true}]},drawn,target), /visible caption/);
+  assert.throws(() => applyDesktopStyle(cut, drawn, {...target,timing:{relativeTo:'caption',offset:8,duration:1}}),/outside/);
+});

@@ -24,7 +24,12 @@ export type DesktopStyle = {
   design?: MotionDesign;
 };
 
-export type DrawingTarget = {captionId: string; first: number; count: number};
+export type DrawingTarget = {
+  captionId: string;
+  first: number;
+  count: number;
+  timing?: MotionDesign['timing']; // optional clock for this instance only
+};
 export class StyleError extends Error {}
 
 const defaults = {version: 1, color: '#ffffff'};
@@ -135,7 +140,9 @@ export function applyDesktopStyle(edit: EditDoc, style: DesktopStyle, target?: D
     if (item.kind !== 'caption') return item;
     const updated = {...item, ...captionSettings(style)};
     if (design && target && item.id === target.captionId && !item.hidden) {
-      updated.originalMotion = bindMotion(item, design, {...target, fps: edit.fps});
+      const {first, count, timing} = target;
+      const instance = timing ? {...design, timing} : design;
+      updated.originalMotion = bindMotion(item, instance, {first, count, fps: edit.fps});
     }
     return updated;
   });
