@@ -327,6 +327,31 @@ test('malformed, normalized or ambiguous current cuts cannot grant consent', asy
   assert.equal(await fs.readFile(file(project, ledger), 'utf8'), before);
 });
 
+for (const [label, source, edit, status] of [
+  ['the already registered current mark', 'a', moved, 200],
+  ['another owner claiming the current shape', 'b', moved, 409],
+  ['a restored claim for the shape being released', 'a', cut(), 409],
+] as const) {
+  test('publication races a refresh with ' + label, async t => {
+    const {a, b} = await family();
+    await save(a, cut());
+    const base = await save(a, moved);
+    const [choice] = (await review(a, base)).choices;
+    let pending: Promise<unknown> | undefined;
+    const off = privacy.onProtectionChange(() => {
+      off();
+      // A protection event triggers project refreshes while the disk write is still pending.
+      pending = privacy.registerSourcePrivacy(source === 'a' ? a : b, edit);
+    });
+    t.after(off);
+    await confirm(a, base, choice.token, status);
+    assert.ok(pending);
+    await pending;
+    if (status === 200) await privacy.assertSourcePrivacy(a, moved);
+    else await assert.rejects(privacy.assertSourcePrivacy(a, moved), privacy.SourcePrivacyError);
+  });
+}
+
 test('a save arriving before a correction commits wins without re-entering the privacy lock', async t => {
   const {a, b, project} = await family();
   await save(a, cut());

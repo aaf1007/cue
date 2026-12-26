@@ -422,6 +422,13 @@ type Proposal = Omit<MaskCorrection, 'token'>;
 type Release = {origin: string; obsolete: Set<string>; remaining: SourceRule[]; history: string[]};
 type Decision<T> = {result: T; confirmed?: Proposal};
 
+// The change notification can make an open editor read its saved cut again immediately.
+// A claim is redundant only if that same owner will still hold it after the correction.
+function repeatsRetainedClaims(data: Ledger, pending: Pending): boolean {
+  if ('recover' in pending || pending.links.length) return false;
+  return pending.claims.every(({rule, origin}) => data.origins[ruleKey(rule)]?.includes(origin));
+}
+
 const shape = ({width, height, zoom, box}: SourceRule): MaskShape => ({width, height, zoom, box});
 
 // The caller holds the project writer. Re-scan first so even an identical mark in an as-yet
@@ -486,7 +493,7 @@ export async function withMaskCorrections<T>(options: {
     try {
       // Never enqueue weakening as a pending change. A failed commit must not be retried by a reader.
       await writeLedger(data, project, remaining.length !== rules.length, () => {
-        if (project.pending.length) throw new SourcePrivacyError(unavailable);
+        if (!project.pending.every(change => repeatsRetainedClaims(data, change))) throw new SourcePrivacyError(unavailable);
         checkCurrent();
       });
     } catch (error) {
