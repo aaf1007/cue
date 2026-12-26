@@ -7,6 +7,9 @@ import {cleanComments, dropComments, orderComment, splitComments} from './commen
 import {CARDS, cardOf, isPictureSrc, isRatio, pictureName, readCard, readEdge} from './cards.ts';
 import {readEffects} from './effects.ts';
 import {readFollow, readMotion} from './motion.ts';
+import {MAX_COMMANDS_PER_FRAME, MotionError} from './motionDesign.ts';
+import {splitCaption} from './captionTiming.ts';
+import {afterMotionSplit, MotionLinkError, motionOrigin, resolveMotion, type ResolvedMotion} from './originalMotion.ts';
 import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
 import {CARD_NAMES, FONT_NAMES, PICTURE_EDGES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
@@ -109,7 +112,7 @@ export function textName(t: TextItem): string {
 
 // ---------- key order ----------
 // Text entries are written with their keys in one order, so diffs stay small and the file reads well.
-const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'card', 'src', 'ratio', 'edge', 'whole', 'time', 'text', 'sub', 'bar', 'button', 'credit', 'x', 'y', 'w', 'turn', 'align', 'scale', 'font', 'color', 'highlight', 'fill', 'enter', 'exit', 'shake', 'follow', 'auto', 'note'];
+const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'card', 'src', 'ratio', 'edge', 'whole', 'time', 'text', 'sub', 'bar', 'button', 'credit', 'x', 'y', 'w', 'turn', 'align', 'scale', 'font', 'color', 'highlight', 'fill', 'enter', 'exit', 'shake', 'follow', 'originalMotion', 'auto', 'note'];
 
 export function orderText(t: TextItem): TextItem {
   const src = t as Record<string, unknown>;
@@ -408,7 +411,7 @@ const asWords = (v: unknown) => (typeof v === 'number' || typeof v === 'boolean'
 const ALIGNS = ['left', 'center', 'right'];
 const KIND_ALIASES: Record<string, TextKind> = {endcard: 'end', 'end card': 'end', 'end-card': 'end', end_card: 'end'};
 
-function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
+function cleanTexts(texts: unknown[], warnings: string[], fps: number): TextItem[] {
   let out: TextItem[] | null = null;
   const ids = new Set(texts.map((t) => (t && typeof t === 'object' ? (t as {id?: unknown}).id : undefined)).filter((id): id is string => typeof id === 'string' && !!id));
   const seen = new Set<string>();
@@ -483,6 +486,13 @@ function cleanTexts(texts: unknown[], warnings: string[]): TextItem[] {
     if (t.ratio != null && !isRatio(t.ratio)) fix('ratio', undefined, `${name}: "ratio" was not a picture's width over its height; left it out`);
     if (t.whole != null && !isPictureSrc((t.whole as {src?: unknown}).src)) fix('whole', undefined, `${name}: "whole" was not a picture of this project; left it out`);
     if (t.follow != null && !readFollow(t.follow)) fix('follow', undefined, `${name}: "follow" was not a type with the time of each word; left it out`);
+    // Early drawings carried the speech offset on the split copy of the motion.
+    // Move it to the caption before the creator can remove or replace the drawing.
+    const {follow, originalMotion} = t as TextItem;
+    const elapsed = originalMotion?.split?.caption;
+    if (follow && !follow.clock && originalMotion?.design?.version === 1 && elapsed && Number.isSafeInteger(elapsed) && elapsed > 0) {
+      t = {...t, follow: {...follow, clock: {elapsed: elapsed / fps, rate: 1}}};
+    }
     for (const k of ['hidden', 'behind', 'shake', 'auto'] as const) {
       if (t[k] != null && typeof t[k] !== 'boolean') fix(k, t[k] === 'true' || t[k] === 1 ? true : undefined, `${name}: "${k}" was not true or false`);
     }
@@ -714,7 +724,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   doc = cleanSounds(doc, warnings);
   doc = cleanComments(doc, warnings);
   if (Array.isArray(doc.texts)) {
-    const texts = cleanTexts(doc.texts, warnings);
+    const texts = cleanTexts(doc.texts, warnings, doc.fps as number);
     if (texts !== doc.texts) doc = {...doc, texts};
   }
   if (!hasLegacy(doc)) {
@@ -724,16 +734,80 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   }
   const edit = doc.version === 2 ? foldStray(doc as unknown as MixedDoc, warnings) : migrateV1(doc as unknown as EditDocV1, warnings);
   // Words from old-style fields get the same fixes (a number caption, a repeated id).
-  const texts = cleanTexts(edit.texts, warnings);
+  const texts = cleanTexts(edit.texts, warnings, edit.fps);
   return {edit: texts === edit.texts ? edit : {...edit, texts}, warnings};
 }
 
 // ---------- problems worth showing ----------
 export type EditWarning = {msg: string; textId?: string; clipId?: string; soundId?: string; fix?: 'missing-clip'};
 
+// Budget the actual overlapping windows. A word can wrap onto its own line, so
+// reserve one path per selected word and layer even when they happen to fit together.
+type MotionPlan = {
+  drawings: Map<TextItem, ResolvedMotion>;
+  issues: {textId: string; msg: string; repairable: boolean}[];
+};
+export function motionPlan(edit: EditDoc, spans = spanMap(edit)): MotionPlan {
+  const drawings = new Map<TextItem, ResolvedMotion>();
+  const issues: MotionPlan['issues'] = [];
+  if (!edit.texts.some(t => t.originalMotion !== undefined)) return {drawings, issues};
+  const visible = new Set<string>();
+  const clipped: {textId: string; clock: string}[] = [];
+  const total = clipsTotal(edit);
+  const events: {frame: number; work: number; item: TextItem}[] = [];
+  for (const item of edit.texts) {
+    if (item.originalMotion === undefined) continue;
+    try {
+      const drawing = resolveMotion(item, edit.fps);
+      if (!drawing || item.hidden) continue;
+      const window = textSpan(edit, item, spans);
+      if (!window) throw new MotionLinkError('Attach the motion to an existing clip.');
+      const from = window.from + drawing.from;
+      const start = Math.max(0, window.from, from);
+      const end = Math.min(total, window.from + window.len, from + drawing.len);
+      // A split can leave the entire stroke on just one half. The other half
+      // may have a different playback speed or have moved on the timeline.
+      const {anchor, design} = item.originalMotion;
+      const clock = [motionOrigin(item), anchor.first, anchor.count, anchor.fingerprint, JSON.stringify(design.timing)].join('/');
+      if (start >= end) {
+        clipped.push({textId: item.id, clock});
+        continue;
+      }
+      visible.add(clock);
+      // Even a two-point stroke needs its own DOM measurement and SVG.
+      const commands = drawing.design.layers.reduce((sum, layer) => sum + layer.path.length, 0);
+      const work = Math.max(128, drawing.words.length * commands);
+      events.push({frame: start, work, item}, {frame: end, work: -work, item});
+      drawings.set(item, drawing);
+    } catch (error) {
+      if (!(error instanceof MotionError)) throw error;
+      const repairable = error instanceof MotionLinkError;
+      if (!item.hidden || !repairable) issues.push({textId: item.id, msg: `text ${item.id}: ${error.message}`, repairable});
+    }
+  }
+  for (const {textId, clock} of clipped) {
+    if (!visible.has(clock)) issues.push({textId, msg: `text ${textId}: Motion falls outside the visible caption. Adjust its timing.`, repairable: true});
+  }
+  let work = 0;
+  for (const event of events.sort((a, b) => a.frame - b.frame || a.work - b.work)) {
+    work += event.work;
+    if (work <= MAX_COMMANDS_PER_FRAME) continue;
+    issues.push({textId: event.item.id, msg: 'Too many overlapping motion paths. Stagger captions or simplify their drawings.', repairable: false});
+    drawings.clear();
+    break;
+  }
+  return {drawings, issues};
+}
+
+export function requireMotionSupport(edit: EditDoc, purpose: 'save' | 'export' = 'export'): void {
+  if (!edit.texts.some(t => t.originalMotion !== undefined)) return;
+  const problem = motionPlan(edit).issues.find(issue => purpose === 'export' || !issue.repairable);
+  if (problem) throw new MotionError(problem.msg);
+}
+
 export function checkEdit(edit: EditDoc): EditWarning[] {
-  const out: EditWarning[] = [];
   const spans = spanMap(edit);
+  const out: EditWarning[] = motionPlan(edit, spans).issues.map(({msg, textId}) => ({msg, textId}));
   const seenClip = new Set<string>();
   for (const c of edit.clips) {
     if (seenClip.has(c.id)) out.push({msg: `two clips have the id ${c.id}`, clipId: c.id});
@@ -768,7 +842,7 @@ export function checkEdit(edit: EditDoc): EditWarning[] {
 const textsOf = (edit: EditDoc, clipId: string) => edit.texts.filter((t) => isClipText(t) && t.clip === clipId);
 // Runs to its clip's end: a label, caption or bubble without dur (from its start, or the whole clip).
 const toClipEnd = (t: TextItem) => t.dur == null && !hasOwnLength(t.kind);
-const whole = (t: TextItem) => t.start == null && toClipEnd(t);
+const independentCopy = (t: TextItem): TextItem => t.originalMotion ? {...t, originalMotion: structuredClone(t.originalMotion)} : t;
 
 // Split a clip `offset` frames in. Texts covering the whole clip go on both halves (the copy on the
 // second half gets a new id). A text with a start but no length (it ran to the clip's end) stays on the
@@ -808,12 +882,10 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
   for (const t of edit.texts) {
     if (!isClipText(t) || t.clip !== clipId) {
       texts.push(t);
-    } else if (whole(t)) {
-      texts.push(t, orderText({...t, id: newTextId(t), clip: newClipId}));
     } else {
       const startF = Math.round((t.start ?? 0) * fps);
-      if (startF >= offset) texts.push(orderText({...t, clip: newClipId, start: startF - offset > 0 ? secondsFor(startF - offset, fps) : undefined}));
-      else if (toClipEnd(t)) texts.push(t, orderText({...t, id: newTextId(t), clip: newClipId, start: undefined}));
+      if (startF >= offset) texts.push(orderText({...afterMotionSplit(t, offset, 0), clip: newClipId, start: startF - offset > 0 ? secondsFor(startF - offset, fps) : undefined}));
+      else if (toClipEnd(t)) texts.push(t, orderText({...splitCaption(t, offset, startF, fps), id: newTextId(t), clip: newClipId, start: undefined}));
       else texts.push(t);
     }
   }
@@ -829,7 +901,7 @@ export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, 
   const texts: TextItem[] = [];
   for (const t of edit.texts) {
     texts.push(t);
-    if (isClipText(t) && t.clip === clipId) texts.push(orderText({...t, id: newTextId(t), clip: newClipId}));
+    if (isClipText(t) && t.clip === clipId) texts.push(orderText({...independentCopy(t), id: newTextId(t), clip: newClipId}));
   }
   return {...copySounds(edit, clipId, newClipId, newTextId), clips, texts};
 }
@@ -866,7 +938,7 @@ export function duplicateText(edit: EditDoc, id: string, newId: string): EditDoc
   const i = edit.texts.findIndex((t) => t.id === id);
   if (i < 0) return edit;
   const texts = [...edit.texts];
-  texts.splice(i + 1, 0, orderText({...edit.texts[i], id: newId}));
+  texts.splice(i + 1, 0, orderText({...independentCopy(edit.texts[i]), id: newId}));
   return {...edit, texts};
 }
 

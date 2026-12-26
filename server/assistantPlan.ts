@@ -2,12 +2,15 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
 import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
+import {updateClip} from '../shared/captionTiming.ts';
 import {commentName, findComment, orderComment, patchComment} from '../shared/comments.ts';
 import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
+import {MAX_ANCHOR_WORDS, MotionError} from '../shared/motionDesign.ts';
+import {bindMotion, captionWords} from '../shared/originalMotion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
-import {checkEdit, deleteClip, normalizeEdit, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
+import {checkEdit, deleteClip, motionPlan, normalizeEdit, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
 import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
@@ -129,6 +132,27 @@ function checkNewBlur(edit: EditDoc, boxes: Set<Box>): void {
   }
 }
 
+type ProposedDrawing = {id: string; copies: Set<string>};
+
+// A later split can put all the ink on a copy. An older sibling with the same
+// clock cannot stand in for a new drawing that never appears on its target.
+function checkDrawings(edit: EditDoc, proposed: ProposedDrawing[]): AgentTarget | undefined {
+  if (!proposed.length) return;
+  const {drawings, issues} = motionPlan(edit);
+  let target: AgentTarget | undefined;
+  for (const {id, copies} of proposed) {
+    const captions = edit.texts.filter(t => copies.has(t.id) && t.originalMotion);
+    if (!captions.some(t => t.id === id)) throw new InvalidSuggestion('The caption for the drawing was removed.');
+    if (captions.some(t => t.hidden)) throw new InvalidSuggestion('Show the hidden caption to review the drawing.');
+    const problem = issues.find(issue => copies.has(issue.textId));
+    if (problem) throw new InvalidSuggestion(problem.msg);
+    const shown = captions.find(item => drawings.has(item));
+    if (!shown) throw new InvalidSuggestion('The drawing falls outside this part of the caption. Adjust its timing.');
+    target ??= {kind: 'text', id: shown.id};
+  }
+  return target;
+}
+
 function checkText(text: TextItem, edit: EditDoc): void {
   choice(text.kind, TEXT_KINDS, 'text kind');
   string(text.text, 'text');
@@ -192,7 +216,16 @@ type PlanInput = {
 export type EditPlan = {after: EditDoc; changes: string[]; automatic: boolean; target?: AgentTarget};
 
 // Only Studio can apply a plan. The model supplies operations and cannot choose its own review level.
-export function planEdit({before, operations, selection, policy, media, pictures = []}: PlanInput): EditPlan | null {
+export function planEdit(input: PlanInput): EditPlan | null {
+  try {
+    return applyOperations(input);
+  } catch (error) {
+    if (error instanceof MotionError) throw new InvalidSuggestion(error.message);
+    throw error;
+  }
+}
+
+function applyOperations({before, operations, selection, policy, media, pictures = []}: PlanInput): EditPlan | null {
   if (policy === 'Ask' || operations == null) return null;
   if (!Array.isArray(operations) || operations.length > 250) throw new InvalidSuggestion('Invalid number of edits.');
   if (!operations.length) return null;
@@ -214,6 +247,7 @@ export function planEdit({before, operations, selection, policy, media, pictures
     if ([...edit.clips, ...edit.texts, ...(edit.sounds ?? []), ...(edit.comments ?? [])].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
     return id;
   };
+  const proposedDrawings: ProposedDrawing[] = [];
   // Later steps carry these same objects along, so a new box is still known after a trim or a split.
   const newBoxes = new Set<Box>();
   const addBox = (box: Box): Box => {
@@ -259,9 +293,23 @@ export function planEdit({before, operations, selection, policy, media, pictures
         }
         // Changing which frames a mask covers requires the creator to check it.
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
-        edit = {...edit, clips: edit.clips.map(c => c === old ? changed : c)};
+        edit = updateClip(edit, id, () => changed);
         target ??= {kind: 'clip', id};
         changes.push('Change ' + clipName(id) + ' · ' + describe(fields));
+        break;
+      }
+      case 'draw': {
+        allowedKeys(action, ['op', 'id', 'first', 'count', 'design']);
+        const item = edit.texts.find(t => t.id === id);
+        if (item?.kind !== 'caption') throw new InvalidSuggestion('Choose an existing caption for the drawing.');
+        if (proposedDrawings.some(drawing => drawing.copies.has(id))) throw new InvalidSuggestion('Use one drawing per caption. Combine strokes as layers.');
+        const first = number(action.first, 0, 1023, 'first');
+        const count = number(action.count, 1, MAX_ANCHOR_WORDS, 'count');
+        const originalMotion = bindMotion(item, action.design, {first, count, fps: edit.fps});
+        edit = patchText(edit, id, {originalMotion});
+        proposedDrawings.push({id, copies: new Set([id])});
+        const phrase = captionWords(item.text).slice(first, first + count).map(w => w.word).join(' ');
+        changes.push((item.originalMotion ? 'Refine drawing on ' : 'Draw on ') + '“' + short(phrase, 48) + '”');
         break;
       }
       case 'text':
@@ -378,7 +426,11 @@ export function planEdit({before, operations, selection, policy, media, pictures
       case 'split': {
         allowedKeys(action, ['op', 'id', 'frame', 'newId']);
         const nextId = newId(requiredId(action.newId));
-        const next = splitClip(edit, id, Math.round(number(action.frame, 1, 1e8, 'split frame')), nextId, t => newId(nextId + '.' + t.id));
+        const next = splitClip(edit, id, Math.round(number(action.frame, 1, 1e8, 'split frame')), nextId, t => {
+          const copy = newId(nextId + '.' + t.id);
+          for (const {copies} of proposedDrawings) if (copies.has(t.id)) copies.add(copy);
+          return copy;
+        });
         if (next === edit) throw new InvalidSuggestion('The split must be inside the clip.');
         changes.push('Split ' + clipName(id) + ' in two');
         edit = next;
@@ -416,6 +468,7 @@ export function planEdit({before, operations, selection, policy, media, pictures
     }
   }
   validate(edit);
+  target = checkDrawings(edit, proposedDrawings) ?? target;
   const normalized = normalizeEdit(edit);
   if (normalized.warnings.length) throw new InvalidSuggestion(normalized.warnings.join(' '));
   const existing = new Set(checkEdit(before).map(w => w.msg));

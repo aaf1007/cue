@@ -86,7 +86,7 @@ export function TrimStrip({project, edit, clip, recording, frame, update, endGro
       if (!moved) setHeld(shown);
       moved = true;
       if (part !== 'slip') {
-        update(doc => ({...doc, clips: doc.clips.map(item => (item.id === clip.id ? trimEdge(item, part, clip[part] + seconds, recording.duration) : item))}), {group});
+        update(doc => trimEdge(doc, clip.id, part, clip[part] + seconds, recording.duration), {group});
         return;
       }
       // Whole frames, as far as the recording goes.

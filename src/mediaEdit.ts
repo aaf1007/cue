@@ -1,4 +1,5 @@
 import {blurredFrames, firstFrame, shownSeconds} from '../shared/blur.ts';
+import {updateClip} from '../shared/captionTiming.ts';
 import {clipSpans} from '../shared/texts.ts';
 import {clipFrames, type Box, type Clip, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {canon, newId} from './util.ts';
@@ -129,9 +130,11 @@ export function replaceSource(edit: EditDoc, id: string, media: MediaInfo): Edit
 }
 
 // One edge of a shot dragged to `seconds` of its recording, which stays inside the recording and 0.1 s from the other.
-export function trimEdge(clip: Clip, edge: 'in' | 'out', seconds: number, duration = Infinity): Clip {
-  const to = edge === 'in' ? Math.max(0, Math.min(clip.out - 0.1, seconds)) : Math.min(duration, Math.max(clip.in + 0.1, seconds));
-  return {...clip, [edge]: Math.round(to * 1000) / 1000};
+export function trimEdge(edit: EditDoc, id: string, edge: 'in' | 'out', seconds: number, duration = Infinity): EditDoc {
+  return updateClip(edit, id, clip => {
+    const to = edge === 'in' ? Math.max(0, Math.min(clip.out - 0.1, seconds)) : Math.min(duration, Math.max(clip.in + 0.1, seconds));
+    return {...clip, [edge]: Math.round(to * 1000) / 1000};
+  });
 }
 
 // The In some frames earlier (below 0) or later, or null when that range is not within a readable recording.

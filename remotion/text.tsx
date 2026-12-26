@@ -1,14 +1,17 @@
 // Every word on screen, drawn by kind. With no look fields set, each kind renders exactly the markup
 // the version 1 composition used, so migrated videos stay pixel-identical.
 import React, {useMemo} from 'react';
-import {AbsoluteFill, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Easing, Sequence, getRemotionEnvironment, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {isDrawn, isLaid} from '../shared/cards.ts';
 import {countUnits, hasMotion, settledFrame, visibleLength, wordsSaid} from '../shared/motion.ts';
-import {clipSpans, heldPairs, textName, textWindow} from '../shared/texts.ts';
+import {MotionError} from '../shared/motionDesign.ts';
+import type {ResolvedMotion} from '../shared/originalMotion.ts';
+import {clipSpans, heldPairs, motionPlan, textName, textWindow} from '../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, withFont, type Look} from './styles.ts';
 import {CardLook, PictureLook} from './cards.tsx';
-import {MOVES, motionAt, moving, type Motion, type Place} from './textMotion.ts';
+import {DrawnCaption} from './captionMotion.tsx';
+import {MOVES, drawingProgress, motionAt, moving, type Motion, type Place} from './textMotion.ts';
 import {Followed, Revealed, Rich} from './words.tsx';
 
 // Animation values, worked out by TextBlock from the frame. TextLook itself uses no hooks.
@@ -20,6 +23,7 @@ export type TextAnim = {
   typed?: {chars: number; cursor: boolean}; // title: how much of the sub has typed on
   popup?: PopupAnim; // popup: opening, the cursor's glide and click, closing
   motion?: Motion; // the text's own way in or out, over the ones above
+  ink?: {drawing: ResolvedMotion; progress: number};
   said?: number; // a caption that follows speech: how many of its words have been said
 };
 export type PopupAnim = {open: number; gone: number; pressed: boolean; cursor: {x: number; y: number; opacity: number}};
@@ -92,14 +96,19 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
           </div>
         </AbsoluteFill>
       );
-    case 'caption':
+    case 'caption': {
+      const style = part(block({maxWidth: SAFE_W, textAlign: 'center', ...look.caption}), item.text);
+      const movement = moving(anim?.pop, anim?.motion);
       return (
         <AbsoluteFill data-text-id={item.id} style={frame({alignItems: 'center', top: look.captionTop})}>
-          <div {...MOVES} data-text-part="text" style={{...part(block({maxWidth: SAFE_W, textAlign: 'center', ...look.caption}), item.text), ...moving(anim?.pop, anim?.motion)}}>
-            {line(item.text)}
-          </div>
+          {anim?.ink ? (
+            <DrawnCaption {...anim.ink} style={style} movement={movement}>{line(item.text)}</DrawnCaption>
+          ) : (
+            <div {...MOVES} data-text-part="text" style={{...style, ...movement}}>{line(item.text)}</div>
+          )}
         </AbsoluteFill>
       );
+    }
     case 'bubble': {
       const bubble: React.CSSProperties = {
         background: '#0A84FF',
@@ -191,7 +200,7 @@ const riseStyle = (k: number): Place => {
 // One text with its kind's animation, or its own on a side where it sets one. `len` is its length on screen,
 // in frames. `held`: a label or caption carried over from the one before it (texts.ts heldPairs), which
 // doesn't rise or pop again; `kept`: the one it is carried over from, which doesn't leave.
-export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?: boolean}> = ({len, held, kept, ...props}) => {
+export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?: boolean; drawing?: ResolvedMotion}> = ({len, held, kept, drawing, ...props}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const {item, look} = props;
@@ -202,7 +211,9 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
     const still = (held && item.kind === 'caption') || !!item.enter;
     const s = still ? 1 : spring({frame: f, fps, config: {damping: 14, stiffness: 220}, durationInFrames: 8});
     const said = item.follow && item.kind === 'caption' ? wordsSaid(item.follow, f, fps, countUnits(item.text, 'words')) : undefined;
-    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion, said}} />;
+    const progress = drawing ? drawingProgress(drawing, f) : null;
+    const ink = drawing && progress !== null ? {drawing, progress} : undefined;
+    return <TextLook {...props} anim={{ink, pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion, said}} />;
   }
   if (item.kind === 'label') {
     const frames = look.labelFade && !held && !item.enter ? look.labelFade : 0;
@@ -235,6 +246,8 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
 export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: string; part: string} | null; show?: (id: string) => boolean; from?: number; urls?: Record<string, string>}> = ({edit, look, hideText, show, from = 0, urls}) => {
   const spans = useMemo(() => new Map(clipSpans(edit).map((s) => [s.clip.id, s])), [edit]);
   const {held, kept} = useMemo(() => heldPairs(edit, spans), [edit, spans]);
+  const {drawings, issues} = useMemo(() => motionPlan(edit, spans), [edit, spans]);
+  if (issues.length && getRemotionEnvironment().isRendering) throw new MotionError(issues[0].msg);
   return (
     <>
       {edit.texts.map((t, i) => {
@@ -245,7 +258,7 @@ export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: str
         const fill = t.kind === 'title' || t.kind === 'end' || t.kind === 'popup' || isLaid(t);
         return (
           <Sequence key={`${t.id}:${i}`} from={w.from - from} durationInFrames={w.len} name={`${t.kind}: ${textName(t)}`} layout={fill ? 'absolute-fill' : 'none'}>
-            <TextBlock item={t} look={look} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} urls={urls} />
+            <TextBlock item={t} look={look} drawing={drawings.get(t)} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} urls={urls} />
           </Sequence>
         );
       })}

@@ -77,10 +77,20 @@ export function readMotion(value: unknown): TextMotion | undefined {
   return TEXT_MOTIONS.find((motion) => motion === name || MOTION_NAMES[motion].toLowerCase() === name.replace(/[-_\s]+/g, ' '));
 }
 
+// The drawing and the spoken word must land on the same output frame. Offsets and tails
+// are creative choices in playback seconds, independent of the recording's speed.
+export function wordFrame(follow: TextFollow, seconds: number, fps: number, offset = 0): number {
+  const clock = follow.clock;
+  if (!clock) return Math.round((seconds + offset) * fps);
+  const time = (seconds - clock.elapsed) / clock.rate;
+  return Math.round((time + offset) * fps + 1e-8); // splitting exactly on a half-frame can round down
+}
+
 // How many words of a caption that follows speech have been said by frame `f` of it. A caption with more words than times
 // has the last ones said together.
-export const wordsSaid = ({at}: TextFollow, f: number, fps: number, words: number): number => {
-  const said = at.filter((seconds) => Math.round(seconds * fps) <= f).length;
+export const wordsSaid = (follow: TextFollow, f: number, fps: number, words: number): number => {
+  const {at} = follow;
+  const said = at.filter((seconds) => wordFrame(follow, seconds, fps) <= f).length;
   return said >= at.length ? words : Math.min(words, said);
 };
 
@@ -89,6 +99,8 @@ export function readFollow(value: unknown): TextFollow | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const {type, at} = value as {type?: unknown; at?: unknown};
   if ((type !== 'highlight' && type !== 'build') || !Array.isArray(at) || !at.length) return undefined;
+  const {clock} = value as TextFollow;
+  if (clock !== undefined && (!Number.isFinite(clock?.elapsed) || !Number.isFinite(clock?.rate) || clock.rate <= 0)) return undefined;
   const fine = at.every((one) => typeof one === 'number' && Number.isFinite(one) && one >= 0);
   return fine ? (value as TextFollow) : undefined;
 }

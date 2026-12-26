@@ -123,7 +123,7 @@ const ClipBlock: React.FC<{
         onGesture(true);
       }
       const dt = ((ev.clientX - x0) / pps) * clipSpeed(clip); // timeline seconds -> source seconds
-      update((ed) => ({...ed, clips: ed.clips.map((c) => (c.id === clip.id ? trimEdge(c, side, edge0 + dt, srcDur) : c))}), {group});
+      update(ed => trimEdge(ed, clip.id, side, edge0 + dt, srcDur), {group});
     };
     const up = () => {
       endGroup();

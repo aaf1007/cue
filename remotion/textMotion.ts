@@ -1,6 +1,8 @@
 // What a text's way in or out does to it on each frame. The way out runs its way in backwards, on through the same
 // direction: one that slides in from the left leaves to the right.
 import type React from 'react';
+import type {MotionLayer, PathCommand} from '../shared/motionDesign.ts';
+import type {Span} from '../shared/timing.ts';
 import type {TextItem, TextMotion} from '../shared/types.ts';
 import {countUnits, motionFrames, motionOf, movingLines, type By, type MotionSide} from '../shared/motion.ts';
 
@@ -88,3 +90,33 @@ export const moving = (own: Place | undefined, motion: Motion | undefined): Reac
   return {opacity: opacity * (own?.opacity ?? 1), transform: own ? `${transform} ${own.transform}` : transform, filter};
 };
 export const MOVES = {'data-text-moves': ''};
+
+// A half-open frame window includes both keyframe endpoints when it lasts two frames or more.
+export function drawingProgress({from, len}: Span, frame: number): number | null {
+  if (frame < from || frame >= from + len) return null;
+  return len === 1 ? 0.5 : (frame - from) / (len - 1);
+}
+
+type Stroke = {draw: number; opacity: number; x: number; y: number};
+export function strokeAt({keys}: MotionLayer, progress: number): Stroke {
+  const next = keys.findIndex((key, index) => index > 0 && key.at >= progress);
+  const a = keys[next - 1];
+  const b = keys[next];
+  const p = (progress - a.at) / (b.at - a.at);
+  let t = p;
+  if (a.ease === 'in') t = p * p;
+  if (a.ease === 'out') t = 1 - (1 - p) ** 2;
+  if (a.ease === 'inOut') t = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) ** 2;
+  const lerp = (from: number, to: number): number => from + (to - from) * t;
+  return {draw: lerp(a.draw, b.draw), opacity: lerp(a.opacity ?? 1, b.opacity ?? 1), x: lerp(a.x ?? 0, b.x ?? 0), y: lerp(a.y ?? 0, b.y ?? 0)};
+}
+
+export type LineBox = {x: number; y: number; width: number; height: number};
+
+// Map points instead of scaling the SVG so a long phrase keeps its pen width.
+export function linePath(path: PathCommand[], box: LineBox): string {
+  return path.map(([op, ...coordinates]) => {
+    const points = coordinates.map((n, i) => i % 2 ? box.y + n * box.height : box.x + n * box.width);
+    return [op, ...points].join(' ');
+  }).join(' ');
+}

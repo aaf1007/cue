@@ -1,6 +1,8 @@
 // Data contract shared by the Studio UI, the server, the Remotion composition and Claude.
 // Documented for agents in /CLAUDE.md. Bump `version` on breaking changes.
 
+import type {CaptionMotion} from './motionDesign.ts';
+
 // Text look for the whole video. Fonts and positions live in remotion/styles.ts.
 export const STYLE_NAMES = ['bold', 'clean', 'serif', 'typewriter', 'pixel', 'handwritten'] as const;
 export type StyleName = (typeof STYLE_NAMES)[number];
@@ -116,15 +118,17 @@ export type TextItem = {
   enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
   exit?: TextMotion; // how it goes, in its last ones
   shake?: boolean; // it trembles for as long as it shows
+  originalMotion?: CaptionMotion; // caption drawing and its local word link
   follow?: TextFollow; // caption only: it keeps up with what is said
   auto?: boolean; // made by Auto captions, which replaces it the next time
   note?: string; // never rendered
 };
 
-// `at`: when each word of a caption is said, in seconds after the caption starts.
+// `at` keeps the original word times. The clock changes when the shot is trimmed, split or sped up.
 export type TextFollow = {
   type: 'highlight' | 'build'; // the word being said takes the highlight colour, or each word shows once it is said
   at: number[];
+  clock?: {elapsed: number; rate: number}; // original caption seconds at local zero and per output second
 };
 
 // One music track under the cut, from frame 0 to its own end or the cut's. It never loops.
@@ -214,6 +218,8 @@ export type EditDocV1 = {
 };
 
 export type MediaInfo = {
+  protected?: boolean; // private across all videos in this project, including their older cuts
+  missing?: boolean;
   src: string; // "raw/IMG_0412.MOV"
   duration: number;
   width: number;

@@ -1,4 +1,5 @@
 import React from 'react';
+import {updateClip} from '../../shared/captionTiming.ts';
 import {BlurTiming} from './BlurTiming.tsx';
 import {findSound, patchSound, removeSound} from '../../shared/sounds.ts';
 import {checkEdit, clipTexts, patchText, removeText, anchorText, clipAtFrame} from '../../shared/texts.ts';
@@ -66,7 +67,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, mattes, select
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;
 
   const setClip = (patch: Partial<Clip>, group?: string) =>
-    update((e) => ({...e, clips: e.clips.map((c) => (c.id === clip?.id ? {...c, ...patch} : c))}), group ? {group: `${clip?.id}:${group}`} : undefined);
+    update(e => clip ? updateClip(e, clip.id, c => ({...c, ...patch})) : e, group ? {group: `${clip?.id}:${group}`} : undefined);
   // Volume and fades: a value back at its default (full volume, no fade) leaves the field out of the doc.
   const setAudio = (key: 'volume' | 'fadeIn' | 'fadeOut', v: number) => {
     const value = key === 'volume' ? Math.round(Math.min(VOLUME_MAX, Math.max(0, v)) * 100) / 100 : Math.round(Math.max(0, v) * 100) / 100;
