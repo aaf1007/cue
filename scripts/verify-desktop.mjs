@@ -7,17 +7,18 @@ import {parseArgs} from 'node:util';
 import {defaultApp, desktopSample, makeCueRoot, verifyCut, startCue} from './desktop-test.mjs';
 import {assertDisconnected, installedMiB, RSS_LIMITS, sampleMemory} from './desktopMetrics.ts';
 import {checkDesktopMotion} from './desktop-motion.mjs';
+import {cameraSample, checkCameraProxy, checkCameraPreview, checkCameraOutput} from './desktop-camera.mjs';
 
 const {values} = parseArgs({options:{
-  app:{type:'string'}, keep:{type:'boolean'}, staged:{type:'boolean'}, offline:{type:'boolean'},
+  app:{type:'string'}, keep:{type:'boolean'}, staged:{type:'boolean'}, offline:{type:'boolean'}, camera:{type:'boolean'},
 }});
-const {keep, staged, offline, app = defaultApp} = values;
+const {keep, staged, offline, camera, app = defaultApp} = values;
 assert.ok(!staged || values.app === undefined, 'Choose either --staged or --app.');
 const root = await makeCueRoot();
 const launch = () => startCue({root, staged, offline, app});
 
 async function exercise() {
-  const sample = desktopSample(root);
+  const sample = camera ? cameraSample(root) : desktopSample(root);
   console.log(offline ? 'Checking non-loopback interfaces at both ends of the run' : 'Network interfaces unrestricted');
   console.log(RSS_LIMITS);
   let page = await launch();
@@ -28,7 +29,7 @@ async function exercise() {
     await page.press('[aria-label="Describe your video"]');
     await page.type('Find the laugh');
     await page.choose('.nv-add', sample);
-    await page.waitFor('document.querySelector(".nv-page").innerText.includes("Numbered source.mp4")');
+    await page.waitFor(`document.querySelector(".nv-page").innerText.includes(${JSON.stringify(path.basename(sample))})`);
     await page.press('.nv-manual');
     await page.waitFor('window.__studio?.edit && document.querySelector("[data-view=timeline]") != null');
     const {projects, videos} = await page.evaluate('fetch("/api/desktop/library").then(r=>r.json())');
@@ -44,6 +45,7 @@ async function exercise() {
     await page.waitFor('document.querySelector(".bin-thumb img")?.naturalWidth', {timeout: 45000});
     const src = 'raw/' + path.basename(sample);
     assert.deepEqual(await readFile(path.join(root, 'videos', projectId, src)), await readFile(sample));
+    if (camera) await checkCameraProxy({page, root, projectId, src});
     const partial = await page.evaluate(`(async () => {
       const r = await fetch(${JSON.stringify('/media/' + project + '/' + src)}, {headers:{Range:'bytes=0-7'}});
       return [r.status,(await r.arrayBuffer()).byteLength];
@@ -104,6 +106,7 @@ async function exercise() {
     } finally {
       console.log('Playback', playback());
     }
+    if (camera) await checkCameraPreview(page, root);
     await page.evaluate('__studio.player.seekTo(30)');
     await page.waitFor('__studio.frame === 30');
     await page.evaluate('window.testPlayer = __studio.player');
@@ -129,10 +132,12 @@ async function exercise() {
     console.log('ok    Packaged export in', Math.round(performance.now()-renderStart), 'ms');
     const list = await page.evaluate(`fetch('${endpoint}/exports').then(r=>r.json())`);
     assert.equal(list.exports.length,1);
-    verifyCut(path.join(folder,list.exports[0].file));
+    const output = path.join(folder,list.exports[0].file);
+    verifyCut(output);
+    if (camera) checkCameraOutput(output);
     assert.deepEqual(page.errors, []);
     console.log('ok    MP4 frames, motion and audio');
-    await checkDesktopMotion({page, root, project, folder});
+    await checkDesktopMotion({page, root, project, folder, src});
     assert.deepEqual(page.errors, []);
     if (!staged) console.log('Installed MiB', installedMiB(app));
   } catch (error) {

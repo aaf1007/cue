@@ -49,6 +49,9 @@ The following checks use temporary profiles and synthetic recordings. The agent 
 
 ```sh
 npm run verify:desktop
+# Repeat the cut and motion checks with a synthetic 4K HEVC recording.
+# Check that the proxy keeps the source timestamps and the 30 fps export shows the right pictures upright.
+npm run verify:desktop -- --camera
 # Test a standalone copy by passing --app followed by its path.
 # npm run verify:desktop -- --app "/path/to/Cue.app"
 # Launch Services, simulated CLI discovery, and the eight-second manual practice export.

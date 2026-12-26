@@ -125,7 +125,7 @@ async function editMotion(page, saved) {
   return split;
 }
 
-export async function checkDesktopMotion({page, root, project, folder}) {
+export async function checkDesktopMotion({page, root, project, folder, src}) {
   assert.equal(await readFile(path.join(root, '.cue-test-root'), 'utf8'), 'isolated\n');
   assert.equal(folder, path.join(root, 'videos', project));
   const saved = async () => JSON.parse(await readFile(path.join(folder, 'edit.json'), 'utf8'));
@@ -135,7 +135,6 @@ export async function checkDesktopMotion({page, root, project, folder}) {
   }, body: JSON.stringify(${JSON.stringify(edit)})}).then(async r => ({status:r.status, body:await r.json()}))`);
   const before = await saved();
   assert.deepEqual(await page.evaluate('__studio.edit'), before);
-  const src = 'raw/Numbered source.mp4';
   assert.equal(before.clips[0].src, src);
   const setup = await put({...before, style: 'clean', texts: [first, second], clips: [
     {id: 'left', src, in: 0, out: 1.4}, {id: 'right', src, in: 1.4, out: 2.8},
