@@ -1,9 +1,9 @@
 import {MODELS, targetFrame, type AgentReply, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
-import {canon, reviewMoments} from '../../shared/comparison.ts';
+import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
 import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
-import {clipAtFrame, clipsTotal} from '../../shared/timing.ts';
+import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
 import type {EditDoc} from '../../shared/types.ts';
 
 export type Sharing = DesktopRequest['sharing'];
@@ -158,12 +158,27 @@ export function mayApplySmall(request: DesktopRequest, reply: AgentReply): boole
     plan.automatic === true && canon(request.selection) === canon(plan.target);
 }
 
-// First cuts and splits can have no provider focus. Cue the shot that now
-// occupies the first changed moment, including when the old shot was removed.
+// A split can add earlier shot changes while leaving the drawing on a later copy.
+export function initialReviewMoment(moments: ReviewMoment[], target?: AgentTarget): ReviewMoment | undefined {
+  const selected = target?.kind === 'text' && moments.find(moment => moment.drawingId === target.id);
+  return selected || moments.find(moment => moment.drawingId) || moments[0];
+}
+
+// Player bounds are inclusive and require at least two frames on this side of the comparison.
+export function reviewLoop(range: Span | undefined, duration: number): {inFrame: number; outFrame: number} | undefined {
+  if (!range) return;
+  const outFrame = Math.min(range.from + range.len, duration) - 1;
+  if (outFrame <= range.from) return;
+  return {inFrame: range.from, outFrame};
+}
+
+// First cuts and splits can have no provider focus. Prefer a proposed drawing,
+// otherwise cue the shot that now occupies the first changed moment.
 export function appliedTarget(before: EditDoc, after: EditDoc, target?: AgentTarget): AgentTarget | undefined {
   if (target && targetFrame(after, target) != null) return target;
-  const moment = reviewMoments(before, after)[0];
+  const moment = initialReviewMoment(reviewMoments(before, after));
   if (!moment || !after.clips.length) return;
+  if (moment.drawingId) return {kind:'text', id:moment.drawingId};
   const shot = clipAtFrame(after, Math.min(moment.frame, clipsTotal(after) - 1));
   if (shot) return {kind:'clip', id:shot.clip.id};
 }

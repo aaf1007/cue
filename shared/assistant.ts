@@ -1,7 +1,11 @@
-import type {EditDoc} from './types.ts';
+import {drawingProgress, strokeAt} from '../remotion/textMotion.ts';
+import type {EditDoc, TextItem} from './types.ts';
 import {settledFrame} from './motion.ts';
+import {MAX_MOTION_SECONDS} from './motionDesign.ts';
+import type {ResolvedMotion} from './originalMotion.ts';
 import {findSound, soundSpan} from './sounds.ts';
-import {clipSpans, textSpan} from './texts.ts';
+import {clipSpans, heldTexts, motionPlan, textSpan} from './texts.ts';
+import {clipsTotal, type Span} from './timing.ts';
 import {transitionFrames} from './transitions.ts';
 
 // The first model is the default for a new browser.
@@ -70,6 +74,45 @@ export function targetFrame(edit: EditDoc, target: AgentTarget): number | undefi
   return text ? textSpan(edit, text)?.from : undefined;
 }
 
+export function drawingFocus(edit: EditDoc, text: TextItem, drawing: ResolvedMotion): {frame: number; range: Span} {
+  // motionPlan has already checked that this fragment intersects the caption and cut.
+  const span = textSpan(edit, text)!;
+  const start = span.from + drawing.from;
+  const from = Math.max(0, span.from, start);
+  const end = Math.min(clipsTotal(edit), span.from + span.len, start + drawing.len);
+  const len = end - from;
+  const middle = from + Math.floor(len / 2);
+  let frame = middle;
+  let best = 0;
+  // TextBlock's default caption pop is transparent on its first frame unless held.
+  const pops = from === span.from && !text.enter && !heldTexts(edit).has(text.id);
+  // A custom stroke can be transparent even halfway through. Prefer the most
+  // ink, bounding the search even for unusually high frame rates.
+  const samples = Math.min(len, MAX_MOTION_SECONDS * 60);
+  for (let i = 0; i < samples; i++) {
+    const at = from + Math.round(i * (len - 1) / Math.max(1, samples - 1));
+    if (pops && at === span.from) continue;
+    const progress = drawingProgress(drawing, at - span.from);
+    if (progress === null) continue;
+    let ink = 0;
+    for (const layer of drawing.design.layers) {
+      const {draw, opacity} = strokeAt(layer, progress);
+      ink += draw * opacity;
+    }
+    if (ink > best || (ink === best && Math.abs(at - middle) < Math.abs(frame - middle))) {
+      best = ink;
+      frame = at;
+    }
+  }
+  return {frame, range: {from, len}};
+}
+
+export function settledTextFrame(edit: EditDoc, text: TextItem): number | undefined {
+  const span = textSpan(edit, text);
+  if (!span) return undefined;
+  return span.from + settledFrame(text, span.len, edit.fps);
+}
+
 // Keep markers at the in point, but jump past what a person following one couldn't see it in: the transition into a
 // shot, and the first transparent frames of an animated caption.
 export function focusFrame(edit: EditDoc, target: AgentTarget): number | undefined {
@@ -79,7 +122,7 @@ export function focusFrame(edit: EditDoc, target: AgentTarget): number | undefin
   }
   if (target.kind === 'sound') return targetFrame(edit, target);
   const text = edit.texts.find(t => t.id === target.id);
-  const span = text && textSpan(edit, text);
-  if (!span) return undefined;
-  return span.from + settledFrame(text, span.len, edit.fps);
+  if (!text) return undefined;
+  const drawing = text.originalMotion && motionPlan(edit).drawings.get(text);
+  return drawing ? drawingFocus(edit, text, drawing).frame : settledTextFrame(edit, text);
 }

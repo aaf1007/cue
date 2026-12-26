@@ -1,9 +1,10 @@
-import {focusFrame} from './assistant.ts';
+import {drawingFocus, focusFrame, settledTextFrame} from './assistant.ts';
 import {backdropWords} from './backdrop.ts';
 import {effectWords} from './effects.ts';
 import {motionWords, movingFrame} from './motion.ts';
 import {soundName} from './sounds.ts';
-import {clipSpans, textName, textSpan} from './texts.ts';
+import {clipSpans, motionPlan, textName, textSpan} from './texts.ts';
+import type {Span} from './timing.ts';
 import {transitionFrames, transitionName} from './transitions.ts';
 import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc, type Sound, type TextItem} from './types.ts';
 
@@ -11,7 +12,7 @@ import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc,
 export const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 
-type ReviewMoment = {frame: number; label: string};
+export type ReviewMoment = {frame: number; label: string; range?: Span; drawingId?: string};
 
 function shotLabel(index: number, from?: Clip, to?: Clip): string {
   const name = (clip?: Clip) => clip?.src.split('/').at(-1) || '—';
@@ -78,12 +79,29 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     const into = canon(from?.clip.transition) !== canon(to?.clip.transition) ? transitionFrames(after, i) || transitionFrames(before, i) : 0;
     moments.push({frame: (to?.from ?? from.from) + Math.floor(into / 2), label});
   }
+  const previous = motionPlan(before).drawings;
+  const proposed = motionPlan(after).drawings;
   for (const {id, old, item: text} of changedItems(before.texts, after.texts)) {
-    const target = {kind: 'text' as const, id};
     const change = old && text ? textChange(after, old, text) : {details: []};
-    const frame = change.frame ?? focusFrame(after, target) ?? focusFrame(before, target);
+    const was = old && previous.get(old);
+    const drawing = text && proposed.get(text);
+    const bindingChanged = canon(old?.originalMotion) !== canon(text?.originalMotion);
+    const retimed = was?.from !== drawing?.from || was?.len !== drawing?.len ||
+      old?.start !== text?.start || old?.dur !== text?.dur || old?.clip !== text?.clip;
+    const kind = text ? text.kind : 'Remove ' + old!.kind;
+    const name = textName(text ?? old!);
+    if ((drawing || was) && (bindingChanged || retimed)) {
+      const cue = drawing ? drawingFocus(after, text!, drawing) : drawingFocus(before, old!, was!);
+      const detail = drawing ? (was ? 'change drawing' : 'add drawing') : 'remove drawing';
+      const label = [kind, detail, ...change.details, name].join(' · ');
+      moments.push({...cue, label, drawingId: drawing ? id : undefined});
+      continue;
+    }
+    // A split can leave the binding on both captions but all the ink on just one.
+    if (bindingChanged && old && text && canon({...old, originalMotion: text.originalMotion}) === canon(text)) continue;
+    const frame = change.frame ?? (text && settledTextFrame(after, text)) ?? (old && settledTextFrame(before, old));
     if (frame == null) continue;
-    const label = [text ? text.kind : 'Remove ' + old!.kind, ...change.details, textName(text ?? old!)].join(' · ');
+    const label = [kind, ...change.details, name].join(' · ');
     moments.push({frame, label});
   }
   for (const {id, old, item: sound} of changedItems(before.sounds, after.sounds)) {

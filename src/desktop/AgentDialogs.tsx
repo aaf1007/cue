@@ -6,7 +6,7 @@ import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts'
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {CutPlayer} from '../components/CutPlayer.tsx';
 import {IconClose} from '../components/icons.tsx';
-import {chatRequest, checkPreview, noSharing, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
+import {chatRequest, checkPreview, initialReviewMoment, noSharing, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
 import {desktopApi} from './api.ts';
 
 export const providerName = (model: StudioModel): string => model.provider === 'Claude' ? 'Claude Code' : 'Codex';
@@ -147,9 +147,12 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
   const moments = useMemo(() => reviewMoments(before, after), [before, after]);
   const player = useRef<PlayerRef>(null);
   const [current, setCurrent] = useState(false);
-  const [frame, setFrame] = useState(moments[0]?.frame ?? 0);
+  const [selected, setSelected] = useState(() => initialReviewMoment(moments, item.target));
+  const [frame, setFrame] = useState(selected?.frame ?? 0);
+  const [looping, setLooping] = useState(true);
   const edit = current ? before : after;
   const duration = edit.clips.length ? totalFrames(edit) : 0;
+  const bounds = reviewLoop(selected?.range, duration);
   const show = (original: boolean): void => {
     if (current === original) return;
     player.current?.pause();
@@ -160,7 +163,8 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
     <div className="review-body">
       <div className="review-player">
         {frame >= duration ? <span>{duration ? 'No frame at this time' : 'Empty cut'}</span> :
-          <CutPlayer key={String(current)} player={player} project={item.project} edit={edit} media={media} start={frame}/>}
+          <CutPlayer key={String(current)} player={player} project={item.project} edit={edit} media={media} start={frame}
+            loopRange={looping ? bounds : undefined}/>}
       </div>
       <div className="review-meta">
         <div className="review-tabs">
@@ -168,10 +172,15 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
           <button aria-pressed={!current} onClick={() => show(false)}>Proposed</button>
         </div>
         <p>{edit.clips.length} clip{edit.clips.length === 1 ? '' : 's'} · {(duration / edit.fps).toFixed(2)} s</p>
+        {bounds && <label><input type="checkbox" checked={looping} onChange={event => {
+          player.current?.pause();
+          setLooping(event.target.checked);
+        }}/> Loop drawing range</label>}
         {!!moments.length && <div className="review-moments">
           <b>Jump to a change</b>
           {moments.map((moment, index) => <button key={index} title={moment.label} onClick={() => {
             player.current?.pause();
+            setSelected(moment);
             setFrame(moment.frame);
             if (moment.frame < duration) player.current?.seekTo(moment.frame);
           }}>
