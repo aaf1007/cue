@@ -53,6 +53,8 @@ npm run verify:desktop
 # npm run verify:desktop -- --app "/path/to/Cue.app"
 node scripts/check-desktop-workspace.mjs
 node scripts/check-desktop-removal.mjs
+# Requires the US English Apple speech model to be installed already.
+node scripts/check-desktop-speech.mjs
 node scripts/check-desktop-creation.mjs
 node scripts/check-desktop-agent.mjs --packaged --export-cuts
 node scripts/check-desktop-isolation.mjs --packaged
