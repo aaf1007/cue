@@ -1,10 +1,11 @@
 import type {Express, Request, Response} from 'express';
+import type {SpokenWord} from '../shared/captions.ts';
 import type {DesktopMedia} from '../shared/desktopLibrary.ts';
 import {protectedSource, sourceRulesForMedia, type SourceRule} from '../shared/sourcePrivacy.ts';
 import type {EditDoc, MediaInfo} from '../shared/types.ts';
 import {registerDesktopAgent} from './desktopAgent.ts';
 import {
-  DesktopDamageError, desktopLibrary, isProjectRecording, mediaById, registerDesktopLibrary, relinkDesktopMedia,
+  DesktopDamageError, desktopLibrary, isProjectRecording, mediaById, recordingState, registerDesktopLibrary, relinkDesktopMedia,
   requireDesktopMember, requireDesktopSource, requireDesktopVideo, videoMedia,
 } from './desktopLibrary.ts';
 import {openDesktopProject, registerDesktopRecovery} from './desktopRecovery.ts';
@@ -15,7 +16,7 @@ import {getKeptCut, listKeptCuts} from './keptCuts.ts';
 import {DESKTOP} from './paths.ts';
 import {registerDesktopStorage} from './desktopStorage.ts';
 import {cachedSpeech, speechIn} from './speech.ts';
-import {protectedSourceFor, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
+import {protectedSourceFor, protectionGeneration, registerSourcePrivacy, SourcePrivacyError, sourcePrivacyRules} from './sourcePrivacy.ts';
 import {getVersion, versionNames} from './versions.ts';
 
 function withoutPosters<M extends MediaInfo>(media: M[], hidden: (src: string) => boolean): M[] {
@@ -78,6 +79,29 @@ export async function readSpeech(id: string, src: string, mode: 'cached' | 'tran
   return {words};
 }
 
+// An explicit text-only lookup in Library. Automatic search, the player and agent
+// context never call this route. A lookup cannot cross a change of masks or footage.
+async function localWords(req: Request): Promise<{words: SpokenWord[]}> {
+  const input = req.body;
+  if (!input || Object.keys(input).length !== 1 || !['cached','transcribe'].includes(input.action)) {
+    throw new Error('Choose whether to read or transcribe this recording.');
+  }
+  const id = String(req.params.id);
+  const mediaId = String(req.params.mediaId);
+  const before = await recordingState(id, mediaId);
+  if (!before.stamp) throw new Error('The original recording is missing or has changed.');
+  if (!protectedSource(await sourcePrivacyRules(id))(before.src)) {
+    throw new SourcePrivacyError('The recording is no longer protected. Reopen it in Library.');
+  }
+  const generation = protectionGeneration(id);
+  const words = input.action === 'cached' ? await cachedSpeech(id, before.src) : await speechIn(id, before.src);
+  const after = await recordingState(id, mediaId);
+  if (before.stamp !== after.stamp || before.src !== after.src || generation !== protectionGeneration(id)) {
+    throw new SourcePrivacyError('The recording or its protections changed. Search again in Library.');
+  }
+  return {words};
+}
+
 function route(action: (req: Request) => Promise<unknown>) {
   return async (req: Request, res: Response): Promise<void> => {
     try {
@@ -124,6 +148,7 @@ export async function registerDesktopRoutes(app: Express, {onRelink}: {
       return readSpeech(id, row.src, method === 'get' ? 'cached' : 'transcribe', {library: true});
     }));
   }
+  app.post(recording + '/local-words', route(localWords));
   app.post(recording + '/relink', route(async req => {
     if (!req.is('application/octet-stream')) throw new Error('Choose the original recording.');
     const id = String(req.params.id);

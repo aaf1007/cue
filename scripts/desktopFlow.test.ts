@@ -220,7 +220,40 @@ test('the desktop server keeps independent cuts and enforces shared privacy thro
   assert.equal((await ask(poster)).status, 200);
   assert.equal((await ask(editor(a.id) + '/edit', 'PUT', masked, first.hash)).status, 409);
   assert.ok(!(await media()).protected, 'a rejected edit has no side effects');
+  const privateWords = mediaPath + '/' + uploaded.mediaId + '/local-words';
+  await t.test('local protected search does not replace the ordinary transcript route', async () => {
+    assert.equal((await ask(privateWords, 'POST', {action:'cached'})).status, 409);
+  });
   const savedMask = await put(a.id, masked, savedA.hash);
+  await t.test('only an explicit local word lookup can read the protected recording without any sharing grant', async () => {
+    const read = {action:'cached'};
+    assert.notEqual((await ask(privateWords)).status, 200);
+    for (const body of [undefined, {}, {action:'auto'}, {...read, src:'raw/anything.mp4'}, [read]]) {
+      assert.equal((await ask(privateWords, 'POST', body)).status, 400);
+    }
+    for (const id of [b.id, 'unknown']) {
+      assert.ok((await ask(privateWords.replace(project,id), 'POST', read)).status >= 400);
+    }
+    assert.deepEqual(await json(privateWords, 'POST', read), {words:[]});
+    const info = await fs.stat(path.join(root, 'videos', project, src));
+    const words = [{from:0.7, to:1.1, text:'private words'}];
+    const key = 'raw:' + info.size + ':' + info.mtimeMs;
+    await fs.writeFile(path.join(root, 'videos', project, '.studio/speech.json'), JSON.stringify({[src]:{key,words}}));
+    for (const action of ['cached','transcribe']) {
+      const reply = await ask(privateWords, 'POST', {action});
+      assert.equal(reply.status, 200);
+      assert.equal(reply.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await reply.json(), {words});
+    }
+    assert.equal((await ask(wordsPath)).status,409);
+    const original = path.join(root,'videos',project,src);
+    await fs.rename(original,original + '.absent');
+    try {
+      assert.ok((await ask(privateWords,'POST',read)).status >= 400);
+    } finally {
+      await fs.rename(original + '.absent',original);
+    }
+  });
   await t.test('a saved mask blocks uncovered exports, cached posters, skimming and transcript routes', async () => {
     assert.ok((await media()).protected);
     assert.equal((await media()).thumb,null);
