@@ -2,6 +2,7 @@ import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {app, BrowserWindow, dialog, protocol, session, utilityProcess, type UtilityProcess} from 'electron';
 import {allowPermission, desktopStorage, serverEnvironment} from './host.ts';
+import {chooseBrowserProject, isChooserRequest, saveCopyOptions} from './import.ts';
 import {editorURL, isExportURL, proxyRequest, type Backend} from './proxy.ts';
 
 function selectStorage(): ReturnType<typeof desktopStorage> {
@@ -101,6 +102,23 @@ function showEditor(): void {
 }
 
 function launch(): void {
+  const importURL = editorURL + 'api/desktop/import';
+  session.defaultSession.webRequest.onBeforeRequest({urls:[importURL, importURL + '?*']}, (details, callback) => {
+    const contents = editor?.webContents;
+    // A same-origin subframe can be attributed to the top frame. The editor never embeds frames.
+    callback({cancel: details.url !== importURL || details.method !== 'POST' || details.initiatorOrigin !== 'cue://app' ||
+      !contents || contents.isDestroyed() || details.webContents !== contents || contents.getURL() !== editorURL ||
+      details.frame !== contents.mainFrame || contents.mainFrame.frames.length !== 0});
+  });
+  session.defaultSession.on('will-download', (event, item, contents) => {
+    const options = saveCopyOptions(item.getFilename());
+    if (!options) return;
+    if (!editor || contents !== editor.webContents || contents.isDestroyed() || contents.getURL() !== editorURL) {
+      return event.preventDefault();
+    }
+    // Leave the save path unset so Electron presents the native save panel.
+    item.setSaveDialogOptions(options);
+  });
   session.defaultSession.setPermissionCheckHandler((contents, permission, origin, details) =>
     contents === editor?.webContents && (origin === 'cue://app' || origin === editorURL) &&
     allowPermission({permission, url: details.requestingUrl, isMainFrame: details.isMainFrame,
@@ -119,14 +137,42 @@ function launch(): void {
   });
   worker = child;
   const timeout = setTimeout(() => child.kill(), 30000);
-  child.on('message', (ready: Backend | {activeExports: number}) => {
-    if ('activeExports' in ready) {
-      activeExports = ready.activeExports;
+  let choosing = false;
+  child.on('message', (ready: unknown) => {
+    if (isChooserRequest(ready)) {
+      const owner = editor;
+      if (!owner || choosing || stopping || quitting || !backend) {
+        if (!stopping) child.postMessage({type:'browser-project', id:ready.id});
+        return;
+      }
+      choosing = true;
+      const contents = owner.webContents;
+      let navigated = false;
+      const invalidate = (): void => { navigated = true; };
+      contents.once('did-start-navigation', invalidate);
+      const current = (): boolean => !navigated && !stopping && !quitting && worker === child &&
+        editor === owner && !owner.isDestroyed() && !contents.isDestroyed() && contents.getURL() === editorURL;
+      void chooseBrowserProject(ready.id, () => dialog.showOpenDialog(owner, {
+        title:'Import Browser Project', buttonLabel:'Import Copy',
+        message:'Choose the project folder containing edit.json. Cue will copy and verify it.',
+        properties:['openDirectory', 'noResolveAliases', 'dontAddToRecent'],
+      }), current).then(reply => {
+        choosing = false;
+        contents.off('did-start-navigation', invalidate);
+        if (!stopping && worker === child) child.postMessage(reply);
+      });
       return;
     }
+    if (!ready || typeof ready !== 'object') return;
+    if ('activeExports' in ready) {
+      if (typeof ready.activeExports === 'number') activeExports = ready.activeExports;
+      return;
+    }
+    if (backend || !('port' in ready) || typeof ready.port !== 'number' ||
+        !('token' in ready) || typeof ready.token !== 'string') return;
     clearTimeout(timeout);
     if (stopping) return;
-    backend = ready;
+    backend = {port:ready.port, token:ready.token};
     showEditor();
   });
   child.once('exit', () => {

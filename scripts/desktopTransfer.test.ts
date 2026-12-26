@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import {EventEmitter, once} from 'node:events';
+import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import type {AddressInfo} from 'node:net';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {after, test} from 'node:test';
+import express from 'express';
+import {editorURL, proxyRequest, type Backend} from '../desktop/proxy.ts';
+
+const root = await realpath(await mkdtemp(path.join(tmpdir(), 'cue-transfer-')));
+after(() => rm(root, {recursive:true, force:true}));
+process.env.CUE_DESKTOP_ROOT = path.join(root, 'app');
+process.env.STUDIO_REPO = path.join(root, 'library');
+process.env.STUDIO_STATE = path.join(root, 'state');
+const {registerDesktopTransfer} = await import('../server/desktopTransfer.ts');
+const {desktopHost} = await import('../server/desktop.ts');
+const {initializeDesktopLibrary, desktopLibrary} = await import('../server/desktopLibrary.ts');
+const {VIDEOS} = await import('../server/paths.ts');
+const source = path.join(root, 'Interview');
+const edit = JSON.stringify({version:2, width:1080, height:1920, fps:30, clips:[], texts:[], future:42});
+await mkdir(source);
+await mkdir(VIDEOS, {recursive:true});
+await writeFile(path.join(source, 'edit.json'), edit);
+await initializeDesktopLibrary();
+
+class FakePort extends EventEmitter {
+  postMessage(data:unknown): void { this.emit('out', data); }
+}
+const port = new FakePort();
+Object.defineProperty(process, 'parentPort', {value:port, configurable:true});
+const app = express();
+const ready = desktopHost(app);
+app.use(express.json());
+app.use((_req, res, next) => {
+  res.once('close', () => port.emit('disconnected'));
+  next();
+});
+registerDesktopTransfer(app);
+const server = app.listen(0, '127.0.0.1');
+after(() => { server.close(); server.closeAllConnections(); });
+await once(server, 'listening');
+const announced = once(port, 'out');
+ready(server);
+const [backend] = await announced as [Backend];
+const endpoint = 'api/desktop/import';
+function request(body:unknown = {}, suffix = '', signal?:AbortSignal): Promise<Response> {
+  return proxyRequest(new Request(editorURL + endpoint + suffix, {
+    method:'POST', body:JSON.stringify(body), signal, headers:{'content-type':'application/json'},
+  }), backend);
+}
+function reply(data:unknown): void {
+  port.emit('message', {data});
+}
+async function choose(signal?:AbortSignal) {
+  const message = once(port, 'out', {signal:AbortSignal.timeout(2000)});
+  const response = request({}, '', signal);
+  const [prompt] = await message;
+  assert.deepEqual(prompt, {type:'choose-browser-project', id:prompt.id});
+  assert.match(prompt.id, /^[a-f0-9-]{36}$/);
+  return {response, selection:{type:'browser-project', id:prompt.id, directory:source}};
+}
+
+test('only the authenticated, empty JSON request can prompt for a folder', async t => {
+  const sent = t.mock.method(port, 'postMessage');
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/' + endpoint;
+  assert.equal((await fetch(url, {method:'POST', headers:{'content-type':'application/json'}, body:'{}'})).status, 403);
+  for (const body of [{directory:source}, {id:'from-client'}, {__protoKey:1}, [], [source]]) {
+    assert.equal((await request(body)).status, 400);
+  }
+  assert.equal((await request({}, '?directory=foo')).status, 400);
+  assert.equal((await proxyRequest(new Request(editorURL + endpoint, {method:'POST', body:'{}'}), backend)).status, 400);
+  assert.equal(sent.mock.callCount(), 0);
+});
+
+test('only one prompt can run, with a single matching reply and no replay after cancel', async () => {
+  const first = await choose();
+  reply({...first.selection, id:'stale'});
+  assert.equal((await request()).status, 409);
+  reply({...first.selection, directory:null});
+  assert.deepEqual(await (await first.response).json(), {cancelled:true});
+  const second = await choose();
+  assert.notEqual(first.selection.id, second.selection.id);
+  reply(first.selection);
+  reply({...second.selection, directory:'relative'});
+  assert.equal((await second.response).status, 503);
+  assert.equal((await desktopLibrary()).projects.length, 0);
+});
+
+test('a lost requester releases the prompt and discards any late selection', async () => {
+  const controller = new AbortController();
+  const lost = await choose(controller.signal);
+  const closed = once(port, 'disconnected', {signal:AbortSignal.timeout(2000)});
+  controller.abort();
+  await Promise.all([lost.response, closed]);
+  const next = await choose();
+  reply(lost.selection);
+  reply({...next.selection, directory:null});
+  assert.deepEqual(await (await next.response).json(), {cancelled:true});
+  assert.equal((await desktopLibrary()).projects.length, 0);
+});
+
+test('a chooser timeout drops the pending request and ignores the late folder', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const pending = await choose();
+  t.mock.timers.tick(10 * 60_000);
+  reply(pending.selection);
+  assert.equal((await pending.response).status, 408);
+  assert.equal((await desktopLibrary()).projects.length, 0);
+});
+
+test('verification failure returns an actionable error without leaking the folder or switching', async () => {
+  const pending = await choose();
+  reply({...pending.selection, directory:root});
+  const response = await pending.response;
+  assert.equal(response.status, 422);
+  const {error} = await response.json();
+  assert.match(error, /project/i);
+  assert.ok(!error.includes(root));
+  assert.equal((await desktopLibrary()).projects.length, 0);
+});
+
+test('the selected folder becomes one verified independent video, returning only IDs and counts', async () => {
+  const pending = await choose();
+  reply(pending.selection);
+  reply(pending.selection);
+  const response = await pending.response;
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const result = await response.json();
+  const {videos} = await desktopLibrary();
+  assert.equal(videos.length, 1);
+  assert.deepEqual(result, {projectId:videos[0].projectId, videoId:videos[0].id, media:0, comments:0, versions:0, keptCuts:0, exports:0});
+  assert.equal(await readFile(path.join(VIDEOS, result.videoId, 'edit.json'), 'utf8'), edit);
+  assert.equal(await readFile(path.join(source, 'edit.json'), 'utf8'), edit);
+});
+
+test('shutdown releases a waiting request and rejects further prompts', async () => {
+  const before = await desktopLibrary();
+  const pending = await choose();
+  reply('shutdown');
+  reply(pending.selection);
+  assert.equal((await pending.response).status, 503);
+  assert.equal((await request()).status, 503);
+  assert.deepEqual(await desktopLibrary(), before);
+});
