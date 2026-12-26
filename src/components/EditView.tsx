@@ -2,21 +2,28 @@ import React, {useCallback, useContext, useEffect, useLayoutEffect, useMemo, use
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {commentFrame, findComment, openComments} from '../../shared/comments.ts';
 import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
 import {exportAudio} from '../../shared/soundtrack.ts';
 import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
 import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
-import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, patchText, removeText, retimeText, splitClip, textName, textWindow} from '../../shared/texts.ts';
-import {totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
+import {cardOf, isLaid} from '../../shared/cards.ts';
+import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, partsOf, patchText, removeText, retimeText, secondsFor, splitClip, textName, textWindow} from '../../shared/texts.ts';
+import {clipFrames, totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, cutUrls, onEvent} from '../api.ts';
+import {usePicturesReady} from '../pictures.ts';
 import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
 import {IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
+import {ShareMenu} from './ShareMenu.tsx';
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FindText} from './FindText.tsx';
 import {SoundAlert} from './SoundtrackPanel.tsx';
+import {MatteNotice} from './Backdrop.tsx';
+import {personSources} from '../../shared/behind.ts';
+import {useMattes} from '../mattes.ts';
 import {VersionHistory} from './VersionHistory.tsx';
 import {NoticeSlot, TopbarSlots} from './slots.ts';
 import type {FrameCut} from './FrameExport.tsx';
@@ -27,6 +34,7 @@ import {mousePicker} from '../focusRelease.ts';
 import {opensGuide, pressesControl} from '../keyboard.ts';
 import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
 import {Timeline} from './Timeline.tsx';
+import type {PlayUnder} from './VoiceRecorder.tsx';
 import {refreshTimelineMedia} from './TimelineMedia.tsx';
 import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
@@ -40,6 +48,7 @@ import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
 import {read, useWorkspace, write} from '../workspace.ts';
 import {useSendFrames} from './SendFrames.tsx';
+import {CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
 import {CanvasZoom, FrameMenu, SafeGuides, SideTabs, Strip, type ClipTab, type TextTab} from './WorkspaceChrome.tsx';
 
 // What the Inspector, the lane and the canvas act on.
@@ -113,15 +122,16 @@ export const editorFailed = new Set<string>();
 // The editor's own successful saves, by project, across editors: the chat compares the count from
 // before and after a turn to know whether the creator saved changes while Chat worked.
 const saves = new Map<string, number>();
+const [LAID_SECONDS, LAID_LEAST] = [3, 1]; // how long a new card or picture shows: to its shot's end when that is sooner
 export const savesOf = (project: string) => saves.get(project) ?? 0;
 
 // The line to type into: the one asked for if the text shows it, else the text's first line.
 function linePart(t: TextItem, want: TextPart = 'text'): TextPart {
   // A popup always shows its title bar, message box and button (the bar and button have default
   // words; the message box shows even when empty).
-  const has = (p: TextPart) => (p === 'time' ? t.kind === 'label' && !!t.time : p === 'sub' ? t.kind === 'title' && !!t.sub : p === 'bar' || p === 'button' ? t.kind === 'popup' : t.kind === 'popup' || !!t.text);
+  const has = (p: TextPart) => partsOf(t).includes(p) && (t.kind === 'popup' || !!t[p]);
   if (has(want)) return want;
-  return (['time', 'text', 'sub', 'bar', 'button'] as const).find(has) ?? 'text';
+  return partsOf(t).find(has) ?? 'text';
 }
 
 export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBusy, register, onUnsaved, onRestored, onKeys}) => {
@@ -130,7 +140,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // What shows around the video (workspace.ts): the panels below are always all here, in the same order, and
   // styles.css shows or hides them, so nothing remounts one.
   const ws = useWorkspace();
-  const {showItem, dropItem, closeVersions, showLibrary} = ws; // these stay the same functions
+  const {showItem, dropItem, closeVersions, showLibrary, showComments} = ws; // these stay the same functions
   const [clipTab, setClipTab] = useState<ClipTab>('video');
   const [textTab, setTextTab] = useState<TextTab>('text');
   const importVideos = useRef<(() => void) | null>(null);
@@ -143,6 +153,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   };
   const [guides, setGuides] = useState(() => read('studio.guides') === '1');
   const [zoom, setZoom] = useState(1); // the video on the stage: 1 fits it
+  const commenting = useCommenting();
   const [finding, setFinding] = useState(false); // find and replace is open
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
@@ -153,6 +164,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     setMedia(response.media);
     setUnreadable(response.unreadable ?? []);
   }, []);
+  const mattes = useMattes(project, edit, media, useCallback((src: string, matte: string) => setMedia((now) => now.map((one) => (one.src === src ? {...one, matte} : one))), []));
   const [selection, setSelection] = useState<Sel>(null);
   // The shot whose cut (the one into it) was picked, on the timeline or in the transitions. Never along with a selection.
   const [cutId, setCutId] = useState<string | null>(null);
@@ -655,6 +667,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   // playhead position re-renders the editor, not the video.
   const hideText = useMemo(() => (typing ? {id: typing.id, part: typing.part} : null), [typing]);
   const inputProps = useMemo(() => (edit ? {edit, urls, hideText, paused: !playing} : null), [edit, urls, hideText, playing]);
+  usePicturesReady(urls);
 
   const seekTo = useCallback((f: number) => {
     const e = editRef.current;
@@ -670,6 +683,12 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const t = e?.texts.find((x) => x.id === id);
     if (!e || !t) return;
     pick({kind: 'text', id});
+    // A list is written a line at a time in its properties, and what has no words there isn't typed into at all.
+    if (isLaid(t) && (cardOf(t).list ? part !== 'sub' : !partsOf(t).length)) {
+      setTextTab('text');
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.inspector [data-field="text"]')?.focus());
+      return;
+    }
     if (!player.current) return flash('Add a clip first: typing happens on the video.', 2500, true);
     if (overlayBroken.current) return flash(playerFailedOn.current !== undefined ? 'Typing on the video is off while the preview is stopped: edit this text in the panel.' : 'Typing on the video is off (the overlay failed): edit this text in the panel, or reload the page.', 4000, true);
     pausePlayback();
@@ -935,13 +954,56 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     pick({kind: 'text', id});
   }, [update, pick]);
 
+  // From the library: a card or a picture at the playhead, stuck to the clip there.
+  // The playhead goes on to where it can be seen, and another one added from there starts where this one did.
+  const laidAt = useRef({start: 0, rest: -1});
+  const addLaidHere = useCallback(({kind, ...words}: Partial<TextItem> & Pick<TextItem, 'kind'>) => {
+    if (!editRef.current?.clips.length) return;
+    const id = newId('t');
+    const start = frameRef.current === laidAt.current.rest ? laidAt.current.start : frameRef.current;
+    update((e) => {
+      const at = Math.min(start, totalFrames(e) - 1);
+      const under = clipAtFrame(e, at);
+      const left = under ? (clipFrames(under.clip, e.fps) - under.offset) / e.fps : LAID_SECONDS;
+      return addText(e, kind, id, {at, dur: secondsFor(Math.round(Math.min(LAID_SECONDS, Math.max(LAID_LEAST, left)) * e.fps), e.fps), words});
+    });
+    pick({kind: 'text', id});
+    const added = editRef.current.texts.find((t) => t.id === id);
+    const at = added && textWindow(editRef.current, added);
+    if (!at) return;
+    pausePlayback();
+    laidAt.current = {start, rest: Math.min(at.from + settledFrame(added, at.len, editRef.current.fps), totalFrames(editRef.current) - 1)};
+    seekTo(laidAt.current.rest);
+  }, [update, pick, pausePlayback, seekTo]);
+
   // From the library: at the playhead, stuck to the clip there.
-  const addSoundHere = useCallback((file: SoundFile) => {
+  const addSoundHere = useCallback((file: SoundFile, frame = frameRef.current) => {
     if (!editRef.current?.clips.length) return;
     const id = newId('s');
-    update((e) => addSound(e, id, file, Math.min(frameRef.current, totalFrames(e) - 1)));
+    update((e) => addSound(e, id, file, Math.min(frame, totalFrames(e) - 1)));
     pick({kind: 'sound', id});
   }, [update, pick]);
+
+  // What plays under a voiceover as it is recorded: the cut without its sound, which the microphone would hear.
+  const under = useMemo<PlayUnder>(() => {
+    let silenced = false;
+    return {
+      start: () => {
+        const p = player.current;
+        if (!p) return frameRef.current;
+        if (p.getCurrentFrame() >= totalFrames(editRef.current!) - 1) p.seekTo(0);
+        silenced = !p.isMuted();
+        p.mute();
+        p.play();
+        return p.getCurrentFrame();
+      },
+      stop: () => {
+        pausePlayback();
+        if (silenced) player.current?.unmute();
+        silenced = false;
+      },
+    };
+  }, [pausePlayback]);
 
   // ⌥ + arrows: nudge the selected text 1 px (10 with Shift), as one undo step per run of nudges.
   const nudge = useCallback((dx: number, dy: number) => {
@@ -1003,6 +1065,19 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const around = Math.round(e.fps * 0.6);
     playPart(span.from - around, span.from + transitionFrames(e, span.index) + around, span.from);
   }, [pickCut, playPart]);
+  // A whole shot, and back to where the playhead was in it.
+  const playShot = useCallback((id: string): void => {
+    const e = editRef.current;
+    const span = e && clipSpans(e).find((s) => s.clip.id === id);
+    if (!span) return;
+    const f = frameRef.current;
+    playPart(span.from, span.from + span.len - 1, f >= span.from && f < span.from + span.len ? f : span.from);
+  }, [playPart]);
+  const showShot = useCallback((id: string): void => {
+    const e = editRef.current;
+    const span = e && clipSpans(e).find((s) => s.clip.id === id);
+    if (span && (frameRef.current < span.from || frameRef.current >= span.from + span.len)) jumpTo(span.from);
+  }, [jumpTo]);
   // A text on its way in or out, or as it shakes, and back to where it rests.
   const playText = useCallback((id: string, part: MotionSide | 'shake'): void => {
     const e = editRef.current;
@@ -1025,6 +1100,23 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const around = Math.round(e.fps * 0.5);
     playPart(span.from - around, span.from + span.len + around, Math.max(0, span.from));
   }, [playPart]);
+
+  // A new comment on this moment, and one that is there.
+  const {begin: beginComment, choose: chooseComment} = commenting;
+  const newComment = useCallback((): void => {
+    if (!editRef.current?.clips.length) return;
+    pausePlayback();
+    showComments();
+    beginComment();
+  }, [pausePlayback, showComments, beginComment]);
+  const openComment = useCallback((id: string): void => {
+    const e = editRef.current;
+    const comment = e && findComment(e, id);
+    const at = comment && commentFrame(e, comment);
+    showComments();
+    chooseComment(id);
+    if (at != null) jumpTo(at);
+  }, [showComments, chooseComment, jumpTo]);
 
   // Keyboard. Nothing here while focus is in a field or the typing box.
   const onKeysRef = useRef(onKeys);
@@ -1073,6 +1165,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         addCaptionAtPlayhead();
       } else if (e.key.toLowerCase() === 's' && !e.altKey) {
         splitAtPlayhead();
+      } else if (e.key.toLowerCase() === 'c' && !e.altKey) {
+        e.preventDefault();
+        newComment();
       } else if (e.key === '[' || e.key === ']') {
         trimTo(e.key === '[' ? 'start' : 'end');
       } else if (e.key.startsWith('Arrow') && e.altKey) {
@@ -1096,7 +1191,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, trimTo, nudge, togglePlay, jumpTo, pick]);
+  }, [undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, trimTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1248,10 +1343,13 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     <>
       <button type="button" className={`tb-btn version-trigger ${comparing ? 'on' : ''}`} aria-label="Saved versions" title="Saved versions" aria-pressed={!!comparing}
         onClick={() => (comparing ? closeVersions() : void openVersions())}><IconHistory /></button>
+      <ShareMenu project={project} />
       <ExportControls project={project} empty={!edit.clips.length} audio={audio} saveCut={saveCut} captureFrame={captureFrame} notify={flash} question={question} />
     </>
   );
 
+  const text = selection?.kind === 'text' ? edit.texts.find(({id}) => id === selection.id) : undefined;
+  const laid = text && (text.kind === 'card' || text.kind === 'picture') ? text.kind : undefined;
   return (
     <div className="edit">
       <div className="notices">
@@ -1271,6 +1369,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
         <SoundAlert project={project} edit={edit} onOpen={ws.showSounds} />
+        <MatteNotice mattes={mattes} needed={personSources(edit)} update={update} />
         {toast ? <div className={toastWarn ? 'toast warn' : 'toast'}>{toast}</div> : null}
       </div>
       {/* The chat's place: App's ChatPanel (a sibling of this view, never inside it) is laid over it. */}
@@ -1285,6 +1384,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         frame={frame}
         cut={cut}
         onPlayCut={playCut}
+        onPlayShot={playShot}
+        onShowShot={showShot}
         media={media}
         preparing={preparing}
         unreadable={unreadable}
@@ -1301,7 +1402,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         }}
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
+        onAddLaid={addLaidHere}
         onAddSound={addSoundHere}
+        under={under}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
         update={update}
         endGroup={endGroup}
@@ -1337,6 +1440,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
                 style={{width: '100%', height: '100%'}}
               />
               {guides ? <SafeGuides /> : null}
+              {ws.side === 'comments' && ws.sideOpen ? <CommentPins edit={edit} frame={frame} commenting={commenting} /> : null}
             </CanvasUIContext.Provider>
             </div>
           ) : (
@@ -1353,15 +1457,20 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
             </div>
           )}
         </div>
-        <Strip ws={ws} selected={selection?.kind} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
-          onFind={() => setFinding(true)} warnings={checkEdit(edit).length} busy={assistantBusy} />
+        <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
+          onFind={() => setFinding(true)} comments={openComments(edit).length} warnings={checkEdit(edit).length} busy={assistantBusy} />
       </section>
 
+      {ws.side === 'comments' ? (
+        <CommentsPanel edit={edit} frame={frame} commenting={commenting} update={update} endGroup={endGroup} onJump={jumpTo} busy={assistantBusy}
+          onAsk={() => ask('Go through my open comments, make the change each one asks for, and resolve the ones you did. Tell me which you left open and why.', {frames: false})} />
+      ) : (
       <Inspector
         revealAudio={revealAudio}
         project={project}
         edit={edit}
         media={media}
+        mattes={mattes}
         selection={ws.side === 'video' ? null : selection}
         clipTab={clipTab}
         textTab={textTab}
@@ -1374,6 +1483,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         onAddText={addTextTo}
         onType={(id) => startTyping(id)}
       />
+      )}
       {comparing ? <VersionHistory key={comparing.opened} project={project} current={comparing.edit} media={media}
         base={savedHash.current} stale={comparing.edit !== edit || !!banner}
         onReopen={() => void openVersions()}
@@ -1409,6 +1519,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         update={update}
         endGroup={endGroup}
         onType={(id) => startTyping(id)}
+        onComment={openComment}
         onAddFootage={() => showLibrary('media')}
         onGesture={onGesture}
         flash={flashIds}

@@ -4,6 +4,8 @@ import {makeCancelSignal, renderMedia, selectComposition} from '@remotion/render
 import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {cachedBundle} from './bundle.ts';
 import {checkMusic, checkSounds, soundUrl} from './soundtrack.ts';
+import {matteUrls} from './mattes.ts';
+import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
 import {HOST, PORT, STUDIO, mediaUrl, projectPath} from './paths.ts';
 import {explainRenderFailure} from './renderFailure.ts';
@@ -33,11 +35,12 @@ async function encode(project: string, edit: EditDoc, {signal, report, claimOutp
   const music = await checkMusic(project, edit);
   const sounds = await checkSounds(project, edit);
   // Use a full-resolution mezzanine copy when present, otherwise the original recording.
-  const urls: Record<string, string> = {};
+  const urls: Record<string, string> = await pictureUrls(project, edit, origin);
   for (const c of edit.clips) {
     if (Object.hasOwn(urls, c.src)) continue;
     urls[c.src] = mediaUrl(project, await renderSource(project, c.src), origin);
   }
+  Object.assign(urls, await untilAborted(matteUrls(project, edit, origin), signal));
   if (music) urls[music.src] = mediaUrl(project, music.src, origin); // muted or preview-only music has no URL, so it is never fetched
   for (const src of sounds) urls[src] = soundUrl(project, src, origin);
   const inputProps = {edit, urls};

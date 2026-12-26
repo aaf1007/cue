@@ -6,7 +6,10 @@ import {soundUrl} from '../api.ts';
 import {PEAKS, usePeaks} from '../soundPeaks.ts';
 import {IconPlay, IconPlus, IconStop} from './icons.tsx';
 import type {AudioImport} from './SoundtrackPanel.tsx';
+import {VoiceRecorder, type PlayUnder} from './VoiceRecorder.tsx';
+import {ReadAloud} from './ReadAloud.tsx';
 import '../sounds.css';
+import '../voice.css';
 
 const BARS = 15; // across a tile
 
@@ -65,7 +68,7 @@ function useListen(): {playing: string | null; press: (url: string) => void} {
   return {playing, press};
 }
 
-export const SoundsPanel: React.FC<{project: string; edit: EditDoc; imports: AudioImport; onAdd: (file: SoundFile) => void}> = ({project, edit, imports, onAdd}) => {
+export const SoundsPanel: React.FC<{project: string; edit: EditDoc; imports: AudioImport; under: PlayUnder; onAdd: (file: SoundFile, frame?: number) => void}> = ({project, edit, imports, under, onAdd}) => {
   const picker = useRef<HTMLInputElement>(null);
   const {playing, press} = useListen();
   const empty = !edit.clips.length;
@@ -90,9 +93,13 @@ export const SoundsPanel: React.FC<{project: string; edit: EditDoc; imports: Aud
         {imports.busy ? 'Importing…' : 'Import sound'}
       </button>
       {imports.error ? <p role="alert" className="bin-error">{imports.error}</p> : null}
+      <div className="voice-ways">
+        <VoiceRecorder project={project} empty={empty} under={under} taken={[...imported.values()].filter(({name}) => name?.startsWith('Voiceover ')).length} onAdd={onAdd} />
+        <ReadAloud project={project} empty={empty} onAdd={(file) => onAdd(file)} />
+      </div>
       {imported.size ? (
         <>
-          <h3>Imported</h3>
+          <h3>In this cut</h3>
           {grid([...imported.values()])}
         </>
       ) : null}

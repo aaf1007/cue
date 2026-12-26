@@ -79,6 +79,31 @@ function parseOutput(model: StudioModel, text: string): string {
   return answer;
 }
 
+// Runs a provider's CLI and gives back what it printed. `answer` reads that, and throws what went wrong.
+export function runCli(command: string, args: string[], input: string, {cwd, signal, timeout, label, answer}: {cwd: string; signal: AbortSignal; timeout: number; label: string; answer: (output: string) => unknown}): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {cwd, signal, timeout, stdio: 'pipe'});
+    let output = '';
+    let errors = '';
+    child.stdout.setEncoding('utf8').on('data', (data: string) => {
+      output += data;
+      if (output.length > 4_000_000) child.kill();
+    });
+    child.stderr.setEncoding('utf8').on('data', (data: string) => { errors = (errors + data).slice(-500); });
+    child.stdin.on('error', () => {}); // an early CLI exit is reported by close
+    child.once('error', reject);
+    child.once('close', (code, term) => {
+      if (code === 0) return resolve(output);
+      let reason = errors.trim();
+      try { answer(output); } catch (error) {
+        if (error instanceof Error && !(error instanceof SyntaxError)) reason = error.message;
+      }
+      reject(new Error(label + ' stopped. ' + (reason || term || 'Check that the CLI is signed in.').slice(-400)));
+    });
+    child.stdin.end(input + '\n');
+  });
+}
+
 // Each turn receives explicit, project-scoped history. A provider never runs in
 // the user's video folder and has no direct edit tool on the live cut.
 export async function runProvider({model, effort, prompt, samples, signal}: ProviderInput): Promise<string> {
@@ -109,27 +134,7 @@ export async function runProvider({model, effort, prompt, samples, signal}: Prov
       args.push('-');
     }
     signal.throwIfAborted();
-    const stdout = await new Promise<string>((resolve, reject) => {
-      const child = spawn(claude ? 'claude' : 'codex', args, {cwd, signal, timeout: 240000, stdio: 'pipe'});
-      let output = '';
-      let errors = '';
-      child.stdout.setEncoding('utf8').on('data', (data: string) => {
-        output += data;
-        if (output.length > 4_000_000) child.kill();
-      });
-      child.stderr.setEncoding('utf8').on('data', (data: string) => { errors = (errors + data).slice(-500); });
-      child.stdin.on('error', () => {}); // an early CLI exit is reported by close
-      child.once('error', reject);
-      child.once('close', (code, term) => {
-        if (code === 0) return resolve(output);
-        let reason = errors.trim();
-        try { parseOutput(model, output); } catch (error) {
-          if (error instanceof Error && !(error instanceof SyntaxError)) reason = error.message;
-        }
-        reject(new Error(model.label + ' stopped. ' + (reason || term || 'Check that the CLI is signed in.').slice(-400)));
-      });
-      child.stdin.end(input + '\n');
-    });
+    const stdout = await runCli(claude ? 'claude' : 'codex', args, input, {cwd, signal, timeout: 240000, label: model.label, answer: (output) => parseOutput(model, output)});
     return parseOutput(model, stdout);
   } finally {
     await fs.rm(cwd, {recursive: true, force: true});

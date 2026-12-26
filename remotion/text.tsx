@@ -2,22 +2,26 @@
 // the version 1 composition used, so migrated videos stay pixel-identical.
 import React, {useMemo} from 'react';
 import {AbsoluteFill, Easing, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
-import {countUnits, graphemes, hasMotion, pieces, settledFrame, unitsOf, visibleLength} from '../shared/motion.ts';
+import {isDrawn, isLaid} from '../shared/cards.ts';
+import {countUnits, hasMotion, settledFrame, visibleLength, wordsSaid} from '../shared/motion.ts';
 import {clipSpans, heldPairs, textName, textWindow} from '../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, withFont, type Look} from './styles.ts';
-import {motionAt, movedStyle, type Motion, type Reveal} from './textMotion.ts';
+import {CardLook, PictureLook} from './cards.tsx';
+import {MOVES, motionAt, moving, type Motion, type Place} from './textMotion.ts';
+import {Followed, Revealed, Rich} from './words.tsx';
 
 // Animation values, worked out by TextBlock from the frame. TextLook itself uses no hooks.
 export type TextAnim = {
-  fade?: number; // title, end card: opacity of the whole block
-  pop?: Place; // caption, bubble
+  fade?: number; // title, end card, card, picture: opacity of the whole block
+  drawn?: number; // a card drawn by hand: how much of it is there, 0 to 1
+  pop?: Place; // caption, bubble, card, picture
   rise?: Place; // label: fading up into place
   typed?: {chars: number; cursor: boolean}; // title: how much of the sub has typed on
   popup?: PopupAnim; // popup: opening, the cursor's glide and click, closing
   motion?: Motion; // the text's own way in or out, over the ones above
+  said?: number; // a caption that follows speech: how many of its words have been said
 };
-type Place = {opacity: number; transform: string};
 export type PopupAnim = {open: number; gone: number; pressed: boolean; cursor: {x: number; y: number; opacity: number}};
 
 type LookProps = {
@@ -27,63 +31,13 @@ type LookProps = {
   editing?: string; // the line (data-text-part) being typed into on the canvas: keep its layout, draw no glyphs
   width?: number;
   height?: number;
+  urls?: Record<string, string>; // where the pictures are
 };
 
 const ALIGN_ITEMS: Record<TextAlign, React.CSSProperties['alignItems']> = {left: 'flex-start', center: 'center', right: 'flex-end'};
 const HIDDEN_INK: React.CSSProperties = {color: 'transparent', textShadow: 'none'};
 
-// *starred* words switch to the look's highlight style (or the text's highlight colour). `chars`
-// shows only the first characters (the typed-on sub).
-const Rich: React.FC<{text: string; style: React.CSSProperties; chars?: number}> = ({text, style, chars = Infinity}) => {
-  let left = chars;
-  return (
-    <>
-      {pieces(text).map(({words, starred}, i) => {
-        const g = graphemes(words);
-        const shown = left >= g.length ? words : g.slice(0, Math.max(0, left)).join('');
-        left -= g.length;
-        if (!shown) return null;
-        return starred ? <span key={i} style={style}>{shown}</span> : <React.Fragment key={i}>{shown}</React.Fragment>;
-      })}
-    </>
-  );
-};
-
-// The same words, coming on one after another. The ones still to come keep their place, so no line moves or breaks
-// elsewhere when they do.
-const Revealed: React.FC<{text: string; style: React.CSSProperties; reveal: Reveal}> = ({text, style, reveal: {by, shown}}) => {
-  let left = shown;
-  return (
-    <>
-      {pieces(text).map(({words, starred}, i) => {
-        const units = unitsOf(words, by);
-        const whole = Math.max(0, Math.min(units.length, Math.floor(left)));
-        const part = by === 'words' && whole < units.length ? Math.max(0, left - whole) : 0; // a word fades on
-        left -= units.length;
-        const next = whole + (part > 0 ? 1 : 0);
-        const drawn = (
-          <>
-            {units.length ? units.slice(0, whole).join('') : words}
-            {part > 0 ? <span style={{opacity: part}}>{units[whole]}</span> : null}
-            {next < units.length ? <span style={{opacity: 0}}>{units.slice(next).join('')}</span> : null}
-          </>
-        );
-        return starred ? <span key={i} style={style}>{drawn}</span> : <React.Fragment key={i}>{drawn}</React.Fragment>;
-      })}
-    </>
-  );
-};
-
-// A text's own way in or out, over what its kind gives it. The mark is for the editor's overlay, which measures a text
-// where it comes to rest.
-const moving = (own: Place | undefined, motion: Motion | undefined): React.CSSProperties => {
-  if (!motion?.moved) return own ?? {};
-  const {opacity, transform, filter} = movedStyle(motion.moved);
-  return {opacity: opacity * (own?.opacity ?? 1), transform: own ? `${transform} ${own.transform}` : transform, filter};
-};
-const MOVES = {'data-text-moves': ''};
-
-export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width = 1080, height = 1920}) => {
+export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width = 1080, height = 1920, urls}) => {
   const k = item.scale && item.scale > 0 ? item.scale : 1;
   const placed = item.x != null || item.y != null || item.w != null || item.align != null;
   const pl = placementOf(item, look, width, height);
@@ -105,7 +59,9 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
   // A line that comes on by its characters or words: `before` is the line above it, which goes first.
   const reveal = anim?.motion?.reveal;
   const line = (text: string, before = '', name = 'text') =>
-    reveal ? <Revealed text={text} style={hl} reveal={{...reveal, shown: reveal.shown - countUnits(before, reveal.by)}} /> : rich(text, name);
+    anim?.said != null && !reveal ? (
+      item.follow?.type === 'build' ? <Revealed text={text} style={hl} reveal={{by: 'words', shown: anim.said}} /> : <Followed text={text} style={hl} said={anim.said} />
+    ) : reveal ? <Revealed text={text} style={hl} reveal={{...reveal, shown: reveal.shown - countUnits(before, reveal.by)}} /> : rich(text, name);
   // The positioned frame: the look's default, or moved so the anchor lands on x and the top on y.
   const frame = (dflt: React.CSSProperties): React.CSSProperties =>
     placed
@@ -202,6 +158,10 @@ export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width 
     }
     case 'popup':
       return <PopupLook item={item} look={look} anim={anim?.popup} editing={editing} width={width} height={height} />;
+    case 'card':
+      return <CardLook item={item} look={look} anim={anim} editing={editing} width={width} height={height} />;
+    case 'picture':
+      return <PictureLook item={item} look={look} anim={anim} editing={editing} width={width} height={height} url={urls?.[item.src ?? '']} />;
     case 'end':
       return fade(
         <AbsoluteFill style={frame({alignItems: 'center', top: endTop(look)})}>
@@ -241,7 +201,8 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
   if (item.kind === 'caption' || item.kind === 'bubble') {
     const still = (held && item.kind === 'caption') || !!item.enter;
     const s = still ? 1 : spring({frame: f, fps, config: {damping: 14, stiffness: 220}, durationInFrames: 8});
-    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion}} />;
+    const said = item.follow && item.kind === 'caption' ? wordsSaid(item.follow, f, fps, countUnits(item.text, 'words')) : undefined;
+    return <TextLook {...props} anim={{pop: {opacity: still ? 1 : Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`}, motion, said}} />;
   }
   if (item.kind === 'label') {
     const frames = look.labelFade && !held && !item.enter ? look.labelFade : 0;
@@ -261,24 +222,30 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
     return a ? <TextLook {...props} anim={{popup: a}} /> : null;
   }
   if (item.kind === 'end') return <TextLook {...props} anim={{fade: fadeAt(f, len, !item.enter, !item.exit), motion}} />;
+  if (isLaid(item)) {
+    const s = isDrawn(item) || item.enter ? 1 : spring({frame: f, fps, config: {damping: 14, stiffness: 220}, durationInFrames: 8});
+    const pop = item.enter ? undefined : {opacity: Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`};
+    return <TextLook {...props} anim={{fade: fadeAt(f, len, false, !item.exit), pop, drawn: item.enter ? 1 : Math.min(1, (f + 1) / 9), motion}} />;
+  }
   return <TextLook {...props} />;
 };
 
-// All texts in array order (later ones on top), each in its own window.
-export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: string; part: string} | null}> = ({edit, look, hideText}) => {
+// Texts in array order (later ones on top), each in its own window: all of them, or the ones `show` picks. `from`: the frame of
+// the video the layer itself starts on.
+export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: string; part: string} | null; show?: (id: string) => boolean; from?: number; urls?: Record<string, string>}> = ({edit, look, hideText, show, from = 0, urls}) => {
   const spans = useMemo(() => new Map(clipSpans(edit).map((s) => [s.clip.id, s])), [edit]);
   const {held, kept} = useMemo(() => heldPairs(edit, spans), [edit, spans]);
   return (
     <>
       {edit.texts.map((t, i) => {
-        const w = textWindow(edit, t, spans);
+        const w = show && !show(t.id) ? null : textWindow(edit, t, spans);
         if (!w) return null;
         // The titles, popups and end card keep v1's full-frame Sequence; the others draw straight into
         // the frame.
-        const fill = t.kind === 'title' || t.kind === 'end' || t.kind === 'popup';
+        const fill = t.kind === 'title' || t.kind === 'end' || t.kind === 'popup' || isLaid(t);
         return (
-          <Sequence key={`${t.id}:${i}`} from={w.from} durationInFrames={w.len} name={`${t.kind}: ${textName(t)}`} layout={fill ? 'absolute-fill' : 'none'}>
-            <TextBlock item={t} look={look} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} />
+          <Sequence key={`${t.id}:${i}`} from={w.from - from} durationInFrames={w.len} name={`${t.kind}: ${textName(t)}`} layout={fill ? 'absolute-fill' : 'none'}>
+            <TextBlock item={t} look={look} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} urls={urls} />
           </Sequence>
         );
       })}

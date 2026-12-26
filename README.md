@@ -6,6 +6,8 @@ A local video editor for social posts. Start on **Home** with your clips and a s
 
 The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for MP4 export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
 
+Some features need more. Backgrounds, pictures and the QR code need macOS 14 and Apple's command line tools (`xcode-select --install`). Auto captions and dictation need those tools, macOS 26 and Apple silicon. Text to speech needs [uv](https://docs.astral.sh/uv/) (`brew install uv`).
+
 ```sh
 npm ci
 npm run studio
@@ -51,9 +53,32 @@ Each run makes a new project in a temporary folder and leaves your own library a
 
 Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Export** to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
 
+## Captions, voices, effects and pictures
+
+Unless a line says otherwise, these run on your Mac and upload nothing.
+
+- **Auto captions** (in **Captions**) writes down what is said in the shots and voiceovers. Choose short lines, the spoken word highlighted, words that build up, or one word at a time. Running it again replaces only the captions it made, your changes to their words included.
+- **Voiceover** (in **Sounds**) records you over the cut from the playhead, with the cut playing silently.
+- **Text to speech** (in **Sounds**) reads what you type in one of 28 voices. The voices are a 206 MB download that starts when you ask for it.
+- **Effects** has colors, camera moves and layers such as grain, a vignette or cinema bars, for one shot or for all of them. A shot has one color, one move and any number of layers. A recipe sets several at once.
+- **Background**, in a clip's properties, blurs, darkens or removes the color of the room behind a person, or replaces it with a plain color. A text can go **Behind the person** too. The first time takes a while, because Studio finds the person in every frame of the recording.
+- **Overlays** has cards such as a checklist, a receipt, a rating and a hand-drawn arrow. Drag one to move it, pull a corner to size it and use the handle under it to turn it.
+- **Images** puts your own pictures on the video, with a border or with their background cut away. **Search** looks through Wikimedia Commons, which gets your search words and nothing else. Each picture has its own license, and Studio keeps the credit for your post. **AI** sends your description to the Codex you are signed in to and uses its image quota.
+- **Comments** (**C**) are notes on a moment or a place in the picture. They stay with their clip and are never in the video. The assistant reads the open ones and resolves those it acts on.
+
+## Share an export
+
+**Share**, beside **Export**, has three ways to pass on a finished MP4.
+
+- **Send to a phone** shows a QR code. A phone on the same Wi-Fi can then watch and save the video. Anyone on that network who has the link can too, so don't use it on a public one. It stops after an hour, when you choose **Stop sharing**, or when Studio stops. If macOS asks whether Node may accept incoming connections, allow it.
+- **AirDrop, Messages…** opens the Mac's share sheet, in browsers that have it.
+- **Show in Finder** shows the file.
+
+There is no link for people outside your network. That would mean uploading the video.
+
 ## Chat
 
-Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. The controls under the message box set how edits are applied and who answers: the model, its effort and its role.
+Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. The controls under the message box set how edits are applied and who answers: the model, its effort and its role. The microphone there writes down what you say, on your Mac.
 
 - **Apply small edits** applies small changes to the current selection. Review changes to the structure of the cut before applying them.
 - **Ask first** stages all edits for approval. Preview the original and proposed versions at the same timecode.
@@ -76,7 +101,7 @@ npm run check:history
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects and layouts in Chrome, then exports MP4s and measures their sound. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then exports MP4s and measures their sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. The fonts need an internet connection.
 

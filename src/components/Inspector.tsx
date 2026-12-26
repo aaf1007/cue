@@ -8,6 +8,8 @@ import type {Sel, Update} from './EditView.tsx';
 import {SlipControl, SourcePicker, TrimStrip} from './ClipSource.tsx';
 import {SoundInspector} from './SoundInspector.tsx';
 import {TextInspector} from './TextInspector.tsx';
+import {BackdropSection} from './Backdrop.tsx';
+import type {Mattes} from '../mattes.ts';
 import {IconPlus, IconTrash} from './icons.tsx';
 import {AddTextMenu, Check, Num, Pad, Section, type AddItem} from './InspectorParts.tsx';
 import {forgetMuted} from './muteMemory.ts';
@@ -17,6 +19,7 @@ type Props = {
   project: string;
   edit: EditDoc;
   media: MediaInfo[];
+  mattes: Mattes;
   selection: Sel;
   clipTab: ClipTab; // what of the selected clip or text it shows (the strip beside the video picks)
   textTab: TextTab;
@@ -53,11 +56,11 @@ const TextList: React.FC<{edit: EditDoc; ids: string[]; onSelect: (s: Sel) => vo
   </div>
 );
 
-export const Inspector: React.FC<Props> = ({project, edit, media, selection, clipTab, textTab, frame, update, endGroup, onSelect, onAddText, onType, onPlay, onPlaySound, revealAudio}) => {
+export const Inspector: React.FC<Props> = ({project, edit, media, mattes, selection, clipTab, textTab, frame, update, endGroup, onSelect, onAddText, onType, onPlay, onPlaySound, revealAudio}) => {
   // The zoom's focus point while its field is being typed in: "1.5" reads 1 (no zoom) on the way.
   const zoomFocus = React.useRef<{clip: string; x: number; y: number} | null>(null);
   const text = selection?.kind === 'text' ? edit.texts.find((t) => t.id === selection.id) : undefined;
-  if (text) return <TextInspector key={text.id} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} onPlay={onPlay} />;
+  if (text) return <TextInspector key={text.id} project={project} tab={textTab} edit={edit} text={text} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onType={onType} onPlay={onPlay} />;
   const sound = selection?.kind === 'sound' ? findSound(edit, selection.id) : undefined;
   if (sound) return <SoundInspector key={sound.id} project={project} edit={edit} sound={sound} frame={frame} update={update} endGroup={endGroup} onSelect={onSelect} onPlay={onPlaySound} />;
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;
@@ -161,6 +164,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, selection, cli
     ),
     transform: (
       <>
+        <BackdropSection clip={clip} mattes={mattes} update={update} endGroup={endGroup} />
         <Section panel="clip" title="Zoom">
           <Num
             label="Scale" unit="x" field="zoom" value={zoom?.scale ?? 1} step={0.05} min={1} max={3} slider={{min: 1, max: 3, step: 0.05}}

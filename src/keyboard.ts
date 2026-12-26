@@ -35,6 +35,7 @@ export const shortcutGroups = (mac: boolean): ShortcutGroup[] => {
       {action: 'Start the text or sound at the playhead', keys: ['[']},
       {action: 'End the text or sound at the playhead', keys: [']']},
       {action: 'Move the focused shot earlier or later', keys: ['Shift ↑', 'Shift ↓']},
+      {action: 'Comment on this moment', keys: ['C']},
       {action: 'Undo', keys: [`${cmd} Z`]},
       {action: 'Redo', keys: [`Shift ${cmd} Z`]},
     ]},

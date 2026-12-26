@@ -130,7 +130,7 @@ test('a text is looked at once it is at rest', () => {
     const window = textWindow(edit, edit.texts[0])!;
     const at = focusFrame(edit, {kind: 'text', id: 't'})! - window.from;
     assert.equal(motionAt(edit.texts[0], at, window.len, 30).reveal, undefined, kind);
-    assert.equal(at, kind === 'popup' ? 8 : 26, kind);
+    assert.equal(at, kind === 'popup' ? 8 : kind === 'picture' ? 12 : 26, kind); // a picture has nothing to type: it fades
   }
 });
 

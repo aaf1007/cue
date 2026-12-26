@@ -51,9 +51,10 @@ export async function together(projects, parts) {
 const q = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ')';
 
 // The editor open on the project. `work` gets the page and these; what the page looked like is kept when it throws.
-// autoplay: false makes it a page that needs a click before it may play sound. script runs before the page's own.
-export async function inEditor({project}, assetTab, work, {autoplay, script} = {}) {
-  const page = await launch({width: 1319, height: 902, autoplay});
+// autoplay: false makes it a page that needs a click before it may play sound. script runs before the page's own. args: more
+// of Chrome's own flags.
+export async function inEditor({project}, assetTab, work, {autoplay, script, args} = {}) {
+  const page = await launch({width: 1319, height: 902, autoplay, args});
   if (script) await page.send('Page.addScriptToEvaluateOnNewDocument', {source: script});
   const at = async (selector) => {
     await page.waitFor(q(selector) + '?.offsetWidth > 0', {what: selector});
@@ -162,9 +163,9 @@ export async function withRenderer({urls}, first, work) {
 // cut: {frame, name}. More than `limit` fails. Two export pages work beside the preview's one. A busy Mac can show a video's
 // picture some time after its seek is over, so one that differs is looked at again: only one that stays wrong is wrong.
 export async function previewLikeExport(made, edit, moments, limit) {
-  const pictures = path.join(made.folder, 'pictures');
-  fs.mkdirSync(pictures, {recursive: true});
-  const file = ({frame}, side) => path.join(pictures, `${frame}-${side}.png`);
+  const looks = path.join(made.folder, 'looks');
+  fs.mkdirSync(looks, {recursive: true});
+  const file = ({frame}, side) => path.join(looks, `${frame}-${side}.png`);
   const page = await launch({width: edit.width, height: edit.height});
   const shares = [];
   try {

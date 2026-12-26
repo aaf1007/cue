@@ -4,7 +4,7 @@ import React, {useEffect, useId, useRef, useState} from 'react';
 import {isStudioSound, playedSounds, soundName} from '../../shared/sounds.ts';
 import {audibleSoundtrack, exportedSoundtrack, lastMusicStart, soundtrackClip, type MusicFile} from '../../shared/soundtrack.ts';
 import {VOLUME_MAX, clipFrames, totalFrames, type EditDoc, type Soundtrack} from '../../shared/types.ts';
-import {mediaUrl} from '../api.ts';
+import {mediaUrl, sendFile} from '../api.ts';
 import type {SoundsPart} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
 import {Check, Num} from './InspectorParts.tsx';
@@ -24,12 +24,8 @@ export function useAudioImport(project: string, route: 'soundtrack' | 'sounds', 
     setBusy(true);
     setError('');
     try {
-      const response = await fetch('/api/project/' + encodeURIComponent(project) + '/' + route + '?name=' + encodeURIComponent(file.name), {
-        method: 'POST', body: file, headers: {'Content-Type': 'application/octet-stream'}, signal,
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Import failed.');
-      if (!signal.aborted) use(result as MusicFile);
+      const result = await sendFile<MusicFile>('/api/project/' + encodeURIComponent(project) + '/' + route + '?name=' + encodeURIComponent(file.name), file, signal);
+      if (!signal.aborted) use(result);
     } catch (failure) {
       if (!signal.aborted) setError(file.name + ' · ' + (failure instanceof Error ? failure.message : String(failure)));
     }

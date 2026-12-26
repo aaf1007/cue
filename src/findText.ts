@@ -1,8 +1,7 @@
 // Find and replace over the words of a cut: what matches, where it shows, and the edit a replacement makes.
 import {lastFullFrame, settledFrame} from '../shared/motion.ts';
-import {clipSpans, laneSpan} from '../shared/texts.ts';
+import {clipSpans, laneSpan, partsOf, type TextPart} from '../shared/texts.ts';
 import {totalFrames, type EditDoc, type TextItem, type TextKind} from '../shared/types.ts';
-import type {TextPart} from './components/canvasUI.ts';
 
 export type TextMatch = {
   key: string;
@@ -21,12 +20,6 @@ export type TextMatch = {
 export type MatchRow = TextMatch & {before: string; after: string}; // with a little of the field on each side of the hit
 export type MatchPage = {page: number; last: number; start: number; rows: MatchRow[]};
 
-// The lines each kind draws, top to bottom. Words a kind doesn't draw (a caption's leftover sub, notes) and
-// a popup's default words aren't searched.
-const FIELDS: Record<TextKind, TextPart[]> = {
-  title: ['text', 'sub'], label: ['time', 'text'], caption: ['text'],
-  bubble: ['text'], popup: ['bar', 'text', 'button'], end: ['text'],
-};
 const CONTEXT = 32; // characters shown on each side of a hit
 export const PAGE_SIZE = 50; // results listed at once: a long cut can have thousands
 
@@ -63,6 +56,7 @@ function placesOf(value: string, pattern: RegExp, withStars: boolean): {start: n
 // Every place the query appears, in the order the texts start. The regex folds case without changing
 // lengths, so positions hold in any language; the query itself is taken literally, except that a single space
 // between two words also matches a line break.
+// Words a kind doesn't draw (a caption's leftover sub, notes) and a popup's default words aren't searched.
 export function findMatches(edit: EditDoc, query: string, matchCase: boolean): TextMatch[] {
   if (!query) return [];
   const literal = query.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/(?<=\S) (?=\S)/g, '(?: |\\s*\\n\\s*)');
@@ -77,10 +71,10 @@ export function findMatches(edit: EditDoc, query: string, matchCase: boolean): T
       const reached = !missing && len > 0 && from < total;
       const unseen: TextMatch['unseen'] = text.hidden ? 'hidden' : reached ? '' : 'off screen';
       const settled = settledFrame(text, len, edit.fps); // past its way in, as the lane and the chat seek
-      return FIELDS[text.kind].flatMap((field) => {
+      return partsOf(text).flatMap((field) => {
         const value = text[field] ?? '';
         // A title's sub types on, so it is most complete just before the title goes.
-        const offset = field === 'sub' ? Math.max(settled, lastFullFrame(text, len, edit.fps)) : settled;
+        const offset = text.kind === 'title' && field === 'sub' ? Math.max(settled, lastFullFrame(text, len, edit.fps)) : settled;
         return placesOf(value, pattern, starred).map(({start, end}): TextMatch => ({
           key: `${text.id}:${field}:${start}`,
           id: text.id, kind: text.kind, field, value, start, end, hit: value.slice(start, end), starred,

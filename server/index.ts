@@ -1,7 +1,9 @@
+import {execFile} from 'node:child_process';
 import {watch} from 'node:fs';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {getKeptCut, keepCut, KeptCutError, listKeptCuts, removeKeptCut} from './keptCuts.ts';
 import express from 'express';
 import type {Request, Response} from 'express';
@@ -14,14 +16,21 @@ import type {ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
 import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
+import {makeMatte} from './mattes.ts';
+import {makePicture} from './pictureMaker.ts';
+import {searchPictures, takePicture} from './pictureSearch.ts';
+import {cutOut, importPicture, listPictures} from './pictures.ts';
 import {requireRenderInputs} from './renderInputs.ts';
 import {HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {importAudio, studioSound} from './soundtrack.ts';
+import {dictated, speechIn} from './speech.ts';
+import {downloadVoices, readAloud, voiceModel} from './voices.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
+import {currentShare, startShare, stopShare} from './share.ts';
 import {getVersion, listVersions, versionNames, VERSION_LIMIT} from './versions.ts';
 
 checkPort();
@@ -201,6 +210,23 @@ app.get('/api/project/:name/exports', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json({exports: await listExports(String(req.params.name))});
 }));
 
+// One export for a phone on the same network, and where it is on this Mac.
+app.get('/api/share', (_req, res) => void res.set('Cache-Control', 'no-store').json({share: currentShare()}));
+app.delete('/api/share', (_req, res) => {
+  stopShare();
+  res.json({share: null});
+});
+app.post('/api/project/:name/share', wrap(async (req, res) => {
+  res.json({share: await queued('share', () => startShare(String(req.params.name), String(req.body?.file ?? '')))});
+}));
+app.post('/api/project/:name/show-in-finder', wrap(async (req, res) => {
+  const {name} = req.params;
+  const file = (await listExports(String(name))).find((one) => one.file === req.body?.file)?.file;
+  if (!file) throw new Error('That export is not in this project any more.');
+  await promisify(execFile)('open', ['-R', projectPath(String(name), file)]);
+  res.json({});
+}));
+
 app.post('/api/projects', wrap(async (req, res) => {
   const name = String(req.body?.name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
   const edit = projectPath(name, 'edit.json');
@@ -304,12 +330,67 @@ app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
   res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
 }));
 
-for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound']] as const) {
+for (const [route, kind] of [['soundtrack', 'music'], ['sounds', 'sound'], ['voice', 'voice']] as const) {
   app.post(`/api/project/:name/${route}`, wrap(async (req, res) => {
     if (!req.is('application/octet-stream')) throw new Error(`Upload a ${kind} file.`);
     res.json(await importAudio(String(req.params.name), kind, String(req.query.name ?? ''), req));
   }));
 }
+
+app.get('/api/project/:name/pictures', wrap(async (req, res) => {
+  res.json({pictures: await listPictures(String(req.params.name))});
+}));
+app.post('/api/project/:name/pictures', wrap(async (req, res) => {
+  if (!req.is('application/octet-stream')) throw new Error('Upload a picture.');
+  res.json(await importPicture(String(req.params.name), String(req.query.name ?? ''), req));
+}));
+app.post('/api/project/:name/cut-out', wrap(async (req, res) => {
+  res.json(await cutOut(String(req.params.name), String(req.query.src ?? '')));
+}));
+// Pictures from Wikimedia Commons, and ones made with AI. Nobody waits for one whose panel is gone.
+const whileOpen = (res: Response): AbortSignal => {
+  const left = new AbortController();
+  res.on('close', () => left.abort());
+  return left.signal;
+};
+app.get('/api/pictures/search', wrap(async (req, res) => {
+  res.json(await searchPictures(String(req.query.q ?? ''), Math.min(1000, Math.max(0, Math.floor(Number(req.query.from) || 0))), whileOpen(res)));
+}));
+app.post('/api/project/:name/pictures/found', wrap(async (req, res) => {
+  res.json(await takePicture(String(req.params.name), Number(req.body?.id), whileOpen(res)));
+}));
+app.post('/api/project/:name/pictures/made', wrap(async (req, res) => {
+  res.json(await makePicture(String(req.params.name), req.body?.words, req.body?.shape, whileOpen(res)));
+}));
+
+// Finds the person in one recording. It can take as long as the recording, so how far it is goes out as events.
+app.post('/api/project/:name/matte', wrap(async (req, res) => {
+  const project = String(req.params.name);
+  const src = String(req.query.src ?? '');
+  res.json({matte: await makeMatte(project, src, (progress) => broadcast({type: 'matte', project, src, progress}))});
+}));
+
+// The words said in one recording or sound of the project.
+app.get('/api/project/:name/speech', wrap(async (req, res) => {
+  res.json({words: await speechIn(String(req.params.name), String(req.query.src ?? ''))});
+}));
+
+// Text read aloud: the model behind it, and one reading as a WAV. The editor sends the ones it keeps to /voice.
+app.get('/api/voices', wrap(async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(await voiceModel());
+}));
+app.post('/api/voices', wrap(async (_req, res) => {
+  res.json(await downloadVoices());
+}));
+app.post('/api/say', wrap(async (req, res) => {
+  res.type('audio/wav').send(await readAloud(req.body ?? {}));
+}));
+
+// What was said into the microphone, as words. Nothing of it is kept.
+app.post('/api/dictate', wrap(async (req, res) => {
+  if (!req.is('application/octet-stream')) throw new Error('Upload a recording.');
+  res.json({text: await dictated(req)});
+}));
 
 app.get('/api/sounds/:name.flac', wrap(async (req, res) => {
   const {root, file} = await studioSound(String(req.params.name));
@@ -339,6 +420,8 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   const {edit} = normalizeEdit(source);
   // Reading a hand-written edit.json leaves out music and sounds it can't use. An export must not do that quietly.
   if (source.soundtrack && !edit.soundtrack) throw new Error('The soundtrack in edit.json was not imported into this project. Import the music in Sounds, then export.');
+  const pictures = (doc: {texts?: {kind?: string}[]}) => (Array.isArray(doc.texts) ? doc.texts.filter((text) => text?.kind === 'picture').length : 0);
+  if (pictures(source) > pictures(edit)) throw new Error('A picture in edit.json was not imported into this project. Take it out or add it in Images, then export.');
   if (Array.isArray(source.sounds) && source.sounds.length > (edit.sounds?.length ?? 0)) throw new Error('A sound in edit.json is neither one of Studio’s nor imported into this project. Take it out or import it in Sounds, then export.');
   validate(edit);
   await requireRenderInputs(project, edit, renderStatus);

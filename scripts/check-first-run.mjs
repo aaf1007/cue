@@ -55,7 +55,7 @@ try {
   await shot('empty');
   console.log('ok    Empty library to a new project, with the import panel open');
   // The creator may have been looking at a different tab when choosing Import.
-  await click('.asset-tabs button:nth-child(4)');
+  await click('[data-tab="text"]');
   await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
   let input;
   const detach = page.on('Page.fileChooserOpened', e => {input = e;});
@@ -237,7 +237,7 @@ try {
   // download says the same, and one Undo removes them all. The SRT is generated here, not a real file.
   const srt = path.join(output, 'Captions.srt');
   fs.writeFileSync(srt, '1\n00:00:00,500 --> 00:00:01,500\nHello there\n\n2\n00:00:02,000 --> 00:00:02,600\nSecond line\n');
-  await click('.asset-tabs button:nth-child(3)');
+  await click('[data-tab="captions"]');
   const cut = read();
   await page.send('Page.setInterceptFileChooserDialog', {enabled: true});
   let subtitlePicker;

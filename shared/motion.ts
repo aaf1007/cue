@@ -1,6 +1,7 @@
 // How a text comes on and goes. Each kind has a way of its own (a caption pops, a title fades out), which it keeps on
 // the side where it sets none. The pictures of it are drawn in remotion/textMotion.ts.
-import {TEXT_MOTIONS, type TextItem, type TextMotion} from './types.ts';
+import {isDrawn} from './cards.ts';
+import {TEXT_MOTIONS, type TextFollow, type TextItem, type TextMotion} from './types.ts';
 
 export const MOTION_NAMES: Record<TextMotion, string> = {
   none: 'None', fade: 'Fade', slide: 'Slide', scale: 'Scale', pop: 'Pop', fall: 'Fall', blur: 'Blur', zoom: 'Zoom', rise: 'Rise', spin: 'Spin', type: 'Typewriter', words: 'Word by word',
@@ -40,11 +41,17 @@ export const countUnits = (text: string, by: By): number => pieces(text).reduce(
 
 // The lines a side works on, in order. A title's sub types on by itself once the title is there.
 export const movingLines = (text: TextItem, side: MotionSide): string[] =>
-  text.kind === 'label' ? [text.time ?? '', text.text] : text.kind === 'title' && side === 'exit' ? [text.text, text.sub ?? ''] : [text.text];
+  text.kind === 'picture' || isDrawn(text) ? [] : text.kind === 'label' ? [text.time ?? '', text.text] : text.kind === 'title' && side === 'exit' ? [text.text, text.sub ?? ''] : [text.text];
+
+// How one side of a text goes. One without words can't come on word by word: it fades.
+export function motionOf(text: TextItem, side: MotionSide): TextMotion | undefined {
+  const motion = text[side];
+  return (motion === 'type' || motion === 'words') && !movingLines(text, side).some((line) => countUnits(line, motion)) ? 'fade' : motion;
+}
 
 // The frames one side takes on a text that is on screen for `len` of them; 0 when it is there, or gone, at once.
 export function motionFrames(text: TextItem, side: MotionSide, len: number, fps: number): number {
-  const motion = text[side];
+  const motion = motionOf(text, side);
   if (!motion || motion === 'none' || text.kind === 'popup') return 0;
   const by = motion === 'type' || motion === 'words' ? motion : null;
   const seconds = by ? EACH[by] * movingLines(text, side).reduce((n, line) => n + countUnits(line, by), 0) : SECONDS[motion] ?? 0.4;
@@ -68,4 +75,20 @@ export function movingFrame(text: TextItem, side: MotionSide, len: number, fps: 
 export function readMotion(value: unknown): TextMotion | undefined {
   const name = String(value).trim().toLowerCase();
   return TEXT_MOTIONS.find((motion) => motion === name || MOTION_NAMES[motion].toLowerCase() === name.replace(/[-_\s]+/g, ' '));
+}
+
+// How many words of a caption that follows speech have been said by frame `f` of it. A caption with more words than times
+// has the last ones said together.
+export const wordsSaid = ({at}: TextFollow, f: number, fps: number, words: number): number => {
+  const said = at.filter((seconds) => Math.round(seconds * fps) <= f).length;
+  return said >= at.length ? words : Math.min(words, said);
+};
+
+// One written by hand: the same when it is fine as it is, corrected, or undefined.
+export function readFollow(value: unknown): TextFollow | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const {type, at} = value as {type?: unknown; at?: unknown};
+  if ((type !== 'highlight' && type !== 'build') || !Array.isArray(at) || !at.length) return undefined;
+  const fine = at.every((one) => typeof one === 'number' && Number.isFinite(one) && one >= 0);
+  return fine ? (value as TextFollow) : undefined;
 }

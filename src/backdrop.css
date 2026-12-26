@@ -1,0 +1,2 @@
+/* What is behind the person in a shot (components/Backdrop.tsx). */
+.banner.quiet::before { background: var(--accent-line); }

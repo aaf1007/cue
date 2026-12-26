@@ -1,10 +1,11 @@
 // The editor state the canvas overlay needs, shared through a context around the Player (so a
 // selection change re-renders the overlay, not the video).
 import {createContext, useContext} from 'react';
+import type {TextPart} from '../../shared/texts.ts';
 import type {Sel, Update} from './EditView.tsx';
 
 export type Box = {x: number; y: number; width: number; height: number}; // composition px
-export type TextPart = 'text' | 'time' | 'sub' | 'bar' | 'button'; // the [data-text-part] lines, named like their TextItem fields
+export type {TextPart}; // the [data-text-part] lines, named like their TextItem fields
 export type Typing = {id: string; part: TextPart; selectAll?: boolean};
 
 export type CanvasUI = {

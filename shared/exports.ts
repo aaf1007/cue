@@ -5,6 +5,15 @@ export type ExportFile = {
   size: number; // bytes
 };
 
+// One of them, open to phones on the same network (server/share.ts).
+export type Share = {
+  project: string;
+  file: string;
+  url: string;
+  qr?: string[]; // its address as a QR code: rows of 1 (dark) and 0
+  until: number; // ms: when it stops by itself
+};
+
 export const exportName = (file: string): string => file.slice(file.lastIndexOf('/') + 1);
 
 // Whether a neighbour in the sorted list shows the same time to the second, so both need a finer one.

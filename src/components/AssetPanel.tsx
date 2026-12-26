@@ -1,26 +1,38 @@
-// The library, left: footage, sounds and music, captions, text presets, transitions and the video's text style, one tab each
-// on a rail.
+// The library, left: footage, pictures, sounds and music, captions, text presets, overlays, effects, transitions and the
+// video's text style,
+// one tab each on a rail.
 import React from 'react';
+import {picturesOf} from '../../shared/cards.ts';
 import type {SoundFile} from '../../shared/sounds.ts';
 import {withMusic} from '../../shared/soundtrack.ts';
 import {clipAtFrame} from '../../shared/texts.ts';
-import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextKind} from '../../shared/types.ts';
+import {STYLE_NAMES, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {lookFor, type Look} from '../../remotion/styles.ts';
 import type {SourceRange} from '../mediaEdit.ts';
+import {useMaker, usePictures, useSearch} from '../pictures.ts';
 import type {LibraryTab, Workspace} from '../workspace.ts';
 import type {Update} from './EditView.tsx';
+import {AutoCaptions, useAutoCaptions} from './AutoCaptions.tsx';
+import {EffectsPanel} from './EffectsPanel.tsx';
+import {ImagesPanel, type ImagesPart} from './ImagesPanel.tsx';
 import {MediaBin} from './MediaBin.tsx';
+import {OverlaysPanel} from './OverlaysPanel.tsx';
 import {SoundsPanel} from './SoundsPanel.tsx';
 import {SoundtrackPanel, useAudioImport} from './SoundtrackPanel.tsx';
 import {SubtitleFiles} from './SubtitleFiles.tsx';
 import {TransitionsPanel} from './TransitionsPanel.tsx';
-import {IconCaptions, IconCheck, IconMedia, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
+import {mini} from './tileText.ts';
+import type {PlayUnder} from './VoiceRecorder.tsx';
+import {IconCaptions, IconCheck, IconEffects, IconImages, IconMedia, IconOverlays, IconSounds, IconStyle, IconText, IconTransition} from './icons.tsx';
 
 const TABS: [id: LibraryTab, name: string, icon: React.ReactNode][] = [
   ['media', 'Media', <IconMedia size={20}/>],
+  ['images', 'Images', <IconImages size={20}/>],
   ['sounds', 'Sounds', <IconSounds size={20}/>],
   ['captions', 'Captions', <IconCaptions size={20}/>],
   ['text', 'Text', <IconText size={20}/>],
+  ['overlays', 'Overlays', <IconOverlays size={20}/>],
+  ['effects', 'Effects', <IconEffects size={20}/>],
   ['transitions', 'Transitions', <IconTransition size={20}/>],
   ['styles', 'Styles', <IconStyle size={20}/>],
 ];
@@ -33,6 +45,8 @@ type Props = {
   frame: number;
   cut: number; // the cut the transitions are for (TransitionsPanel)
   onPlayCut: (id: string) => void;
+  onPlayShot: (id: string) => void;
+  onShowShot: (id: string) => void;
   media: MediaInfo[];
   unreadable?: string[];
   preparing: boolean;
@@ -43,21 +57,12 @@ type Props = {
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onAddCaption: () => void; // a caption at the playhead, typing open (the T key)
-  onAddSound: (file: SoundFile) => void; // at the playhead
+  onAddLaid: (item: Partial<TextItem> & Pick<TextItem, 'kind'>) => void; // a card or a picture, at the playhead
+  onAddSound: (file: SoundFile, frame?: number) => void; // at the playhead, unless a frame is given
+  under: PlayUnder; // what a voiceover is recorded over
   onStyle: (s: StyleName) => void;
   update: Update; // a subtitle file's captions, added in one step
   endGroup: () => void;
-};
-
-// A look's part shrunk to a tile: its family, weight and case at `size` px, letter spacing scaled with it.
-const mini = (s: React.CSSProperties, size: number, extra?: React.CSSProperties): React.CSSProperties => {
-  const f = typeof s.fontSize === 'number' ? s.fontSize : 40;
-  const k = size / f;
-  return {
-    fontFamily: s.fontFamily, fontWeight: s.fontWeight, fontStyle: s.fontStyle, textTransform: s.textTransform,
-    fontSize: size, lineHeight: typeof s.lineHeight === 'number' ? Math.max(0.9, s.lineHeight) : 1.12,
-    letterSpacing: typeof s.letterSpacing === 'number' ? s.letterSpacing * k : undefined, color: '#fff', ...extra,
-  };
 };
 
 type Tile = {kind: TextKind | 'opening'; name: string; hint: string; off?: string; add: () => void};
@@ -97,15 +102,26 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddSound, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddLaid, onAddSound, under, onStyle, update, endGroup}) => {
   const tab = ws.library;
+  const tabs = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    tabs.current?.querySelector('.on')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }, [tab]);
   const picker = React.useRef<HTMLInputElement>(null);
   React.useImperativeHandle(importVideos, () => () => picker.current?.click(), []);
   // Here, so another tab doesn't stop an import.
   const music = useAudioImport(project, 'soundtrack', (file) => update((doc) => withMusic(doc, file)));
-  const sounds = useAudioImport(project, 'sounds', onAddSound);
+  const sounds = useAudioImport(project, 'sounds', (file) => onAddSound(file));
+  const pictures = usePictures(project, tab === 'images', picturesOf(edit.texts).map(({src}) => src));
+  const search = useSearch(project);
+  const maker = useMaker(project);
+  const [images, showImages] = React.useState<ImagesPart>('own');
+  const auto = useAutoCaptions(project, edit, update);
   const look = lookFor(edit.style);
   const at = clipAtFrame(edit, frame);
+  const picked = edit.clips.findIndex((c) => c.id === selectedId);
+  const shot = picked >= 0 ? picked : edit.clips.findIndex((c) => c.id === at?.clip.id); // the one the effects are for
   const atClip = at ? `on clip ${edit.clips.findIndex((c) => c.id === at.clip.id) + 1}` : '';
   const onClip = (kind: TextKind, name: string, hint: string): Tile =>
     ({kind, name, hint: `${hint}, ${atClip}`, off: at ? undefined : 'Move the playhead over a clip first', add: () => at && onAddText(kind, at.clip.id)});
@@ -134,9 +150,9 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
 
   return (
     <aside className="assets">
-      <nav className="asset-tabs" role="tablist" aria-label="Library">
+      <nav ref={tabs} className="asset-tabs" role="tablist" aria-label="Library">
         {TABS.map(([id, name, icon]) => (
-          <button key={id} role="tab" aria-selected={tab === id} className={`asset-tab ${tab === id ? 'on' : ''}`} onClick={() => ws.showLibrary(id)}>
+          <button key={id} role="tab" data-tab={id} aria-selected={tab === id} className={`asset-tab ${tab === id ? 'on' : ''}`} onClick={() => ws.showLibrary(id)}>
             {icon}
             <span>{name}</span>
           </button>
@@ -146,18 +162,23 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
         <div hidden={tab !== 'media'}>
           <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} preparing={preparing} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
         </div>
-        {tab === 'sounds' ? (
+        {tab === 'images' ? (
+          <ImagesPanel project={project} edit={edit} part={images} onPart={showImages} pictures={pictures} search={search} maker={maker} onAdd={onAddLaid} />
+        ) : tab === 'overlays' ? (
+          <OverlaysPanel edit={edit} onAdd={onAddLaid} />
+        ) : tab === 'sounds' ? (
           <div className="presets">
             <div className="seg sound-parts" role="group" aria-label="Sounds">
-              <button type="button" aria-pressed={ws.sounds === 'effects'} onClick={() => ws.showSounds('effects')}>Sound effects</button>
+              <button type="button" aria-pressed={ws.sounds === 'effects'} onClick={() => ws.showSounds('effects')}>Sounds</button>
               <button type="button" aria-pressed={ws.sounds === 'music'} onClick={() => ws.showSounds('music')}>Music</button>
             </div>
             {ws.sounds === 'music' ? <SoundtrackPanel project={project} edit={edit} update={update} endGroup={endGroup} music={music} />
-              : <SoundsPanel project={project} edit={edit} imports={sounds} onAdd={onAddSound} />}
+              : <SoundsPanel project={project} edit={edit} imports={sounds} under={under} onAdd={onAddSound} />}
           </div>
         ) : tab === 'captions' ? (
           <div className="presets">
-            <h3>{captions ? `${captions} caption${captions === 1 ? '' : 's'}` : 'No captions'}</h3>
+            <AutoCaptions edit={edit} job={auto} />
+            <h3>{captions ? `${captions} caption${captions === 1 ? '' : 's'}` : 'By hand'}</h3>
             {newCaption}
             <SubtitleFiles project={project} edit={edit} update={update} />
           </div>
@@ -171,6 +192,8 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
             <h3>Whole video</h3>
             {tiles(titles)}
           </div>
+        ) : tab === 'effects' ? (
+          <EffectsPanel project={project} edit={edit} media={media} at={shot} update={update} endGroup={endGroup} onPlay={onPlayShot} onShow={onShowShot} />
         ) : tab === 'transitions' ? (
           <TransitionsPanel edit={edit} cut={cut} update={update} endGroup={endGroup} onPlay={onPlayCut} />
         ) : tab === 'styles' ? (

@@ -1,0 +1,178 @@
+// Comments on the cut: the panel that lists them, the pins over the video and the marks on the timeline's ruler. A new one is
+// for the moment at the playhead, and for a place in the picture when the video is clicked first.
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {addComment, commentName, commentsInOrder, findComment, patchComment, removeComment, type Placed} from '../../shared/comments.ts';
+import type {EditDoc} from '../../shared/types.ts';
+import type {Update} from './EditView.tsx';
+import {timecode} from '../navigation.ts';
+import {newId} from '../util.ts';
+import {IconCheck, IconClose, IconComment, IconPlace, IconTrash} from './icons.tsx';
+import '../comments.css';
+
+type Spot = {x: number; y: number};
+export type Commenting = {
+  chosen: string | null;
+  choose: (id: string | null) => void;
+  placing: boolean; // the next press on the video is the place the new one is about
+  spot: Spot | null; // that place
+  begin: () => void; // a new one, from the keyboard or its button
+  place: (spot: Spot | null) => void;
+  stop: () => void;
+};
+export function useCommenting(): Commenting {
+  const [chosen, choose] = useState<string | null>(null);
+  const [placing, setPlacing] = useState(false);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const begin = useCallback(() => {
+    choose(null);
+    setPlacing(true);
+  }, []);
+  const place = useCallback((next: Spot | null) => {
+    setSpot(next);
+    setPlacing(false);
+  }, []);
+  const stop = useCallback(() => place(null), [place]);
+  return useMemo(() => ({chosen, choose, placing, spot, begin, place, stop}), [chosen, placing, spot, begin, place, stop]);
+}
+
+const at = (frame: number, fps: number): string => timecode(frame, fps).slice(1).join(':');
+const FILTERS = ['open', 'resolved', 'all'] as const;
+type Filter = (typeof FILTERS)[number];
+const NAMES: Record<Filter, string> = {open: 'Open', resolved: 'Resolved', all: 'All'};
+const NONE: Record<Filter, string> = {open: 'Nothing is open. Press C, then click the video where something should change.', resolved: 'Nothing is resolved yet.', all: 'No comments yet. Press C, then click the video where something should change.'};
+
+type Props = {
+  edit: EditDoc;
+  frame: number;
+  commenting: Commenting;
+  update: Update;
+  endGroup: () => void;
+  onJump: (frame: number) => void;
+  onAsk: () => void; // the assistant goes through the open ones
+  busy: boolean; // it is at work
+};
+
+export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update, endGroup, onJump, onAsk, busy}) => {
+  const {chosen, choose, placing, spot, begin, place, stop} = commenting;
+  const [filter, setFilter] = useState<Filter>('open');
+  const [words, setWords] = useState('');
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const all = commentsInOrder(edit);
+  const open = all.filter(({comment}) => !comment.done).length;
+  // One that is resolved while it is the chosen one stays in view until another is chosen.
+  const shown = all.map((one, i) => ({...one, n: i + 1})).filter(({comment: {id, done}}) => filter === 'all' || id === chosen || !!done === (filter === 'resolved'));
+  useEffect(() => {
+    if (placing || spot) composer.current?.focus();
+  }, [placing, spot]);
+  useEffect(() => {
+    if (chosen) list.current?.querySelector(`[data-comment="${CSS.escape(chosen)}"]`)?.scrollIntoView({block: 'nearest'});
+  }, [chosen]);
+  useEffect(() => stop, [stop]);
+  const add = () => {
+    const text = words.trim();
+    if (!text || !edit.clips.length) return;
+    const id = newId('n');
+    update((doc) => addComment(doc, id, {text, ...spot}, frame));
+    setWords('');
+    stop();
+    setFilter((now) => (now === 'resolved' ? 'open' : now));
+    choose(id);
+  };
+  return (
+    <aside className="inspector comments" data-panel="comments" aria-label="Comments">
+      <h3>Comments</h3>
+      <form className="comment-new" onSubmit={(e) => {
+        e.preventDefault();
+        add();
+      }}>
+        <textarea ref={composer} rows={3} value={words} disabled={!edit.clips.length} aria-label={`New comment at ${at(frame, edit.fps)}`} placeholder={edit.clips.length ? `Comment at ${at(frame, edit.fps)}` : 'Add a clip first'}
+          onChange={(e) => setWords(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              add();
+            } else if (e.key === 'Escape') {
+              e.stopPropagation();
+              stop();
+              e.currentTarget.blur();
+            }
+          }} />
+        <div className="comment-bar">
+          {spot ? <button type="button" className="link" onClick={() => place(null)} title="Comment on the moment only"><IconClose size={12} /> At a place on the video</button>
+            : <button type="button" className={`link ${placing ? 'on' : ''}`} aria-pressed={placing} disabled={!edit.clips.length} onClick={() => (placing ? stop() : begin())}><IconPlace size={14} /> {placing ? 'Click the video…' : 'Pick a place'}</button>}
+          <button type="submit" className="primary" disabled={!words.trim()}>Comment</button>
+        </div>
+      </form>
+      <div className="seg sound-parts" role="group" aria-label="Which comments">
+        {FILTERS.map((one) => <button key={one} type="button" aria-pressed={filter === one} onClick={() => setFilter(one)}>{NAMES[one]}{one === 'open' && open ? ` ${open}` : ''}</button>)}
+      </div>
+      <div className="comment-list" ref={list}>
+        {shown.map(({comment, frame: when, n}) => {
+          const {id, text, done, x} = comment;
+          const picked = id === chosen;
+          return (
+            <div key={id} data-comment={id} className={`comment ${picked ? 'on' : ''} ${done ? 'done' : ''}`}>
+              <button type="button" className="comment-at" aria-label={`Go to comment ${n}`} onClick={() => {
+                choose(id);
+                if (when != null) onJump(when);
+              }}><b className={x === undefined ? '' : 'pinned'}>{n}</b><span>{when == null ? 'Its clip is gone' : at(when, edit.fps)}</span></button>
+              {picked ? (
+                <textarea aria-label={`Comment ${n}`} value={text} onChange={(e) => update((doc) => patchComment(doc, id, {text: e.target.value}), {group: `${id}:text`})} onKeyDown={(e) => e.key === 'Escape' && e.currentTarget.blur()}
+                  onBlur={() => {
+                    endGroup();
+                    update((doc) => (findComment(doc, id)?.text.trim() ? doc : removeComment(doc, id)));
+                  }} />
+              ) : <p onClick={() => {
+                choose(id);
+                if (when != null) onJump(when);
+              }}>{text}</p>}
+              <span className="comment-acts">
+                <button type="button" className={`icon-btn ${done ? 'on' : ''}`} aria-pressed={!!done} aria-label={done ? 'Reopen' : 'Resolve'} title={done ? 'Reopen' : 'Resolve'} onClick={() => update((doc) => patchComment(doc, id, {done: done ? undefined : true}))}><IconCheck size={16} /></button>
+                <button type="button" className="icon-btn" aria-label="Delete comment" title="Delete" onClick={() => update((doc) => removeComment(doc, id))}><IconTrash size={16} /></button>
+              </span>
+            </div>
+          );
+        })}
+        {shown.length ? null : <p className="muted small">{NONE[filter]}</p>}
+      </div>
+      {open ? <button type="button" className="field-btn comment-ask" disabled={busy} onClick={onAsk}>{open === 1 ? 'Ask the assistant to do it' : `Ask the assistant to do all ${open}`}</button> : null}
+    </aside>
+  );
+};
+
+// Over the video, while the panel is open: the ones at a place, around their moment, and where the next one goes.
+export const CommentPins: React.FC<{edit: EditDoc; frame: number; commenting: Commenting}> = ({edit, frame, commenting}) => {
+  const {chosen, choose, placing, spot, place} = commenting;
+  const pin = (x: number, y: number): React.CSSProperties => ({left: `${x * 100}%`, top: `${y * 100}%`});
+  const near = commentsInOrder(edit).map((one, i) => ({...one, n: i + 1}))
+    .filter(({comment: {id, done, x}, frame: when}) => x !== undefined && when != null && Math.abs(when - frame) <= edit.fps && (!done || id === chosen));
+  return (
+    <div className="comment-pins">
+      {near.map(({comment, n}) => (
+        <button key={comment.id} type="button" className={`comment-pin ${comment.id === chosen ? 'on' : ''}`} data-pin={comment.id} style={pin(comment.x!, comment.y!)} title={commentName(comment)} aria-label={`Comment ${n}: ${commentName(comment)}`} onClick={() => choose(comment.id)}>{n}</button>
+      ))}
+      {spot ? <span className="comment-pin on" style={pin(spot.x, spot.y)}><IconComment size={12} /></span> : null}
+      {placing ? (
+        <div className="comment-place" data-placing onPointerDown={(e) => {
+          e.preventDefault(); // the words being typed keep the focus
+          if (e.button !== 0) return;
+          const box = e.currentTarget.getBoundingClientRect();
+          const part = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000;
+          place({x: part((e.clientX - box.left) / box.width), y: part((e.clientY - box.top) / box.height)});
+        }} />
+      ) : null}
+    </div>
+  );
+};
+
+// On the ruler: the open ones, each at its moment.
+export const CommentMarks: React.FC<{comments: Placed[]; x: (frame: number) => number; onOpen: (id: string) => void}> = ({comments, x, onOpen}) => (
+  <>
+    {comments.map(({comment, frame}) => (frame == null || comment.done ? null : (
+      <button key={comment.id} type="button" className="comment-mark" data-mark={comment.id} style={{left: x(frame)}} title={commentName(comment)} aria-label={`Comment: ${commentName(comment)}`}
+        onPointerDown={(e) => e.stopPropagation()} onClick={() => onOpen(comment.id)} />
+    )))}
+  </>
+);

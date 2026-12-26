@@ -1,8 +1,12 @@
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
-import type {ExportFile} from '../shared/exports.ts';
-import {isStudioSound} from '../shared/sounds.ts';
+import type {SpokenWord} from '../shared/captions.ts';
+import type {ExportFile, Share} from '../shared/exports.ts';
+import {matteKey} from '../shared/backdrop.ts';
+import {picturesOf, type PictureFile} from '../shared/cards.ts';
+import {isStudioSound, type SoundFile} from '../shared/sounds.ts';
 import type {EditDoc, MediaInfo, ProjectSummary, RenderStatus, VersionList} from '../shared/types.ts';
+import type {VoiceModel} from '../shared/voices.ts';
 import {onStay, startingOver} from './startOver.ts';
 
 export class HttpError extends Error {
@@ -34,6 +38,10 @@ export const api = {
   createProject: (name: string) => req<{name: string}>('POST', '/api/projects', {name}),
   project: (name: string) => req<ProjectData>('GET', `/api/project/${encodeURIComponent(name)}`),
   exports: (name: string) => req<{exports: ExportFile[]}>('GET', `/api/project/${encodeURIComponent(name)}/exports`),
+  share: () => req<{share: Share | null}>('GET', '/api/share'),
+  startShare: (name: string, file: string) => req<{share: Share}>('POST', `/api/project/${encodeURIComponent(name)}/share`, {file}),
+  stopShare: () => req<{share: null}>('DELETE', '/api/share'),
+  showInFinder: (name: string, file: string) => req<void>('POST', `/api/project/${encodeURIComponent(name)}/show-in-finder`, {file}),
   versions: (name: string) => req<VersionList>('GET', `/api/project/${encodeURIComponent(name)}/versions`),
   version: (name: string, stamp: number) => req<EditDoc>('GET', `/api/project/${encodeURIComponent(name)}/versions/${stamp}`),
   // Cuts saved by name. `base`: the hash of the cut on screen; the server keeps no other one (409).
@@ -55,6 +63,13 @@ export const api = {
   // When each frame of a recording starts, in seconds. null: not known.
   frameTimes: (name: string, src: string) =>
     req<{times: number[] | null}>('GET', `/api/project/${encodeURIComponent(name)}/frame-times?src=${encodeURIComponent(src)}`).then((r) => r.times),
+  // The words said in one of its recordings or sounds. The first time takes a moment.
+  matte: (name: string, src: string) =>
+    req<{matte: string}>('POST', `/api/project/${encodeURIComponent(name)}/matte?src=${encodeURIComponent(src)}`).then((r) => r.matte),
+  speech: (name: string, src: string) =>
+    req<{words: SpokenWord[]}>('GET', `/api/project/${encodeURIComponent(name)}/speech?src=${encodeURIComponent(src)}`).then((r) => r.words),
+  voices: () => req<VoiceModel>('GET', '/api/voices'),
+  downloadVoices: () => req<VoiceModel>('POST', '/api/voices'),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
   render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
@@ -66,6 +81,24 @@ export const api = {
   // The project as it was just before and just after a chat turn (after is null while it runs).
   turn: (name: string, turn: string) => req<{before: EditDoc; after: EditDoc | null}>('GET', `/api/project/${encodeURIComponent(name)}/turn/${encodeURIComponent(turn)}`),
 };
+
+// Sends a file or a recording, as it is, and gives back the answer.
+export async function sendFile<T>(url: string, body: Blob, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, {method: 'POST', body, headers: {'Content-Type': 'application/octet-stream'}, signal});
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error || 'Import failed.');
+  return answer as T;
+}
+
+// Text read aloud, as a WAV.
+export async function say(words: {text: string; voice: string; speed: number}, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch('/api/say', {method: 'POST', body: JSON.stringify(words), headers: {'Content-Type': 'application/json'}, signal});
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'The voice could not be made.');
+  return response.blob();
+}
+// A voice made here, recorded or read aloud, kept in the project.
+export const keepVoice = (project: string, name: string, sound: Blob): Promise<SoundFile> =>
+  sendFile<SoundFile>(`/api/project/${encodeURIComponent(project)}/voice?name=${encodeURIComponent(name)}`, sound);
 
 // A MediaInfo stands for the file its preview plays: the proxy, else the recording itself.
 // `revision` (MediaInfo.revision) gives a file replaced at the same path a new URL, so the browser loads it again.
@@ -79,17 +112,20 @@ export const soundUrl = (project: string, src: string): string => (isStudioSound
 // Where a preview of a cut finds each of its files.
 export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[]): Record<string, string> {
   const files = new Map(media.map((file) => [file.src, file]));
-  const {clips, soundtrack, sounds = []} = edit;
+  const {clips, soundtrack, sounds = [], texts} = edit;
   return Object.fromEntries([
     ...clips.map(({src}) => [src, mediaUrl(project, files.get(src) ?? src)]),
+    ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), mediaUrl(project, files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
     ...sounds.map(({src}) => [src, soundUrl(project, src)]),
+    ...picturesOf(texts).map(({src}) => [src, mediaUrl(project, src)]),
   ]);
 }
 
 export type StudioEvent =
   | {type: 'file'; path: string; hash: string}
   | {type: 'proxy'; project: string; msg: string; done: number; total: number}
+  | {type: 'matte'; project: string; src: string; progress: number} // how far finding its person is, 0 to 1
   | ({type: 'render'; project: string} & RenderStatus)
   | {type: 'ping'}
   // The event stream reconnected (the server restarted, or the connection dropped): events sent while

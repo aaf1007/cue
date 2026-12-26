@@ -23,6 +23,23 @@ export const TRANSITION_TYPES = [
 export type TransitionType = (typeof TRANSITION_TYPES)[number];
 export type Transition = {type: TransitionType; dur?: number}; // dur: seconds, 0.4 when left out
 
+// What is done to a shot's picture: its colours, the way the camera seems to move, and what lies on top. Their names are in
+// effects.ts and how each one looks is in remotion/effectLook.ts.
+export const LOOK_TYPES = ['warm', 'golden', 'cool', 'night', 'vivid', 'faded', 'film', 'retro', 'mono', 'noir'] as const;
+export const MOVE_TYPES = ['push-in', 'pull-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down', 'handheld', 'shake', 'pulse', 'zoom-hit', 'jump-in'] as const;
+export const OVER_TYPES = ['grain', 'dust', 'light-leak', 'vignette', 'scanlines', 'camcorder', 'bars', 'round'] as const;
+export type LookType = (typeof LOOK_TYPES)[number];
+export type MoveType = (typeof MOVE_TYPES)[number];
+export type OverType = (typeof OVER_TYPES)[number];
+export type Effect<Type> = {type: Type; amount?: number}; // amount: how strong, 0 to 1 (1 when left out)
+export type ClipEffects = {look?: Effect<LookType>; move?: Effect<MoveType>; over?: Effect<OverType>[]};
+
+// What is behind the person in a shot, in place of the room as it was filmed: the room blurred, without colour or dark, or a
+// plain colour.
+export const BACKDROP_TYPES = ['blur', 'grey', 'dark', 'color'] as const;
+export type BackdropType = (typeof BACKDROP_TYPES)[number];
+export type Backdrop = {type: BackdropType; amount?: number; color?: string}; // amount: how strong, 0 to 1 (1 when left out)
+
 export type Clip = {
   id: string; // stable id, e.g. "c7"
   src: string; // path relative to the project folder, e.g. "raw/IMG_0412.MOV"
@@ -31,6 +48,8 @@ export type Clip = {
   speed?: number; // playback rate, 1 = normal, 2 = twice as fast (output length = (out - in) / speed)
   zoom?: {scale: number; x: number; y: number} | null; // reframe: scale >= 1 around focus point x,y (0..1)
   blur?: Box[]; // boxes to blur, in output-frame fractions (hide screens, logos, badges)
+  backdrop?: Backdrop; // behind the person, who Studio finds in the recording
+  effects?: ClipEffects; // over the whole picture, with its blur boxes
   transition?: Transition; // from the clip before into this one, over this clip's first moments (the first clip has none)
   muted?: boolean; // drop this clip's camera audio
   volume?: number; // camera audio gain, linear 0..2 (1 = as recorded, the default; 2 = +6 dB)
@@ -39,9 +58,17 @@ export type Clip = {
   note?: string; // why this clip was picked / what to fix (not rendered)
 };
 
-// Every word on screen. The kind picks the look (from the video's style) and the animation.
-export const TEXT_KINDS = ['title', 'label', 'caption', 'bubble', 'popup', 'end'] as const;
+// Everything drawn on top of the video: its words, and cards and pictures. The kind picks the look (from the video's
+// style; cards and pictures have their own) and the animation.
+export const TEXT_KINDS = ['title', 'label', 'caption', 'bubble', 'popup', 'end', 'card', 'picture'] as const;
 export type TextKind = (typeof TEXT_KINDS)[number];
+// The designs of a card. What each one shows is in cards.ts.
+export const CARD_NAMES = ['note', 'checklist', 'steps', 'receipt', 'quote', 'stat', 'rating', 'name', 'place', 'search', 'comment', 'alert', 'arrow', 'circle'] as const;
+export type CardName = (typeof CARD_NAMES)[number];
+// What is around a picture: nothing, round corners, a white border, an instant photo's (its words are written on it), or
+// a white outline that follows its shape.
+export const PICTURE_EDGES = ['plain', 'round', 'print', 'instant', 'sticker'] as const;
+export type PictureEdge = (typeof PICTURE_EDGES)[number];
 // A popup's title bar and button when it has none of its own.
 export const POPUP_WORDS = {bar: 'A friendly reminder', button: 'Thanks!'} as const;
 
@@ -59,14 +86,21 @@ export type TextItem = {
   kind: TextKind;
   text: string; // *stars* highlight a word; \n breaks the line. A popup's message
   time?: string; // label only: the bold first line ("9:57 am")
-  sub?: string; // title only: the typed line under it
+  sub?: string; // title: the typed line under it. A card: its second line, or its heading (cards.ts)
   bar?: string; // popup only: its title bar (default "A friendly reminder")
   button?: string; // popup only: the button the cursor clicks (default "Thanks!")
+  card?: CardName; // card only: which design (default "note")
+  src?: string; // picture only: the project's own copy, "pictures/<name>-<8 hex digits>.jpg" or ".png"
+  ratio?: number; // picture only: its width over its height
+  edge?: PictureEdge; // picture only: what is around it (default "plain")
+  whole?: {src: string; ratio?: number}; // picture only: the one it was cut out of
+  credit?: string; // picture only: who made it and how it may be used; never rendered
   // When, in seconds of the finished video
   clip?: string; // stick to this clip: it moves with it (not for the end card)
   start?: number; // seconds after the clip starts; without clip, after 0:00
   dur?: number; // seconds on screen; unset: a label, caption or bubble on a clip lasts until the clip ends, anything else 2 s
   hidden?: boolean; // kept but not drawn
+  behind?: boolean; // behind the person in its shot
   // Where and how; leave unset to use the video's style
   x?: number; // 0..1 of the width: left edge, centre or right edge, per align
   y?: number; // 0..1 of the height: top edge
@@ -75,12 +109,22 @@ export type TextItem = {
   scale?: number; // size multiplier, 1 = the look's size (0.2..5)
   font?: FontName;
   color?: string; // #RRGGBB
-  highlight?: string; // #RRGGBB for *starred* words
+  highlight?: string; // #RRGGBB for *starred* words, and for a card's second colour
+  fill?: string; // card only: #RRGGBB, what it is written on
+  turn?: number; // card or picture only: degrees clockwise (-180..180)
   // How it moves (not a popup, which opens and closes by itself). Leave enter or exit unset for the kind's own way
   enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
   exit?: TextMotion; // how it goes, in its last ones
   shake?: boolean; // it trembles for as long as it shows
+  follow?: TextFollow; // caption only: it keeps up with what is said
+  auto?: boolean; // made by Auto captions, which replaces it the next time
   note?: string; // never rendered
+};
+
+// `at`: when each word of a caption is said, in seconds after the caption starts.
+export type TextFollow = {
+  type: 'highlight' | 'build'; // the word being said takes the highlight colour, or each word shows once it is said
+  at: number[];
 };
 
 // One music track under the cut, from frame 0 to its own end or the cut's. It never loops.
@@ -118,6 +162,17 @@ export type Sound = {
   note?: string; // never rendered
 };
 
+// A note on a moment of the cut, or on a place in its picture then.
+export type Comment = {
+  id: string;
+  text: string;
+  clip?: string; // stuck to this clip: it moves with it, and `start` counts from the clip's start
+  start?: number; // seconds after the clip starts, or after 0:00 without a clip. Default 0
+  x?: number; // the place it is about, as fractions of the frame. Both or neither
+  y?: number;
+  done?: boolean; // resolved
+};
+
 export type EditDoc = {
   version: 2;
   fps: number; // 30
@@ -129,6 +184,7 @@ export type EditDoc = {
   notes?: string; // brief, open corrections, decisions (not rendered)
   soundtrack?: Soundtrack; // music to time the cut to, in the MP4 only when included (shared/soundtrack.ts)
   sounds?: Sound[]; // sound effects, in any order (shared/sounds.ts)
+  comments?: Comment[]; // what is still to do, in any order. Never in the video (shared/comments.ts)
 };
 
 // Version 1, before texts[]: words were fields on clips and the doc. Only normalizeEdit() reads it.
@@ -166,6 +222,7 @@ export type MediaInfo = {
   hdr: boolean;
   proxy: string | null; // "proxies/IMG_0412.mp4" when generated
   thumb: string | null; // "thumbs/IMG_0412.jpg"
+  matte?: string; // "mattes/….mp4" when the person in it has been found
   revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 

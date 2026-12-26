@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import type {MediaInfo} from '../shared/types.ts';
+import {matteOf} from './mattes.ts';
 import {VIDEOS, projectPath} from './paths.ts';
 
 const run = promisify(execFile);
@@ -296,6 +297,7 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
     }
   }
   const claims = claimsOf(files, cache);
+  const mattes = await fs.access(projectPath(project, 'mattes')).then(() => true, () => false);
   const out: MediaInfo[] = [];
   for (const {src, st, info, source} of scanned) {
     const proxy = copyPath('proxy', src, claims);
@@ -305,6 +307,7 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
     const played = preview === src ? st : await fs.stat(projectPath(project, preview)).catch(() => st);
     out.push({
       ...info, proxy: preview === src ? null : preview, thumb: await fresh(project, thumb, source) ? thumb : null,
+      ...(mattes ? {matte: await matteOf(project, src, await renderSource(project, src, source, claims))} : {}),
       revision: fileRevision(played),
     });
   }

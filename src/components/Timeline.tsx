@@ -1,5 +1,5 @@
 import {AgentPointers} from './AgentActivity.tsx';
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type PointerSensorOptions} from '@dnd-kit/core';
 import {SortableContext, horizontalListSortingStrategy, useSortable} from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
@@ -17,9 +17,11 @@ import {PlayTime, PreviewControls} from './Transport.tsx';
 import {TimelineSplitter} from './Splitter.tsx';
 import {mutedHere, rememberMuted} from './muteMemory.ts';
 import {loadTextSnap, saveTextSnap} from './textSnap.ts';
+import {commentsInOrder} from '../../shared/comments.ts';
 import {plainName, releaseFocus} from '../util.ts';
+import {CommentMarks} from './CommentsPanel.tsx';
 import '../snapping.css';
-import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconPlus, IconSounds, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
+import {IconCaptions, IconChevron, IconClip, IconCopy, IconFit, IconMagnet, IconMute, IconOverlays, IconPlus, IconSounds, IconSplit, IconText, IconTransition, IconTrash, IconVolume, IconZoomIn, IconZoomOut} from './icons.tsx';
 
 // dnd-kit's pointer sensor for reordering clips, but not on a ctrl-click (the Mac's right click): its
 // menu takes the release, and the clip would then follow the mouse with no button down.
@@ -55,6 +57,7 @@ type Props = {
   update: Update;
   endGroup: () => void;
   onType: (id: string) => void;
+  onComment: (id: string) => void;
   onAddFootage: () => void;
   onGesture: (active: boolean) => void; // a trim or a lane drag began or ended (the autosave waits)
   flash: ReadonlySet<string>; // ids changed by the last reload from disk
@@ -170,9 +173,10 @@ const ClipBlock: React.FC<{
   );
 };
 
-export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, playing, onPlay, onJump, onSelect, onAudio, onSeek, update, endGroup, onType, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
+export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, playing, onPlay, onJump, onSelect, onAudio, onSeek, update, endGroup, onType, onComment, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
   const playerMuted = usePlayerMuted(player);
   const texts = useTextRows(edit);
+  const comments = useMemo(() => commentsInOrder(edit), [edit]);
   const sounds = useSoundRows(edit);
   const [pps, setPps] = useState(70); // pixels per second
   const [snap, setSnap] = useState(loadTextSnap);
@@ -379,11 +383,12 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             {ticks.map((s) => (
               <div key={s} className="tick" style={{left: PAD + s * pps}}><span>{rulerLabel(s)}</span></div>
             ))}
+            <CommentMarks comments={comments} x={(at) => PAD + (at / fps) * pps} onOpen={onComment} />
             <div className="playhead-tab" style={{left: PAD + (frame / fps) * pps}} />
           </div>
           <div className="tl-heads">
             {texts.names.map((name, r) => (
-              <div key={r} className={`tl-head ${r === selectedRow ? 'on' : ''}`}>{name.startsWith('Captions') ? <IconCaptions /> : <IconText />}<span>{name}</span></div>
+              <div key={r} className={`tl-head ${r === selectedRow ? 'on' : ''}`}>{name.startsWith('Captions') ? <IconCaptions /> : name.startsWith('Overlays') ? <IconOverlays /> : <IconText />}<span>{name}</span></div>
             ))}
           </div>
           <TextLane {...lane} rows={texts} selectedRow={selectedRow} onSeek={onSeek} onType={onType} />

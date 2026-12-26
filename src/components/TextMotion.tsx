@@ -2,9 +2,10 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {movedBy, movedStyle} from '../../remotion/textMotion.ts';
 import {lookFor, type Look} from '../../remotion/styles.ts';
-import {MOTION_NAMES, type MotionSide} from '../../shared/motion.ts';
+import {isDrawn, isLaid} from '../../shared/cards.ts';
+import {MOTION_NAMES, movingLines, type MotionSide} from '../../shared/motion.ts';
 import {patchText, textSpan} from '../../shared/texts.ts';
-import {TEXT_MOTIONS, type EditDoc, type TextItem, type TextKind, type TextMotion as Motion} from '../../shared/types.ts';
+import {TEXT_MOTIONS, type EditDoc, type TextItem, type TextMotion as Motion} from '../../shared/types.ts';
 import {CopyToOthers} from './CopyToOthers.tsx';
 import type {Update} from './EditView.tsx';
 import {Check, Section} from './InspectorParts.tsx';
@@ -17,7 +18,9 @@ const ICONS: Record<Motion, React.FC<{size?: number}>> = {
 };
 
 // What a kind does by itself, and the choice that comes nearest to it.
-function ownWay(kind: TextKind, side: MotionSide, look: Look): {near: Motion; does: string} {
+function ownWay(text: TextItem, side: MotionSide, look: Look): {near: Motion; does: string} {
+  const {kind} = text;
+  if (isLaid(text)) return side === 'exit' ? {near: 'fade', does: 'fades out'} : isDrawn(text) ? {near: 'fade', does: 'is drawn'} : {near: 'pop', does: 'pops in'};
   if (side === 'exit') return kind === 'title' || kind === 'end' ? {near: 'fade', does: 'fades out'} : {near: 'none', does: 'goes at once'};
   if (kind === 'caption' || kind === 'bubble') return {near: 'pop', does: 'pops in'};
   if (kind === 'label') return look.labelFade ? {near: 'rise', does: 'fades up'} : {near: 'none', does: 'is there at once'};
@@ -70,11 +73,12 @@ export const TextMotion: React.FC<Props> = ({edit, text, update, onPlay}) => {
     onPlay(text.id, part);
   };
   const side = (key: MotionSide) => {
-    const own = ownWay(text.kind, key, lookFor(edit.style));
+    const own = ownWay(text, key, lookFor(edit.style));
+    const wordless = !movingLines(text, key).some((line) => line.trim());
     return (
       <div className="motion-grid" role="group" aria-label={key === 'enter' ? 'How it comes in' : 'How it goes out'} data-side={key}>
-        <Tile near={own.near} side={key} on={!text[key]} title={`The style's own: ${text.kind === 'end' ? 'an end card' : `a ${text.kind}`} ${own.does}`} onPress={() => set({[key]: undefined}, key)} />
-        {TEXT_MOTIONS.map((motion) => <Tile key={motion} motion={motion} near={motion} side={key} on={text[key] === motion} onPress={() => set({[key]: motion}, key)} />)}
+        <Tile near={own.near} side={key} on={!text[key]} title={`${isLaid(text) ? 'By itself' : "The style's own"}: ${text.kind === 'end' ? 'an end card' : `a ${text.kind}`} ${own.does}`} onPress={() => set({[key]: undefined}, key)} />
+        {TEXT_MOTIONS.filter((motion) => !wordless || (motion !== 'type' && motion !== 'words')).map((motion) => <Tile key={motion} motion={motion} near={motion} side={key} on={text[key] === motion} onPress={() => set({[key]: motion}, key)} />)}
       </div>
     );
   };
