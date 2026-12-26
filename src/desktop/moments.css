@@ -1,0 +1,88 @@
+.cue-desktop .cue-moments {
+  width: min(900px, 95vw);
+  max-width: 95vw;
+  max-height: 92dvh;
+  padding: 0;
+  color: var(--text);
+  background: var(--raised);
+  font: 14px/1.5 var(--ui-font);
+  letter-spacing: -.012em;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+  overflow-wrap: anywhere;
+
+  &::backdrop { background: var(--backdrop); }
+  &[open] { display: flex; flex-direction: column; }
+  & :is(button, input, video):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+  & :is(header, footer, label, .cm-play, .cm-source) { display: flex; align-items: center; gap: 9px; }
+  & header { flex: none; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--line); }
+  & header span { color: var(--muted); font-size: 13px; }
+  & header button { margin-left: auto; }
+  & strong { font-size: 16px; font-weight: 600; }
+  & p { color: var(--muted); margin: 0; font-size: 13px; }
+  & > p { padding: 24px; }
+  & p[role="alert"] { color: var(--danger); }
+  & .cm-body {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    min-height: 0;
+    height: min(610px, 80dvh);
+  }
+  & section { overflow: auto; padding: 20px; min-width: 0; scrollbar-width: thin; scroll-padding: 8px; }
+  & section:first-child { background: var(--fill); border-right: 1px solid var(--line); }
+  & .cm-query { position: relative; margin-bottom: 14px; color: var(--muted); }
+  & .cm-query svg { position: absolute; left: 13px; }
+  & .cm-query input {
+    width: 100%;
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    height: 38px;
+    padding-left: 36px;
+    font: inherit;
+  }
+  & .cm-hit, & .cm-source {
+    white-space: normal;
+    text-align: left;
+    font: inherit;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    margin-block: 7px;
+    border: 1px solid var(--line);
+    background: var(--raised);
+  }
+  & .cm-hit { display: grid; gap: 3px; }
+  & .cm-hit span:first-child, & .cm-source span { font-weight: 550; }
+  & mark { background: var(--accent-soft); color: var(--text); border-radius: 3px; font-weight: 600; }
+  & :is(.cm-hit, .cm-source):hover { background: var(--hover); }
+  & :is(.cm-hit, .cm-source)[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); }
+  & h3 { font-size: 14px; font-weight: 600; margin: 20px 0 8px; }
+  & .cm-source time { margin-left: auto; }
+  & time, & small, & kbd { color: var(--muted); font: 450 13px/1.4 var(--ui-font); font-variant-numeric: tabular-nums; }
+  & small { display: block; }
+  & .cm-empty, & .cm-audition { display: flex; flex-direction: column; gap: 12px; }
+  & .cm-empty { justify-content: center; align-items: center; text-align: center; }
+  & .cm-empty svg { color: var(--accent); }
+  & .cm-empty p { max-width: 30ch; }
+  & .cm-audition > * { flex: none; }
+  & video { width: 100%; height: clamp(170px, 30dvh, 268px); background: var(--solid); border-radius: 12px; }
+  & .cm-play, & footer { justify-content: space-between; flex-wrap: wrap; }
+  & .cm-edges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+  & .cm-edges input { flex: 1; width: 0; text-align: right; }
+  & .cm-edges label { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  & .cm-edges button { padding-inline: 8px; }
+  & kbd { background: var(--fill); padding: 1px 5px; border-radius: 4px; }
+  & .cm-speech { display: grid; gap: 8px; justify-items: start; }
+  & footer { margin-top: auto; border-top: 1px solid var(--line); padding-top: 14px; }
+  & footer label { font-size: 13px; font-weight: 500; }
+  @media (max-width: 730px) {
+    & .cm-body { display: block; overflow: auto; height: auto; }
+    & section { padding: 14px; }
+    & section:first-child { max-height: 36dvh; border-right: none; border-bottom: 1px solid var(--line); }
+    & .cm-edges { column-gap: 8px; }
+    & .cm-play time { font-size: 12px; }
+    & .cue-pill { font-size: 13px; padding-inline: 10px; }
+  }
+}
