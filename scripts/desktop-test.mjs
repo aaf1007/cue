@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import {execFileSync, spawn} from 'node:child_process';
+import {constants, existsSync} from 'node:fs';
+import {cp, mkdtemp, realpath, writeFile} from 'node:fs/promises';
+import {once} from 'node:events';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {connectPage, sleep} from './cdp.mjs';
+
+const tools = path.resolve('node_modules/@seankit');
+const binary = name => path.join(tools, name + '-darwin-arm64/bin', name);
+const ffmpeg = args => execFileSync(binary('ffmpeg'), ['-nostdin', '-v', 'error', ...args], {maxBuffer: 16 * 1024 ** 2});
+
+// The two magenta gaps and their high tones make even single-frame errors at a cut measurable.
+export function desktopSample(root) {
+  const file = path.join(root, 'Numbered source.mp4');
+  const segments = [['0xb7323e', 420, 4], ['magenta', 1800, 1], ['0x239942', 640, 8], ['magenta', 1800, 1], ['0x2947ae', 850, 3]];
+  const inputs = segments.flatMap(([color, hz, duration]) => [
+    '-f', 'lavfi', '-i', 'color=c=' + color + ':s=360x640:r=30:d=' + duration,
+    '-f', 'lavfi', '-i', 'sine=frequency=' + hz + ':sample_rate=48000:duration=' + duration,
+  ]);
+  const stream = segments.map((_, i) => '[' + (i * 2) + ':v][' + (i * 2 + 1) + ':a]').join('');
+  ffmpeg([...inputs, '-filter_complex', stream + 'concat=n=5:v=1:a=1[v][a];[v]' +
+    'drawtext=fontfile=/System/Library/Fonts/Supplemental/Arial.ttf:text=%{n}:fontsize=68:fontcolor=white:x=(w-text_w)/2:y=210[out]',
+    '-map', '[out]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '30', '-c:a', 'aac', file]);
+  return file;
+}
+
+export function verifyCut(file) {
+  const streams = JSON.parse(execFileSync(binary('ffprobe'), ['-v','error','-of','json','-show_streams', file])).streams;
+  const video = streams.find(s => s.codec_type === 'video');
+  assert.equal(video.width, 1080);
+  assert.equal(video.height, 1920);
+  assert.equal(video.avg_frame_rate, '30/1');
+  assert.equal(video.nb_frames, '450');
+  const rgb = ffmpeg(['-i', file, '-vf', 'crop=16:16:16:16,scale=1:1,format=rgb24', '-f','rawvideo','-']);
+  assert.equal(rgb.length, 450 * 3);
+  for (let f = 0; f < 450; f++) {
+    const channels = Array.from(rgb.subarray(3*f,3*f+3));
+    const expected = f < 120 ? 0 : f < 360 ? 1 : 2;
+    assert.ok(channels[expected] > 100 && channels.every((c,i) => i === expected || c < 110),
+      'Wrong source at frame ' + f + ', RGB ' + channels.join(', '));
+  }
+  const textFrame = ffmpeg(['-ss','1','-i',file,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','-']);
+  let turquoise = 0;
+  for (let i = 0; i < textFrame.length; i += 3) {
+    if (textFrame[i] < 100 && textFrame[i+1] > 180 && textFrame[i+2] > 175) turquoise++;
+  }
+  assert.ok(turquoise > 100, 'Custom path missing at 1 s');
+  const audio = ffmpeg(['-i',file,'-map','0:a:0','-ac','1','-ar','48000','-f','s16le','-']);
+  assert.ok(Math.abs(audio.length / 2 - 15*48000) < 1600, 'Audio duration drifted by a frame');
+  // Count rising zero crossings for the frame on each side of both cuts.
+  for (const [frame, hz] of [[119,420], [120,640], [359,640], [360,850]]) {
+    let rises = 0;
+    for (let i = frame * 1600; i < (frame + 1) * 1600; i++) {
+      if (audio.readInt16LE(i*2) <= 0 && audio.readInt16LE(i*2+2) > 0) rises++;
+    }
+    assert.ok(Math.abs(rises*30-hz) <= 60, 'Wrong audio at frame ' + frame + ': ' + rises*30 + ' Hz');
+  }
+}
+
+export async function makeCueRoot() {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'cue-desktop-')));
+  await writeFile(path.join(root, '.cue-test-root'), 'isolated\n', {flag: 'wx'});
+  return root;
+}
+
+// Loose Chromium tools can lose their compositor callbacks when run from a
+// checkout on the Mac desktop. Exercise a relocated, self-contained stage.
+export async function stageCue(root) {
+  const copy = path.join(root, 'kit', 'staged-app');
+  if (!existsSync(copy)) {
+    await cp(path.resolve('dist/desktop'), copy, {
+      recursive: true, errorOnExist: true, force: false, mode: constants.COPYFILE_FICLONE,
+    });
+  }
+  return copy;
+}
+
+export async function startCue({root, staged = false, offline = false}) {
+  if (offline) await (await import('./desktopMetrics.ts')).assertDisconnected();
+  const program = path.resolve(staged ? 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron' :
+    'dist/Cue-darwin-arm64/Cue.app/Contents/MacOS/Cue');
+  assert.ok(existsSync(program) && (!staged || existsSync('dist/desktop/main.cjs')),
+    'Build Cue first with npm run ' + (staged ? 'build:desktop' : 'package:desktop'));
+  const args = ['--remote-debugging-port=0', '--mute-audio', '--no-first-run', '--disable-background-timer-throttling'];
+  if (staged) args.push(await stageCue(root));
+  const start = performance.now();
+  const proc = spawn(program, args, {
+    cwd: root, stdio: ['ignore','pipe','pipe'],
+    env: {CUE_TEST_ROOT: root, HOME: root, PATH: '/usr/bin:/bin', TMPDIR: root, LANG:'en_US.UTF-8'},
+  });
+  let log = '';
+  const collect = data => {
+    log = (log + String(data)).slice(-12000);
+    if (process.env.CUE_TEST_VERBOSE) process.stderr.write(data);
+  };
+  proc.stdout.on('data', collect);
+  proc.stderr.on('data', collect);
+  const done = once(proc, 'exit');
+  const running = () => proc.exitCode === null && proc.signalCode === null;
+  const onExit = () => { if (running()) proc.kill(); };
+  process.once('exit', onExit);
+  const discard = async () => {
+    process.off('exit', onExit);
+    if (!running()) return;
+    proc.kill();
+    const timer = setTimeout(() => { if (running()) proc.kill('SIGKILL'); }, 5000);
+    await done.finally(() => clearTimeout(timer));
+  };
+  try {
+    // Use only the endpoint printed by this test process. Never attach to the user's browser or a second app.
+    let target;
+    while (running() && performance.now()-start < 30000) {
+      const port = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1];
+      if (port) {
+        const response = await fetch('http://127.0.0.1:' + port + '/json/list', {signal:AbortSignal.timeout(3000)});
+        target = (await response.json()).find(t => t.type === 'page' && t.url.startsWith('cue://app/'));
+        if (target) break;
+      }
+      await sleep(40);
+    }
+    assert.ok(target, 'No Cue window opened');
+    const page = await connectPage({page:target,proc,discard});
+    await page.waitFor('document.documentElement.dataset.desktop === "mac" && document.querySelector("#root button") !== null');
+    const launchMs = Math.round(performance.now() - start);
+    console.log('ok    Usable Cue window in', launchMs, 'ms');
+    const point = async selector => {
+      const el = 'document.querySelector(' + JSON.stringify(selector) + ')';
+      await page.waitFor(el + '?.offsetWidth > 0 && !' + el + '.disabled');
+      const result = await page.evaluate('(() => {const el = ' + el +
+        ';el.scrollIntoView({block:"nearest",inline:"nearest"});const r = el.getBoundingClientRect();' +
+        'const x=r.left+r.width/2,y=r.top+r.height/2;return {x,y,covered:!el.contains(document.elementFromPoint(x,y))}})()');
+      assert.equal(result.covered,false,selector + ' is covered');
+      return result;
+    };
+    const press = async selector => {
+      const {x,y} = await point(selector);
+      await page.click(x,y);
+    };
+    const choose = async (selector,file) => {
+      await page.send('Page.setInterceptFileChooserDialog',{enabled:true});
+      let chooser;
+      const stop = page.on('Page.fileChooserOpened', e => { chooser = e; });
+      try {
+        await press(selector);
+        for (let i=0; !chooser && i<100; i++) await sleep(30);
+        assert.ok(chooser?.backendNodeId, 'No file chooser opened for ' + selector);
+        await page.send('DOM.setFileInputFiles',{files:[file],backendNodeId:chooser.backendNodeId});
+      } finally {
+        stop();
+        await page.send('Page.setInterceptFileChooserDialog',{enabled:false});
+      }
+    };
+    return {...page, point, press, choose, pid: proc.pid, launchMs};
+  } catch (error) {
+    console.error(log.slice(-2500));
+    await discard();
+    throw error;
+  }
+}

@@ -69,6 +69,11 @@ export async function launch({width = 1440, height = 900, autoplay = true, args 
     await discard();
     throw new Error(`Chrome did not start within ${CALL_LIMIT / 1000} s`);
   }
+  return connectPage({page, proc, discard, width, height});
+}
+
+// The packaged app creates its own window. Reuse the same input and observation methods there.
+export async function connectPage({page, proc, discard, width, height}) {
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   const opened = new Promise((resolve, reject) => {
     ws.addEventListener('open', resolve);
@@ -149,7 +154,7 @@ export async function launch({width = 1440, height = 900, autoplay = true, args 
     }
   };
   const viewport = (w, h) => send('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: 1, mobile: false});
-  await viewport(width, height);
+  if (width && height) await viewport(width, height);
   const goto = async (url) => {
     let off;
     const loaded = new Promise((r) => {

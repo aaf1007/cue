@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {afterEach, beforeEach, test} from 'node:test';
+import {buildMarker, checkBuildInput, withDesktopBuild} from './desktopBuild.ts';
+import {buildNodeCode, buildUI} from './desktopBuildCode.ts';
+import {checkStage, stageBrowser, stageNotices, stageRenderer} from './desktopBuildRuntime.ts';
+
+let root: string;
+beforeEach(() => {
+  root = realpathSync(mkdtempSync(path.join(tmpdir(), 'cue build ')));
+});
+afterEach(() => rmSync(root, {recursive: true, force: true}));
+
+function file(name: string, contents = 'private'): string {
+  const target = path.join(root, name);
+  mkdirSync(path.dirname(target), {recursive: true});
+  writeFileSync(target, contents);
+  return target;
+}
+
+for (const name of ['dist', 'dist/desktop', 'dist/Cue-darwin-arm64']) {
+  test(`refuses a redirected ${name} without touching it`, async () => {
+    const clip = file('library/clip.mov');
+    mkdirSync(path.dirname(path.join(root, name)), {recursive: true});
+    symlinkSync(path.dirname(clip), path.join(root, name));
+    await assert.rejects(withDesktopBuild(root, {packageApp: true}, async () => assert.fail()), /unsafe/i);
+    assert.equal(readFileSync(clip, 'utf8'), 'private');
+  });
+}
+
+for (const name of ['desktop', 'Cue-darwin-arm64']) {
+  test(`leaves a preexisting unrelated ${name} directory alone`, async () => {
+    const clip = file('dist/' + name + '/videos/clip.mov');
+    await assert.rejects(withDesktopBuild(root, {packageApp: true}, async () => assert.fail()), /refusing/i);
+    assert.equal(readFileSync(clip, 'utf8'), 'private');
+  });
+}
+
+test('a rebuild starts clean, leaves sibling outputs alone, and excludes concurrent builders', async () => {
+  const sibling = file('dist/web/index.html');
+  const pkg = file('dist/Cue-darwin-arm64/existing');
+  await withDesktopBuild(root, {packageApp: false}, async stage => {
+    assert.equal(stage, path.join(root, 'dist/desktop'));
+    file('dist/desktop/.env');
+    await assert.rejects(withDesktopBuild(root, {packageApp: false}, async () => assert.fail()), /in progress/i);
+  });
+  await withDesktopBuild(root, {packageApp: false}, async stage => {
+    assert.equal(existsSync(path.join(stage, '.env')), false);
+  });
+  for (const target of [sibling, pkg]) assert.equal(readFileSync(target, 'utf8'), 'private');
+});
+
+test('failed builds leave no partial stage and release the build lock', async () => {
+  await assert.rejects(withDesktopBuild(root, {packageApp: false}, async () => {
+    throw new Error('build failed');
+  }), /build failed/);
+  assert.equal(existsSync(path.join(root, 'dist/desktop')), false);
+  await withDesktopBuild(root, {packageApp: false}, async () => {});
+});
+
+for (const name of ['src/redirect.ts', 'node_modules/redirect/file.js']) {
+  test(`refuses symlinks in build input ${name}`, () => {
+    const source = file('private/file.js');
+    const link = path.join(root, name.endsWith('.ts') ? name : 'node_modules/redirect');
+    mkdirSync(path.dirname(link), {recursive: true});
+    symlinkSync(name.endsWith('.ts') ? source : path.dirname(source), link);
+    assert.throws(() => checkBuildInput(root, name), /unsafe/i);
+  });
+}
+
+test('build inputs cannot resolve through ancestor node_modules', () => {
+  file('node_modules/escaped/index.js');
+  assert.throws(() => checkBuildInput(path.join(root, 'project'), '../node_modules/escaped/index.js'), /unsafe/i);
+});
+
+const project = path.resolve(import.meta.dirname, '..');
+const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64';
+
+test('the moved renderer loads with no checkout, dev dependencies or other platform binaries', {skip: !appleSilicon}, async () => {
+  const stage = path.join(root, 'stage');
+  await stageRenderer(project, stage);
+  const moved = path.join(root, 'Moved Cue.app');
+  renameSync(stage, moved);
+  const output = execFileSync(process.execPath, ['--no-global-search-paths', '--input-type=module', '-e', `
+    import {RenderInternals, renderMedia} from '@remotion/renderer';
+    import {SourceMapConsumer} from 'source-map';
+    import {existsSync} from 'node:fs';
+    import assert from 'node:assert/strict';
+    assert.equal(typeof renderMedia, 'function');
+    const compositor = RenderInternals.getExecutablePath({type: 'compositor', binariesDirectory: null});
+    assert(existsSync(compositor));
+    await SourceMapConsumer.with({version:3,sources:[],names:[],mappings:''}, null, () => {});
+    console.log(compositor);
+  `], {cwd: moved, env: {}, encoding: 'utf8'});
+  assert.equal(output.trim(), path.join(moved, 'node_modules/@remotion/compositor-darwin-arm64/remotion'));
+  for (const name of ['vite', '@remotion/bundler', 'electron', 'express', 'typescript',
+    '@remotion/compositor-darwin-x64', '@remotion/renderer/dist/index.d.ts', 'isexe/test']) {
+    assert.equal(existsSync(path.join(moved, 'node_modules', name)), false, name);
+  }
+});
+
+test('the renderer cannot fall back to a dependency outside node_modules', async () => {
+  file('node_modules/@remotion/renderer/package.json', '{"name":"@remotion/renderer","main":"index.js"}');
+  file('node_modules/@remotion/renderer/index.js', 'import "../../../private.js";');
+  file('private.js', 'console.log("do not package")');
+  await assert.rejects(stageRenderer(root, path.join(root, 'stage')), /unsafe/i);
+  assert.equal(existsSync(path.join(root, 'stage/private.js')), false);
+});
+
+test('browser staging includes only the shell and required adjacent resources', () => {
+  const browser = 'node_modules/.remotion/chrome-headless-shell/161.0.8219.4/mac-arm64/chrome-headless-shell-mac-arm64';
+  const names = ['chrome-headless-shell', 'LICENSE.headless_shell', 'ABOUT', 'v8_context_snapshot.arm64.bin',
+    'headless_command_resources.pak', 'headless_lib_data.pak', 'headless_lib_strings.pak', 'icudtl.dat',
+    'libEGL.dylib', 'libGLESv2.dylib', 'libvk_swiftshader.dylib', 'libvulkan.dylib', 'vk_swiftshader_icd.json'];
+  const unrelated = ['.env', 'notes.js', 'raw/movie.mp4', 'gen/src/project.ts', 'other.pak', 'private.dylib'];
+  for (const name of [...names, ...unrelated]) file(browser + '/' + name);
+  const shell = path.join(root, browser, 'chrome-headless-shell');
+  const stage = path.join(root, 'stage');
+  stageBrowser(root, stage, shell);
+  for (const name of names) assert.ok(existsSync(path.join(stage, 'browser', name)), name);
+  for (const name of unrelated) assert.equal(existsSync(path.join(stage, 'browser', name)), false, name);
+  rmSync(shell);
+  symlinkSync(file('private'), shell);
+  assert.throws(() => stageBrowser(root, path.join(root, 'other'), shell), /unsafe/i);
+});
+
+test('browser staging rejects a different version in the same browser cache', () => {
+  const browser = 'node_modules/.remotion/chrome-headless-shell/another/mac-arm64/chrome-headless-shell-mac-arm64';
+  const shell = file(browser + '/chrome-headless-shell');
+  assert.throws(() => stageBrowser(root, path.join(root, 'stage'), shell), /unexpected.*revision/i);
+});
+
+test('all local font licenses include the original Special Elite attribution', () => {
+  const stage = path.join(root, 'stage');
+  stageNotices(project, stage, new Set());
+  const fonts = Object.keys(JSON.parse(readFileSync(path.join(project, 'package.json'), 'utf8')).dependencies)
+    .filter(name => name.startsWith('@fontsource'));
+  assert.equal(fonts.length, 8);
+  for (const name of [...fonts.map(name => name + '/LICENSE'), '@fontsource/special-elite/metadata.json']) {
+    assert.deepEqual(readFileSync(path.join(stage, 'licenses', name)), readFileSync(path.join(project, 'node_modules', name)));
+  }
+});
+
+test('Vite ignores local environment variables, public files and source maps', async () => {
+  file('index.html', '<script type="module" src="/src/main.ts"></script>');
+  file('src/main.ts', 'console.log("editor", import.meta.env.VITE_PRIVATE);');
+  file('.env', 'VITE_PRIVATE=secret-from-file');
+  file('public/unknown.mov');
+  symlinkSync(file('library/index.js'), path.join(root, 'public/link.js'));
+  const stage = path.join(root, 'stage');
+  process.env.VITE_PRIVATE = 'secret-from-process';
+  try {
+    await buildUI(root, stage, new Set());
+  } finally {
+    delete process.env.VITE_PRIVATE;
+  }
+  const ui = path.join(stage, 'ui');
+  assert.equal(existsSync(path.join(ui, 'unknown.mov')), false);
+  assert.equal(existsSync(path.join(ui, 'link.js')), false);
+  const entry = readFileSync(path.join(ui, 'index.html'), 'utf8').match(/src="(\/assets\/[^"]+\.js)"/)?.[1];
+  assert.ok(entry);
+  const js = readFileSync(path.join(ui, entry), 'utf8');
+  assert.match(js, /editor/);
+  assert.doesNotMatch(js, /secret-from|sourceMappingURL/);
+  assert.equal(existsSync(path.join(ui, entry + '.map')), false);
+});
+
+test('Vite rejects an imported symlink into an unrelated directory', async () => {
+  file('index.html', '<script type="module" src="/src/main.ts"></script>');
+  file('src/main.ts', 'import "./redirect.ts";');
+  symlinkSync(file('private/file.ts', 'console.log("unrelated");'), path.join(root, 'src/redirect.ts'));
+  await assert.rejects(buildUI(root, path.join(root, 'stage'), new Set()), /unsafe/i);
+});
+
+test('bundled CommonJS dependencies work in the moved ESM server without installing Vite', async () => {
+  file('desktop/main.ts', 'import {app} from "electron"; app.quit()');
+  file('server/index.ts', 'import say from "example"; if (process.env.DEV) await import("vite"); console.log(say());');
+  file('node_modules/example/index.js', 'module.exports = () => require("path").basename("a/ok")');
+  const stage = path.join(root, 'stage');
+  await buildNodeCode(root, stage, new Set());
+  const moved = path.join(root, 'Moved Cue.app');
+  renameSync(stage, moved);
+  rmSync(path.join(root, 'node_modules'), {recursive: true});
+  assert.match(readFileSync(path.join(moved, 'main.cjs'), 'utf8'), /require\("electron"\)/);
+  const output = execFileSync(process.execPath, ['--no-global-search-paths', 'server/index.mjs'], {cwd: moved, env: {}, encoding: 'utf8'});
+  assert.equal(output.trim(), 'ok');
+});
+
+for (const name of ['.env.local', 'ui/assets/fixture.mov', 'render/src/index.ts', 'render/bundle.js.map',
+  'videos/first/edit.json', 'node_modules/vite/index.js', 'tools/mac/test-script', 'ui/assets/linked.js']) {
+  test(`refuses an unexpected staged file before packaging: ${name}`, () => {
+    const target = file('stage/' + name);
+    if (name.endsWith('linked.js')) {
+      rmSync(target);
+      symlinkSync(file('other'), target);
+    }
+    assert.throws(() => checkStage(path.join(root, 'stage')), /unsafe/i);
+  });
+}
+
+test('a package rebuild moves only its own output, leaving the app relocatable', async () => {
+  const marker = path.join('Cue-darwin-arm64', 'Cue.app', 'Contents/Resources/app/main.cjs');
+  for (const contents of ['original', 'replacement']) {
+    await withDesktopBuild(root, {packageApp: true}, async (_stage, work) => {
+      file(path.relative(root, path.join(work, marker)), contents);
+    });
+    assert.equal(readFileSync(path.join(root, 'dist', marker), 'utf8'), contents);
+  }
+});
+
+for (const name of ['tools/ffmpeg', 'tools/ffprobe', 'tools/mac/listen', 'browser/chrome-headless-shell',
+  'node_modules/@remotion/compositor-darwin-arm64/remotion']) {
+  test(`the package cannot ship an unlaunchable ${name}`, () => {
+    file('stage/' + name);
+    assert.throws(() => checkStage(path.join(root, 'stage')), /executable/i);
+  });
+}
+
+test('the production server drops compiler code, development workers and Swift source', async () => {
+  const stage = path.join(root, 'stage');
+  await buildNodeCode(project, stage, new Set());
+  const server = readFileSync(path.join(stage, 'server/index.mjs'), 'utf8');
+  assert.match(server, /from\s*"@remotion\/renderer"/);
+  assert.doesNotMatch(server, /swiftc|import AVFoundation|import CoreImage|bundleWorker\.ts|\/Applications\/Google Chrome/);
+  assert.equal(server.includes(project), false);
+});
+
+test('a desktop build cannot import Vite at startup', async () => {
+  file('desktop/main.ts', '');
+  file('server/index.ts', 'import {createServer} from "vite"; await createServer();');
+  await assert.rejects(buildNodeCode(root, path.join(root, 'stage'), new Set()), /Vite on startup/);
+});
+
+test('only one package tree exists while rebuilding a managed output', async () => {
+  const marker = path.join('dist/Cue-darwin-arm64', buildMarker);
+  file(marker);
+  await withDesktopBuild(root, {packageApp: true}, async (_stage, work) => {
+    assert.equal(existsSync(path.join(root, marker)), false);
+    mkdirSync(path.join(work, 'Cue-darwin-arm64'));
+  });
+});
