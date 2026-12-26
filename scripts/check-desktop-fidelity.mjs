@@ -2,7 +2,7 @@
 // Complements verify-desktop's numbered cuts, audio and custom motion checks.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdir, readFile, rm} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {STYLE_NAMES} from '../shared/types.ts';
 import {makeCueRoot, stageCue, startCue} from './desktop-test.mjs';
@@ -12,8 +12,8 @@ const staged = !process.argv.includes('--packaged');
 const root = await makeCueRoot();
 const source = 'raw/Matrix.mp4';
 const binary = name => path.resolve('node_modules/@seankit', name + '-darwin-arm64/bin', name);
-const ffmpeg = (args, input) => execFileSync(binary('ffmpeg'), ['-nostdin', '-v', 'error', ...args],
-  {input, maxBuffer: 48 * 1024 ** 2});
+const ffmpeg = args => execFileSync(binary('ffmpeg'), ['-nostdin', '-v', 'error', ...args],
+  {timeout:60000, killSignal:'SIGKILL', maxBuffer:48 * 1024 ** 2});
 const launch = () => startCue({root, staged});
 
 // Cue styles, in the order of STYLE_NAMES. The checks deliberately do not
@@ -167,10 +167,10 @@ async function toSrgb(data) {
 }
 
 const size = scene => scene ? [270,480] : [1080,1920];
-function decode(args, scene, input) {
+function decode(file, scene) {
   const [width,height] = size(scene);
   const bytes = width * height * 3;
-  const rgb = ffmpeg([...args, '-s', width + 'x' + height, '-sws_flags','area', '-pix_fmt','rgb24', '-f','rawvideo','-'],input);
+  const rgb = ffmpeg(['-i', file, '-s', width + 'x' + height, '-sws_flags','area', '-pix_fmt','rgb24', '-f','rawvideo','-']);
   assert.equal(rgb.length % bytes, 0, 'partial RGB frame');
   return Array.from({length:rgb.length/bytes}, (_,i) => rgb.subarray(i*bytes,(i+1)*bytes));
 }
@@ -192,7 +192,11 @@ async function capture(page, test, folder) {
     }
     const {data} = await page.send('Page.captureScreenshot', {format:'png', clip, captureBeyondViewport:true});
     const png = await page.evaluate(`(${toSrgb})('${data}')`);
-    const [pixels] = decode(['-f','image2pipe','-c:v','png','-i','-'],test === scenes,Buffer.from(png,'base64'));
+    // Use a complete file. With a synchronous image2pipe input the decoder
+    // sometimes waited forever for EOF after receiving the full PNG.
+    const captureFile = path.join(root,'comparison.png');
+    await writeFile(captureFile,Buffer.from(png,'base64'));
+    const [pixels] = decode(captureFile, test === scenes);
     images.push({frame, words, pixels});
   }
   assert.deepEqual(page.errors, []);
@@ -204,7 +208,7 @@ function compare(test, before, after, file) {
     '-show_entries','stream=width,height,avg_frame_rate,nb_frames',file])).streams[0];
   assert.deepEqual([stream.width,stream.height,stream.avg_frame_rate,Number(stream.nb_frames)], [1080,1920,'30/1',test.count]);
   const scene = test === scenes;
-  const frames = decode(['-i',file], scene);
+  const frames = decode(file, scene);
   assert.equal(frames.length, test.count);
   if (scene) for (let f=36; f<48; f++) checkScene(f, frames[f]);
   let worst = 0;
