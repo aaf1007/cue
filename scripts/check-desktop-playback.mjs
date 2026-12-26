@@ -1,18 +1,20 @@
-// node scripts/check-desktop-playback.mjs [--smoke] [--4k] [--packaged]
+// node scripts/check-desktop-playback.mjs [--smoke] [--4k] [--packaged] [--compare-browser]
 // Default: staged, 42 min portrait 1080p. --4k uses 90 s. --smoke uses 12 s and a six-second cut.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
 import {rm, stat} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
+import {copyBrowserCut, startBrowserCut} from './browserPlayback.mjs';
 import {makeCueRoot, stageCue, startCue} from './desktop-test.mjs';
 import {installedMiB, RSS_LIMITS, sampleMemory} from './desktopMetrics.ts';
 import {decodeMarker, playbackPlan, scoreAudio, scorePlayback, scoreSeeks} from './desktopPlayback.ts';
 
-const {values:{smoke, packaged, '4k':fourK}} = parseArgs({options:{
-  smoke:{type:'boolean'}, packaged:{type:'boolean'}, '4k':{type:'boolean'},
+const {values:{smoke, packaged, '4k':fourK, 'compare-browser':compareBrowser}} = parseArgs({options:{
+  smoke:{type:'boolean'}, packaged:{type:'boolean'}, '4k':{type:'boolean'}, 'compare-browser':{type:'boolean'},
 }});
 const plan = playbackPlan({smoke, fourK});
 const root = await makeCueRoot();
@@ -20,8 +22,8 @@ const launch = () => startCue({root, staged:!packaged});
 const file = path.join(root, 'Counter.mp4');
 const seekWindow = 500;
 const tool = name => path.resolve('node_modules/@seankit', name + '-darwin-arm64/bin', name);
-const ffmpeg = (args, input) => execFileSync(tool('ffmpeg'), ['-nostdin','-v','error',...args],
-  {input, env:{HOME:root,TMPDIR:root}, timeout:1800000});
+const ffmpeg = args => execFileSync(tool('ffmpeg'), ['-nostdin','-v','error',...args],
+  {env:{HOME:root,TMPDIR:root}, timeout:1800000, killSignal:'SIGKILL'});
 
 function recording() {
   const width = fourK ? 2160 : 1080;
@@ -72,7 +74,8 @@ async function prepare() {
     assert.equal(response,'saved');
     assert.deepEqual(page.errors, []);
     const proxy = path.join(root, 'videos', projectId, media.proxy);
-    return {...inspect(proxy,720), bytes:(await stat(proxy)).size};
+    const browser = compareBrowser && await copyBrowserCut({root, projectId, videoId:id});
+    return {browser, proxy:{...inspect(proxy,720), bytes:(await stat(proxy)).size}};
   } finally {
     await page.close();
   }
@@ -84,15 +87,18 @@ function visibleProxy() {
     v.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}) && v.readyState >= 2 && !v.seeking);
   if (!video || !window.__studio?.player) return;
   const url = new URL(video.currentSrc);
-  if (!url.pathname.endsWith('/proxies/Counter.mp4') || url.searchParams.get('view') !== 'cut') return;
+  if (!url.pathname.endsWith('/proxies/Counter.mp4')) return;
+  if (document.documentElement.dataset.desktop && url.searchParams.get('view') !== 'cut') return;
   const {x,y,width,height} = video.getBoundingClientRect();
   return {x:x/innerWidth, width:width/innerWidth, center:(y+height/2)/innerHeight};
 }
 
 function readPictures(input, rect, format) {
   const crop = 'crop=w=iw*' + rect.width + ':h=4:x=iw*' + rect.x + ':y=ih*' + rect.center + '-2:exact=1';
-  return ffmpeg(['-f',format,'-threads','2','-i','pipe:0','-vf',crop + ',scale=20:1:flags=neighbor',
-    '-pix_fmt','gray','-f','rawvideo','pipe:1'], input);
+  const capture = path.join(root,'comparison.' + format);
+  writeFileSync(capture,input);
+  return ffmpeg(['-f',format,'-threads','2','-i',capture,'-vf',crop + ',scale=20:1:flags=neighbor',
+    '-pix_fmt','gray','-f','rawvideo','pipe:1']);
 }
 
 async function firstPicture(page, start) {
@@ -281,9 +287,9 @@ async function switches(page) {
   return {memory, afterCloseMiB:cycles};
 }
 
-async function benchmark() {
+async function benchmark(browser) {
   const start = performance.now();
-  const page = await launch();
+  const page = browser ? await startBrowserCut(browser.library,browser.viewport) : await launch();
   try {
     const {rect,elapsed} = await firstPicture(page,start);
     const first = {windowMs:page.launchMs, proxyPictureMs:elapsed};
@@ -300,7 +306,7 @@ async function benchmark() {
     console.log('Correct within 100 ms:',seeks.correctWithin100ms,'of',seeks.attempts);
     const warm = await playback(page,rect);
     console.log('Warm playback',warm.pictures,'Audio pulses:',warm.audio.pulses.length);
-    const switching = await switches(page);
+    const switching = browser ? undefined : await switches(page);
     assert.deepEqual(page.errors, []);
     return {first,renderer,idle,seeks,warm,switching};
   } finally {
@@ -308,13 +314,14 @@ async function benchmark() {
   }
 }
 
-async function report({source,proxy}) {
+async function report({source,proxy,browser}) {
   const environment = {
     app:packaged ? 'packaged' : 'staged', smoke:!!smoke, started:new Date().toISOString(),
     cpu:os.cpus()[0].model, ramGiB:os.totalmem()/1024**3, darwin:os.release(), startLoad:os.loadavg(),
   };
   const limitations = [
-    'Synthetic portrait H.264 CFR with low visual complexity. No phone VFR/HDR, legacy editor or export comparison.',
+    'Synthetic portrait H.264 CFR with low visual complexity. No phone VFR/HDR or export comparison.',
+    ...(browser ? ['Browser Studio runs second. Same client build, proxy, cut, viewport and seek order. Headless Chrome with fresh profile and separate server. OS cache may favor the second run.'] : []),
     'New process reopening a prepared profile. OS caches untouched. First picture includes launch, polling and screenshot receipt.',
     'Seek from player.seekTo to first exact compositor marker. Nearest ranks across all attempts. Null denotes a censored result.',
     'Warm playback follows seeks. CDP JPEG sampling adds overhead and may miss paints. Missing IDs and long holds can include capture gaps.',
@@ -327,16 +334,24 @@ async function report({source,proxy}) {
   const result = await benchmark();
   environment.endLoad = os.loadavg();
   environment.ended = new Date().toISOString();
-  console.log(JSON.stringify({environment,source,proxy,clips:plan.clips,...result,limitations},null,2));
+  let studio;
+  if (browser) {
+    console.log('Measuring the same cut in browser Studio');
+    const started = new Date().toISOString();
+    const startLoad = os.loadavg();
+    const comparison = await benchmark({library:browser,viewport:result.renderer});
+    studio = {started,startLoad,...comparison,endLoad:os.loadavg(),ended:new Date().toISOString()};
+  }
+  console.log(JSON.stringify({environment,source,proxy,clips:plan.clips,...result,studio,limitations},null,2));
 }
 
 try {
   if (!packaged) await stageCue(root);
   console.log('Generating',plan.seconds,'s of synthetic footage');
   const source = {...recording(), bytes:(await stat(file)).size};
-  const proxy = await prepare();
+  const {browser,proxy} = await prepare();
   console.log('Prepared isolated fixture in',installedMiB(root),'MiB');
-  await report({source,proxy});
+  await report({source,proxy,browser});
 } finally {
   await rm(root,{recursive:true,force:true,maxRetries:5});
 }

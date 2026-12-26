@@ -56,6 +56,12 @@ node scripts/check-offline-render.mjs
 
 The last check restricts the packaged server and its helpers to loopback traffic and checks a still and an MP4 after restarting. It does not launch the Mac window. For an end-to-end offline run, use `npm run verify:desktop -- --offline` on a disconnected Mac. It checks network interfaces before and after the run.
 
+### Measuring preview performance
+
+After packaging, run `node scripts/benchmark-desktop.mjs` to time ten pairs of fresh and reused profiles. Run `node scripts/check-desktop-playback.mjs --packaged --compare-browser` to compare the Mac app with browser Studio on a generated 42-minute 1080p recording. Append `--4k` for a 90-second 4K source or `--smoke` for a quick check.
+
+Both players use the same production client build, cut and proxy. The Mac runs first. The browser test launches headless Chrome and an isolated Studio server, which both count toward its memory total. OS caches stay warm. Capturing frames adds overhead and can miss pictures. Audio timing is sampled inside the player with muted output.
+
 ## Browser Studio
 
 The instructions below cover the browser version. Start on **Home** with your clips and a sentence about the video, or open a project. In the editor your footage is on the left, the video in the middle, the assistant on the right and the timeline below. Selecting a clip, a text or a sound shows its properties in the assistant's place, and **Settings** has a light and a dark theme.
