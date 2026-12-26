@@ -69,6 +69,7 @@ const editor = id => '/api/project/' + id;
 const mediaURL = (id, file) => '/media/' + id + '/' + file.split('/').map(encodeURIComponent).join('/');
 const folder = (id, file) => path.join(root, 'videos', id, file);
 const root = await makeCueRoot();
+const staged = !process.argv.includes('--packaged');
 // The importer refuses a folder inside Cue's own library, so the original has a root of its own.
 const browserRoot = process.argv.includes('--migrated') ? await makeCueRoot() : null;
 let page;
@@ -81,7 +82,7 @@ async function api(url, {status = 200, ...options} = {}) {
 }
 
 async function launch() {
-  page = await startCue({root, staged: !process.argv.includes('--packaged')});
+  page = await startCue({root, staged});
   assert.deepEqual(await page.evaluate('[location.origin, typeof window.require, typeof window.process]'),
     ['cue://app', 'undefined', 'undefined']);
   assert.equal((await api('/api/desktop/storage')).location, root);
@@ -142,7 +143,7 @@ async function migrateBrowserProject(recording) {
   const earlier = labelledEdit(emptyEdit(), {src, label: 'A earlier', first: 12});
   await writeBrowserProject(source, {recording, src, edit, earlier, name: 'Favorite A'});
   const original = await fingerprint(source);
-  const result = await importIntoCue(root, source);
+  const result = await importIntoCue(root, source, {staged});
   const {projectId: id} = result;
   assert.match(id, /^import-[a-f0-9-]{36}$/);
   assert.deepEqual(result, {projectId: id, videoId: id, media: 1, comments: 1, versions: 2, keptCuts: 1, exports: 0, warnings: []});
@@ -164,7 +165,6 @@ async function openMigrated({id, edit, earlier}) {
   assert.equal(kept.name, 'Favorite A');
   const a = {video, id, hash: current.hash, edit, kept, oldest: earlier};
   assert.deepEqual(await readKept(a), edit);
-  await post(editor(id) + '/proxies'); // An import leaves the browser's previews behind.
   return {project, upload: {src, mediaId}, a};
 }
 

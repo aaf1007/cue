@@ -2,7 +2,7 @@
 // macOS disallows wrapping Electron's own UI sandbox in a second sandbox.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {EventEmitter} from 'node:events';
+import {startFixtureServer} from './desktopServerFixture.mjs';
 import {readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -24,26 +24,6 @@ function checkFrames(ffmpeg, input, frames) {
     }
     assert.ok(white > 60, 'Missing caption in frame ' + i + ' (' + white + ' white pixels)');
   }
-}
-
-async function startServer(app) {
-  // Stand in for the utility-process port. Keep its private capability inside this process.
-  process.parentPort = new EventEmitter();
-  const ready = new Promise(resolve => {process.parentPort.postMessage = resolve;});
-  await import(path.join(app, 'server/index.mjs'));
-  const {port, token} = await ready;
-  return async (route, {method = 'GET', body, base} = {}) => {
-    const headers = {Authorization: 'Bearer ' + token};
-    if (base) headers['X-Base-Hash'] = base;
-    const upload = Buffer.isBuffer(body);
-    if (body) headers['Content-Type'] = upload ? 'application/octet-stream' : 'application/json';
-    const response = await fetch('http://127.0.0.1:' + port + route, {
-      method, headers, body: upload ? body : JSON.stringify(body), redirect: 'error',
-    });
-    if (!response.ok) throw new Error(route + ' failed: ' + await response.text());
-    if (response.headers.get('content-type') === 'image/png') return Buffer.from(await response.arrayBuffer());
-    return response.json();
-  };
 }
 
 async function makeCut(api, ffmpeg) {
@@ -97,7 +77,7 @@ async function worker() {
   assert.equal(process.cwd(), process.env.STUDIO_REPO);
   assert.equal(await readFile('.cue-test-root', 'utf8'), 'isolated\n');
   const app = process.env.CUE_DESKTOP_ROOT;
-  const api = await startServer(app);
+  const api = await startFixtureServer();
   const ffmpeg = path.join(app, 'tools/ffmpeg');
   if (process.argv[3] === 'import') await makeCut(api, ffmpeg);
   else await checkExports(api, ffmpeg);
