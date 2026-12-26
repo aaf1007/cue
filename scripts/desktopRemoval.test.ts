@@ -328,6 +328,53 @@ test('quitting between the move and the save finishes on the side the library re
   assert.equal((await removed(p.id))[0].available, true);
 });
 
+for (const state of ['active', 'removed'] as const) {
+  test('startup never moves a different same-size file over a missing ' + state + ' recording', async () => {
+    const p = await family();
+    const raw = file(p.id, p.src);
+    if (state === 'removed') {
+      const {token, detachVideoIds} = await usage(p);
+      assert.equal((await remove(p, {token, detachVideoIds})).status, 200);
+    }
+    const [missing, stray] = state === 'active' ? [raw, staged(p)] : [staged(p), raw];
+    await fs.rename(missing, missing + '.backup');
+    await fs.mkdir(path.dirname(stray), {recursive:true});
+    const replacement = Buffer.alloc(sample.length, 97);
+    await fs.writeFile(stray, replacement);
+    const {ino} = await fs.stat(stray);
+    await initializeDesktopLibrary();
+    assert.equal(await exists(missing), false, 'Cue must not adopt an unrelated file');
+    assert.equal((await fs.stat(stray)).ino, ino);
+    assert.deepEqual(await fs.readFile(stray), replacement);
+    assert.deepEqual(await fs.readFile(missing + '.backup'), sample);
+  });
+}
+
+test('restoring two removals in either order preserves library order and each sibling’s own selection', async () => {
+  for (const reverse of [false, true]) {
+    const p = await family();
+    const add = async (name: string): Promise<string> =>
+      (await importDesktopMedia(p.id, name, Readable.from([sample]))).mediaId;
+    const a = p.mediaId;
+    const b = await add('Second.mp4');
+    const c = await add('Third.mp4');
+    const video = async (mediaIds: string[]): Promise<DesktopVideo> =>
+      ok('videos', {projectId:p.id, title:'My story', mediaIds});
+    const first = await video([a,b,c]);
+    const second = await video([b,c,a]);
+    const targets = [a,b].map(mediaId => ({id:p.id,mediaId}));
+    for (const target of targets) {
+      const {token, detachVideoIds} = await usage(target);
+      assert.equal((await remove(target,{token, detachVideoIds})).status, 200);
+    }
+    await initializeDesktopLibrary();
+    for (const target of reverse ? targets.reverse() : targets) assert.equal((await restore(target)).status, 200);
+    assert.deepEqual(await selection(first.id), first.mediaIds);
+    assert.deepEqual(await selection(second.id), second.mediaIds);
+    assert.deepEqual((await media(p.id)).map(row => row.id), [a,b,c]);
+  }
+});
+
 test('a browser-era recording without an import digest survives a failed removal and a restore', async t => {
   for (const id of legacyIds) {
     const [{id: mediaId}] = (await media(id));
@@ -368,6 +415,8 @@ test('restore refuses an occupied path, a changed file and one no longer in the 
   await assert.rejects(removedRecordingFile(p.id, p.mediaId));
   assert.equal((await restore(p)).status, 400);
   await fs.writeFile(staged(p), Buffer.alloc(sample.length));
+  assert.equal((await removed(p.id))[0].available, false);
+  await assert.rejects(removedRecordingFile(p.id,p.mediaId));
   assert.equal((await restore(p)).status, 400);
   await fs.rename(staged(p) + '.away', staged(p));
   assert.equal((await restore(p)).status, 200);

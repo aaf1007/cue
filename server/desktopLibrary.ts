@@ -22,7 +22,7 @@ const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{1
 type Recording = {id: string; src: string; stamp: string; importedAt: number; size: number; sha256?: string};
 type Manifest = {version: 1; project: DesktopProject; videos: DesktopVideo[]; media: Recording[]; removed?: Removed[]; unverified?: string[]};
 // A removed recording keeps its row, so that its file can come back as the same one.
-type Removed = Recording & {removedAt: number; detached: string[]};
+type Removed = Recording & {removedAt: number; detached: string[]; positions?: number[]};
 type Stored = {manifest: Manifest; text: string | null};
 type Options = {
   filterMedia?: (projectId: string, media: DesktopMedia[]) => Promise<DesktopMedia[]>;
@@ -101,9 +101,13 @@ function parseManifest(text: string, id: string): Manifest {
   // One namespace for both, so that a removed recording can always return to its ID and path.
   for (const row of [...media, ...removed]) {
     const isRemoved = removed.includes(row);
-    fields(row, ['id', 'src', 'stamp', 'importedAt', 'size', 'sha256', ...(isRemoved ? ['removedAt', 'detached'] : [])]);
+    fields(row, ['id', 'src', 'stamp', 'importedAt', 'size', 'sha256', ...(isRemoved ? ['removedAt', 'detached', 'positions'] : [])]);
     if (isRemoved) {
       requireValid(row.sha256 && timestamp(row.removedAt) && Array.isArray(row.detached) && row.detached.every(isLibraryName));
+      if ('positions' in row) {
+        requireValid(Array.isArray(row.positions) && row.positions.length === row.detached.length + 1 &&
+          row.positions.every(position => Number.isSafeInteger(position) && position >= 0));
+      }
     }
     requireValid(sourcePath(row.src) && typeof row.stamp === 'string' && /^[a-f0-9]{64}$/.test(row.stamp));
     requireValid((generated(row.id, 'm') || (!isDesktopId(id) && row.id === legacyMediaId(id, row.src))) && !mediaIds.has(row.id));
@@ -887,8 +891,11 @@ async function settleRemovals({project: {id}, media, removed = []}: Manifest): P
   for (const row of [...media, ...removed]) {
     const [from, to] = media.includes(row) ? [removedPath(row), row.src] : [row.src, removedPath(row)];
     try {
-      const identity = await sourceIdentity(id, from);
-      if (identity?.size !== row.size) continue;
+      // Moving a recording changes its stamp. Only a digest from before the move
+      // proves that a same-sized file in the other folder is the one Cue moved.
+      if (!row.sha256 || lstatSync(desktopPath(id, to), {throwIfNoEntry: false})) continue;
+      const identity = await recordedIdentity(id, {...row, src: from});
+      if (!identity) continue;
       await fs.mkdir(path.dirname(desktopPath(id, to)), {recursive: true});
       moveRecording(id, from, to, identity.stamp);
     } catch {
@@ -938,6 +945,38 @@ export async function proveRecording(projectId: string, mediaId: string): Promis
   return {stamp: identity.stamp, sha256: row.sha256 ?? await sourceDigest(projectId, row.src, identity.stamp)};
 }
 
+// Count waiting recordings as reserved positions. This keeps the Library and each
+// video's selection in order even when two recordings return in reverse order.
+// Older rows have no order information and still return at the end.
+function position(row: Removed, videoId?: string): number | undefined {
+  if (!videoId) return row.positions?.[0];
+  const index = row.detached.indexOf(videoId);
+  return index < 0 ? undefined : row.positions?.[index + 1];
+}
+
+function rememberPositions(manifest: Manifest, mediaId: string, detach: string[]): number[] {
+  const reserve = (index: number, videoId?: string): number => {
+    requireValid(index >= 0);
+    const waiting = (manifest.removed ?? []).map(row => position(row, videoId))
+      .filter(value => value !== undefined).sort((a,b) => a - b);
+    for (const slot of waiting) if (slot <= index) index++;
+    return index;
+  };
+  const library = reserve(manifest.media.findIndex(item => item.id === mediaId));
+  return [library, ...detach.map(id => reserve(storedVideo(id).mediaIds.indexOf(mediaId), id))];
+}
+
+function reinsert<T>(items: T[], item: T, row: Removed, others: Removed[], videoId?: string): T[] {
+  const slot = position(row, videoId);
+  if (slot === undefined) return [...items, item];
+  let index = slot;
+  for (const other of others) {
+    const waiting = position(other, videoId);
+    if (waiting !== undefined && waiting < slot) index--;
+  }
+  return items.toSpliced(Math.max(0, index), 0, item);
+}
+
 // `review` runs as the only library writer. It throws unless the recording may go, and returns the videos to
 // take it out of with a last check, which runs in the same step as the move.
 export function removeRecording(
@@ -954,6 +993,7 @@ export function removeRecording(
     const {manifest} = storedProject(projectId);
     const row = recordingRow(manifest, mediaId);
     const waiting = removedPath(row);
+    const positions = rememberPositions(manifest, mediaId, detach);
     let moved: Identity | null = null;
     try {
       await fs.mkdir(path.dirname(desktopPath(projectId, waiting)), {recursive: true});
@@ -961,7 +1001,7 @@ export function removeRecording(
       moveRecording(projectId, row.src, waiting, proof.stamp);
       moved = await sourceIdentity(projectId, waiting);
       requireValid(moved, 'The recording disappeared. Check it again.');
-      const removed = {...row, stamp: moved.stamp, removedAt: Date.now(), detached: detach};
+      const removed = {...row, stamp: moved.stamp, removedAt: Date.now(), detached: detach, positions};
       await publish({
         ...manifest,
         videos: manifest.videos.map(video => detach.includes(video.id)
@@ -984,16 +1024,16 @@ export async function removedRecordings(projectId: string): Promise<RemovedState
   const rows = storedProject(projectId).manifest.removed ?? [];
   return Promise.all(rows.map(async row => {
     const {id, src, size, removedAt} = row;
-    const file = await sourceIdentity(projectId, removedPath(row)).catch(() => null);
-    return {id, src, size, removedAt, available: file?.size === size};
+    const file = await recordedIdentity(projectId, {...row, src: removedPath(row)}).catch(() => null);
+    return {id, src, size, removedAt, available: !!file};
   }));
 }
 
 // For showing it in Finder. Never takes a path from a caller.
 export async function removedRecordingFile(projectId: string, mediaId: string): Promise<string> {
   const row = removedRow(projectId, mediaId);
-  const file = await sourceIdentity(projectId, removedPath(row));
-  requireValid(file?.size === row.size, 'This recording is no longer in the recovery folder.');
+  const file = await recordedIdentity(projectId, {...row, src: removedPath(row)});
+  requireValid(file, 'This recording is no longer in the recovery folder.');
   return desktopPath(projectId, removedPath(row));
 }
 
@@ -1008,7 +1048,7 @@ export async function restoreRecording(projectId: string, mediaId: string, onAli
   await serialized(async () => {
     const {row, stamp} = await waitingFile();
     const {manifest} = storedProject(projectId);
-    const {removedAt: _, detached, ...recording} = row;
+    const {removedAt: _, positions: _positions, detached, ...recording} = row;
     await linkIdentical(manifest, recording, onAlias);
     await fs.mkdir(desktopPath(projectId, 'raw'), {recursive: true});
     moveRecording(projectId, removedPath(row), row.src, stamp);
@@ -1019,8 +1059,10 @@ export async function restoreRecording(projectId: string, mediaId: string, onAli
       const others = removed.filter(item => item !== row);
       await publish({
         ...group,
-        videos: manifest.videos.map(video => detached.includes(video.id) ? {...video, mediaIds: [...video.mediaIds, mediaId]} : video),
-        media: [...manifest.media, {...recording, stamp: moved.stamp}],
+        videos: manifest.videos.map(video => detached.includes(video.id)
+          ? {...video, mediaIds: reinsert(video.mediaIds, mediaId, row, others, video.id)}
+          : video),
+        media: reinsert(manifest.media, {...recording, stamp: moved.stamp}, row, others),
         ...(others.length ? {removed: others} : {}),
       });
     } catch (error) {
