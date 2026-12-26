@@ -55,8 +55,13 @@ test('one project owns a monotonic ledger, independent of video revisions, sourc
   const before = await fs.readFile(ledger, 'utf8');
   assert.doesNotMatch(before, /private|ignored|same/);
   assert.deepEqual(await registerSourcePrivacy(a, cut()), updated);
-  assert.deepEqual(await registerSourcePrivacy(b, masked), updated);
   assert.equal(await fs.readFile(ledger, 'utf8'), before);
+  assert.deepEqual(await registerSourcePrivacy(b, masked), updated);
+  const shared = await fs.readFile(ledger, 'utf8');
+  assert.notEqual(shared, before, 'same shape, independent origin');
+  assert.doesNotMatch(shared, /private|ignored|same/);
+  assert.deepEqual(await registerSourcePrivacy(b, masked), updated);
+  assert.equal(await fs.readFile(ledger, 'utf8'), shared);
   assert.equal(await fs.readFile(folder(b, 'edit.json'), 'utf8'), JSON.stringify(cut()));
   assert.deepEqual(await fs.readdir(folder(a, '.studio')), []);
   assert.deepEqual(await fs.readdir(folder(b, '.studio')), []);

@@ -8,6 +8,7 @@ import {
   requireDesktopMember, requireDesktopSource, requireDesktopVideo, videoMedia,
 } from './desktopLibrary.ts';
 import {openDesktopProject, registerDesktopRecovery} from './desktopRecovery.ts';
+import {registerMaskCorrections} from './maskCorrections.ts';
 import {getKeptCut, listKeptCuts} from './keptCuts.ts';
 import {DESKTOP} from './paths.ts';
 import {registerDesktopStorage} from './desktopStorage.ts';
@@ -96,6 +97,7 @@ export async function registerDesktopRoutes(app: Express, {onRelink}: {
   // Before serving requests. A project whose masks can't be verified stays closed, and only that one.
   await Promise.all((await desktopLibrary()).projects.map(({id}) => openDesktopProject(id)));
   registerDesktopRecovery(app);
+  registerMaskCorrections(app);
   registerDesktopStorage(app);
   registerDesktopAgent(app);
   app.use('/api/project/:name', (req, res, next) => {

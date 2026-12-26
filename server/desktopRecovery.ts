@@ -131,7 +131,7 @@ async function registerPreservedMasks(id: string): Promise<void> {
       }
     };
     const clips = edit.clips.flatMap(clip => (clip?.blur ?? []).map(box => ({...clip, blur: [box]}))).filter(readable);
-    if (clips.length) await registerSourcePrivacy(id, {...edit, clips});
+    if (clips.length) await registerSourcePrivacy(id, {...edit, clips}, {unverified: true});
   }
 }
 

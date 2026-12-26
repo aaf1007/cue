@@ -5,24 +5,44 @@ import {
   foldSourceName, protectedSource, sourceKey, sourcePrivacyProblem, SourcePrivacyError, sourceRulesForEdit, validSourceRule, type SourceRule,
 } from '../shared/sourcePrivacy.ts';
 import {normalizeEdit} from '../shared/texts.ts';
-import type {EditDoc} from '../shared/types.ts';
+import type {MaskCorrection, MaskShape} from '../shared/maskCorrections.ts';
+import type {Clip, EditDoc} from '../shared/types.ts';
 import {DESKTOP, mediaOwner, projectPath} from './paths.ts';
 
 export {SourcePrivacyError};
 const FILE = '.studio/protection.json';
 type Link = [from: string, to: string, proof?: 'identical'];
-type Change = {rules: SourceRule[]; links: Link[]};
-type Ledger = Change & {version: 1; owner: string};
-type Recovery = {recover: string[]; found: Map<string, SourceRule>};
+type Claim = {rule: SourceRule; origin: string; history?: string};
+type Change = {claims: Claim[]; links: Link[]};
+type Ledger = {
+  version: 2;
+  owner: string;
+  rules: SourceRule[];
+  links: Link[];
+  origins: Record<string, string[]>;
+  retired: string[];
+};
+type Recovery = {recover: readonly string[]; found: Map<string, Claim>};
 type Pending = Change | Recovery;
-type Action<T> = (rules: SourceRule[], knownCopies: ReadonlyMap<string, string>) => T | Promise<T>;
+type Action<T> = (rules: SourceRule[], knownCopies: ReadonlyMap<string, string>, ledger: Ledger, project: ProjectPrivacy) => T | Promise<T>;
 type ProjectPrivacy = {
   tail: Promise<void>;
   pending: Pending[];
   checksum?: string;
+  revision: number;
+  generation: number;
+  correctionGeneration: number;
 };
 
 const projects = new Map<string, ProjectPrivacy>();
+export function protectionGeneration(id: string): number {
+  return projects.get(mediaOwner(id))?.generation ?? 0;
+}
+
+export function maskCorrectionGeneration(id: string): number {
+  return projects.get(mediaOwner(id))?.correctionGeneration ?? 0;
+}
+
 const listeners = new Set<(owner: string) => void>();
 
 // Stop live transfers before a new mask reaches disk. A failed write also leaves
@@ -32,9 +52,27 @@ export function onProtectionChange(listener: (owner: string) => void): () => voi
   return () => {listeners.delete(listener);};
 }
 const unavailable = 'Cue can’t verify this project’s privacy protections. Check the project files and available disk space, then try again.';
-const digest = (data: Ledger): string => createHash('sha256').update(JSON.stringify(data)).digest('hex');
+const digest = (data: unknown): string => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
-const ruleKey = ({src, width, height, zoom, box}: SourceRule): string => JSON.stringify({src, width, height, zoom, box});
+const ruleKey = ({src, width, height, zoom, box}: SourceRule): string => digest({src, width, height, zoom, box});
+const UNKNOWN = 'unknown';
+const isHash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+// A clip id alone can be reused after deletion or a split. A different source, trim or playback
+// rate is a different shot. Zoom and mask geometry are the parts the creator can correct.
+function shotKey(id: string, edit: EditDoc, clip: Clip): string {
+  return digest([id, clip.id, clip.src, clip.in, clip.out, clip.speed ?? 1, edit.fps]);
+}
+
+function validOrigins(data: Ledger): boolean {
+  if (!data.origins || typeof data.origins !== 'object' || Array.isArray(data.origins)
+    || !Array.isArray(data.retired) || !data.retired.every(isHash)) return false;
+  const keys = new Set(data.rules.map(ruleKey));
+  return keys.size === data.rules.length && keys.size === Object.keys(data.origins).length && data.rules.every(rule => {
+    const origins = data.origins[ruleKey(rule)];
+    return Array.isArray(origins) && origins.length && origins.every(origin => origin === UNKNOWN || isHash(origin));
+  });
+}
 
 function validLink(link: Link): boolean {
   return Array.isArray(link) && !!sourceKey(link[0]) && !!sourceKey(link[1]) && (link.length === 2 ||
@@ -47,21 +85,32 @@ async function readLedger(owner: string, project: ProjectPrivacy): Promise<Ledge
   try {
     text = await fs.readFile(file, 'utf8');
   } catch (error) {
-    if (missing(error) && !project.checksum) return {version: 1, owner, rules: [], links: []};
+    if (missing(error) && !project.checksum) return {version: 2, owner, rules: [], links: [], origins: {}, retired: []};
     throw error;
   }
-  const {checksum, ...data} = JSON.parse(text) as Ledger & {checksum: string};
-  if (data.version !== 1 || data.owner !== owner || !Array.isArray(data.rules) || !data.rules.every(validSourceRule)
+  const {checksum, ...data} = JSON.parse(text) as (Ledger | {version: 1; owner: string; rules: SourceRule[]; links: Link[]}) & {checksum: string};
+  if (data.owner !== owner || !Array.isArray(data.rules) || !data.rules.every(validSourceRule)
     || !Array.isArray(data.links) || !data.links.every(validLink)
     || digest(data) !== checksum || (project.checksum && project.checksum !== checksum)) throw new SourcePrivacyError(unavailable);
+  if (data.version === 1) {
+    // Even an identical rule in a known video cannot prove that no other video required it.
+    project.checksum = checksum;
+    const origins = Object.fromEntries(data.rules.map(rule => [ruleKey(rule), [UNKNOWN]]));
+    return {version: 2, owner, rules: data.rules, links: data.links, origins, retired: []};
+  }
+  if (data.version !== 2 || !validOrigins(data)) throw new SourcePrivacyError(unavailable);
   project.checksum = checksum;
   return data;
 }
 
-async function writeLedger(data: Ledger, project: ProjectPrivacy): Promise<void> {
+async function writeLedger(data: Ledger, project: ProjectPrivacy, changed: boolean, beforeCorrection?: () => void): Promise<void> {
   const checksum = digest(data);
   if (checksum === project.checksum) return;
-  if (data.rules.length) for (const notify of listeners) notify(data.owner);
+  if (changed) {
+    project.generation++;
+    if (beforeCorrection) project.correctionGeneration++;
+    for (const notify of listeners) notify(data.owner);
+  }
   const file = projectPath(data.owner, FILE);
   await fs.mkdir(path.dirname(file), {recursive: true});
   const temp = projectPath(data.owner, FILE + '.' + randomUUID() + '.tmp');
@@ -73,10 +122,16 @@ async function writeLedger(data: Ledger, project: ProjectPrivacy): Promise<void>
     } finally {
       await handle.close();
     }
+    if (beforeCorrection) {
+      // A replaced or damaged ledger must never be overwritten by the weaker snapshot.
+      await readLedger(data.owner, project);
+      beforeCorrection();
+    }
     await fs.rename(temp, projectPath(data.owner, FILE));
     project.checksum = checksum;
+    project.revision++;
   } finally {
-    await fs.rm(temp, {force: true});
+    await fs.rm(temp, {force: true}).catch(() => {});
   }
 }
 
@@ -148,15 +203,16 @@ async function expandAliases(data: Ledger): Promise<Map<string, string>> {
 }
 
 async function merge(data: Ledger, pending: Pending[]): Promise<void> {
-  const rules = new Set(data.rules.map(ruleKey));
+  const retired = new Set(data.retired);
   const links = new Set(data.links.map(link => JSON.stringify(link)));
   for (const item of pending) {
     const change = 'recover' in item ? await recover(item) : item;
-    for (const rule of change.rules) {
-      const id = ruleKey(rule);
-      if (rules.has(id)) continue;
-      rules.add(id);
-      data.rules.push(rule);
+    for (const {rule, origin, history} of change.claims) {
+      if (history && retired.has(history)) continue;
+      const key = ruleKey(rule);
+      const origins = data.origins[key] ??= [];
+      if (!origins.length) data.rules.push(rule);
+      if (!origins.includes(origin)) origins.push(origin);
     }
     for (const link of change.links) {
       const id = JSON.stringify(link);
@@ -176,26 +232,28 @@ async function transact<T>(owner: string, project: ProjectPrivacy, action: Actio
   try {
     data = await readLedger(owner, project);
     do {
+      const previous = JSON.stringify(data.rules);
       const pending = project.pending.slice();
       if (pending.length) await merge(data, pending);
       knownCopies = await expandAliases(data);
-      if (pending.length && (data.rules.length || data.links.length)) await writeLedger(data, project);
+      const changed = previous !== JSON.stringify(data.rules);
+      if (changed || (pending.length && (data.rules.length || data.links.length))) await writeLedger(data, project, changed);
       project.pending.splice(0, pending.length);
     } while (project.pending.length);
   } catch (error) {
     if (error instanceof SourcePrivacyError) throw error;
     throw new SourcePrivacyError(unavailable, {cause: error});
   }
-  return action(data.rules, knownCopies);
+  return action(data.rules, knownCopies, data, project);
 }
 
 // Desktop has one library writer. Hold this project alone through the atomic publish callback.
 // Never hold a lock for rendering, encoding, or a user decision.
 function serialized<T>(id: string, action: Action<T>, change?: Pending): Promise<T> {
   const owner = mediaOwner(id);
-  const project = projects.get(owner) ?? {tail: Promise.resolve(), pending: []};
+  const project = projects.get(owner) ?? {tail: Promise.resolve(), pending: [], revision: 0, generation: 0, correctionGeneration: 0};
   projects.set(owner, project);
-  if (change && ('recover' in change || change.rules.length || change.links.length)) project.pending.push(change);
+  if (change && ('recover' in change || change.claims.length || change.links.length)) project.pending.push(change);
   const result = project.tail.then(() => transact(owner, project, action));
   project.tail = result.then(() => {}, () => {});
   return result;
@@ -210,11 +268,11 @@ export async function protectedSourceFor(id: string): Promise<(src: unknown) => 
   const owner = mediaOwner(id);
   return serialized(id, (rules, knownCopies) => {
     const project = projects.get(owner);
-    const checksum = project?.checksum;
+    const generation = project?.generation;
     const hidden = protectedSource(rules, knownCopies);
     return (src: unknown): boolean => {
       // An asynchronous thumbnail or outgoing still may finish after this snapshot was taken.
-      if (!project || project.pending.length || project.checksum !== checksum) return true;
+      if (!project || project.pending.length || project.generation !== generation) return true;
       if (typeof src !== 'string' || hidden(src)) return true;
       try {
         if (mediaOwner(id) !== owner) return true;
@@ -234,16 +292,24 @@ function recordingPath(owner: string, src: string): void {
   projectPath(owner, src);
 }
 
-function rulesFor(owner: string, edit: EditDoc): SourceRule[] {
+function claimsFor(id: string, edit: EditDoc, {historyFile, unverified}: {historyFile?: string; unverified?: boolean} = {}): Claim[] {
+  const owner = mediaOwner(id);
   const rules = sourceRulesForEdit(edit);
   for (const src of new Set(edit.clips.map(clip => clip.src))) recordingPath(owner, src);
-  return rules;
+  if (!rules.length) return [];
+  const unique = new Set(edit.clips.map(clip => clip.id)).size === edit.clips.length;
+  return edit.clips.flatMap(clip => {
+    if (!clip.blur?.length) return [];
+    const origin = !unverified && unique && typeof clip.id === 'string' && clip.id ? shotKey(id, edit, clip) : UNKNOWN;
+    return sourceRulesForEdit({...edit, clips: [clip]}).map(rule => ({
+      rule, origin, history: historyFile && digest([historyFile, origin, ruleKey(rule)]),
+    }));
+  });
 }
 
-export async function registerSourcePrivacy(id: string, edit: EditDoc): Promise<SourceRule[]> {
+export async function registerSourcePrivacy(id: string, edit: EditDoc, options: {unverified?: boolean} = {}): Promise<SourceRule[]> {
   if (!DESKTOP) return [];
-  const rules = rulesFor(mediaOwner(id), edit);
-  return serialized(id, current => current, {rules, links: []});
+  return serialized(id, current => current, {claims: claimsFor(id, edit, options), links: []});
 }
 
 export async function registerSourceAlias(id: string, oldSrc: string, newSrc: string, options: {identical?: boolean} = {}): Promise<void> {
@@ -253,7 +319,7 @@ export async function registerSourceAlias(id: string, oldSrc: string, newSrc: st
   recordingPath(owner, newSrc);
   const link: Link = options.identical === true ? [oldSrc, newSrc, 'identical'] : [oldSrc, newSrc];
   if (!validLink(link)) throw new SourcePrivacyError(unavailable);
-  await serialized(id, () => {}, {rules: [], links: [link]});
+  await serialized(id, () => {}, {claims: [], links: [link]});
 }
 
 export async function publishWithSourcePrivacy<T>(
@@ -284,14 +350,19 @@ export async function publishPoster(id: string, src: string, publish: () => Prom
   });
 }
 
-async function retainedRules(id: string, found: Map<string, SourceRule>): Promise<void> {
-  const owner = mediaOwner(id);
+async function retainedRules(id: string, found: Map<string, Claim>): Promise<void> {
   async function read(rel: string, kept = false): Promise<void> {
-    const saved = JSON.parse(await fs.readFile(projectPath(id, rel), 'utf8'));
+    const text = await fs.readFile(projectPath(id, rel), 'utf8');
+    const saved = JSON.parse(text);
     const input = kept ? saved.edit : saved;
-    const {edit} = normalizeEdit(input);
+    const {edit, warnings} = normalizeEdit(input);
     if (edit.clips.length !== input.clips.length) throw new SourcePrivacyError(unavailable);
-    for (const rule of rulesFor(owner, edit)) found.set(ruleKey(rule), rule);
+    const historyFile = rel === 'edit.json' ? undefined : digest([id, rel, text]);
+    // A repaired clip id (even 1 becoming "1") isn't proof of the originating shot.
+    const unverified = warnings.length > 0 || input.version !== 2 || edit.clips.some((clip, i) => clip.id !== input.clips[i].id);
+    for (const claim of claimsFor(id, edit, {historyFile, unverified})) {
+      found.set(claim.history ?? digest([claim.origin, ruleKey(claim.rule)]), claim);
+    }
   }
   try {
     await read('edit.json');
@@ -315,7 +386,7 @@ async function recover({recover: ids, found}: Recovery): Promise<Change> {
   try {
     // A retry after disk failure may no longer find an automatic version that has since been pruned.
     for (const id of ids) await retainedRules(id, found);
-    return {rules: [...found.values()], links: []};
+    return {claims: [...found.values()], links: []};
   } catch (error) {
     throw new SourcePrivacyError('Cue can’t verify the privacy masks in saved cuts. Check this project’s files and reopen Cue.', {cause: error});
   }
@@ -333,4 +404,76 @@ export async function initializeSourcePrivacy(videoIds: readonly string[]): Prom
     byOwner.set(owner, ids);
   }
   await Promise.all([...byOwner].map(([owner, ids]) => serialized(owner, () => {}, {recover: ids, found: new Map()})));
+}
+
+type Proposal = Omit<MaskCorrection, 'token'>;
+type Decision<T> = {result: T; confirmed?: Proposal};
+
+const shape = ({width, height, zoom, box}: SourceRule): MaskShape => ({width, height, zoom, box});
+
+// The caller holds the project writer. Re-scan first so even an identical mark in an as-yet
+// unseen sibling or named cut is counted. No waiting for a human inside either lock.
+export async function withMaskCorrections<T>(options: {
+  id: string;
+  edit: EditDoc;
+  videos: readonly string[];
+  checkCurrent: () => void;
+  decide: (proposals: Proposal[], fingerprint: string) => Decision<T>;
+}): Promise<T> {
+  const {id, edit, videos, checkCurrent, decide} = options;
+  const owner = mediaOwner(id);
+  if (!DESKTOP || !videos.includes(id) || videos.some(video => mediaOwner(video) !== owner)) throw new SourcePrivacyError(unavailable);
+  const scan: Recovery = {recover: videos, found: new Map()};
+  return serialized(id, async (rules, copies, data, project) => {
+    checkCurrent();
+    const candidates = new Map<Proposal, {origin: string; obsolete: Set<string>; remaining: SourceRule[]}>();
+    for (const [index, clip] of edit.clips.entries()) {
+      const origin = shotKey(id, edit, clip);
+      const current = sourceRulesForEdit({...edit, clips: [clip]});
+      const keep = new Set(current.map(ruleKey));
+      const previous = rules.filter(rule => {
+        if (rule.src !== clip.src) return false;
+        const key = ruleKey(rule);
+        const owners = data.origins[key];
+        return !keep.has(key) && owners.includes(origin) && !owners.includes(UNKNOWN);
+      });
+      if (!previous.length) continue;
+      const obsolete = new Set(previous.map(ruleKey));
+      const remaining = rules.filter(rule => !obsolete.has(ruleKey(rule)) || data.origins[ruleKey(rule)].length > 1);
+      candidates.set({
+        shot: index + 1, previous: previous.map(shape), current: current.map(shape),
+        stillProtected: protectedSource(remaining, copies)(clip.src),
+        remainingProblem: sourcePrivacyProblem(edit, remaining),
+      }, {origin, obsolete, remaining});
+    }
+    const fingerprint = digest([data, project.revision, project.generation, [...scan.found.keys()].sort()]);
+    const {result, confirmed} = decide([...candidates.keys()], fingerprint);
+    if (!confirmed) return result;
+    const candidate = candidates.get(confirmed);
+    if (!candidate) throw new SourcePrivacyError(unavailable);
+    const {origin, obsolete, remaining} = candidate;
+    for (const key of obsolete) {
+      data.origins[key] = data.origins[key].filter(other => other !== origin);
+      if (!data.origins[key].length) delete data.origins[key];
+    }
+    // A receipt applies only to a specific shot, rule and unchanged historical file. A restore
+    // to edit.json, a new save or a different video always makes its own claim again.
+    const retired = new Set(data.retired);
+    for (const claim of scan.found.values()) {
+      if (claim.history && claim.origin === origin && obsolete.has(ruleKey(claim.rule))) retired.add(claim.history);
+    }
+    data.retired = [...retired];
+    data.rules = remaining;
+    try {
+      // Never enqueue weakening as a pending change. A failed commit must not be retried by a reader.
+      await writeLedger(data, project, remaining.length !== rules.length, () => {
+        if (project.pending.length) throw new SourcePrivacyError(unavailable);
+        checkCurrent();
+      });
+    } catch (error) {
+      if (error instanceof SourcePrivacyError) throw error;
+      throw new SourcePrivacyError(unavailable, {cause: error});
+    }
+    return result;
+  }, scan);
 }
