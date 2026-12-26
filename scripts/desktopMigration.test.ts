@@ -109,6 +109,29 @@ async function unchanged(dir: string, ...expected: (string | RegExp)[]): Promise
   assert.deepEqual(JSON.parse(await fs.readFile(projectPath('previous', 'edit.json'), 'utf8')), blank);
 }
 
+// These fixtures change a private copy after Cue created it. Failed imports must leave it for its owner.
+async function retainedStage(t: TestContext, dir: string): Promise<string> {
+  const before = await desktopLibrary();
+  const folders = new Set(await fs.readdir(VIDEOS));
+  const logs = new Set(await records());
+  const result = await importBrowserProject(dir).then(() => null, (error: Error) => error);
+  assert.ok(result instanceof Error);
+  assert.deepEqual(await desktopLibrary(), before);
+  const added = (await fs.readdir(VIDEOS)).filter(folder => !folders.has(folder));
+  const journal = (await records()).filter(file => !logs.has(file));
+  assert.equal(added.length, 1);
+  assert.match(added[0], /^\.import-[a-zA-Z0-9]+$/);
+  const stage = path.join(VIDEOS, added[0]);
+  t.after(async () => {
+    await fs.rm(stage, {recursive: true, force: true});
+    for (const file of journal) await fs.rm(path.join(STATE, 'imports', file), {force: true});
+  });
+  assert.equal(journal.length, 1);
+  assert.ok(result.message.includes(added[0]), result.message);
+  assert.ok(!result.message.includes(root));
+  return stage;
+}
+
 async function copyOf(t: TestContext, from = source): Promise<string> {
   const dir = await fs.mkdtemp(path.join(root, 'copy-'));
   t.after(() => fs.rm(dir, {recursive: true, force: true}));
@@ -533,7 +556,8 @@ for (const [name, inLibrary, reads] of [['in the stage', false, 2], ['once in th
       }
       return data;
     });
-    await unchanged(dir);
+    const copy = await retainedStage(t, dir);
+    assert.match(await fs.readFile(path.join(copy, 'edit.json'), 'utf8'), /Other timing/);
     assert.ok(count >= reads);
   });
 }
@@ -542,7 +566,7 @@ test('failed final publication rolls back membership, privacy and moved files be
   const unlink = fs.unlink;
   let failedId = '';
   t.mock.method(fs, 'unlink', async (file: Parameters<typeof fs.unlink>[0]) => {
-    if (String(file).endsWith('/.importing')) {
+    if (String(file).endsWith('/.importing') && path.basename(path.dirname(String(file))).startsWith('import-')) {
       failedId = path.basename(path.dirname(String(file)));
       throw Object.assign(new Error('interrupted'), {code: 'EIO'});
     }
@@ -569,8 +593,6 @@ for (const fault of ['private file', 'modified document', 'replaced stage']) {
   test('rejects a queued import with a ' + fault, async t => {
     const dir = await fs.mkdtemp(path.join(root, 'tampering-'));
     await write(dir, 'edit.json', blank);
-    const before = await desktopLibrary();
-    const folders = await fs.readdir(VIDEOS);
     const writeFile = fs.writeFile;
     let stage = '';
     t.mock.method(fs, 'writeFile', async (...args: Parameters<typeof fs.writeFile>) => {
@@ -585,13 +607,11 @@ for (const fault of ['private file', 'modified document', 'replaced stage']) {
       if (fault === 'private file') await writeFile(path.join(stage, 'secret.txt'), 'private');
       if (fault === 'modified document') await writeFile(path.join(stage, 'edit.json'), JSON.stringify({...blank, fps: 31}));
     });
-    await assert.rejects(importBrowserProject(dir));
+    assert.equal(await retainedStage(t, dir), stage);
     assert.ok(stage);
-    if (fault === 'replaced stage') {
-      assert.deepEqual(JSON.parse(await fs.readFile(path.join(stage, 'edit.json'), 'utf8')), blank);
-      await fs.rm(stage, {recursive: true});
-    }
-    assert.deepEqual(await desktopLibrary(), before);
-    assert.deepEqual(await fs.readdir(VIDEOS), folders);
+    if (fault === 'private file') assert.equal(await fs.readFile(path.join(stage, 'secret.txt'), 'utf8'), 'private');
+    const expected = fault === 'modified document' ? {...blank, fps: 31} : blank;
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(stage, 'edit.json'), 'utf8')), expected);
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8')), blank);
   });
 }

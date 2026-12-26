@@ -753,7 +753,13 @@ export async function importBrowserProject(directory: string): Promise<Migration
         });
         return {projectId: id, videoId: id, ...counts, warnings: report.warnings()};
       } catch (error) {
-        if (await ownsStage()) await fs.rm(stage, {recursive: true, force: true});
+        try {
+          await journal.discardStage();
+        } catch (cleanupError) {
+          const reason = error instanceof MigrationError ? error.message : 'Cue couldn’t finish importing this project.';
+          throw new MigrationError(`${reason} Check the unfinished “${path.basename(stage)}” folder in your library. Cue couldn’t safely remove it.`,
+            {cause: cleanupError});
+        }
         throw error;
       }
     } finally {

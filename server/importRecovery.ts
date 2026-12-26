@@ -140,6 +140,16 @@ export class ImportJournal {
     }
   }
 
+  // A failed copy can already contain other people's work. Use the same ownership checks as crash recovery.
+  async discardStage(): Promise<void> {
+    const library = await inspect(VIDEOS);
+    const journal = await readJournal(this.file);
+    requireOurs(journal && journal.header.id === this.id && journal.header.stage === path.basename(this.stage)
+      && isSame(journal.header.library, library) && journal.chain === this.chain, '', altered);
+    const found = await provenContents(this.stage, journal, library.dev);
+    await removeProven(this.stage, found);
+  }
+
   // Called once the import has succeeded or was undone. If its folder is still unfinished, the journal stays for the next launch.
   async finish(): Promise<void> {
     try {
@@ -158,7 +168,7 @@ export class ImportJournal {
   }
 }
 
-type Journal = {header: Header; items: Map<string, Item>};
+type Journal = {header: Header; items: Map<string, Item>; chain: string};
 
 // null: nothing in it can be trusted.
 async function readJournal(file: string): Promise<Journal | null> {
@@ -181,7 +191,7 @@ async function readJournal(file: string): Promise<Journal | null> {
   }
   const [header, ...items] = lines as [Header | undefined, ...Item[]];
   if (header?.version !== 1 || !stageName.test(header.stage) || !importId.test(header.id) || path.basename(file) !== header.id + '.log') return null;
-  return {header, items: new Map(items.map(item => [item.path, item]))};
+  return {header, items: new Map(items.map(item => [item.path, item])), chain};
 }
 
 // The journal belongs to this user, so a process that can't be signalled is another user's with the same number.
@@ -259,11 +269,12 @@ async function provenContents(root: string, {header, items}: Journal, device: bi
 async function removeProven(root: string, found: Found[]): Promise<void> {
   for (const {path: relative, stat} of found.toReversed()) {
     const file = path.join(root, relative);
+    const now = await inspect(file);
     if (stat.isDirectory()) {
+      requireOurs(now.isDirectory() && now.dev === stat.dev && isSame(identityOf(stat), now), relative, altered);
       await fs.rmdir(file);
       continue;
     }
-    const now = await inspect(file);
     requireOurs(now.isFile() && now.nlink === 1n && now.dev === stat.dev && JSON.stringify(stampOf(now)) === JSON.stringify(stampOf(stat)), relative, altered);
     await fs.unlink(file);
   }
