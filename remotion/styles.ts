@@ -2,27 +2,18 @@
 // Sizes are for the 1080x1920 frame. Text stays inside Instagram's safe area
 // (clear of the top ~10%, the bottom ~25% and the right ~15%).
 import type React from 'react';
-import {loadFont as caveat} from '@remotion/google-fonts/Caveat';
-import {loadFont as courier} from '@remotion/google-fonts/CourierPrime';
-import {loadFont as inter} from '@remotion/google-fonts/Inter';
-import {loadFont as instrument} from '@remotion/google-fonts/InstrumentSerif';
-import {loadFont as montserrat} from '@remotion/google-fonts/Montserrat';
-import {loadFont as pixelify} from '@remotion/google-fonts/PixelifySans';
-import {loadFont as silkscreen} from '@remotion/google-fonts/Silkscreen';
-import {loadFont as specialElite} from '@remotion/google-fonts/SpecialElite';
 import {PICTURE, cardOf} from '../shared/cards.ts';
 import type {CardName, FontName, StyleName, TextAlign, TextKind} from '../shared/types.ts';
+import {bundledFont} from './fonts.ts';
 
-const opts = {subsets: ['latin' as const]};
-const INTER = inter('normal', {...opts, weights: ['400', '500', '600', '700']}).fontFamily;
-const SERIF = instrument('normal', {...opts, weights: ['400']}).fontFamily;
-instrument('italic', {...opts, weights: ['400']});
-const COURIER = courier('normal', {...opts, weights: ['400', '700']}).fontFamily;
-const TYPE = specialElite('normal', {...opts, weights: ['400']}).fontFamily;
-const PIXEL = pixelify('normal', {...opts, weights: ['400', '600']}).fontFamily;
-const SILK = silkscreen('normal', {...opts, weights: ['400']}).fontFamily;
-const HAND = caveat('normal', {...opts, weights: ['500', '700']}).fontFamily;
-const MONT = montserrat('normal', {...opts, weights: ['600', '700']}).fontFamily;
+const INTER = 'Inter';
+const SERIF = 'Instrument Serif';
+const COURIER = 'Courier Prime';
+const TYPE = 'Special Elite';
+const PIXEL = 'Pixelify Sans';
+const SILK = 'Silkscreen';
+const HAND = 'Caveat';
+const MONT = 'Montserrat';
 
 export type Look = {
   title: React.CSSProperties; // the big format title ("day in / my life")
@@ -148,14 +139,14 @@ export const POPUP_Y = 0.56;
 // Every family a text may switch to, with the weights and styles loaded above, so nothing gets
 // synthesized (a faux bold or italic) and no new font is downloaded.
 export const FONTS: Record<FontName, {family: string; weights: number[]; italic: boolean}> = {
-  Inter: {family: INTER, weights: [400, 500, 600, 700], italic: false},
-  Montserrat: {family: MONT, weights: [600, 700], italic: false},
-  'Instrument Serif': {family: SERIF, weights: [400], italic: true},
-  'Courier Prime': {family: COURIER, weights: [400, 700], italic: false},
-  'Special Elite': {family: TYPE, weights: [400], italic: false},
-  'Pixelify Sans': {family: PIXEL, weights: [400, 600], italic: false},
-  Silkscreen: {family: SILK, weights: [400], italic: false},
-  Caveat: {family: HAND, weights: [500, 700], italic: false},
+  Inter: bundledFont(INTER),
+  Montserrat: bundledFont(MONT),
+  'Instrument Serif': bundledFont(SERIF),
+  'Courier Prime': bundledFont(COURIER),
+  'Special Elite': bundledFont(TYPE),
+  'Pixelify Sans': bundledFont(PIXEL),
+  Silkscreen: bundledFont(SILK),
+  Caveat: bundledFont(HAND),
   System: {family: SYSTEM_FONT, weights: [300, 400, 500, 600, 700, 800], italic: true},
 };
 

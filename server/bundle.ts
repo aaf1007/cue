@@ -1,5 +1,5 @@
 // The Remotion bundle of a Studio folder's composition, kept in the temp folder and reused while the
-// code it's built from (the top level of remotion/ and shared/, and the installed Remotion and React)
+// code it's built from (the top level of remotion/ and shared/, and the installed renderer and fonts)
 // is unchanged. Remotion's bundle() otherwise makes a new ~45 MB folder on every call and never
 // removes it. Used by renders, still.ts and the check scripts.
 import crypto from 'node:crypto';
@@ -23,10 +23,12 @@ function codeKey(studioDir: string): string {
     }
   }
   const modules = path.join(studioDir, 'node_modules');
-  let scoped: string[] = [];
-  try {
-    scoped = fs.readdirSync(path.join(modules, '@remotion')).sort().map((n) => `@remotion/${n}`);
-  } catch {}
+  const scoped: string[] = [];
+  for (const scope of ['@remotion', '@fontsource', '@fontsource-variable']) {
+    const dir = path.join(modules, scope);
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir).sort()) scoped.push(`${scope}/${name}`);
+  }
   for (const name of ['remotion', 'react', 'react-dom', ...scoped]) {
     let version = '-';
     try {
