@@ -1,6 +1,6 @@
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopRecovery, DesktopVideo, DraftOffer, DraftReviewRequest, NewVideoInput, RecoveryRequest} from '../../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../../shared/captions.ts';
-import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
+import type {DesktopReply, DesktopRequest, DesktopSharing, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {ProviderAvailability} from '../../shared/providers.ts';
 import type {MaskCorrectionResult, MaskCorrectionReview} from '../../shared/maskCorrections.ts';
 import type {RecordingUsage, RemovalRequest, RemovedRecording} from '../../shared/desktopRemoval.ts';
@@ -16,7 +16,31 @@ type ProjectChange = {title?: string} & (
 );
 type VideoChange = Partial<Pick<DesktopVideo, 'title' | 'mediaIds'>>;
 
+class SharingError extends Error {}
+
+// A new renderer must replace the previous window's permissions. Never send in
+// the gap between an older acknowledgment and a newer change, even on retry.
+let sharingUpdate: Promise<void> | undefined;
+function setSharing({allowFrames, allowTranscript}: DesktopSharing): Promise<void> {
+  const sync = async (): Promise<void> => {
+    const result = await req<{ok: true}>('POST', '/api/desktop/sharing', {allowFrames, allowTranscript});
+    if (result?.ok !== true) throw new SharingError('Cue couldn’t confirm sharing settings.');
+  };
+  sharingUpdate = sharingUpdate ? sharingUpdate.then(sync, sync) : sync();
+  return sharingUpdate;
+}
+
+async function withSharing<T>(dispatch: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const current = sharingUpdate;
+  if (!current) throw new SharingError('Wait for Cue to confirm your sharing settings.');
+  await current;
+  signal?.throwIfAborted();
+  if (current !== sharingUpdate) throw new SharingError('Your sharing settings changed. Review the request again.');
+  return dispatch();
+}
+
 export const desktopApi = {
+  setSharing,
   library: (): Promise<DesktopLibrary> => req('GET', '/api/desktop/library'),
   recovery: (id: string, signal?: AbortSignal): Promise<DesktopRecovery> =>
     req('GET', projectPath(id) + '/recovery', undefined, {}, {signal}),
@@ -59,9 +83,9 @@ export const desktopApi = {
   },
   agents: (signal?: AbortSignal): Promise<ProviderAvailability> => req('GET', '/api/agents', undefined, {}, {signal}),
   prepare: (input: DesktopRequest, signal?: AbortSignal): Promise<RequestPreview> =>
-    req('POST', '/api/desktop/requests', input, {}, {signal}),
+    withSharing(() => req<RequestPreview>('POST', '/api/desktop/requests', input, {}, {signal}), signal),
   send: (id: string, signal?: AbortSignal): Promise<DesktopReply> =>
-    req('POST', '/api/desktop/requests/' + encodeURIComponent(id) + '/send', undefined, {}, {signal}),
+    withSharing(() => req<DesktopReply>('POST', '/api/desktop/requests/' + encodeURIComponent(id) + '/send', undefined, {}, {signal}), signal),
   revoke: async (id: string): Promise<void> => {
     await req('DELETE', '/api/desktop/requests/' + encodeURIComponent(id));
   },

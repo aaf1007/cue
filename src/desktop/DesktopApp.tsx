@@ -55,6 +55,8 @@ function initialLocation(library: DesktopLibrary): Location {
 export function DesktopApp(): React.ReactElement {
   const [theme, changeTheme] = useTheme();
   const [prefs, setPrefs] = useState(readPreferences);
+  const [sharingRevision, syncSharing] = React.useReducer((revision: number) => revision + 1, 0);
+  const [sharingFailed, setSharingFailed] = useState(false);
   const [book, setBook] = useState(readStyles);
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
@@ -82,6 +84,15 @@ export function DesktopApp(): React.ReactElement {
     currentScreen.current = {draft, location, mode:prefs.view};
   }, [draft, location, prefs.view]);
 
+  useLayoutEffect(() => {
+    let current = true;
+    void desktopApi.setSharing({allowFrames: prefs.allowFrames, allowTranscript: prefs.allowTranscript}).then(
+      () => { if (current) setSharingFailed(false); },
+      () => { if (current) setSharingFailed(true); },
+    );
+    return () => { current = false; };
+  }, [prefs.allowFrames, prefs.allowTranscript, sharingRevision]);
+
   const refresh = useCallback(async (): Promise<void> => {
     const current = ++request.current;
     try {
@@ -101,6 +112,7 @@ export function DesktopApp(): React.ReactElement {
     reload();
     let timer: ReturnType<typeof setTimeout>;
     const off = onEvent(event => {
+      if (event.type === 'resync') syncSharing();
       if (event.type === 'protection' || event.type === 'resync') {
         ++request.current;
         setData(previous => previous && {...previous, summaries: []});
@@ -133,6 +145,11 @@ export function DesktopApp(): React.ReactElement {
       writePreferences(next);
       setPrefs(next);
     } catch (error) {
+      // A full preferences store must never undo a revocation for this session.
+      if (change.allowFrames === false || change.allowTranscript === false) {
+        setPrefs(previous => ({...previous, allowFrames: previous.allowFrames && next.allowFrames,
+          allowTranscript: previous.allowTranscript && next.allowTranscript}));
+      }
       setIssue(explain(error));
     }
   }
@@ -286,7 +303,11 @@ export function DesktopApp(): React.ReactElement {
     </Suspense>
     {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
     <ExportTray videos={available.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
-    {!issue && createdInBackground && <div className="cue-app-notice" role="status">
+    {!issue && sharingFailed && <div className="cue-app-notice" role="alert">
+      <span>Cue couldn’t confirm your sharing settings. Agent requests are paused.</span>
+      <button className="cue-pill" onClick={() => syncSharing()}>Retry</button>
+    </div>}
+    {!issue && !sharingFailed && createdInBackground && <div className="cue-app-notice" role="status">
       <span>Created “{createdInBackground.title}”</span>
       <button className="cue-pill" onClick={() => open(createdInBackground.id)}>Open</button>
       <button className="cue-icon" onClick={() => setCreatedInBackground(undefined)} aria-label="Dismiss"><IconClose/></button>

@@ -354,6 +354,7 @@ async function checkIsolation() {
   console.log('ok    One recording, two videos, distinct named cuts and readable previews');
   const recording = mediaPath + '/' + mediaId;
   assert.deepEqual(await api(recording + '/words'), {words: []});
+  assert.deepEqual(await post('/api/desktop/sharing', {allowFrames:true, allowTranscript:true}), {ok:true});
   await checkPreview(b, {protectedSource: false});
 
   const {original: previous, shifted} = await checkFrozenRevision(a, b);
