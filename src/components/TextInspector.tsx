@@ -9,6 +9,7 @@ import {plainName} from '../util.ts';
 import {CopyToOthers, kindName} from './CopyToOthers.tsx';
 import {LaidContent} from './LaidInspector.tsx';
 import {TextMotion} from './TextMotion.tsx';
+import {CaptionDrawing} from './CaptionDrawing.tsx';
 import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconCursor} from './icons.tsx';
 import {Check, OptNum, Pad, Section, StickTo} from './InspectorParts.tsx';
 import type {TextTab} from './WorkspaceChrome.tsx';
@@ -156,9 +157,10 @@ export const TextInspector: React.FC<Props> = ({project, tab, edit, text: t, fra
           <CopyToOthers what="typography" edit={edit} text={t} update={update} />
         </Section>
         <Section panel="text" title="Kind">
-          <select data-field="kind" aria-label="Kind" value={t.kind} onChange={(e) => changeKind(e.target.value as TextKind)}>
+          <select data-field="kind" aria-label="Kind" value={t.kind} disabled={!!t.originalMotion} onChange={(e) => changeKind(e.target.value as TextKind)}>
             {TEXT_KINDS.filter((k) => !isLaid({kind: k})).map((k) => <option key={k} value={k}>{k === 'end' ? 'End card' : k[0].toUpperCase() + k.slice(1)}</option>)}
           </select>
+          {t.originalMotion && <p className="muted small">Remove the drawing before changing the caption’s kind.</p>}
         </Section>
         {note}
       </>
@@ -227,5 +229,10 @@ export const TextInspector: React.FC<Props> = ({project, tab, edit, text: t, fra
       </Section>
     ),
   };
-  return <aside key={tab} className="inspector" data-panel="text" data-tab={tab} aria-label={`${kindName(t.kind, 1)}: ${plainName(t)}`}>{tabs[tab]}</aside>;
+  return (
+    <aside key={tab} className="inspector" data-panel="text" data-tab={tab} aria-label={`${kindName(t.kind, 1)}: ${plainName(t)}`}>
+      {t.kind === 'caption' && tab !== 'motion' && <CaptionDrawing edit={edit} text={t} update={update} tab={tab} />}
+      {tabs[tab]}
+    </aside>
+  );
 };

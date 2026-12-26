@@ -7,6 +7,7 @@ import {MOTION_NAMES, movingLines, type MotionSide} from '../../shared/motion.ts
 import {patchText, textSpan} from '../../shared/texts.ts';
 import {TEXT_MOTIONS, type EditDoc, type TextItem, type TextMotion as Motion} from '../../shared/types.ts';
 import {CopyToOthers} from './CopyToOthers.tsx';
+import {CaptionDrawing} from './CaptionDrawing.tsx';
 import type {Update} from './EditView.tsx';
 import {Check, Section} from './InspectorParts.tsx';
 import {IconBlur, IconFullscreen, IconMotionAuto, IconMotionDown, IconMotionFade, IconMotionPop, IconMotionSide, IconMotionType, IconMotionUp, IconMotionWords, IconNone, IconRefresh, IconZoomIn} from './icons.tsx';
@@ -85,6 +86,7 @@ export const TextMotion: React.FC<Props> = ({edit, text, update, onPlay}) => {
   const onCover = text.kind === 'title' && text.enter && text.enter !== 'none' && textSpan(edit, text)?.from === 0;
   return (
     <>
+      {text.kind === 'caption' && <CaptionDrawing edit={edit} text={text} update={update} tab="motion" />}
       <Section panel="text" title="In">
         {side('enter')}
         {onCover ? <p className="muted small">The first frame, often the cover, won't show the title.</p> : null}
