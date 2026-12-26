@@ -130,7 +130,7 @@ test('the selected folder becomes one verified independent video, returning only
   const result = await response.json();
   const {videos} = await desktopLibrary();
   assert.equal(videos.length, 1);
-  assert.deepEqual(result, {projectId:videos[0].projectId, videoId:videos[0].id, media:0, comments:0, versions:0, keptCuts:0, exports:0});
+  assert.deepEqual(result, {projectId:videos[0].projectId, videoId:videos[0].id, media:0, comments:0, versions:0, keptCuts:0, exports:0, warnings:[]});
   assert.equal(await readFile(path.join(VIDEOS, result.videoId, 'edit.json'), 'utf8'), edit);
   assert.equal(await readFile(path.join(source, 'edit.json'), 'utf8'), edit);
 });

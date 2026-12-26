@@ -7,6 +7,9 @@ export type ImportedProject = {
   verifyStage: () => Promise<void>;
 };
 
+// Something in the original that couldn't come across whole. `file` is relative to the project folder.
+export type ImportWarning = {file: string; message: string};
+
 export type MigrationResult = {
   projectId: string;
   videoId: string;
@@ -15,4 +18,5 @@ export type MigrationResult = {
   versions: number;
   keptCuts: number;
   exports: number;
+  warnings: ImportWarning[];
 };

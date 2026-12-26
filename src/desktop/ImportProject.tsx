@@ -56,6 +56,11 @@ export function ImportProject({onClose, onImported}: Props): React.ReactElement 
       <dl>
         {importedCounts.map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{result[key].toLocaleString()}</dd></div>)}
       </dl>
+      {result.warnings.length > 0 && <section aria-labelledby="cue-import-warnings">
+        <strong id="cue-import-warnings">Check {result.warnings.length === 1 ? 'one item' : result.warnings.length + ' items'}</strong>
+        <p>Keep the original project until you have looked at these.</p>
+        {result.warnings.map(({file, message}) => <p key={file}><strong>{file}</strong><br/>{message}</p>)}
+      </section>}
       <p className="cue-import-note">Chats, drafts and preferences remain in the browser and need a separate transfer.</p>
     </> : <>
       <p>Save your changes and close the browser editor. Choose the project folder that contains <strong>edit.json</strong>.</p>
@@ -65,7 +70,7 @@ export function ImportProject({onClose, onImported}: Props): React.ReactElement 
         <p>Make sure this Mac has enough disk space for a second copy.</p>
       </section>
       <p className="cue-import-note">Browser chats, drafts and preferences need a separate transfer.</p>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && <p role="alert" style={{whiteSpace: 'pre-line'}}>{problem}</p>}
     </>}
     {!busy && <footer>
       <button type="button" className="cue-pill" onClick={onClose}>{result ? 'Done' : 'Cancel'}</button>
