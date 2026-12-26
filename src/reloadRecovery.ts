@@ -4,6 +4,7 @@
 // the renderer without pagehide, so it checkpoints in the app's localStorage while editing. Both are best
 // effort: the next load compares with disk and asks before saving anything different.
 import {normalizeEdit} from '../shared/texts.ts';
+import {foldSourceName} from '../shared/sourcePrivacy.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {couldNotKeep, startingOver} from './startOver.ts';
 import {canon} from './util.ts';
@@ -184,6 +185,22 @@ export function readRecovery(project: string, disk: EditDoc): Recovery | null {
   const found = fromText(project, text, disk);
   if (!found) dropRecovery(project);
   return found;
+}
+
+// The server checks saved cuts. A different video may still have an unsaved
+// checkpoint in this renderer, including one kept behind an in-flight save.
+export function draftUsesRecording(project: string, src: string): boolean {
+  const name = foldSourceName(src);
+  const uses = (edit?: EditDoc): boolean => !!edit?.clips.some(clip => foldSourceName(clip.src) === name);
+  if (uses(closedDraft(project)?.edit) || uses(tracked.get(project)?.latest.edit)) return true;
+  try {
+    const text = storage().getItem(keyOf(project));
+    if (text === null) return false;
+    const stored: Recovery = JSON.parse(text);
+    return stored.project !== project || !stored.edit || uses(stored.edit) || uses(stored.older?.edit);
+  } catch {
+    return true;
+  }
 }
 
 // The latest cut kept for a project whose edit.json is lost, exactly as it was kept. Never an older one. Only

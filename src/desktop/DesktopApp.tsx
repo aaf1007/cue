@@ -5,6 +5,7 @@ import {api, onEvent, type ProjectSummary} from '../api.ts';
 import type {EditorHandle} from '../components/EditView.tsx';
 import {IconClose} from '../components/icons.tsx';
 import {releaseFocusAfterMouse} from '../focusRelease.ts';
+import {draftUsesRecording} from '../reloadRecovery.ts';
 import {useTheme} from '../theme.ts';
 import {read, write} from '../workspace.ts';
 import {desktopApi} from './api.ts';
@@ -24,6 +25,7 @@ const Settings = lazy(async () => ({default: (await import('./Settings.tsx')).Se
 const Styles = lazy(async () => ({default: (await import('./Styles.tsx')).Styles}));
 const ImportProject = lazy(async () => ({default: (await import('./ImportProject.tsx')).ImportProject}));
 const Recovery = lazy(async () => ({default: (await import('./Recovery.tsx')).Recovery}));
+const RecordingRemoval = lazy(async () => ({default: (await import('./RecordingRemoval.tsx')).RecordingRemoval}));
 const VideoWorkspace = lazy(async () => ({default: (await import('./VideoWorkspace.tsx')).VideoWorkspace}));
 
 type DraftEntry = {initialProjectId?: string; initialMedia?: DesktopMedia[]; initialStyleId?: string};
@@ -58,6 +60,7 @@ export function DesktopApp(): React.ReactElement {
   const [data, setData] = useState<LibraryState>();
   const available = useMemo(() => data && usableLibrary(data.library), [data?.library]);
   const [recovery, setRecovery] = useState<DesktopProject>();
+  const [management, setManagement] = useState<{project: DesktopProject; recording?: DesktopMedia}>();
   const [location, setLocation] = useState<Location>();
   const [collapsed, setCollapsed] = useState(() => read('cue.collapsed') === 'true');
   const [nameTarget, setNameTarget] = useState<NameTarget>();
@@ -197,6 +200,22 @@ export function DesktopApp(): React.ReactElement {
     setPreview(handle?.project === videoId ? handle.snapshot?.() : undefined);
     navigate('styles');
   }
+  async function saveBeforeRemoval(): Promise<void> {
+    if (!management) throw new Error('Open the recording again.');
+    const handle = editor.current;
+    if (handle) {
+      if (!handle.canLeave()) throw new Error('Check the open video and resolve the save conflict first.');
+      await handle.flush();
+    }
+    const {project, recording} = management;
+    if (!recording) return;
+    const sibling = library.videos.find(row => row.projectId === project.id && draftUsesRecording(row.id, recording.src));
+    if (sibling) throw new Error('Open “' + sibling.title + '” and check its unsaved work before removing this recording.');
+  }
+  async function refreshRecordings(): Promise<void> {
+    bump(count => count + 1);
+    await Promise.all([refresh(), editor.current?.refreshMedia?.()]);
+  }
   async function applyStyle(next: NonNullable<EditorSnapshot['edit']>): Promise<void> {
     const handle = editor.current;
     if (!snapshot || handle?.project !== videoId || !handle.assistant) throw new Error('Reopen the video to apply this style.');
@@ -222,7 +241,8 @@ export function DesktopApp(): React.ReactElement {
     </Suspense>
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
       {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
-        onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision}/>}
+        onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision}
+        onManage={(project, recording) => setManagement({project, recording})}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
         onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
       {view === 'styles' && <Styles styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
@@ -230,6 +250,8 @@ export function DesktopApp(): React.ReactElement {
         onNew={style => newVideo(project?.id, undefined, style)} onApply={applyStyle}/>}
       {recovery && <Recovery projectId={recovery.id} title={recovery.title} onClose={() => setRecovery(undefined)}
         onRefresh={refresh} onOpen={id => {setRecovery(undefined); navigate(prefs.view, id);}}/>}
+      {management && <RecordingRemoval {...management} onClose={() => setManagement(undefined)}
+        onFlush={saveBeforeRemoval} onRefresh={refreshRecordings}/>}
       {importing && <ImportProject onClose={() => {setImporting(false); reload();}} onImported={id => {
         setImporting(false);
         open(id);

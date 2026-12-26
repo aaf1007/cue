@@ -52,6 +52,7 @@ Object.assign(desktopApi, {
 let revision = 0;
 window.refresh = () => root.render(<div className="cue-desktop" data-view="library" data-collapsed="false">
   <Library library={{projects, videos:[]}} revision={++revision} onNew={(id, media)=> window.handoff=[id,media.map(c=>c.id)]}
+    onManage={(project, media)=> window.manage=[project.id, media?.id ?? null]}
     onRefresh={async () => refresh()}/>
 </div>);
 window.$ = selector => document.querySelector(selector);
@@ -89,6 +90,8 @@ try {
   await page.goto(pathToFileURL(html).href);
   await wait("all('article').length===5");
   assert.equal(await run("all('article img').length"), 3);
+  await run("press('Review usage of Take.mov')");
+  assert.deepEqual(await run("window.manage"), ['one','Take']);
   await run("press('Select Take.mov');");
   await wait("document.body.innerText.includes('1 selected')");
   await run("all('[aria-label=\"Select Interview.mov\"]').at(-1).click()");
@@ -172,6 +175,8 @@ try {
   await run("finishUpload()");
   await wait("rows.new.length===2 && !$('dialog') && all('article').length===2", {timeout:3000});
   assert.equal(await run("$('[aria-label=\"Filter by project\"]').value"), 'new');
+  await run("press('Removed recordings')");
+  assert.deepEqual(await run("window.manage"), ['new',null]);
   assert.deepEqual(page.errors, []);
   console.log('Library screen passed with synthetic clips.');
 } finally {

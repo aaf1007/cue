@@ -3,7 +3,7 @@ import type {DesktopLibrary, DesktopMedia, DesktopProject} from '../../shared/de
 import type {SpokenWord} from '../../shared/captions.ts';
 import {mediaUrl} from '../api.ts';
 import {
-  IconCheck, IconClose, IconDown, IconFrames, IconFullscreen, IconPlay, IconPlus, IconSearch,
+  IconCheck, IconClose, IconDown, IconFrames, IconFullscreen, IconPlay, IconPlus, IconSearch, IconTrash,
   IconSwap, IconUp,
 } from '../components/icons.tsx';
 import {ACCEPT, isVideo} from '../newProject.ts';
@@ -27,6 +27,7 @@ type Props = {
   onNew: (projectId: string, media: DesktopMedia[]) => void;
   onRefresh: () => Promise<void>;
   onRecover?: (project: DesktopProject) => void;
+  onManage: (project: DesktopProject, recording?: DesktopMedia) => void;
   revision: number;
 };
 
@@ -155,7 +156,7 @@ export function Library(props: Props): React.ReactElement {
   return <LibraryView key={props.initialProjectId ?? ''} {...props}/>;
 }
 
-function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, revision}: Props): React.ReactElement {
+function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, onManage, revision}: Props): React.ReactElement {
   const [projectId, setProject] = useState(initialProjectId ?? '');
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState(loadFavorites);
@@ -165,6 +166,7 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, re
   const [notice, setNotice] = useState('');
   const [generation, setGeneration] = useState(0);
   const [target, setTarget] = useState<ImportTarget>();
+  const [chooseRemoved, setChooseRemoved] = useState(false);
   const [drag, setDrag] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const projects = library.projects.filter(project => !projectId || project.id === projectId);
@@ -237,6 +239,11 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, re
           <button aria-pressed={!onlyFavorites} onClick={() => setOnlyFavorites(false)}>All clips</button>
           <button aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><SymbolIcon name="heart"/>Favorites</button>
         </div>
+        {available.length > 0 && <button className="cue-icon cl-removed" type="button"
+          aria-label="Removed recordings" title="Removed recordings"
+          onClick={() => available.length === 1 ? onManage(available[0]) : setChooseRemoved(true)}>
+          <IconTrash size={17}/>
+        </button>}
         <label className="cl-sort"><IconSwap/>
           <select value={sort} aria-label="Sort clips" onChange={event => setSort(event.target.value as Sort)}>
             <option value="newest">Newest first</option><option value="oldest">Oldest first</option>
@@ -264,10 +271,16 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, re
         <div className="cl-shelf" key={scope}>
           <Shelf projects={available} query={query.trim()} sort={sort} list={list} favorites={favorites}
             onlyFavorites={onlyFavorites} onFavorite={toggleFavorite} clearFilters={clearFilters} onNew={onNew}
-            onImport={nextImport} onRelink={missing => setTarget({missing, files: []})} busy={!!target} retry={reload} changed={changed}/>
+            onImport={nextImport} onRelink={missing => setTarget({missing, files: []})} onManage={onManage}
+            busy={!!target || chooseRemoved} retry={reload} changed={changed}/>
         </div>}
       {target && <ImportSheet key={target.missing ? 'relink-' + scope : 'import'} target={target} projectId={available[0]?.id === projectId ? projectId : ''}
         projects={library.projects.filter(project => !project.damage)} close={() => setTarget(undefined)} done={imported}/>}
+      {chooseRemoved && <Sheet title="Removed recordings" close={() => setChooseRemoved(false)}>
+        <p>Choose a project to open its recovery folder.</p>
+        <div className="cl-recovery-projects">{available.map(row => <button type="button" className="cue-pill" key={row.id}
+          onClick={() => {setChooseRemoved(false); onManage(row);}}>{row.title}</button>)}</div>
+      </Sheet>}
       {drag && <div className="cl-drop">Drop clips to import</div>}
     </main>
   </>;
@@ -293,6 +306,7 @@ type ShelfProps = {
   onNew: Props['onNew'];
   onImport: () => void;
   onRelink: (missing: DesktopMedia) => void;
+  onManage: Props['onManage'];
   busy: boolean;
   retry: () => void;
   changed: () => void;
@@ -376,7 +390,7 @@ function useTranscripts(clips: DesktopMedia[], searching: boolean, changed: () =
 }
 
 function Collection({projects, clips, query, sort, list, favorites, onlyFavorites, onFavorite, clearFilters, onNew,
-  onImport, onRelink, busy, changed}: ShelfProps & {clips: DesktopMedia[]}): React.ReactElement {
+  onImport, onRelink, onManage, busy, changed}: ShelfProps & {clips: DesktopMedia[]}): React.ReactElement {
   const [keys, setKeys] = useState<Selection>([]);
   const [skim, setSkim] = useState('');
   const [inspect, setInspect] = useState<DesktopMedia>();
@@ -434,7 +448,8 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
           return <ClipCard key={key} result={result} title={titles.get(clip.projectId)!} favorite={favorites.has(key)}
             index={keys.indexOf(key)} enabled={enabled(clip)} toggle={() => toggle(clip)} onFavorite={() => onFavorite(key)}
             active={skim === key && !busy && !inspect && !panel} onSkim={active => setSkim(active ? key : '')}
-            preview={() => preview(clip)} relink={() => onRelink(clip)} changed={changed}/>;
+            preview={() => preview(clip)} relink={() => onRelink(clip)} changed={changed}
+            manage={() => onManage(projects.find(project => project.id === clip.projectId)!, clip)}/>;
         })}
       </div> : <div className="cl-empty" role="status">
         {query ? <IconSearch size={30}/> : onlyFavorites ? <SymbolIcon name="heart"/> : <IconFrames size={30}/>}
@@ -525,12 +540,13 @@ type CardProps = {
   toggle: () => void;
   preview: () => void;
   relink: () => void;
+  manage: () => void;
   onFavorite: () => void;
   changed: () => void;
 };
 
 function ClipCard({result: {clip, moments}, title, index, favorite, enabled, active, onSkim, toggle, preview,
-  relink, onFavorite, changed}: CardProps): React.ReactElement {
+  relink, manage, onFavorite, changed}: CardProps): React.ReactElement {
   const [at, setAt] = useState(0);
   const name = filename(clip);
   const playable = canPreview(clip);
@@ -581,6 +597,8 @@ function ClipCard({result: {clip, moments}, title, index, favorite, enabled, act
       {playable ? <button title={name} aria-label={'Inspect ' + name} onClick={preview}>{name.replace(/\.[^.]+$/, '')}</button> :
         <strong title={name}>{name}</strong>}
       <span title={title}>{title}</span>
+      {!clip.unverified && <button type="button" className="cl-manage" aria-label={'Review usage of ' + name}
+        onClick={manage} title="Review usage and removal"><SymbolIcon name="info"/></button>}
       {clip.unverified ? <span className="cl-relink" title="The original was missing during import. Import a replacement and swap the shot in the editor.">Original unavailable at import</span>
         : clip.missing && <button className="cl-relink" onClick={relink} aria-label={'Relink ' + name}>Relink source</button>}
       {moments.length > 0 && <button className="cl-match" onClick={preview}><Excerpt hit={moments[0]}/>

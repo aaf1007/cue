@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, {afterEach, beforeEach, mock} from 'node:test';
 import {emptyEdit} from '../shared/types.ts';
-import {dropRecovery, keepUnlessSaved, leftover, readRecovery, recoverable, savedDraft, stashClosed, stashRecovery, stillUnsaved, trackDraft} from '../src/reloadRecovery.ts';
+import {draftUsesRecording, dropRecovery, keepUnlessSaved, leftover, readRecovery, recoverable, savedDraft, stashClosed, stashRecovery, stillUnsaved, trackDraft} from '../src/reloadRecovery.ts';
 
 const project = 'video-one';
 const disk = emptyEdit();
@@ -9,6 +9,21 @@ const first = {project, base: 'before', edit: {...disk, notes: 'first'}};
 const last = {...first, edit: {...disk, notes: 'last'}};
 const saved = {project, edit: first.edit, hash: 'after'};
 const editor = {};
+
+test('removal checks older and in-memory drafts without consuming them', () => {
+  const src = 'raw/Take.MOV';
+  const edit = {...disk, clips: [{id: 'a', src, in: 0, out: 2}]};
+  stashRecovery({...last, older: {edit, base:'before'}});
+  assert.ok(draftUsesRecording(project, 'raw/take.mov'));
+  assert.ok(!draftUsesRecording(project, 'raw/nonmatch.mov'));
+  assert.ok(!draftUsesRecording('another', src));
+  assert.deepEqual(recoverable(), [project]);
+  dropRecovery(project);
+  assert.equal(draftUsesRecording(project, src), false);
+  leftover.set(project, {edit, recovered:true, order:1, base:'before'});
+  assert.ok(draftUsesRecording(project, src));
+});
+
 const local = new Map<string, string>();
 const session = new Map<string, string>();
 let writes = 0;
