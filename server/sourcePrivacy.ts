@@ -263,6 +263,18 @@ export async function assertSourcePrivacy(id: string, edit: EditDoc, frame?: num
   await publishWithSourcePrivacy(id, edit, () => {}, frame);
 }
 
+export async function publishPoster(id: string, src: string, publish: () => Promise<void>): Promise<boolean> {
+  if (!DESKTOP) {
+    await publish();
+    return true;
+  }
+  return serialized(id, async (rules, knownCopies) => {
+    if (protectedSource(rules, knownCopies)(src)) return false;
+    await publish();
+    return true;
+  });
+}
+
 async function retainedRules(id: string, found: Map<string, SourceRule>): Promise<void> {
   const owner = mediaOwner(id);
   async function read(rel: string, kept = false): Promise<void> {

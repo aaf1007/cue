@@ -8,7 +8,8 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import type {MediaInfo} from '../shared/types.ts';
 import {matteOf} from './mattes.ts';
-import {VIDEOS, mediaOwner, projectPath} from './paths.ts';
+import {DESKTOP, VIDEOS, mediaOwner, projectPath} from './paths.ts';
+import {protectedSourceFor, publishPoster} from './sourcePrivacy.ts';
 
 const run = promisify(execFile);
 export const VIDEO_EXT = /\.(mov|mp4|m4v|mkv|webm)$/i;
@@ -409,14 +410,16 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
   for (const m of todo) {
     onProgress(`proxy ${m.src}`, done, todo.length);
     const abs = projectPath(project, m.src);
-    if (!m.thumb) {
+    if (!m.thumb && !(await protectedSourceFor(project))(m.src)) {
       const thumb = projectPath(project, copyPath('thumb', m.src, claims));
       const temp = thumb + '.' + randomUUID() + '.part.jpg';
       await fs.mkdir(path.dirname(thumb), {recursive: true});
       try {
         await ffmpegFrom(abs, m.src, ['-ss', String(Math.max(0, m.duration / 2)), '-i', abs, '-frames:v', '1', '-vf', 'scale=240:-2', temp]);
-        await fs.rename(temp, thumb);
-        await takeBack(project, m.src, thumb);
+        if (await publishPoster(project, m.src, () => fs.rename(temp, thumb))) {
+          await takeBack(project, m.src, thumb);
+          if (DESKTOP) await (await import('./desktopStorage.ts')).recordDesktopPreview(project, m.src, thumb);
+        }
       } finally {
         await fs.rm(temp, {force: true});
       }
@@ -435,6 +438,7 @@ async function prepare(project: string, onProgress: Report, only?: string): Prom
           '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', tmp]);
         await fs.rename(tmp, proxy);
         await takeBack(project, m.src, proxy);
+        if (DESKTOP) await (await import('./desktopStorage.ts')).recordDesktopPreview(project, m.src, proxy);
       } finally {
         await fs.rm(tmp, {force: true});
       }

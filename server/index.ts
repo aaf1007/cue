@@ -7,26 +7,31 @@ import {promisify} from 'node:util';
 import {getKeptCut, keepCut, KeptCutError, listKeptCuts, removeKeptCut} from './keptCuts.ts';
 import express from 'express';
 import type {Request, Response} from 'express';
-import {createServer as createVite} from 'vite';
+import {desktopHost, desktopMediaAllowed, reportDesktopExport, serveDesktopUI} from './desktop.ts';
+import {allowDesktopMedia, editorMedia, readSpeech, registerDesktopRoutes, validateRecordingChanges} from './desktopRoutes.ts';
+import {desktopLibrary, importDesktopMedia, requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {invalidatePrivatePreviews} from './desktopStorage.ts';
+import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
-import {normalizeEdit, orderEdit} from '../shared/texts.ts';
+import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
 import type {ExportFile} from '../shared/exports.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import type {ProjectSummary} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
-import {VIDEO_EXT, frameTimes, importMedia, isSetAside, listMedia, makeProxies} from './media.ts';
+import {VIDEO_EXT, frameTimes, importMedia, isSetAside, makeProxies} from './media.ts';
 import {makeMatte} from './mattes.ts';
 import {makePicture} from './pictureMaker.ts';
 import {searchPictures, takePicture} from './pictureSearch.ts';
 import {cutOut, importPicture, listPictures} from './pictures.ts';
+import {discoverProviders, shutdownProviders} from './providers.ts';
 import {requireRenderInputs} from './renderInputs.ts';
-import {HOST, PORT, STUDIO, VIDEOS, checkPort, projectPath} from './paths.ts';
+import {DESKTOP, HOST, PORT, STUDIO, VIDEOS, checkPort, mediaOwner, projectPath} from './paths.ts';
 import {startRender} from './render.ts';
 import {cancelRender, renderStatus} from './renderJobs.ts';
 import {registerTimelineMedia} from './timelineMedia.ts';
 import {importAudio, studioSound} from './soundtrack.ts';
-import {dictated, speechIn} from './speech.ts';
+import {dictated} from './speech.ts';
 import {downloadVoices, readAloud, voiceModel} from './voices.ts';
 import {validate} from './validate.ts';
 import {exportFiles, listExports} from './exports.ts';
@@ -37,20 +42,24 @@ checkPort();
 await fs.mkdir(VIDEOS, {recursive: true});
 
 const app = express();
-app.use(express.json({limit: '5mb'}));
 const server = http.createServer(app);
+const desktopReady = DESKTOP ? desktopHost(app) : undefined;
 
 // Local only: /api/chat runs the selected CLI, so refuse other hosts (DNS rebinding)
 // and cross-site pages (CSRF).
-const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
-app.use((req, res, next) => {
-  const origin = req.headers.origin;
-  if (!HOSTS.has(req.headers.host ?? '') || (origin && !HOSTS.has(origin.replace(/^https?:\/\//, '')))) {
-    res.status(403).end('forbidden');
-    return;
-  }
-  next();
-});
+if (!DESKTOP) {
+  const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (!HOSTS.has(req.headers.host ?? '') || (origin && !HOSTS.has(origin.replace(/^https?:\/\//, '')))) {
+      res.status(403).end('forbidden');
+      return;
+    }
+    next();
+  });
+}
+app.use(express.json({limit: '5mb'}));
+if (DESKTOP) await registerDesktopRoutes(app);
 
 // ---------- live events (SSE) ----------
 const clients = new Set<Response>();
@@ -118,6 +127,15 @@ function writeOnBase(file: string, text: string, base?: string, archiveProject?:
     if (current === text) return null;
     const now = current === null ? '' : hash(current);
     if (base != null && now !== base) return now;
+    if (DESKTOP && archiveProject) {
+      const edit = JSON.parse(text);
+      await validateRecordingChanges(archiveProject, edit, current === null ? null : normalizeEdit(JSON.parse(current)).edit);
+      await registerSourcePrivacy(archiveProject, edit);
+      if (edit.clips.some((clip: {blur?: unknown[]}) => clip.blur?.length)) {
+        broadcast({type: 'protection', project: mediaOwner(archiveProject)});
+        await invalidatePrivatePreviews(archiveProject);
+      }
+    }
     await writeAtomic(file, text);
     // The watcher only sees the new file. Also keep the cut from before the first edit
     // and intermediate saves made faster than the watcher's debounce.
@@ -134,12 +152,25 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
   if (!filename) return;
   const rel = filename.toString();
   if (!/^[^/]+\/edit\.json$/.test(rel)) return;
+  if (DESKTOP) {
+    try {requireDesktopVideo(rel.split('/')[0]);} catch {return;}
+  }
   clearTimeout(pending.get(rel));
   pending.set(rel, setTimeout(async () => {
     let text: string;
     try {
-      text = await fs.readFile(path.join(VIDEOS, rel), 'utf8');
-      JSON.parse(text);
+      const name = rel.split('/')[0];
+      if (DESKTOP) requireDesktopVideo(name);
+      text = await fs.readFile(projectPath(name, 'edit.json'), 'utf8');
+      const doc = JSON.parse(text);
+      if (DESKTOP) {
+        const saved = normalizeEdit(doc).edit;
+        await registerSourcePrivacy(name, saved);
+        if (saved.clips.some(clip => clip.blur?.length)) {
+          broadcast({type: 'protection', project: mediaOwner(name)});
+          await invalidatePrivatePreviews(name);
+        }
+      }
     } catch {
       return; // gone, half-written or invalid JSON: wait for the next change
     }
@@ -150,7 +181,7 @@ watch(VIDEOS, {recursive: true}, (_ev, filename) => {
 });
 
 const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response) =>
-  fn(req, res).catch((e) => res.status(400).json({error: String(e?.message || e)}));
+  fn(req, res).catch((e) => res.status(e instanceof SourcePrivacyError ? e.status : 400).json({error: String(e?.message || e)}));
 
 // ---------- projects ----------
 const ls = (abs: string) => fs.readdir(abs).catch(() => [] as string[]);
@@ -200,6 +231,25 @@ const bareSummary = (name: string): ProjectSummary => ({
 });
 
 app.get('/api/projects', wrap(async (_req, res) => {
+  if (DESKTOP) {
+    const {videos} = await desktopLibrary();
+    const summaries = await Promise.all(videos.map(async video => {
+      const {id} = video;
+      const {edit} = await readCut(readDocument(projectPath(id, 'edit.json')));
+      if (!edit) return bareSummary(id);
+      const [output] = await listExports(id);
+      const first = edit.clips[0]?.src;
+      const source = first && (await editorMedia(id, edit, [])).media.find(row => row.src === first);
+      return {
+        ...bareSummary(id), style: edit.style ?? null, clips: edit.clips.length, raw: video.mediaIds.length,
+        seconds: edit.clips.length ? totalFrames(edit) / edit.fps : 0, render: output ?? null,
+        cover: source ? source.thumb : null, coverRevision: source ? source.revision : undefined,
+        updated: Math.max(video.createdAt, await mtime(projectPath(id, 'edit.json')), output?.at ?? 0),
+      };
+    }));
+    res.json(summaries);
+    return;
+  }
   const dirs = (await fs.readdir(VIDEOS, {withFileTypes: true})).filter((d) => d.isDirectory() && !d.name.startsWith('.'));
   const out = await Promise.all(dirs.map((d) => summarize(d.name).catch(() => bareSummary(d.name))));
   res.json(out.filter(Boolean));
@@ -223,11 +273,11 @@ app.post('/api/project/:name/show-in-finder', wrap(async (req, res) => {
   const {name} = req.params;
   const file = (await listExports(String(name))).find((one) => one.file === req.body?.file)?.file;
   if (!file) throw new Error('That export is not in this project any more.');
-  await promisify(execFile)('open', ['-R', projectPath(String(name), file)]);
+  await promisify(execFile)(DESKTOP ? '/usr/bin/open' : 'open', ['-R', projectPath(String(name), file)]);
   res.json({});
 }));
 
-app.post('/api/projects', wrap(async (req, res) => {
+if (!DESKTOP) app.post('/api/projects', wrap(async (req, res) => {
   const name = String(req.body?.name || '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
   const edit = projectPath(name, 'edit.json');
   await fs.mkdir(projectPath(name, 'raw'), {recursive: true});
@@ -239,19 +289,14 @@ app.post('/api/projects', wrap(async (req, res) => {
 
 app.get('/api/project/:name', wrap(async (req, res) => {
   const name = String(req.params.name);
-  let text: string;
-  let h = ''; // no edit.json yet: the hash a save must be based on is '' (see the PUT)
-  try {
-    text = await fs.readFile(projectPath(name, 'edit.json'), 'utf8');
-    h = hash(text);
-  } catch {
-    text = JSON.stringify(emptyEdit());
-  }
+  const text = await readDocument(projectPath(name, 'edit.json'));
+  if (DESKTOP && text === null) throw new Error('The saved video is missing. Check its library folder before editing.');
+  const h = text === null ? '' : hash(text);
   // Any version reads as version 2; warnings say what an old-style field turned into.
-  const {edit, warnings} = normalizeEdit(JSON.parse(text));
+  const {edit, warnings} = normalizeEdit(text === null ? emptyEdit() : JSON.parse(text));
   const unreadable: string[] = [];
-  const media = await listMedia(name, src => unreadable.push(src));
-  res.json({edit, warnings, hash: h, media, unreadable});
+  const sources = await editorMedia(name, edit, unreadable);
+  res.json({edit, warnings, hash: h, ...sources, unreadable});
 }));
 
 // Only the hash of edit.json as it is on disk ('' when there is none): what the editor checks after a
@@ -320,13 +365,20 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   const project = String(req.params.name);
   if (!req.is('application/octet-stream')) throw new Error('Upload a video file.');
   const filename = String(req.query.name ?? '');
-  const src = await queued('import:' + project, () => importMedia(project, filename, req));
+  const upload = DESKTOP ? await importDesktopMedia(project, filename, req, {onAlias: async (id, oldSrc, newSrc, proof) => {
+    await registerSourceAlias(id, oldSrc, newSrc, proof);
+    await invalidatePrivatePreviews(id);
+    broadcast({type: 'protection', project: id});
+  }})
+    : {src: await queued('import:' + project, () => importMedia(project, filename, req))};
+  const {src} = upload;
   void makeProxies(project, (msg, done, total) => broadcast({type: 'proxy', project, msg, done, total}), src)
     .catch(error => broadcast({type: 'proxy', project, msg: 'error: ' + error.message, done: 0, total: 0}));
-  res.json({src});
+  res.json(upload);
 }));
 
 app.get('/api/project/:name/frame-times', wrap(async (req, res) => {
+  if (DESKTOP) await requireDesktopSource(String(req.params.name), String(req.query.src ?? ''));
   res.json({times: await frameTimes(String(req.params.name), String(req.query.src ?? ''))});
 }));
 
@@ -367,12 +419,13 @@ app.post('/api/project/:name/pictures/made', wrap(async (req, res) => {
 app.post('/api/project/:name/matte', wrap(async (req, res) => {
   const project = String(req.params.name);
   const src = String(req.query.src ?? '');
+  if (DESKTOP) await requireDesktopSource(project, src);
   res.json({matte: await makeMatte(project, src, (progress) => broadcast({type: 'matte', project, src, progress}))});
 }));
 
 // The words said in one recording or sound of the project.
 app.get('/api/project/:name/speech', wrap(async (req, res) => {
-  res.json({words: await speechIn(String(req.params.name), String(req.query.src ?? ''))});
+  res.json(await readSpeech(String(req.params.name), String(req.query.src ?? ''), 'transcribe'));
 }));
 
 // Text read aloud: the model behind it, and one reading as a WAV. The editor sends the ones it keeps to /voice.
@@ -424,8 +477,14 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   if (pictures(source) > pictures(edit)) throw new Error('A picture in edit.json was not imported into this project. Take it out or add it in Images, then export.');
   if (Array.isArray(source.sounds) && source.sounds.length > (edit.sounds?.length ?? 0)) throw new Error('A sound in edit.json is neither one of Studio’s nor imported into this project. Take it out or import it in Sounds, then export.');
   validate(edit);
+  requireMotionSupport(edit);
+  await registerSourcePrivacy(project, edit);
+  await assertSourcePrivacy(project, edit);
   await requireRenderInputs(project, edit, renderStatus);
-  res.json(startRender(project, edit, status => broadcast({type: 'render', project, ...status})));
+  res.json(startRender(project, edit, status => {
+    if (DESKTOP) reportDesktopExport(status);
+    broadcast({type: 'render', project, ...status});
+  }));
 }));
 
 app.post('/api/project/:name/render/:id/cancel', (req, res) => {
@@ -433,7 +492,14 @@ app.post('/api/project/:name/render/:id/cancel', (req, res) => {
 });
 
 // ---------- project conversations ----------
-app.post('/api/chat', (req, res) => {
+if (DESKTOP) app.get('/api/agents', wrap(async (_req, res) => {
+  const attempt = new AbortController();
+  res.once('close', () => attempt.abort());
+  const availability = await discoverProviders(attempt.signal);
+  if (!res.destroyed) res.set('Cache-Control', 'no-store').json(availability);
+}));
+
+if (!DESKTOP) app.post('/api/chat', (req, res) => {
   const b = req.body ?? {};
   const project = typeof b.project === 'string' && b.project ? b.project : undefined;
   const turn = typeof b.turn === 'string' && b.turn ? b.turn : undefined;
@@ -465,14 +531,23 @@ app.get('/api/project/:name/turn/:turn', wrap(async (req, res) => {
 registerTimelineMedia(app);
 
 // ---------- media (range requests via sendFile) ----------
-app.get('/media/:project/*path', (req, res) => {
+app.get('/media/:project/*path', async (req, res) => {
   try {
     const rel = ([] as string[]).concat(req.params.path as unknown as string[]).join('/');
-    res.sendFile(projectPath(String(req.params.project), rel), {dotfiles: 'deny'}, (err) => {
+    const file = projectPath(String(req.params.project), rel);
+    if (DESKTOP) {
+      res.set('Cache-Control', 'no-store');
+      const cut = res.locals.render === true || req.query.view === 'cut';
+      if (!await desktopMediaAllowed(file) || !await allowDesktopMedia(String(req.params.project), rel, cut)) {
+        res.status(403).end();
+        return;
+      }
+    }
+    res.sendFile(file, {dotfiles: 'deny'}, (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });
-  } catch {
-    res.status(400).end();
+  } catch (error) {
+    res.status((error as NodeJS.ErrnoException).code === 'ENOENT' ? 404 : DESKTOP ? 403 : 400).end();
   }
 });
 
@@ -482,16 +557,32 @@ app.use('/api', (req, res) => {
   res.status(404).json({error: `no such route: ${req.method} ${req.originalUrl}`});
 });
 
-// ---------- UI (Vite in middleware mode) ----------
-const vite = await createVite({
-  root: STUDIO,
-  configFile: path.join(STUDIO, 'vite.config.ts'),
-  server: {middlewareMode: true, hmr: {server}},
-  appType: 'spa',
-});
-app.use(vite.middlewares);
+if (DESKTOP) {
+  await serveDesktopUI(app);
+} else {
+  const {createServer: createVite} = await import('vite');
+  const vite = await createVite({
+    root: STUDIO,
+    configFile: path.join(STUDIO, 'vite.config.ts'),
+    server: {middlewareMode: true, hmr: {server}},
+    appType: 'spa',
+  });
+  app.use(vite.middlewares);
+}
 
 server.listen(PORT, HOST, () => {
+  if (desktopReady) {
+    process.parentPort.on('message', ({data}) => {
+      if (data !== 'shutdown') return;
+      // A cancelled request can finish after close() sweeps idle sockets.
+      server.keepAliveTimeout = 1;
+      shutdownProviders();
+      stopShare();
+      for (const client of clients) client.end();
+      server.close(() => process.exit(0));
+    });
+    return desktopReady(server);
+  }
   console.log(`Studio running at http://${HOST}:${PORT}`);
   console.log(`Video library: ${VIDEOS}`);
 });

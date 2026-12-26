@@ -7,7 +7,7 @@
 //        What is ready for each source, answered at once (within ~250 ms). Missing work is queued and
 //        reported as pending: the editor asks again (no request waits on ffmpeg, so the Player's media
 //        requests never queue behind it).
-//   GET  /api/timeline/file/:name       A cached sprite or peaks file, at a fingerprinted (immutable) URL.
+//   GET  /api/timeline/file/:name       A cached sprite or peaks file. Desktop URLs are revocable per video.
 //   GET  /api/timeline/stats            Counters: jobs, probes, cache size (for checks and debugging).
 //
 // Sources: any video file in the project (raw/, capcut/shots/, ...). Frames come from the cheapest copy
@@ -24,12 +24,15 @@
 // files first out. ffmpeg and ffprobe only read local files (-protocol_whitelist file).
 import {spawn, type ChildProcess} from 'node:child_process';
 import {createHash, randomBytes} from 'node:crypto';
+import {constants, lstatSync, renameSync, unlinkSync, writeFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import type {Express, Request, Response} from 'express';
-import {STATE, projectPath} from './paths.ts';
+import {requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
+import {protectedSourceFor} from './sourcePrivacy.ts';
+import {DESKTOP, STATE, mediaOwner, projectPath} from './paths.ts';
 import {copyPath, isCurrent, readClaims, readProbes, renderSource, asSource, VIDEO_EXT, type Claims, type ProbeCache, type Source} from './media.ts';
 
 const VERSION = 1; // part of every fingerprint: bump when what the files hold or how they are made changes
@@ -73,6 +76,7 @@ type KindState =
 type Entry = {
   key: string; // the files it depends on, as they are now
   abs: string;
+  desktop?: {owner: string; src: string; orig: FileId; urls: Map<string, {video: string; kind: Kind}>};
   resolving?: Promise<void>;
   resolved?: Resolved;
   error?: {error: string; at: number};
@@ -95,7 +99,7 @@ const envMB = (name: string, dflt: number) => {
 };
 const sha = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 24);
 // replacedAt only when set, so the files already cached for other sources keep their names.
-const idKey = (f: FileId): string => `${f.abs}:${f.size}:${f.mtimeMs}:${f.ino}${f.replacedAt ? `:${f.replacedAt}` : ''}`;
+const idKey = (f: FileId): string => (DESKTOP ? f.ctimeMs + ':' : '') + `${f.abs}:${f.size}:${f.mtimeMs}:${f.ino}${f.replacedAt ? `:${f.replacedAt}` : ''}`;
 const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
 const msg = (e: unknown) => String((e as Error)?.message || e);
 const ms = (n: number) => Math.round(n * 1000) / 1000;
@@ -237,8 +241,40 @@ function readProbe(j: {format?: {duration?: string}; streams?: RawStream[]}): Pr
 }
 
 // ---------- the cache ----------
-let dir = '';
-const index = new Map<string, {size: number; used: number}>(); // file name -> bytes, last used (ms)
+const dir = !DESKTOP && process.env.STUDIO_TIMELINE_CACHE ? path.resolve(process.env.STUDIO_TIMELINE_CACHE) : path.join(STATE, 'timeline-media');
+const desktopFile = /^cue-([0-9a-f]{24})-([0-9a-f]{24})-[0-9a-f]{24}\.(film\.(jpg|json)|peaks\.json)$/;
+
+function checkCacheDirectory(): void {
+  if (!DESKTOP) return;
+  for (const folder of [STATE, dir]) {
+    const entry = lstatSync(folder, {throwIfNoEntry: false});
+    if (entry && !entry.isDirectory()) throw new Error('Timeline cache unavailable.');
+  }
+}
+
+function fileStamp(file: string): string | undefined {
+  const stat = lstatSync(file, {bigint: true, throwIfNoEntry: false});
+  if (!stat?.isFile() || stat.nlink !== 1n) return;
+  return [stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs].join(':');
+}
+
+// A fingerprint identifies the inputs, not the file now occupying the cache slot.
+// Only re-adopt a desktop file on restart if it is still the exact one Cue published.
+function cacheStamp(file: string): string | undefined {
+  checkCacheDirectory();
+  return fileStamp(file);
+}
+
+function markerFor(name: string, stamp: string): string {
+  return path.join(dir, 'cue-' + sha(name + ':' + stamp) + '.owned');
+}
+
+function available(name: string): boolean {
+  const entry = index.get(name);
+  return !!entry && (!DESKTOP || (!!entry.stamp && entry.stamp === cacheStamp(path.join(dir, name))));
+}
+
+const index = new Map<string, {size: number; used: number; stamp?: string}>(); // file name -> bytes, last used (ms)
 let total = 0;
 let evicted = 0;
 let lastFree: number | null = null;
@@ -247,9 +283,14 @@ const writing = new Set<string>(); // never evicted while being written and repo
 
 const cacheReady = () =>
   (ready ??= (async () => {
+    checkCacheDirectory();
     await fs.mkdir(dir, {recursive: true});
+    checkCacheDirectory();
     for (const name of await fs.readdir(dir)) {
+      if (DESKTOP && !desktopFile.test(name)) continue;
       const f = path.join(dir, name);
+      const stamp = DESKTOP ? cacheStamp(f) : undefined;
+      if (DESKTOP && (!stamp || !cacheStamp(markerFor(name, stamp)))) continue;
       const s = await fs.stat(f).catch(() => null);
       if (!s?.isFile()) continue;
       // Leftovers of a job that died: removed once an hour old (a running job's are younger).
@@ -257,12 +298,12 @@ const cacheReady = () =>
         if (Date.now() - s.mtimeMs > 3600_000) await fs.rm(f, {force: true});
         continue;
       }
-      index.set(name, {size: s.size, used: s.mtimeMs});
+      index.set(name, {size: s.size, used: s.mtimeMs, stamp});
       total += s.size;
     }
     // Half a filmstrip (the process stopped between its two files) is no use.
     for (const name of [...index.keys()]) {
-      const m = /^([0-9a-f]{24})\.film\.(jpg|json)$/.exec(name);
+      const m = /^((?:cue-[0-9a-f]{24}-[0-9a-f]{24}-)?[0-9a-f]{24})\.film\.(jpg|json)$/.exec(name);
       if (m && !index.has(`${m[1]}.film.${m[2] === 'jpg' ? 'json' : 'jpg'}`)) await remove(name);
     }
     await evict();
@@ -276,8 +317,17 @@ function touch(name: string) {
 async function remove(name: string) {
   const e = index.get(name);
   if (!e) return;
+  const owned = available(name);
   index.delete(name);
   total -= e.size;
+  if (DESKTOP) {
+    if (owned) unlinkSync(path.join(dir, name));
+    if (e.stamp) {
+      const marker = markerFor(name, e.stamp);
+      if (cacheStamp(marker)) unlinkSync(marker);
+    }
+    return;
+  }
   await fs.rm(path.join(dir, name), {force: true}).catch(() => {});
 }
 
@@ -301,19 +351,45 @@ async function evict(keep: ReadonlySet<string> = new Set()) {
   }
 }
 
+type PublicationCheck = () => Promise<() => boolean>;
+class PreviewUnavailable extends Error {}
+
 // Writes a cache file whole (temp file, then rename) and counts it.
-async function put(name: string, data: string | Buffer) {
+async function put(name: string, data: string | Buffer, check?: PublicationCheck) {
+  const allowed = await check?.();
+  if (DESKTOP && !allowed?.()) throw new PreviewUnavailable();
+  checkCacheDirectory();
   const tmp = path.join(dir, `${name}.${process.pid}-${randomBytes(4).toString('hex')}.tmp`);
-  await fs.writeFile(tmp, data);
-  await adopt(tmp, name);
+  await fs.writeFile(tmp, data, {flag: 'wx'});
+  try {
+    await adopt(tmp, name, allowed);
+  } catch (error) {
+    if (!DESKTOP || cacheStamp(tmp)) await fs.rm(tmp, {force: true});
+    throw error;
+  }
 }
 
-async function adopt(tmp: string, name: string) {
+async function adopt(tmp: string, name: string, allowed?: () => boolean) {
   const s = await fs.stat(tmp);
-  await fs.rename(tmp, path.join(dir, name));
+  const dest = path.join(dir, name);
+  let stamp: string | undefined;
+  if (DESKTOP) {
+    // No event-loop turn between the live privacy check and publication.
+    if (!allowed?.() || !cacheStamp(tmp)) throw new PreviewUnavailable();
+    if (lstatSync(dest, {throwIfNoEntry: false}) && !available(name)) throw new Error('Preview cache file changed.');
+    renameSync(tmp, dest);
+    stamp = cacheStamp(dest);
+    if (!stamp) throw new PreviewUnavailable();
+    try {
+      writeFileSync(markerFor(name, stamp), '', {flag: 'wx', mode: 0o600});
+    } catch (error) {
+      if (stamp === cacheStamp(dest)) unlinkSync(dest);
+      throw error;
+    }
+  } else await fs.rename(tmp, dest);
   const old = index.get(name);
   if (old) total -= old.size;
-  index.set(name, {size: s.size, used: Date.now()});
+  index.set(name, {size: s.size, used: Date.now(), stamp});
   total += s.size;
 }
 
@@ -336,7 +412,11 @@ const metaName = (fp: string, kind: Kind) => (kind === 'film' ? `${fp}.film.json
 
 function fingerprint(kind: Kind, orig: FileId, from: FileId): string {
   const params = kind === 'film' ? [FILM_CELLS, FILM_STEP_MIN, FILM_CELL_AREA, FILM_PAD] : [PEAK_RATE, PEAK_SR, FLOOR_DB, MAX_PEAKS];
-  return sha(JSON.stringify([VERSION, kind, params, idKey(orig), idKey(from)]));
+  const fp = sha(JSON.stringify([VERSION, kind, params, idKey(orig), idKey(from)]));
+  if (!DESKTOP) return fp;
+  // The disk index can be purged by project and recording even before the first status after a restart.
+  const owner = path.basename(path.dirname(path.dirname(orig.abs)));
+  return `cue-${sha(owner)}-${sha('raw/' + path.basename(orig.abs))}-${fp}`;
 }
 
 // A copy the frames can come from: not out of date,
@@ -382,7 +462,7 @@ async function resolve(orig: FileId, op: Probe, proxy: FileId | null, mezz: File
 // The cached meta of a fingerprint, when all its files are there.
 async function cached(fp: string, kind: Kind): Promise<FilmMeta | PeaksMeta | null> {
   await cacheReady();
-  if (!files(fp, kind).every((n) => index.has(n))) return null;
+  if (!files(fp, kind).every(available)) return null;
   try {
     const meta = JSON.parse(await fs.readFile(path.join(dir, metaName(fp, kind)), 'utf8'));
     if (meta?.v !== VERSION || meta.kind !== kind) return null;
@@ -394,7 +474,7 @@ async function cached(fp: string, kind: Kind): Promise<FilmMeta | PeaksMeta | nu
   }
 }
 
-async function makeFilm(pick: Pick, fp: string): Promise<FilmMeta> {
+async function makeFilm(pick: Pick, fp: string, check?: PublicationCheck): Promise<FilmMeta> {
   const v = pick.probe.video!;
   const duration = pick.probe.duration;
   const step = Math.ceil(Math.max(FILM_STEP_MIN, duration / FILM_CELLS) * 1000) / 1000;
@@ -420,9 +500,10 @@ async function makeFilm(pick: Pick, fp: string): Promise<FilmMeta> {
   const perSecond = pick.from === 'original' ? 2 : 0.5;
   writing.add(name).add(`${fp}.film.json`);
   try {
-    await run('ffmpeg', [
+    const image = await run('ffmpeg', [
       '-hide_banner', '-nostats', '-nostdin', '-v', 'info', '-threads', '2', '-protocol_whitelist', 'file', '-i', pick.id.abs,
-      '-map', `0:${v.index}`, '-an', '-sn', '-dn', '-vf', vf, '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '5', '-f', 'image2', '-update', '1', '-y', tmp,
+      '-map', `0:${v.index}`, '-an', '-sn', '-dn', '-vf', vf, '-frames:v', '1', '-fps_mode', 'passthrough', '-q:v', '5',
+      ...(DESKTOP ? ['-c:v', 'mjpeg', '-f', 'image2pipe', 'pipe:1'] : ['-f', 'image2', '-update', '1', '-y', tmp]),
     ], {
       timeoutMs: Math.min(900_000, Math.max(60_000, (30 + duration * perSecond) * 1000)),
       onStderrLine: (l) => {
@@ -433,17 +514,18 @@ async function makeFilm(pick: Pick, fp: string): Promise<FilmMeta> {
     const count = Math.min(times.length, cols * rows);
     if (!count) throw new Error('ffmpeg decoded no frames');
     const meta: FilmMeta = {v: VERSION, kind: 'film', from: pick.from, duration: ms(duration), step, cols, rows, cellW, cellH, pad: FILM_PAD, times: times.slice(0, count)};
-    await adopt(tmp, name);
-    await put(`${fp}.film.json`, JSON.stringify(meta));
+    if (DESKTOP) await put(name, image, check);
+    else await adopt(tmp, name);
+    await put(`${fp}.film.json`, JSON.stringify(meta), check);
     return meta;
   } finally {
-    await fs.rm(tmp, {force: true}).catch(() => {});
+    if (!DESKTOP) await fs.rm(tmp, {force: true}).catch(() => {});
     writing.delete(name);
     writing.delete(`${fp}.film.json`);
   }
 }
 
-async function makePeaks(pick: Pick, fp: string): Promise<PeaksMeta> {
+async function makePeaks(pick: Pick, fp: string, check?: PublicationCheck): Promise<PeaksMeta> {
   const a = pick.probe.audio!;
   const duration = pick.probe.duration;
   const per = duration * PEAK_RATE > MAX_PEAKS ? Math.ceil((PEAK_SR * duration) / MAX_PEAKS) : PEAK_SR / PEAK_RATE; // samples per peak
@@ -486,7 +568,7 @@ async function makePeaks(pick: Pick, fp: string): Promise<PeaksMeta> {
     if (inWin) push();
     const rate = PEAK_SR / per;
     const meta: PeaksMeta = {v: VERSION, kind: 'peaks', from: pick.from, duration: ms(duration), rate, count: n, floorDb: FLOOR_DB};
-    await put(name, JSON.stringify({...meta, data: Buffer.from(peaks.subarray(0, n)).toString('base64')}));
+    await put(name, JSON.stringify({...meta, data: Buffer.from(peaks.subarray(0, n)).toString('base64')}), check);
     return meta;
   } finally {
     writing.delete(name);
@@ -531,12 +613,12 @@ function startResolve(e: Entry, orig: FileId, proxy: FileId | null, mezz: FileId
   })();
 }
 
-function startKind(e: Entry, kind: Kind) {
+function startKind(e: Entry, kind: Kind, video: string) {
   const r = e.resolved;
   if (!r || e.running[kind]) return;
   const st = e.kinds[kind];
   // A ready file can have been evicted since: then it is made again.
-  if (st?.status === 'ready' && st.meta && files(st.file.split('.')[0], kind).every((n) => index.has(n))) return;
+  if (st?.status === 'ready' && st.meta && files(st.file.split('.')[0], kind).every(available)) return;
   if (st?.status === 'none') return;
   if (st?.status === 'error' && Date.now() - st.at < RETRY_MS) return;
   const pick = kind === 'film' ? r.film : r.audio;
@@ -558,8 +640,13 @@ function startKind(e: Entry, kind: Kind) {
         const job = `${kind}:${fp}`;
         let p = inflight.get(job);
         if (!p) {
-          // Evicted for before it is reported, so the cache is within its cap whenever an answer says ready.
-          p = jobs.run<FilmMeta | PeaksMeta>(() => (kind === 'film' ? makeFilm(pick, fp) : makePeaks(pick, fp))).then(async (made) => {
+          // Evict before reporting a ready file to keep the cache within its cap.
+          const check = DESKTOP ? () => authorize(e, video, [kind]) : undefined;
+          p = jobs.run<FilmMeta | PeaksMeta>(async () => {
+            const allowed = await check?.();
+            if (allowed && !allowed()) throw new PreviewUnavailable();
+            return kind === 'film' ? makeFilm(pick, fp, check) : makePeaks(pick, fp, check);
+          }).then(async (made) => {
             await evict(new Set(files(fp, kind)));
             return made;
           });
@@ -568,13 +655,14 @@ function startKind(e: Entry, kind: Kind) {
         }
         meta = await p;
       }
+      if (DESKTOP && entries.get(e.key) !== e) return;
       e.kinds[kind] = {status: 'ready', file: files(fp, kind)[0], meta};
       // The files made for this source's previous version are no use now.
       const prev = lastFp.get(`${kind}|${e.abs}`);
       lastFp.set(`${kind}|${e.abs}`, fp);
       if (prev && prev !== fp) for (const n of files(prev, kind)) await remove(n);
     } catch (err) {
-      if (err instanceof Busy) delete e.kinds[kind]; // queue full: asked again on the next request
+      if (err instanceof Busy || err instanceof PreviewUnavailable) delete e.kinds[kind]; // queue full: asked again on the next request
       else e.kinds[kind] = {status: 'error', error: msg(err), at: Date.now()};
     } finally {
       delete e.running[kind];
@@ -585,19 +673,134 @@ function startKind(e: Entry, kind: Kind) {
 const until = (p: Promise<unknown> | undefined, deadline: number) =>
   p ? Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, Math.max(0, deadline - Date.now())))]) : Promise.resolve();
 
-function kindStatus(e: Entry, kind: Kind): KindStatus {
+// A cached fingerprint is shared across videos. A URL is issued only to one video, and
+// cannot outlive its entry. Recheck both the original and the actual decoding input.
+async function authorize(e: Entry, video: string, kinds: readonly Kind[], protection?: DesktopBatch['hidden']): Promise<() => boolean> {
+  const scope = e.desktop!;
+  requireDesktopVideo(video);
+  const inputs = new Map([[scope.src, scope.orig]]);
+  for (const kind of kinds) {
+    const pick = kind === 'film' ? e.resolved?.film : e.resolved?.audio;
+    if (pick) inputs.set(path.relative(projectPath(scope.owner), pick.id.abs), pick.id);
+  }
+  const hidden = protection ?? await protectedSourceFor(video);
+  // Selection can change while another item in a status batch is waiting for FFmpeg.
+  const selection = () => [
+    fileStamp(projectPath(scope.owner, '.studio/library.json')),
+    fileStamp(projectPath(video, 'edit.json')),
+    fileStamp(projectPath(scope.owner, '.studio/protection.json')),
+  ].join('|');
+  const before = selection();
+  for (const src of inputs.keys()) {
+    if (hidden(src)) throw new PreviewUnavailable();
+    await requireDesktopSource(video, src);
+  }
+  return () => {
+    try {
+      if (entries.get(e.key) !== e || mediaOwner(video) !== scope.owner || before !== selection()) return false;
+      for (const [src, file] of inputs) {
+        if (hidden(src)) return false;
+        const current = lstatSync(projectPath(video, src), {throwIfNoEntry: false});
+        if (!current?.isFile() || current.ino !== file.ino || current.ctimeMs !== file.ctimeMs ||
+            current.mtimeMs !== file.mtimeMs || current.size !== file.size) return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+}
+
+function desktopUrl(e: Entry, video: string, kind: Kind): string {
+  const urls = e.desktop!.urls;
+  for (const [name, grant] of urls) if (grant.video === video && grant.kind === kind) return name;
+  const name = randomBytes(16).toString('hex') + (kind === 'film' ? '.film.jpg' : '.peaks.json');
+  urls.set(name, {video, kind});
+  return name;
+}
+
+async function sendDesktopFile(name: string, res: Response): Promise<void> {
+  res.set('Cache-Control', 'no-store');
+  try {
+    for (const e of entries.values()) {
+      const grant = e.desktop?.urls.get(name);
+      if (!grant) continue;
+      const state = e.kinds[grant.kind];
+      if (state?.status !== 'ready' || !available(state.file)) break;
+      const file = path.join(dir, state.file);
+      const data = await fs.readFile(file, {flag: constants.O_RDONLY | constants.O_NOFOLLOW});
+      const allowed = await authorize(e, grant.video, [grant.kind]);
+      if (!allowed() || !available(state.file) || state !== e.kinds[grant.kind]) break;
+      touch(state.file);
+      res.type(grant.kind === 'film' ? 'image/jpeg' : 'application/json').end(data);
+      return;
+    }
+  } catch {
+    // An unreadable file, missing membership or unverifiable ledger all revoke access.
+  }
+  res.status(404).end();
+}
+
+export async function desktopTimelineBytes(): Promise<number> {
+  if (!DESKTOP) return 0;
+  await cacheReady();
+  let bytes = 0;
+  for (const [name, entry] of index) if (available(name)) bytes += entry.size;
+  return bytes;
+}
+
+type RetainedSources = {owner: string; visible: ReadonlySet<string>};
+export async function clearDesktopTimeline(retain?: RetainedSources): Promise<void> {
+  if (!DESKTOP) return;
+  await cacheReady();
+  checkCacheDirectory();
+  for (const [key, e] of entries) {
+    if (retain && (retain.owner !== e.desktop?.owner || retain.visible.has(e.desktop.src))) continue;
+    entries.delete(key);
+    if (e.desktop) probeCache.delete(idKey(e.desktop.orig));
+    for (const input of [e.resolved?.audio, e.resolved?.film]) if (input) probeCache.delete(idKey(input.id));
+    byAbs.delete(e.abs);
+    lastFp.delete('film|' + e.abs);
+    lastFp.delete('peaks|' + e.abs);
+  }
+  if (!retain) {
+    byAbs.clear();
+    lastFp.clear();
+    probeCache.clear();
+  }
+  const owner = retain && sha(retain.owner);
+  const visible = new Set(retain && [...retain.visible].map(sha));
+  for (const name of [...index.keys()]) {
+    const match = desktopFile.exec(name);
+    if (!match || (retain && (match[1] !== owner || visible.has(match[2])))) continue;
+    await remove(name);
+  }
+}
+
+function kindStatus(e: Entry, kind: Kind, video: string): KindStatus {
   const st = e.kinds[kind];
   if (!st || st.status === 'pending') return {status: 'pending'};
-  if (st.status === 'ready') return {...st.meta, status: 'ready', url: `/api/timeline/file/${st.file}`};
+  if (st.status === 'ready') return {...st.meta, status: 'ready', url: `/api/timeline/file/${DESKTOP ? desktopUrl(e, video, kind) : st.file}`};
   if (st.status === 'none') return {status: 'none', reason: st.reason};
   return {status: 'error', error: st.error};
 }
 
 type Item = {src: string; film: boolean; peaks: boolean};
 
-async function statusOf(project: string, it: Item, deadline: number, scanned: ProbeCache, claims: Claims): Promise<SourceStatus> {
+// 'missing' clears already loaded media in TimelineMedia.tsx. 'skipped' alone keeps it.
+function withheld(src: string): SourceStatus {
+  return {src, status: 'missing', film: {status: 'skipped'}, peaks: {status: 'skipped'}};
+}
+
+type DesktopBatch = {hidden: (src: unknown) => boolean; entries: Map<string, Entry>};
+
+async function statusOf(project: string, it: Item, deadline: number, scanned: ProbeCache, claims: Claims, batch?: DesktopBatch): Promise<SourceStatus> {
   const skipped = {status: 'skipped'} as const;
   const fail = (error: string): SourceStatus => ({src: it.src, status: 'error', error, film: skipped, peaks: skipped});
+  if (batch) {
+    if (!it.src.startsWith('raw/') || batch.hidden(it.src)) return withheld(it.src);
+    await requireDesktopSource(project, it.src);
+  }
   let abs: string;
   try {
     abs = projectPath(project, it.src);
@@ -608,23 +811,29 @@ async function statusOf(project: string, it: Item, deadline: number, scanned: Pr
   const orig = await fileId(abs);
   if (!orig) return {src: it.src, status: 'missing', error: 'file not found', film: skipped, peaks: skipped};
   Object.assign(orig, await asSource(project, it.src, orig, scanned));
-  const rel = path.relative(projectPath(project), abs).split(path.sep);
+  const rel = path.relative(projectPath(mediaOwner(project)), abs).split(path.sep);
   const [proxy, render] = await Promise.all([
     rel[0] === 'raw' && rel.length === 2 ? fileId(projectPath(project, copyPath('proxy', abs, claims))) : null,
     renderSource(project, it.src, orig, claims),
   ]);
   const mezz = render === it.src ? null : await fileId(projectPath(project, render));
+  if (batch?.hidden(it.src)) return withheld(it.src);
   const e = remember([idKey(orig), proxy ? idKey(proxy) : '-', mezz ? idKey(mezz) : '-'].join('|'), abs);
+  if (batch) {
+    e.desktop ??= {owner: mediaOwner(project), src: it.src, orig, urls: new Map()};
+    batch.entries.set(it.src, e);
+  }
   startResolve(e, orig, proxy, mezz);
   await until(e.resolving, deadline);
   if (e.resolved) {
     const want = (['film', 'peaks'] as const).filter((k) => it[k]);
-    for (const k of want) startKind(e, k);
+    if (batch && (batch.hidden(it.src) || entries.get(e.key) !== e)) return withheld(it.src);
+    for (const k of want) startKind(e, k, project);
     await until(Promise.all(want.map((k) => e.running[k])), deadline);
   }
   if (!e.resolved) return e.error ? fail(e.error.error) : {src: it.src, status: 'pending', film: it.film ? {status: 'pending'} : skipped, peaks: it.peaks ? {status: 'pending'} : skipped};
-  const film = it.film ? kindStatus(e, 'film') : skipped;
-  const peaks = it.peaks ? kindStatus(e, 'peaks') : skipped;
+  const film = it.film ? kindStatus(e, 'film', project) : skipped;
+  const peaks = it.peaks ? kindStatus(e, 'peaks', project) : skipped;
   const pending = film.status === 'pending' || peaks.status === 'pending';
   return {src: it.src, status: pending ? 'pending' : 'ready', duration: ms(e.resolved.duration), film, peaks};
 }
@@ -652,12 +861,14 @@ export function timelineMediaStats() {
 
 // Mount before the server's catch-all for unknown /api routes.
 export function registerTimelineMedia(app: Express): void {
-  dir = process.env.STUDIO_TIMELINE_CACHE ? path.resolve(process.env.STUDIO_TIMELINE_CACHE) : path.join(STATE, 'timeline-media');
-
   app.post('/api/timeline/:project/status', express.json({limit: '1mb'}), async (req: Request, res: Response) => {
     const project = String(req.params.project);
     let items: Item[];
     try {
+      if (DESKTOP) {
+        res.set('Cache-Control', 'no-store');
+        requireDesktopVideo(project);
+      }
       projectPath(project);
       items = readItems(req.body);
       await cacheReady();
@@ -668,13 +879,37 @@ export function registerTimelineMedia(app: Express): void {
     const deadline = Date.now() + SETTLE_MS;
     const scanned = await readProbes(project);
     const claims = await readClaims(project, scanned);
-    const out = await Promise.all(items.map((it) => statusOf(project, it, deadline, scanned, claims).catch((e): SourceStatus => ({src: it.src, status: 'error', error: msg(e), film: {status: 'skipped'}, peaks: {status: 'skipped'}}))));
+    const batch: DesktopBatch | undefined = DESKTOP
+      ? {hidden: await protectedSourceFor(project).catch(() => () => true), entries: new Map()}
+      : undefined;
+    const out = await Promise.all(items.map(async (it): Promise<SourceStatus> => {
+      try {
+        return await statusOf(project, it, deadline, scanned, claims, batch);
+      } catch (e) {
+        if (DESKTOP) return withheld(it.src);
+        return {src: it.src, status: 'error', error: msg(e), film: {status: 'skipped'}, peaks: {status: 'skipped'}};
+      }
+    }));
+    if (batch) {
+      // Recheck every source after the slowest item finishes, using one fresh ledger for the batch.
+      const hidden = await protectedSourceFor(project).catch(() => () => true);
+      const checks = await Promise.all(out.map(result => {
+        const entry = batch.entries.get(result.src);
+        if (!entry) return;
+        const kinds = (['film', 'peaks'] as const).filter(k => result[k].status === 'ready');
+        return authorize(entry, project, kinds, hidden).catch(() => () => false);
+      }));
+      checks.forEach((allowed, i) => {
+        if (allowed && !allowed()) out[i] = withheld(out[i].src);
+      });
+    }
     const pending = out.some((s) => s.status === 'pending');
     res.json({sources: Object.fromEntries(out.map((s) => [s.src, s])), retryMs: pending ? (jobs.stats().queued > 4 ? 1500 : 500) : null});
   });
 
   app.get('/api/timeline/file/:name', (req: Request, res: Response) => {
     const name = String(req.params.name);
+    if (DESKTOP) return sendDesktopFile(name, res);
     if (!/^[0-9a-f]{24}\.(film\.jpg|peaks\.json)$/.test(name) || !index.has(name)) {
       res.status(404).end();
       return;
