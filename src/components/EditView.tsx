@@ -41,7 +41,7 @@ import {canon, editChanges, newId} from '../util.ts';
 import {maskExportQuestion, sharedFootage} from '../blurExport.ts';
 import {focusFrame, type AgentTarget} from '../../shared/assistant.ts';
 import {insertSource, InvalidSourceRange, type SourceRange} from '../mediaEdit.ts';
-import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, stashClosed, stashRecovery, type Draft} from '../reloadRecovery.ts';
+import {closedDraft, closing, dropRecovery, keepUnlessSaved, leftover, outgrowsKeepalive, readRecovery, savedDraft, stashClosed, stashRecovery, trackDraft, type Draft} from '../reloadRecovery.ts';
 import {onStay} from '../startOver.ts';
 import {keepSteps, takeSteps} from '../undoMemory.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
@@ -342,7 +342,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
         const r = await api.saveEdit(project, e, force ? undefined : savedHash.current);
         savedHash.current = r.hash;
         recoveredBase.current = null;
-        dropRecovery(project);
+        savedDraft({project, edit: e, hash: r.hash}, editRef);
         saves.set(project, savesOf(project) + 1);
         if (editRef.current === e) {
           dirty.current = false;
@@ -374,6 +374,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
 
   const scheduleSave = useCallback((ms = 500) => {
     dirty.current = true;
+    if (editRef.current) trackDraft({project, edit: editRef.current, base: recoveredBase.current ?? savedHash.current}, editRef);
     setSaveStatus('Unsaved');
     clearTimeout(saveTimer.current);
     if (gesture.current || conflict.current || pendingDisk.current) return;
@@ -440,6 +441,8 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     lastGroup.current = null;
     clearTimeout(saveTimer.current);
     editRef.current = doc;
+    const retained = recovered ?? left;
+    if (retained) trackDraft({project, edit: doc, base: retained.base}, editRef);
     setEdit(doc);
     showMedia(d);
     setBanner(null);

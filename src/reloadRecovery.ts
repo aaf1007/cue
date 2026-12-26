@@ -1,8 +1,8 @@
 // A page being left can only save with a keepalive request: the browser refuses one whose body is over
 // 64 KiB, and the page is gone before it knows whether a smaller one, or a save already out, got through. So
-// every unsaved cut is also kept in this tab's sessionStorage, for the project's next load here to compare
-// with the disk and ask about if they differ. Best effort: storage may be off or full, and closing the tab may
-// clear it, so the editor still warns first when a save is unlikely to get through.
+// browsers keep unsaved cuts in this tab's sessionStorage on pagehide. Desktop also needs to survive losing
+// the renderer without pagehide, so it checkpoints in the app's localStorage while editing. Both are best
+// effort: the next load compares with disk and asks before saving anything different.
 import {normalizeEdit} from '../shared/texts.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {couldNotKeep, startingOver} from './startOver.ts';
@@ -13,12 +13,12 @@ const KEEPALIVE_BYTES = 64 * 1024;
 // base: the hash of the edit.json the cut was based on. older: a closed editor's cut, also unsaved, to ask
 // about instead if this one turns out to be on disk.
 export type Recovery = {project: string; base: string; edit: EditDoc; older?: {base: string; edit: EditDoc}};
-// An unsaved cut in this page. recovered: it came from storage and hasn't been saved since, so it's asked about.
+// An unsaved cut in this page. recovered: ask before saving it, even when its base is still on disk.
 export type Draft = {edit: EditDoc; base: string; recovered: boolean};
 
 // Changes that couldn't be saved as their editor closed (edit.json changed on disk just then, or the
-// server didn't answer), by project. They come back on screen when the project next opens: saved as usual
-// if the file hasn't changed since, otherwise with the banner. order: which editor closed later.
+// server didn't answer), by project. Browsers retry on reopen if the file hasn't changed. Desktop offers the
+// same choice as after a restart. order: which editor closed later.
 export const leftover = new Map<string, Draft & {order: number}>();
 // Closed editors whose last save has no answer yet, always later than the project's leftover. Read when
 // needed: an earlier save still out can move the base.
@@ -27,6 +27,49 @@ let closings = 0;
 
 const PREFIX = 'studio.recovery.';
 const keyOf = (project: string): string => PREFIX + project;
+const desktop = (): boolean => typeof location !== 'undefined' && location.protocol === 'cue:' && location.host === 'app';
+const storage = (): Storage => desktop() ? localStorage : sessionStorage;
+
+// An editor owns its draft until it saves, discards it, or another editor takes it over.
+type Tracked = {editor: object; latest: Recovery; writtenAt: number; timer?: ReturnType<typeof setTimeout>};
+const tracked = new Map<string, Tracked>();
+const CHECKPOINT_MS = 200;
+
+function checkpoint(draft: Tracked): void {
+  clearTimeout(draft.timer);
+  draft.timer = undefined;
+  draft.writtenAt = Date.now();
+  if (!startingOver()) stashRecovery(draft.latest);
+}
+
+// Keep the first change immediately. A continuous gesture must neither starve recovery nor serialize every frame.
+export function trackDraft(recovery: Recovery, editor: object): void {
+  if (!desktop() || startingOver()) return;
+  const {project} = recovery;
+  let draft = tracked.get(project);
+  if (!draft || draft.editor !== editor) {
+    clearTimeout(draft?.timer);
+    closing.delete(project);
+    draft = {editor, latest: recovery, writtenAt: 0};
+    tracked.set(project, draft);
+    return checkpoint(draft);
+  }
+  draft.latest = recovery;
+  if (draft.timer !== undefined) return;
+  const delay = draft.writtenAt + CHECKPOINT_MS - Date.now();
+  if (delay <= 0) return checkpoint(draft);
+  draft.timer = setTimeout(checkpoint, delay, draft);
+}
+
+// Saves are serialized within one editor. Acknowledging a previous edit moves the base of any later one.
+export function savedDraft({project, edit, hash}: {project: string; edit: EditDoc; hash: string}, editor: object): void {
+  if (!desktop()) return dropRecovery(project);
+  const draft = tracked.get(project);
+  if (draft?.editor !== editor) return;
+  if (draft.latest.edit === edit) return dropRecovery(project);
+  draft.latest = {...draft.latest, base: hash};
+  checkpoint(draft);
+}
 
 // Measures the body api.saveEdit sends. It writes out the whole cut, so only ask while leaving.
 export function outgrowsKeepalive(edit: EditDoc): boolean {
@@ -37,20 +80,23 @@ export function outgrowsKeepalive(edit: EditDoc): boolean {
 // waits). True when the cut had to be kept. An older editor's late failure never replaces a later cut.
 export async function keepUnlessSaved(project: string, draft: () => Draft, save?: Promise<boolean>): Promise<boolean> {
   const order = ++closings;
+  const current = tracked.get(project);
+  if (current) checkpoint(current);
   if (save) {
     closing.set(project, draft);
     const saved = await save;
     if (closing.get(project) === draft) closing.delete(project);
-    if (saved) return false;
+    if (saved || (current && tracked.get(project) !== current)) return false;
   } else closing.delete(project); // an older cut, even with its save still out
   if ((leftover.get(project)?.order ?? 0) > order) return false;
-  leftover.set(project, {...draft(), order});
+  const cut = draft();
+  leftover.set(project, {...cut, recovered: !!current || cut.recovered, order});
   return true;
 }
 
 export function stashRecovery(recovery: Recovery): void {
   try {
-    sessionStorage.setItem(keyOf(recovery.project), JSON.stringify(recovery));
+    storage().setItem(keyOf(recovery.project), JSON.stringify(recovery));
   } catch { // off or full: only the save sent on leaving, or the browser's warning, is left
     couldNotKeep();
   }
@@ -75,7 +121,8 @@ export function stashClosed(): void {
 // The projects with a cut in storage, for the app to name until they are opened.
 export function recoverable(): string[] {
   try {
-    const keys = Array.from({length: sessionStorage.length}, (_, i) => sessionStorage.key(i));
+    const store = storage();
+    const keys = Array.from({length: store.length}, (_, i) => store.key(i));
     return keys.flatMap((key) => (key?.startsWith(PREFIX) ? [key.slice(PREFIX.length)] : [])).sort();
   } catch {
     return [];
@@ -85,8 +132,10 @@ export function recoverable(): string[] {
 // The cut was saved, given up, or can't be shown: it must not come back.
 export function dropRecovery(project: string): void {
   if (startingOver()) return; // what is kept there now is a later page's
+  clearTimeout(tracked.get(project)?.timer);
+  if (tracked.delete(project)) closing.delete(project);
   try {
-    sessionStorage.removeItem(keyOf(project));
+    storage().removeItem(keyOf(project));
   } catch {}
 }
 
@@ -101,7 +150,10 @@ function unsavedCut(project: string, kept: Partial<Recovery> | undefined, disk: 
 
 function kept(project: string): string | null {
   try {
-    return sessionStorage.getItem(keyOf(project));
+    // The previous editor may still be saving a cut that no longer fit in storage.
+    const pending = tracked.get(project);
+    if (pending && closing.has(project)) return JSON.stringify(pending.latest);
+    return storage().getItem(keyOf(project));
   } catch {
     return null;
   }
