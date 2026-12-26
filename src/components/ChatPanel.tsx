@@ -1,5 +1,6 @@
 import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
+import type {SourceRule} from '../../shared/sourcePrivacy.ts';
 import {EFFORTS, FRAMES, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type ModelId, type Suggestion} from '../../shared/assistant.ts';
 import {api, chatStream} from '../api.ts';
 import {firstCutRequest} from '../newProject.ts';
@@ -40,7 +41,8 @@ export type AssistantEditor = {
   selection: () => AgentTarget | null;
   deselect: () => void;
   importVideos: () => void;
-  apply: (before: EditDoc, after: EditDoc, expected?: AgentTarget, signal?: AbortSignal) => Promise<void>;
+  apply: (before: EditDoc, after: EditDoc, expected?: AgentTarget | null, signal?: AbortSignal) => Promise<void>;
+  sourceRules: () => readonly SourceRule[];
   focus: (target: AgentTarget) => void;
   pause: () => void;
 };

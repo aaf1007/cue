@@ -46,6 +46,7 @@ import {onStay} from '../startOver.ts';
 import {keepSteps, takeSteps} from '../undoMemory.ts';
 import {useAssistantSelection} from './AgentActivity.tsx';
 import type {AssistantEditor} from './ChatPanel.tsx';
+import type {SourceRule} from '../../shared/sourcePrivacy.ts';
 import {read, useWorkspace, write} from '../workspace.ts';
 import {useSendFrames} from './SendFrames.tsx';
 import {CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
@@ -160,7 +161,9 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   const [edit, setEdit] = useState<EditDoc | null>(null);
   const [media, setMedia] = useState<MediaInfo[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
-  const showMedia = useCallback((response: {media: MediaInfo[]; unreadable?: string[]}) => {
+  const rules = useRef<SourceRule[]>([]);
+  const showMedia = useCallback((response: {media: MediaInfo[]; unreadable?: string[]; sourceRules?: SourceRule[]}) => {
+    rules.current = response.sourceRules ?? [];
     setMedia(response.media);
     setUnreadable(response.unreadable ?? []);
   }, []);
@@ -790,7 +793,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
     const {hash} = await api.projectHash(project);
     signal?.throwIfAborted();
     if (!alive.current) throw new Error('The project closed before the change could be applied.');
-    if (expected && canon(selRef.current) !== canon(expected)) throw new Error('Your selection changed. Review this suggestion first.');
+    if (expected !== undefined && canon(selRef.current) !== canon(expected)) throw new Error('Your selection changed. Review this suggestion first.');
     if (holding() || dirty.current || saving.current || pendingDisk.current ||
         savedHash.current !== hash || canon(editRef.current) !== canon(before)) {
       throw new Error('The cut changed during review. Your edits are safe. Start a new review from the latest cut.');
@@ -805,6 +808,7 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
   }, [project, pausePlayback, endGroup, update, flashChanges, save]);
 
   const assistant = useMemo<AssistantEditor>(() => ({
+    sourceRules: () => rules.current,
     selection: () => selRef.current,
     deselect: () => setSelection(null),
     importVideos: () => {
@@ -854,7 +858,10 @@ export const EditView: React.FC<Props> = ({project, setContext, ask, assistantBu
       const large = outgrowsKeepalive(e);
       // pendingDisk: an outside write is waiting for a drag or typing to end, so a save now would be
       // refused (it goes out on the version before that write).
-      if (large || conflict.current || pendingDisk.current || atRisk(e)) ev.preventDefault();
+      // Closing the desktop window can also stop the server before a keepalive save reaches it.
+      if (document.documentElement.dataset.desktop || large || conflict.current || pendingDisk.current || atRisk(e)) {
+        ev.preventDefault();
+      }
       if (large && !holding() && e !== inflight.current) void save();
     };
     window.addEventListener('pagehide', onHide);

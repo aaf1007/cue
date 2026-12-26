@@ -1,0 +1,192 @@
+import {MODELS, targetFrame, type AgentReply, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
+import {canon, reviewMoments} from '../../shared/comparison.ts';
+import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
+import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
+import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
+import {clipAtFrame, clipsTotal} from '../../shared/timing.ts';
+import type {EditDoc} from '../../shared/types.ts';
+
+export type Sharing = DesktopRequest['sharing'];
+export const noSharing: Sharing = {details:false, transcript:false, frames:false, notes:false, history:false};
+type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' | 'range' | 'selection'>;
+export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
+  date: number;
+  answer: string;
+  target?: AgentTarget;
+  plan?: Pick<Suggestion, 'title' | 'summary' | 'changes'>;
+  status?: 'proposed' | 'dismissed' | 'applied' | 'undone';
+};
+export type Chat = {id: string; draft: string; turns: Turn[]};
+type VideoChats = {chats: Chat[]; warning?: string};
+
+const emptyChat = (draft = ''): Chat => ({id:crypto.randomUUID(), draft, turns:[]});
+type Store = Pick<Storage, 'getItem' | 'setItem'>;
+const key = (video: string): string => 'cue.chats.' + encodeURIComponent(video);
+const validTarget = (target?: AgentTarget | null): boolean => !target ||
+  typeof target.id === 'string' && ['clip', 'sound', 'text'].includes(target.kind);
+
+function validChats(video: string, chats: Chat[]): boolean {
+  return Array.isArray(chats) && chats.length > 0 && new Set(chats.map(chat => chat?.id)).size === chats.length &&
+    chats.every(chat => typeof chat?.id === 'string' && typeof chat.draft === 'string' &&
+      Array.isArray(chat.turns) && chat.turns.every((turn: Turn) =>
+        turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
+        typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
+        MODELS.some(model => model.id === turn.model) &&
+        typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
+        (!turn.plan || typeof turn.plan.title === 'string' && Array.isArray(turn.plan.changes) &&
+          turn.plan.changes.every(change => typeof change === 'string') &&
+          (turn.plan.summary === undefined || typeof turn.plan.summary === 'string'))));
+}
+
+// The first chat is the open one. A delayed reply updates its own chat in place
+// in this ordering, including if another video has since become active.
+export class ChatBook {
+  private readonly storage: Store;
+  private readonly videos = new Map<string, VideoChats>();
+  private readonly unreadable = new Set<string>();
+  private readonly listeners = new Set<() => void>();
+  constructor(storage: Store = {
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, text) => localStorage.setItem(key, text),
+  }) { this.storage = storage; }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  forVideo(video: DesktopVideo): VideoChats {
+    const existing = this.videos.get(video.id);
+    if (existing) return existing;
+    let result: VideoChats;
+    try {
+      const text = this.storage.getItem(key(video.id));
+      const chats: Chat[] = text === null ? [emptyChat(video.brief)] : JSON.parse(text);
+      if (!validChats(video.id, chats)) throw new Error('Invalid chat history');
+      result = text === null ? this.persist(video.id, chats) : {chats};
+    } catch {
+      this.unreadable.add(video.id);
+      result = {chats:[emptyChat()], warning:'Couldn’t open saved chats. New messages are only available in this window.'};
+    }
+    this.videos.set(video.id, result);
+    return result;
+  }
+
+  private persist(video: string, chats: Chat[]): VideoChats {
+    let warning: string | undefined;
+    if (this.unreadable.has(video)) warning = this.videos.get(video)?.warning;
+    else {
+      try { this.storage.setItem(key(video), JSON.stringify(chats)); }
+      catch { warning = 'Couldn’t save chats. Keep this window open and free up storage.'; }
+    }
+    return {chats, warning};
+  }
+
+  private save(video: string, chats: Chat[]): void {
+    this.videos.set(video, this.persist(video, chats));
+    for (const listener of this.listeners) listener();
+  }
+
+  change(video: string, id: string, changes: Partial<Pick<Chat, 'draft' | 'turns'>>): void {
+    const {chats} = this.videos.get(video)!;
+    this.save(video, chats.map(chat => chat.id === id ? {...chat, ...changes} : chat));
+  }
+
+  open(video: string, id?: string): void {
+    const {chats} = this.videos.get(video)!;
+    const next = id === undefined ? emptyChat() : chats.find(chat => chat.id === id);
+    if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
+  }
+
+  receive(request: DesktopRequest, reply: AgentReply): Turn {
+    const {project, conversation, turn, base, range, selection, model, message} = request;
+    const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
+    const item: Turn = {project, conversation, turn, base, range, selection, model, message, date:Date.now(), answer:reply.text};
+    if (matchesRequest(request, reply.suggestion)) {
+      const {title, summary, changes, target} = reply.suggestion;
+      item.plan = {title, summary, changes};
+      item.target = target ?? reply.target;
+      item.status = 'proposed';
+    } else if (!reply.suggestion) item.target = reply.target;
+    this.change(project, conversation, {draft:chat.draft === message ? '' : chat.draft, turns:[...chat.turns, item]});
+    return item;
+  }
+
+  mark(item: Turn, status: Turn['status'], target = item.target): void {
+    const chat = this.videos.get(item.project)!.chats.find(chat => chat.id === item.conversation)!;
+    this.change(item.project, item.conversation, {turns:chat.turns.map(turn => turn.turn === item.turn ? {...turn, status, target} : turn)});
+  }
+
+  restoreDraft(request: DesktopRequest): void {
+    const chat = this.videos.get(request.project)?.chats.find(chat => chat.id === request.conversation);
+    if (chat && !chat.draft) this.change(request.project, chat.id, {draft:request.message});
+  }
+}
+
+export type ChatInput = Pick<DesktopRequest, 'model' | 'policy' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance'> & {
+  video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
+};
+
+export function chatRequest({video, chat, model, policy, selection, range, base, sharing, guidance, allowFrames, allowTranscript}: ChatInput): DesktopRequest {
+  const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-50).flatMap(item => [
+    {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
+  ]) : [];
+  return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
+    model, policy, selection, range, base, history, guidance:sharing.notes ? guidance : undefined,
+    sharing:{...sharing, frames:allowFrames && sharing.frames, transcript:allowTranscript && sharing.transcript}};
+}
+
+export class ChatError extends Error {}
+
+export function checkPreview(request: DesktopRequest, preview: RequestPreview): void {
+  if (!Number.isFinite(preview.expiresAt) || Date.now() >= preview.expiresAt) {
+    throw new ChatError('This preview expired. Review your request again.');
+  }
+  if (request.model !== preview.model || !preview.id || !preview.prompt ||
+    (!request.sharing.frames && preview.frames.length) || preview.frames.some(frame => !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
+    throw new ChatError('Couldn’t verify the outgoing request. Nothing was sent.');
+  }
+}
+
+function matchesRequest(request: DesktopRequest, plan?: Suggestion): plan is Suggestion {
+  return !!plan && request.policy !== 'Ask' && plan.project === request.project && plan.turn === request.turn;
+}
+
+export function mayApplySmall(request: DesktopRequest, reply: AgentReply): boolean {
+  const plan = reply.suggestion;
+  return request.policy === 'Hybrid' && !!request.selection && matchesRequest(request, plan) &&
+    plan.automatic === true && canon(request.selection) === canon(plan.target);
+}
+
+// First cuts and splits can have no provider focus. Cue the shot that now
+// occupies the first changed moment, including when the old shot was removed.
+export function appliedTarget(before: EditDoc, after: EditDoc, target?: AgentTarget): AgentTarget | undefined {
+  if (target && targetFrame(after, target) != null) return target;
+  const moment = reviewMoments(before, after)[0];
+  if (!moment || !after.clips.length) return;
+  const shot = clipAtFrame(after, Math.min(moment.frame, clipsTotal(after) - 1));
+  if (shot) return {kind:'clip', id:shot.clip.id};
+}
+
+type Review = {
+  request: Scope; project: string; base: string; selection: AgentTarget | null; range?: DesktopRequest['range'];
+  before: EditDoc; after: EditDoc | null; edit: EditDoc; disk: EditDoc; hash: string; sources: string[];
+  localRules?: readonly SourceRule[]; savedRules?: readonly SourceRule[];
+};
+
+export function checkReview(review: Review): EditDoc {
+  const {request, project, base, selection, range, before, after, edit, disk, hash, sources, localRules, savedRules} = review;
+  if (request.project !== project || request.base !== base || base !== hash || canon(before) !== canon(edit) || canon(before) !== canon(disk)) {
+    throw new ChatError('The cut changed. Your edits are safe. Ask again using the current cut.');
+  }
+  if (canon(request.selection) !== canon(selection) || canon(request.range) !== canon(range)) {
+    throw new ChatError('Your selection changed. Restore it or ask again with the new selection.');
+  }
+  if (!after || !Array.isArray(savedRules) || !Array.isArray(localRules)) throw new ChatError('Couldn’t verify this comparison. Reopen the video and try again.');
+  if ([...before.clips, ...after.clips].some(clip => !sources.includes(clip.src))) throw new ChatError('Relink missing footage before comparing cuts.');
+  // A protection on either version applies to the other side of the comparison too.
+  const rules = [...localRules, ...savedRules, ...sourceRulesForEdit(before), ...sourceRulesForEdit(after)];
+  const problem = sourcePrivacyProblem(before, rules) ?? sourcePrivacyProblem(after, rules);
+  if (problem) throw new ChatError(problem);
+  return after;
+}
