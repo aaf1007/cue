@@ -110,6 +110,11 @@ test('the staged headless shell draws a PNG and encodes an MP4 through the priva
   const ffmpeg = fileURLToPath(new URL('../node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg', import.meta.url));
   execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=0.2',
     '-pix_fmt', 'yuv420p', path.join(project, 'raw/one.mp4')]);
+  // The final publication guard checks live membership, even for a standalone video.
+  const {initializeDesktopLibrary, requireDesktopVideo} = await import('../server/desktopLibrary.ts');
+  await writeFile(path.join(project, 'edit.json'), JSON.stringify(edit));
+  await initializeDesktopLibrary();
+  requireDesktopVideo('demo');
 
   // Simulate Finder launch from outside the checkout, with no command-line tools on PATH.
   const cwd = process.cwd();
@@ -118,7 +123,7 @@ test('the staged headless shell draws a PNG and encodes an MP4 through the priva
   process.chdir(temp);
   process.env.PATH = temp;
   const response = await still(edit);
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 200, response.ok ? undefined : await response.text());
   const png = Buffer.from(await response.arrayBuffer());
   assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [160, 90]);
