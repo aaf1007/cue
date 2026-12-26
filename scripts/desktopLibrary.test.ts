@@ -56,6 +56,25 @@ test('an existing standalone edit is registered without changing it or creating 
   assert.equal(JSON.parse(await fs.readFile(path.join(legacy, 'edit.json'), 'utf8')).notes, 'Browser-era video');
 });
 
+test('membership is verified again if a missing folder is restored from the wrong sibling', async () => {
+  const {verifyDesktopMembership} = await import('../server/desktopLibrary.ts');
+  const {id} = await project();
+  const a = await video(id);
+  const b = await video(id);
+  const marker = (v: DesktopVideo): string => projectPath(v.id, '.studio/membership.json');
+  const original = await fs.readFile(marker(a));
+  await verifyDesktopMembership(id);
+  try {
+    await fs.unlink(marker(a));
+    await assert.rejects(verifyDesktopMembership(id));
+    await fs.copyFile(marker(b), marker(a));
+    await assert.rejects(verifyDesktopMembership(id));
+  } finally {
+    await fs.writeFile(marker(a), original);
+  }
+  await verifyDesktopMembership(id);
+});
+
 test('titles are labels, concurrent writes keep every video, and a reopen recovers the same memberships', async () => {
   const [a, b] = await Promise.all([project(), project()]);
   assert.notEqual(a.id, b.id);
@@ -378,6 +397,22 @@ test('disk-full manifest writes keep the last complete project and roll back new
   reject = false;
   assert.equal((await api<DesktopVideo>('videos/' + v.id, {title: 'Retried'})).title, 'Retried');
   assert.equal((await relinkDesktopMedia(p.id, existing.mediaId, Readable.from([sample]))).id, existing.mediaId);
+});
+
+test('adding to an imported project without accepting the selection does not attach to the original video', async () => {
+  const sibling = await video('demo');
+  const before = (await desktopLibrary()).videos.filter(v => v.projectId === 'demo');
+  const file = await importDesktopMedia('demo', 'Unused.mp4', Readable.from([sample]), {scope: 'project'});
+  assert.deepEqual((await desktopLibrary()).videos.filter(v => v.projectId === 'demo'), before);
+  assert.ok((await desktopMedia('demo')).some(item => item.id === file.mediaId));
+  assert.deepEqual(await videoMedia('demo'), []);
+  assert.deepEqual(await videoMedia(sibling.id), []);
+  await requireDesktopSource('demo', file.src, {library:true});
+  await assert.rejects(requireDesktopSource('demo', file.src));
+  await assert.rejects(requireDesktopSource(sibling.id, file.src, {library:true}));
+  const shot = await importDesktopMedia('demo', 'For this video.mp4', Readable.from([sample]));
+  assert.deepEqual((await videoMedia('demo')).map(item => item.src), [shot.src]);
+  await assert.rejects(importDesktopMedia(sibling.id, 'Wrong.mp4', Readable.from([sample]), {scope:'project'}));
 });
 
 test('corrupt or absent manifests and foreign ownership markers cannot redirect a video or become standalone projects', async () => {

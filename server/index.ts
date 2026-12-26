@@ -404,10 +404,13 @@ app.post('/api/project/:name/import', wrap(async (req, res) => {
   const project = String(req.params.name);
   if (!req.is('application/octet-stream')) throw new Error('Upload a video file.');
   const filename = String(req.query.name ?? '');
-  const upload = DESKTOP ? await importDesktopMedia(project, filename, req, {onAlias: async (id, oldSrc, newSrc, proof) => {
-    await registerSourceAlias(id, oldSrc, newSrc, proof);
-    await invalidatePrivatePreviews(id);
-  }})
+  const upload = DESKTOP ? await importDesktopMedia(project, filename, req, {
+    scope: req.query.scope === 'project' ? 'project' : 'video',
+    onAlias: async (id, oldSrc, newSrc, proof) => {
+      await registerSourceAlias(id, oldSrc, newSrc, proof);
+      await invalidatePrivatePreviews(id);
+    },
+  })
     : {src: await queued('import:' + project, () => importMedia(project, filename, req))};
   preparePreview(project, upload.src);
   res.json(upload);
@@ -588,7 +591,8 @@ app.get('/media/:project/*path', async (req, res) => {
       res.set('Cache-Control', 'no-store');
       const cut = res.locals.render === true || req.query.view === 'cut';
       if (rel.startsWith('out/')) await assertShareableExport(String(req.params.project), rel);
-      if (!await desktopMediaAllowed(file) || !await allowDesktopMedia(String(req.params.project), rel, cut)) {
+      const library = !cut && req.query.view === 'library';
+      if (!await desktopMediaAllowed(file) || !await allowDesktopMedia(String(req.params.project), rel, cut, {library})) {
         res.status(403).end();
         return;
       }

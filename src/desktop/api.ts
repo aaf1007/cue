@@ -24,7 +24,7 @@ export const desktopApi = {
   media: (project: string, signal?: AbortSignal): Promise<DesktopMedia[]> =>
     req('GET', projectPath(project) + '/media', undefined, {}, {signal}),
   importMedia: (id: string, file: File, signal?: AbortSignal): Promise<{src: string; mediaId: string}> =>
-    sendFile('/api/project/' + encodeURIComponent(id) + '/import?name=' + encodeURIComponent(file.name), file, signal),
+    sendFile('/api/project/' + encodeURIComponent(id) + '/import?scope=project&name=' + encodeURIComponent(file.name), file, signal),
   relink: async (project: string, media: string, file: File): Promise<void> => {
     await sendFile(mediaPath(project, media) + '/relink', file);
   },

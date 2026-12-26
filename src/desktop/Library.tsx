@@ -16,6 +16,11 @@ import {
 } from './library.ts';
 import './library.css';
 
+function libraryUrl(media: DesktopMedia, asset?: string): string {
+  const url = mediaUrl(media.projectId, asset ?? media, media.revision);
+  return url + (url.includes('?') ? '&' : '?') + 'view=library';
+}
+
 type Props = {
   library: DesktopLibrary;
   initialProjectId?: string;
@@ -501,7 +506,7 @@ function Skim({clip, changed, at}: PreviewProps & {at: number}): React.ReactElem
     return () => cancelAnimationFrame(frame);
   }, [at, media]);
   if (!media) return null;
-  return <video ref={ref} muted playsInline src={mediaUrl(media.projectId, media)}
+  return <video ref={ref} muted playsInline src={libraryUrl(media)}
     onLoadedMetadata={event => {event.currentTarget.currentTime = at;}} onError={event => {event.currentTarget.hidden = true;}}/>;
 }
 
@@ -560,7 +565,7 @@ function ClipCard({result: {clip, moments}, title, index, favorite, enabled, act
         }}>
         {playable ? <>
           <IconFrames size={26}/>
-          {clip.thumb && <img src={mediaUrl(clip.projectId, clip.thumb, clip.revision)} alt="" loading="lazy" draggable={false}
+          {clip.thumb && <img src={libraryUrl(clip, clip.thumb)} alt="" loading="lazy" draggable={false}
             onError={event => {event.currentTarget.hidden = true;}}/>}
           {active && <Skim clip={clip} changed={changed} at={at}/>}
           <time>{displayTime(active ? at : clip.duration)}</time>
@@ -677,7 +682,7 @@ function Inspector({clip, projectTitle, selected, enabled, query, changed, onTra
   const lines = matches.length ? matches : words;
   return <Sheet title={filename(clip)} close={close}>
     {media ? <>
-      <video className="cl-player" ref={player} controls playsInline src={mediaUrl(media.projectId, media)}
+      <video className="cl-player" ref={player} controls playsInline src={libraryUrl(media)}
         onPause={() => {playing.current = false;}} onError={() => setError('This source couldn’t play. Check the file or try again when a preview is available.')}/>
       {error && <p role="alert">{error}</p>}
       <div className="cl-facts">{projectTitle} · {clip.width} × {clip.height} · {displayTime(clip.duration)}</div>

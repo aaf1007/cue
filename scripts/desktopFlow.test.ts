@@ -75,6 +75,30 @@ test('the project list stays usable when a sibling project needs mask recovery',
   assert.equal(await fs.readFile(path.join(history,'edit-1700000000000.json'),'utf8'), '');
 });
 
+test('an imported project keeps Library browsing separate from its original video', {timeout: 30000}, async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-import-selection-')));
+  t.after(() => fs.rm(root, {force: true, recursive: true}));
+  await fs.mkdir(path.join(root, 'ui'));
+  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
+  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
+  await fs.mkdir(path.join(root, 'videos/demo'), {recursive: true});
+  const cut: EditDoc = {version: 2, width: 1080, height: 1920, fps: 30, clips: [], texts: []};
+  await fs.writeFile(path.join(root, 'videos/demo/edit.json'), JSON.stringify(cut));
+  const file = path.join(root, 'Guest.mp4');
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=0.5', '-c:v', 'libx264', file]);
+  const {ask, json, stop} = await start(root);
+  t.after(stop);
+  const bytes = await fs.readFile(file);
+  const {src, mediaId} = await json<{src: string; mediaId: string}>('api/project/demo/import?scope=project&name=Guest.mp4', 'POST', bytes);
+  assert.deepEqual((await json<ProjectData>('api/project/demo')).media, []);
+  assert.equal((await ask('media/demo/' + src)).status, 403);
+  assert.equal((await ask('media/demo/' + src + '?view=cut')).status, 403);
+  assert.equal((await ask('media/demo/' + src + '?view=library')).status, 200);
+  assert.deepEqual(await json('api/desktop/projects/demo/media/' + mediaId + '/words'), {words: []});
+  const shot = await json<{src: string}>('api/project/demo/import?name=Selected.mp4', 'POST', bytes);
+  assert.deepEqual((await json<ProjectData>('api/project/demo')).media.map(row => row.src), [shot.src]);
+});
+
 test('the desktop server keeps independent cuts and enforces shared privacy through a restart', {timeout: 30000}, async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-flow-')));
   t.after(() => fs.rm(root, {force:true, recursive:true}));

@@ -23,6 +23,7 @@ type Manifest = {version: 1; project: DesktopProject; videos: DesktopVideo[]; me
 type Stored = {manifest: Manifest; text: string | null};
 type Options = {filterMedia?: (projectId: string, media: DesktopMedia[]) => Promise<DesktopMedia[]>};
 type ImportOptions = {
+  scope?: 'project' | 'video';
   onAlias?: (projectId: string, oldSrc: string, newSrc: string, options: {identical: true}) => Promise<void>;
 };
 const projects = new Map<string, Stored>();
@@ -335,11 +336,12 @@ export function isProjectRecording(id: string, src: string): boolean {
 
 // Range requests use the recorded file identity and the same copy freshness rules
 // as the scanner. Never probe or decode footage on this path, or write the library.
-export async function requireDesktopSource(id: string, src: string): Promise<void> {
+export async function requireDesktopSource(id: string, src: string, {library = false} = {}): Promise<void> {
   const owner = mediaOwner(id);
   const {manifest} = storedProject(owner);
+  if (library) requireValid(id === owner, 'Choose a project for Library access.');
   if (id !== owner) requireDesktopVideo(id); // closed for recovery
-  const video = manifest.videos.find(item => item.id === id);
+  const video = library ? undefined : manifest.videos.find(item => item.id === id);
   const denied = 'This recording is unavailable for this video.';
   requireValid(video || id === owner, denied);
   if (sourcePath(src)) {
@@ -445,6 +447,7 @@ export async function importDesktopMedia(
 ): Promise<{src: string; mediaId: string}> {
   requireDesktopMember(id);
   const owner = mediaOwner(id);
+  if (options.scope === 'project') requireValid(id === owner, 'Choose a project for this import.');
   return uploadFor(owner, async () => {
     const reserved = storedProject(owner).manifest.media.map(item => item.src);
     if (!isDesktopId(owner)) reserved.push(...await legacySources(owner));
@@ -456,7 +459,8 @@ export async function importDesktopMedia(
       const {manifest} = storedProject(owner);
       requireValid(mediaOwner(id) === owner, 'The video changed during import.');
       const mediaId = 'm-' + randomUUID();
-      const videos = manifest.videos.map(video => video.id === id ? {...video, mediaIds: [...video.mediaIds, mediaId]} : video);
+      const videos = options.scope === 'project' ? manifest.videos :
+        manifest.videos.map(video => video.id === id ? {...video, mediaIds: [...video.mediaIds, mediaId]} : video);
       await commitRecording(manifest, {src, id: mediaId, ...identity, sha256: upload.checksum()}, videos, options);
       return {src, mediaId};
     });
@@ -521,6 +525,39 @@ function serialized<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
+async function verifyMember(projectId: string, id: string): Promise<void> {
+  const marker: unknown = JSON.parse(await fs.readFile(desktopPath(id, MEMBERSHIP), 'utf8'));
+  fields(marker, ['id', 'projectId']);
+  requireValid(marker.id === id && marker.projectId === projectId, 'This video belongs to a different project.');
+  const edit = await fs.stat(desktopPath(id, 'edit.json'), {throwIfNoEntry: false});
+  requireValid(!edit || edit.isFile());
+}
+
+// A backup can be put back under the wrong folder name while the project is locked.
+export function verifyDesktopMembership(projectId: string): Promise<void> {
+  return serialized(async () => {
+    const group = projects.get(projectId);
+    requireValid(group && group.manifest.project.id === projectId, 'Unknown project.');
+    requireValid(await readOptional(desktopPath(projectId, MEMBERSHIP)) === null);
+    for (const {id} of group.manifest.videos) {
+      if (id !== projectId) await verifyMember(projectId, id);
+    }
+    const text = await readOptional(desktopPath(projectId, MANIFEST));
+    requireValid(text === group.text, 'This project changed on disk. Reopen Cue and check again.');
+  });
+}
+
+// Recovery can check a checkpoint's recording names without opening the locked files.
+export function desktopVideoSources(videoId: string): string[] {
+  for (const {manifest} of projects.values()) {
+    const video = manifest.videos.find(row => row.id === videoId);
+    if (!video) continue;
+    const selected = new Set(video.mediaIds);
+    return manifest.media.filter(row => selected.has(row.id)).map(row => row.src);
+  }
+  return [];
+}
+
 export function initializeDesktopLibrary(): Promise<void> {
   return serialized(async () => {
     requireValid(DESKTOP, 'Desktop library is unavailable.');
@@ -548,11 +585,7 @@ export function initializeDesktopLibrary(): Promise<void> {
             requireValid(!await fs.stat(desktopPath(video.id), {throwIfNoEntry: false}));
             continue;
           }
-          const marker: unknown = JSON.parse(await fs.readFile(desktopPath(video.id, MEMBERSHIP), 'utf8'));
-          fields(marker, ['id', 'projectId']);
-          requireValid(marker.id === video.id && marker.projectId === id);
-          const edit = await fs.stat(desktopPath(video.id, 'edit.json'), {throwIfNoEntry: false});
-          requireValid(!edit || edit.isFile());
+          await verifyMember(id, video.id);
         }
         next.set(id, {manifest, text});
       } catch {

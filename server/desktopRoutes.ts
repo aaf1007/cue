@@ -62,16 +62,16 @@ export async function validateRecordingChanges(id: string, edit: EditDoc, curren
   }
 }
 
-async function requireReadableSpeech(id: string, src: string): Promise<void> {
+async function requireReadableSpeech(id: string, src: string, options: {library?: boolean}): Promise<void> {
   if (!DESKTOP || /^sounds\//i.test(src)) return;
-  await requireDesktopSource(id, src);
+  await requireDesktopSource(id, src, options);
   if ((await protectedSourceFor(id))(src)) throw new SourcePrivacyError('This recording is protected. Its transcript is hidden.');
 }
 
-export async function readSpeech(id: string, src: string, mode: 'cached' | 'transcribe') {
-  await requireReadableSpeech(id, src);
+export async function readSpeech(id: string, src: string, mode: 'cached' | 'transcribe', options: {library?: boolean} = {}) {
+  await requireReadableSpeech(id, src, options);
   const words = mode === 'cached' ? await cachedSpeech(id, src) : await speechIn(id, src);
-  await requireReadableSpeech(id, src);
+  await requireReadableSpeech(id, src, options);
   return {words};
 }
 
@@ -115,7 +115,7 @@ export async function registerDesktopRoutes(app: Express, {onRelink}: {
     app[method](recording + '/words', route(async req => {
       const id = String(req.params.id);
       const row = await mediaById(id, String(req.params.mediaId));
-      return readSpeech(id, row.src, method === 'get' ? 'cached' : 'transcribe');
+      return readSpeech(id, row.src, method === 'get' ? 'cached' : 'transcribe', {library: true});
     }));
   }
   app.post(recording + '/relink', route(async req => {
@@ -129,13 +129,13 @@ export async function registerDesktopRoutes(app: Express, {onRelink}: {
 
 // Only the composition may use protected files for playback. Browsing, scrubbing
 // raw footage and posters use plain media URLs and get no recording in that case.
-export async function allowDesktopMedia(id: string, rel: string, composition: boolean): Promise<boolean> {
+export async function allowDesktopMedia(id: string, rel: string, composition: boolean, {library = false} = {}): Promise<boolean> {
   requireDesktopMember(id); // refuses damaged videos and closed projects
   if (!/^(?:raw|mezz|proxies|mattes|thumbs)\//.test(rel)) {
     requireDesktopVideo(id);
     return /^(?:out|pictures|music|sounds|voice|images|audio)\/[^/]+$/.test(rel);
   }
-  await requireDesktopSource(id, rel);
+  await requireDesktopSource(id, rel, {library: library && !composition});
   if (composition && !rel.startsWith('thumbs/')) {
     requireDesktopVideo(id);
     return true;
