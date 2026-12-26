@@ -10,7 +10,7 @@ import {SOUNDS, findSound} from '../shared/sounds.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, TRANSITION_SECONDS} from '../shared/transitions.ts';
 import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
-import {REPO, STUDIO, checkStub, projectPath} from './paths.ts';
+import {DESKTOP, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
 import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
@@ -30,7 +30,7 @@ export function turnFile(project: string, turn: string, after = false): string {
 type Request = Partial<ChatOptions> & {message: string; context: string; project?: string; turn?: string};
 type Snapshot = {edit: EditDoc; media: MediaInfo[]; pictures: PictureFile[]};
 
-const editorInstructions = `Use JSON only. Return {"text":"short reply","title":"short proposed change","focus":{"kind":"clip" or "text" or "sound","id":"existing id"},"operations":[]}. Omit focus if no specific item. For questions give advice and an empty operations array. For edits the reply describes the result, in at most three short sentences. Studio decides when to apply it, so never say that it is proposed, applied, saved or rendered.
+export const editorInstructions = `Use JSON only. Return {"text":"short reply","title":"short proposed change","focus":{"kind":"clip" or "text" or "sound","id":"existing id"},"operations":[]}. Omit focus if no specific item. For questions give advice and an empty operations array. For edits the reply describes the result, in at most three short sentences. Studio decides when to apply it, so never say that it is proposed, applied, saved or rendered.
 Available operations, applied in order:
 {"op":"text","id":"existing text id","set":{"text":"...","scale":1.2}}
 {"op":"addText","id":"new id","set":{"kind":"caption","text":"...","clip":"existing clip id"}}
@@ -69,12 +69,12 @@ const roles: Record<AgentRole, string> = {
   'Team review': 'Review only.',
 };
 
-function parseReply(output: string): Record<string, unknown> {
+export function parseReply(output: string, {requireJson = false} = {}): Record<string, unknown> {
   const body = output.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
   try {
     return object(JSON.parse(body));
   } catch {
-    if (!body || /^[{[]/.test(body)) throw new InvalidSuggestion('The model returned an incomplete plan. Try a smaller change.');
+    if (requireJson || !body || /^[{[]/.test(body)) throw new InvalidSuggestion('The model returned an incomplete plan. Try a smaller change.');
     return {text: body};
   }
 }
@@ -120,7 +120,15 @@ async function snapshot(req: Request): Promise<Snapshot> {
 async function storeTurn(project: string, turn: string, edit: EditDoc, after: boolean): Promise<void> {
   const file = turnFile(project, turn, after);
   await fs.mkdir(path.dirname(file), {recursive: true});
-  await fs.writeFile(file, JSON.stringify(orderEdit(edit), null, 2) + '\n', {flag: 'wx'});
+  const handle = await fs.open(file, 'wx');
+  try {
+    await handle.writeFile(JSON.stringify(orderEdit(edit), null, 2) + '\n');
+  } catch (error) {
+    await fs.rm(file, {force: true});
+    throw error;
+  } finally {
+    await handle.close();
+  }
 }
 
 function stubReply(req: Request, role: AgentRole, data: Snapshot): Record<string, unknown> {
@@ -161,6 +169,17 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   if (CHAT_STUB) await delay(req.message.includes('(slow)') ? 20000 : 400, undefined, {signal});
   const answer = CHAT_STUB ? stubReply(req, role, data)
     : parseReply(await runProvider({model, effort, prompt: makePrompt(req, role, data, samples), samples, signal}));
+  return proposalReply({req, role, data, answer, signal});
+}
+
+export async function proposalReply({req, role, data, answer, signal, validateProposal}: {
+  req: Pick<Request, 'project' | 'turn' | 'policy' | 'selection' | 'role'>;
+  role: AgentRole;
+  data: Snapshot;
+  answer: Record<string, unknown>;
+  signal: AbortSignal;
+  validateProposal?: (after: EditDoc) => void;
+}): Promise<AgentReply> {
   const reply: AgentReply = {
     type: 'studio_reply', role, text: string(answer.text, 'answer', 30000),
     target: asTarget(answer.focus, data.edit),
@@ -171,9 +190,16 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
     selection: asTarget(req.selection, data.edit) ?? null, policy: req.policy === 'Hybrid' ? 'Hybrid' : 'Review',
   });
   if (!plan || !req.project || !req.turn) return reply;
+  validateProposal?.(plan.after);
   signal.throwIfAborted();
   await storeTurn(req.project, req.turn, data.edit, false);
-  await storeTurn(req.project, req.turn, plan.after, true);
+  try {
+    signal.throwIfAborted();
+    await storeTurn(req.project, req.turn, plan.after, true);
+  } catch (error) {
+    await fs.rm(turnFile(req.project, req.turn), {force: true});
+    throw error;
+  }
   reply.target = plan.target ?? reply.target;
   const changed = plan.after.clips.filter((clip, index) => clip !== data.edit.clips[index]);
   const seconds = (edit: EditDoc) => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
@@ -183,7 +209,7 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
     turn: req.turn, project: req.project, title: typeof answer.title === 'string' ? answer.title.slice(0, 96) : 'Suggested edit',
     changes: plan.changes, automatic: plan.automatic, target: reply.target,
     summary: (changed.length ? changed.length + (changed.length === 1 ? ' shot' : ' shots') + ' · ' : '') + timeline,
-    posters: suggestionPosters(changed, data.edit, plan.after, data.media),
+    posters: DESKTOP ? [] : suggestionPosters(changed, data.edit, plan.after, data.media),
   };
   return reply;
 }

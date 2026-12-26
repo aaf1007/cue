@@ -1,0 +1,566 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import fs from 'node:fs/promises';
+import type {AddressInfo} from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {Readable} from 'node:stream';
+import {after, beforeEach, test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
+import express from 'express';
+import {MODELS, type AgentReply} from '../shared/assistant.ts';
+import type {DesktopRequest, RequestPreview} from '../shared/desktopAgent.ts';
+import type {DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
+import type {EditDoc} from '../shared/types.ts';
+
+const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-agent-')));
+after(() => fs.rm(root, {recursive: true, force: true}));
+Object.assign(process.env, {
+  CUE_TEST_ROOT: root, CUE_DESKTOP_ROOT: root, STUDIO_REPO: root,
+  HOME: root, TMPDIR: root, STUDIO_STATE: path.join(root, 'state'),
+});
+const {runProvider} = await import('../server/assistantProvider.ts');
+
+const bin = path.join(root, '.local/bin');
+const log = path.join(root, 'calls');
+type Call = {args: string[]; input: string; cwd: string; images: string[]};
+async function calls(): Promise<Call[]> {
+  return (await fs.readFile(log, 'utf8')).split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+
+async function install({provider = 'codex', status, send, reply = {text: 'Advice'}}: {
+  provider?: 'codex' | 'claude'; status?: string; send?: string; reply?: object;
+} = {}): Promise<void> {
+  const claude = provider === 'claude';
+  const ready = claude ? 'console.log(JSON.stringify({loggedIn:true}))' : 'console.error("Logged in using ChatGPT")';
+  const output = claude ? {result: JSON.stringify(reply)} : {type: 'item.completed', item: {type: 'agent_message', text: JSON.stringify(reply)}};
+  await fs.writeFile(path.join(bin, provider), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+const cwd = process.cwd();
+const input = fs.readFileSync(0, 'utf8');
+const images = fs.readdirSync(cwd).sort().map(name => fs.readFileSync(name, 'base64'));
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args, cwd, input, images}) + '\\n');
+if (args[1] === 'status') { ${status ?? ready} }
+else { ${send ?? 'console.log(JSON.stringify(' + JSON.stringify(output) + '))'} }
+`, {mode: 0o755});
+}
+
+beforeEach(async () => {
+  await fs.rm(bin, {recursive: true, force: true});
+  await fs.mkdir(bin, {recursive: true});
+  await fs.writeFile(log, '');
+});
+
+const {registerDesktopLibrary, importDesktopMedia} = await import('../server/desktopLibrary.ts');
+const {projectPath} = await import('../server/paths.ts');
+const {editHash, turnFile} = await import('../server/chat.ts');
+const {registerSourcePrivacy} = await import('../server/sourcePrivacy.ts');
+const {registerDesktopAgent} = await import('../server/desktopAgent.ts');
+const app = express();
+app.use(express.json());
+await registerDesktopLibrary(app);
+registerDesktopAgent(app);
+const server = app.listen(0, '127.0.0.1');
+after(() => { server.close(); server.closeAllConnections(); });
+await once(server, 'listening');
+const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api/desktop/';
+
+async function post(route: string, body?: unknown, method = 'POST'): Promise<Response> {
+  return fetch(url + route, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+}
+
+async function api<T>(route: string, body?: unknown): Promise<T> {
+  const response = await post(route, body);
+  const data = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(data));
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  return data;
+}
+
+const preview = (body: DesktopRequest): Promise<RequestPreview> => api('requests', body);
+const dispatch = (id: string): string => 'requests/' + id + '/send';
+const cancel = (id: string): Promise<Response> => post('requests/' + id, undefined, 'DELETE');
+const all = {details: true, transcript: true, frames: true, notes: true, history: true};
+const none = {details: false, transcript: false, frames: false, notes: false, history: false};
+const video = (projectId: string, mediaIds: string[] = []): Promise<DesktopVideo> =>
+  api('videos', {title: 'TitleSecret', projectId, mediaIds});
+const project = (): Promise<DesktopProject> => api('projects', {title: 'ProjectSecret'});
+
+async function draft(id: string): Promise<DesktopRequest> {
+  return {
+    project: id, conversation: randomUUID(), turn: randomUUID(),
+    message: '  Make a tighter cut.\nKeep "this" part.  ', selection: null,
+    base: editHash(await fs.readFile(projectPath(id, 'edit.json'), 'utf8')),
+    model: 'gpt-6-luna', policy: 'Review', sharing: none, history: [],
+  };
+}
+
+test('dispatch can be revoked after CLI login and before any prompt reaches the process', async () => {
+  await install();
+  await assert.rejects(runProvider({
+    model: MODELS.find(m => m.provider === 'Codex')!, prompt: 'Do not send', samples: [],
+    signal: new AbortController().signal, beforeDispatch: async () => { throw new Error('revoked'); },
+  }), /revoked/);
+  assert.deepEqual((await calls()).map(call => call.input), ['']);
+});
+
+test('preview is local, sending uses the exact preview once and no project or conversation identifiers', async () => {
+  const body = await draft((await video((await project()).id)).id);
+  await install();
+  const result = await preview(body);
+  assert.deepEqual(await calls(), []);
+  assert.deepEqual(result.frames, []);
+  assert.equal(result.model, body.model);
+  assert.ok(result.expiresAt > Date.now());
+  assert.ok(result.prompt.includes(JSON.stringify(body.message)));
+  for (const secret of [body.project, body.turn, body.conversation, body.base, root, 'TitleSecret', 'ProjectSecret']) {
+    assert.ok(!result.prompt.includes(secret), secret);
+  }
+  const results = await Promise.all([post(dispatch(result.id)), post(dispatch(result.id))]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 410]);
+  const [status, sent] = await calls();
+  assert.deepEqual(status.args, ['login', 'status']);
+  assert.equal(status.input, '');
+  assert.deepEqual(status.images, []);
+  assert.equal(sent.input, result.prompt);
+  assert.deepEqual(sent.images, []);
+  assert.equal((await calls()).length, 2);
+});
+
+test('send rejects overrides and cancellation revokes the preview before login', async () => {
+  await install();
+  const body = await draft((await video((await project()).id)).id);
+  const {id} = await preview(body);
+  assert.equal((await post(dispatch(id), {message: 'changed'})).status, 400);
+  assert.equal((await cancel(id)).status, 200);
+  assert.equal((await post(dispatch(id))).status, 410);
+  assert.deepEqual(await calls(), []);
+});
+
+test('signed-out status has no draft, no fallback, no private diagnostics and consumes the token', async () => {
+  await install({provider: 'claude'});
+  await install({status: 'console.error("Not logged in: private@example.org"); process.exitCode = 1;'});
+  const {id} = await preview(await draft((await video((await project()).id)).id));
+  const response = await post(dispatch(id));
+  assert.equal(response.ok, false);
+  const error = await response.text();
+  assert.match(error, /sign in.*Codex/i);
+  assert.doesNotMatch(error, /private|@example|tighter/);
+  assert.equal((await post(dispatch(id))).status, 410);
+  assert.deepEqual((await calls()).map(call => call.input), ['']);
+});
+
+test('a conversation stays with its original video across a fresh router and identical sibling cuts', async () => {
+  const owner = await project();
+  const source = await draft((await video(owner.id)).id);
+  const sibling = await draft((await video(owner.id)).id);
+  assert.equal(source.base, sibling.base);
+  await install();
+  const {id} = await preview(source);
+  await api(dispatch(id), {});
+  const reopened = express();
+  reopened.use(express.json());
+  registerDesktopAgent(reopened);
+  const other = reopened.listen(0, '127.0.0.1');
+  await once(other, 'listening');
+  try {
+    const response = await fetch('http://127.0.0.1:' + (other.address() as AddressInfo).port + '/api/desktop/requests', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...sibling, conversation: source.conversation}),
+    });
+    assert.equal(response.status, 409);
+  } finally {
+    other.close();
+    other.closeAllConnections();
+  }
+});
+
+test('preview expires without starting either tool', async t => {
+  await install();
+  const request = await draft((await video((await project()).id)).id);
+  t.mock.timers.enable({apis: ['Date'], now: Date.now()});
+  const {id, expiresAt} = await preview(request);
+  t.mock.timers.setTime(expiresAt);
+  assert.equal((await post(dispatch(id))).status, 410);
+  assert.deepEqual(await calls(), []);
+});
+
+const sample = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x96:d=2:r=30',
+  '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
+
+async function footage() {
+  const owner = await project();
+  const source = await importDesktopMedia(owner.id, 'FileSecret.mp4', Readable.from([sample]));
+  const videoId = (await video(owner.id, [source.mediaId])).id;
+  const file = projectPath(videoId, 'edit.json');
+  const edit: EditDoc = {
+    version: 2, fps: 30, width: 1080, height: 1920, notes: 'NoteSecret',
+    clips: [{id: 'ClipSecret', src: source.src, in: 0, out: 1.8, note: 'ClipNoteSecret'}],
+    texts: [{kind: 'caption', id: 'TextSecret', text: 'SpokenSecret again', clip: 'ClipSecret', note: 'TextNoteSecret',
+      follow: {type: 'highlight', at: [0.05, 0.5]}}],
+    comments: [{id: 'CommentIdSecret', text: 'CommentSecret', clip: 'ClipSecret'}],
+  };
+  await fs.writeFile(file, JSON.stringify({...edit, unknown: 'UnknownSecret'}));
+  const info = await fs.stat(projectPath(videoId, source.src));
+  const speech = {
+    key: 'raw:' + info.size + ':' + info.mtimeMs,
+    words: [{text: 'CachedSecret', from: 0.1, to: 0.2}, {text: 'LaterSecret', from: 1.2, to: 1.3}],
+  };
+  await fs.writeFile(projectPath(videoId, '.studio/speech.json'), JSON.stringify({[source.src]: speech}));
+  const body: DesktopRequest = {
+    ...await draft(videoId), selection: {kind: 'clip', id: 'ClipSecret'},
+    guidance: 'GuidanceSecret', history: [{role: 'assistant', text: 'ForeignSecret'}],
+  };
+  const protect = async (): Promise<void> => {
+    const sibling = await video(owner.id, [source.mediaId]);
+    const masked = {...edit, clips: [{...edit.clips[0], blur: [{x: 0, y: 0, w: 1, h: 1}]}]};
+    await fs.writeFile(projectPath(sibling.id, 'edit.json'), JSON.stringify(masked));
+    await registerSourcePrivacy(sibling.id, masked);
+  };
+  return {body, owner, edit, file, source, protect};
+}
+
+test('details disclose only safe aliases and typed fields despite word echoes in every free-form field', async () => {
+  const {body} = await footage();
+  const off = await preview(body);
+  assert.doesNotMatch(off.prompt, /Secret|source1|clip1|text1/);
+  const result = await preview({...body, sharing: {...all, transcript: false, frames: false}});
+  assert.deepEqual(result.frames, []);
+  assert.doesNotMatch(result.prompt, /Secret/);
+  assert.match(result.prompt, /"wordCount":2/);
+  assert.match(result.prompt, /"selection":\{"kind":"clip","id":"clip1"\}/);
+  assert.match(result.prompt, /"src":"source1"/);
+  assert.match(result.prompt, /"op":"draw"/);
+  assert.deepEqual(await calls(), []);
+});
+
+test('all-on includes scoped notes, guidance, captions and cached words but never an unverified assistant reply', async () => {
+  const {body} = await footage();
+  const {prompt} = await preview({...body, sharing: all});
+  for (const expected of ['NoteSecret', 'ClipNoteSecret', 'TextNoteSecret', 'CommentSecret', 'GuidanceSecret', 'SpokenSecret', 'CachedSecret']) {
+    assert.ok(prompt.includes(expected), expected);
+  }
+  assert.doesNotMatch(prompt, /UnknownSecret|FileSecret|CommentIdSecret|ClipSecret|TextSecret|ForeignSecret/);
+});
+
+test('a selected range restricts cached speech and frames independently of edit details', async () => {
+  const {body} = await footage();
+  const range = {from: 0, to: 15};
+  const text = await preview({...body, range, sharing: {...none, transcript: true}});
+  assert.match(text.prompt, /CachedSecret/);
+  assert.doesNotMatch(text.prompt, /LaterSecret|FileSecret|SpokenSecret|NoteSecret/);
+  assert.deepEqual(text.frames, []);
+  const frames = await preview({...body, range, sharing: {...none, frames: true}});
+  assert.equal(frames.frames.length, 1);
+  assert.match(frames.frames[0].description, /0\.25s/);
+  assert.doesNotMatch(frames.prompt + frames.frames[0].description, /Secret/);
+});
+
+for (const provider of ['codex', 'claude'] as const) {
+  test(provider + ' receives exactly the previewed prompt and JPEGs without metadata in frame labels', async () => {
+    const {body} = await footage();
+    await install({provider});
+    const model = provider === 'codex' ? 'gpt-6-luna' : 'claude-opus-5-5';
+    const result = await preview({...body, model, sharing: {...none, frames: true}});
+    assert.equal(result.frames.length, 1);
+    const [{url, description}] = result.frames;
+    assert.match(url, /^data:image\/jpeg;base64,\/9j\//);
+    assert.doesNotMatch(description + result.prompt, /Secret/);
+    const jpeg = url.split(',')[1];
+    const reply = await api<AgentReply>(dispatch(result.id));
+    assert.equal(reply.text, 'Advice');
+    const [probe, sent] = await calls();
+    assert.deepEqual(probe.images, []);
+    assert.equal(probe.input, '');
+    if (provider === 'codex') {
+      assert.deepEqual(sent.images, [jpeg]);
+      assert.equal(sent.input, result.prompt);
+      assert.ok(sent.input.includes(description));
+    } else {
+      assert.deepEqual(JSON.parse(sent.input).message.content, [
+        {type: 'text', text: result.prompt}, {type: 'text', text: description},
+        {type: 'image', source: {type: 'base64', media_type: 'image/jpeg', data: jpeg}},
+      ]);
+    }
+    assert.doesNotMatch(sent.args.join(' '), /Secret|tighter/);
+    await assert.rejects(fs.stat(sent.cwd), {code: 'ENOENT'});
+  });
+}
+
+test('a mask in a sibling suppresses the recording and all free-form derived context even after history was authorized', async () => {
+  const {body, protect} = await footage();
+  await install({reply: {text: 'HistorySecret'}});
+  const first = await preview({...body, sharing: all});
+  await api(dispatch(first.id));
+  const follow: DesktopRequest = {...body, turn: randomUUID(), sharing: all, history: [{role: 'assistant', text: 'HistorySecret'}]};
+  const before = await preview(follow);
+  assert.match(before.prompt, /HistorySecret/);
+  await protect();
+  assert.equal((await post(dispatch(before.id))).status, 409);
+  const protectedPreview = await preview(follow);
+  assert.deepEqual(protectedPreview.frames, []);
+  assert.doesNotMatch(protectedPreview.prompt, /Secret/);
+  await api(dispatch(protectedPreview.id));
+  assert.doesNotMatch((await calls()).at(-1)!.input, /Secret/);
+});
+
+for (const policy of ['Review', 'Hybrid', 'Ask'] as const) {
+  test(policy + ' uses the approved selection and never writes to the current edit', async () => {
+    const {body, file} = await footage();
+    const initial = await fs.readFile(file, 'utf8');
+    await install({reply: {text: 'Muted', operations: [{op: 'clip', id: 'clip1', set: {muted: true}}]}});
+    const {id} = await preview({...body, policy, sharing: {...none, details: true}});
+    const reply = await api<AgentReply>(dispatch(id));
+    assert.equal(await fs.readFile(file, 'utf8'), initial);
+    if (policy === 'Ask') {
+      assert.equal(reply.suggestion, undefined);
+      await assert.rejects(fs.stat(turnFile(body.project, body.turn)), {code: 'ENOENT'});
+      return;
+    }
+    assert.equal(reply.suggestion?.project, body.project);
+    assert.equal(reply.suggestion?.turn, body.turn);
+    assert.equal(reply.suggestion?.automatic, policy === 'Hybrid');
+    assert.deepEqual(reply.target, body.selection);
+    const saved = JSON.parse(await fs.readFile(turnFile(body.project, body.turn, true), 'utf8'));
+    assert.equal(saved.clips[0].muted, true);
+    assert.equal(saved.clips[0].id, 'ClipSecret');
+  });
+}
+
+test('plain first cut can use the selected recording only and must remain under review', async () => {
+  const {owner, source} = await footage();
+  await importDesktopMedia(owner.id, 'SiblingOnly.mp4', Readable.from([sample]));
+  const body = await draft((await video(owner.id, [source.mediaId])).id);
+  await install({reply: {text: 'A first cut', operations: [
+    {op: 'addClip', id: 'first', src: 'source1', in: 0.1, out: 1.6},
+    {op: 'addText', id: 'caption', set: {kind: 'caption', text: 'One', clip: 'first'}},
+  ]}});
+  const {id, prompt} = await preview({...body, message: 'Make a first cut', policy: 'Hybrid', sharing: {...none, details: true}});
+  assert.match(prompt, /"sources":\[\{"src":"source1","duration":2\}\]/);
+  assert.doesNotMatch(prompt, /SiblingOnly|FileSecret|source2/);
+  const reply = await api<AgentReply>(dispatch(id));
+  assert.equal(reply.suggestion?.automatic, false);
+  const saved: EditDoc = JSON.parse(await fs.readFile(turnFile(body.project, body.turn, true), 'utf8'));
+  assert.equal(saved.clips[0].src, source.src);
+  assert.equal(saved.texts[0].clip, saved.clips[0].id);
+  assert.deepEqual(JSON.parse(await fs.readFile(projectPath(body.project, 'edit.json'), 'utf8')).clips, []);
+});
+
+test('a drawing can use a selected word by index and the next preview can refine it without sending the words', async () => {
+  const {body, file} = await footage();
+  const design = {
+    version: 1, timing: {relativeTo: 'caption', offset: 0, duration: 1},
+    layers: [{color: '#DEADBE', width: 5, path: [['M', 0, 0], ['L', 1, 1]], keys: [{at: 0, draw: 0}, {at: 1, draw: 1}]}],
+  };
+  await install({reply: {text: 'Drew a line', operations: [{op: 'draw', id: 'text1', first: 1, count: 1, design}]}});
+  const request: DesktopRequest = {...body, selection: {kind: 'text', id: 'TextSecret'}, policy: 'Hybrid', sharing: {...none, details: true}};
+  const {id} = await preview(request);
+  const reply = await api<AgentReply>(dispatch(id));
+  assert.equal(reply.suggestion?.automatic, false);
+  assert.deepEqual(reply.target, request.selection);
+  const saved = await fs.readFile(turnFile(body.project, body.turn, true), 'utf8');
+  assert.deepEqual(JSON.parse(saved).texts[0].originalMotion.design, design);
+  await fs.writeFile(file, saved);
+  const next = await preview({...request, base: editHash(saved), turn: randomUUID()});
+  assert.match(next.prompt, /"anchor":\{"first":1,"count":1\}/);
+  assert.match(next.prompt, /#DEADBE/);
+  assert.doesNotMatch(next.prompt, /fingerprint|SpokenSecret|CachedSecret|TextSecret/);
+});
+
+test('details and speech reveal only the selected visible caption inside the range, without unrelated notes or caption text', async () => {
+  const {edit, file, body} = await footage();
+  edit.texts[0].dur = 0.5;
+  edit.texts.push({...edit.texts[0], id: 'elsewhere', text: 'OtherSecret'});
+  const raw = JSON.stringify(edit);
+  await fs.writeFile(file, raw);
+  const req: DesktopRequest = {...body, base: editHash(raw), selection: {kind: 'text', id: 'TextSecret'}, sharing: {...none, details: true, transcript: true}};
+  const full = await preview(req);
+  const contained = await preview({...req, range: {from: 0, to: 15}});
+  for (const result of [full, contained]) {
+    assert.match(result.prompt, /SpokenSecret again/);
+    assert.doesNotMatch(result.prompt, /OtherSecret|NoteSecret|ForeignSecret|GuidanceSecret/);
+  }
+  const partial = await preview({...req, range: {from: 1, to: 15}});
+  assert.doesNotMatch(partial.prompt, /SpokenSecret|OtherSecret/);
+});
+
+test('raw paths, guessed IDs, unselected references and injected motion commands never reach turn storage', async () => {
+  const {body, file, source} = await footage();
+  const initial = await fs.readFile(file, 'utf8');
+  for (const operation of [
+    {op: 'addClip', id: 'new', src: source.src, in: 0, out: 1},
+    {op: 'addClip', id: 'new', src: 'source2', in: 0, out: 1},
+    {op: 'clip', id: 'ClipSecret', set: {muted: true}},
+    {op: 'addText', id: 'new', set: {kind: 'picture', src: 'pictures/secret.png'}},
+    {op: 'draw', id: 'text1', first: 0, count: 1, design: {script: 'file:///private'}},
+    {op: 'run', id: 'clip1', url: 'https://invalid.example'},
+  ]) {
+    await install({reply: {text: 'Invalid', operations: [operation]}});
+    const {id} = await preview({...body, sharing: {...none, details: true}});
+    const response = await post(dispatch(id));
+    assert.equal(response.status, 422, JSON.stringify(operation));
+    assert.doesNotMatch(await response.text(), /Secret|private|https:/);
+    await assert.rejects(fs.stat(turnFile(body.project, body.turn)), {code: 'ENOENT'});
+  }
+  assert.equal(await fs.readFile(file, 'utf8'), initial);
+});
+
+test('rejects stale, malformed, unsupported or overbroad preview data before probing', async () => {
+  const {body, owner} = await footage();
+  await install();
+  for (const invalid of [
+    {project: owner.id}, {base: '000000000000'}, {base: ''}, {turn: '../turn'}, {conversation: ''}, {context: 'raw'},
+    {selection: {kind: 'clip', id: 'other'}}, {selection: {...body.selection, leaked: 'secret'}},
+    {model: 'custom'}, {policy: 'apply'}, {range: {from: 5, to: 1}}, {range: {from: 0, to: 80}},
+    {range: {from: 1.5, to: 2}}, {sharing: {details: 'true'}}, {sharing: {frames: true, secret: 'leak'}},
+    {history: [{role: 'assistant', text: 'bad', hidden: 'secret'}]},
+  ]) {
+    const response = await post('requests', {...body, ...invalid});
+    assert.ok([400, 409].includes(response.status), JSON.stringify(invalid));
+  }
+  assert.deepEqual(await calls(), []);
+});
+
+async function waitForCalls(count: number): Promise<Call[]> {
+  for (let i = 0; i < 300; i++) {
+    const attempts = await calls();
+    if (attempts.length >= count) return attempts;
+    await delay(20);
+  }
+  assert.fail('Synthetic provider did not reach the expected stage.');
+}
+
+function untilReleased(file: string, action: string): string {
+  return `const timer = setInterval(() => {
+    if (fs.existsSync(${JSON.stringify(file)})) { clearInterval(timer); ${action} }
+  }, 10); setTimeout(() => process.exit(1), 10000).unref();`;
+}
+
+for (const change of ['mask', 'trim', 'detach', 'cancel'] as const) {
+  test(change + ' during status prevents any dispatch, including a stale retry', async () => {
+    const {body, file, owner, source, protect} = await footage();
+    const released = path.join(root, randomUUID());
+    await install({status: untilReleased(released, 'console.error("Logged in using ChatGPT")')});
+    const req = change === 'detach' ? await draft((await video(owner.id, [source.mediaId])).id) : body;
+    const {id} = await preview({...req, sharing: all});
+    const sending = post(dispatch(id));
+    await waitForCalls(1);
+    if (change === 'cancel') assert.ok((await cancel(id)).ok);
+    if (change === 'mask') await protect();
+    if (change === 'trim') await fs.appendFile(file, ' ');
+    if (change === 'detach') assert.ok((await post('videos/' + req.project, {mediaIds: []}, 'PATCH')).ok);
+    await fs.writeFile(released, '');
+    assert.equal((await sending).status, 409);
+    assert.equal((await post(dispatch(id))).status, 410);
+    assert.deepEqual((await calls()).map(call => call.input), ['']);
+    await assert.rejects(fs.stat(turnFile(req.project, req.turn)), {code: 'ENOENT'});
+  });
+}
+
+for (const action of ['timeout', 'cancel', 'late'] as const) {
+  test(action + ' after dispatch never saves a proposal for a stale or stopped turn', async t => {
+    const {body, file} = await footage();
+    const released = path.join(root, randomUUID());
+    const answer = {text: 'Muted', operations: [{op: 'clip', id: 'clip1', set: {muted: true}}]};
+    const event = {type: 'item.completed', item: {type: 'agent_message', text: JSON.stringify(answer)}};
+    await install({send: untilReleased(released, 'console.log(JSON.stringify(' + JSON.stringify(event) + '))')});
+    const {id} = await preview({...body, sharing: all});
+    if (action === 'timeout') t.mock.timers.enable({apis: ['setTimeout']});
+    const sending = post(dispatch(id));
+    const [, sent] = await waitForCalls(2);
+    if (action === 'timeout') t.mock.timers.tick(241_000);
+    if (action === 'cancel') assert.ok((await cancel(id)).ok);
+    if (action === 'late') {
+      await fs.appendFile(file, ' ');
+      await fs.writeFile(released, '');
+    }
+    const response = await sending;
+    assert.equal(response.ok, false);
+    if (action === 'timeout') assert.match(await response.text(), /took too long/i);
+    await assert.rejects(fs.stat(turnFile(body.project, body.turn)), {code: 'ENOENT'});
+    await assert.rejects(fs.stat(sent.cwd), {code: 'ENOENT'});
+    assert.equal((await calls()).length, 2);
+  });
+}
+
+test('an old reply loses its authorization when the originating media is detached', async () => {
+  const {owner, source} = await footage();
+  const body = await draft((await video(owner.id, [source.mediaId])).id);
+  await install({reply: {text: 'ObservationFromDetachedSource'}});
+  const first = await preview({...body, sharing: all});
+  await api(dispatch(first.id));
+  assert.ok((await post('videos/' + body.project, {mediaIds: []}, 'PATCH')).ok);
+  const next = await preview({...body, turn: randomUUID(), sharing: all, history: [{role: 'assistant', text: 'ObservationFromDetachedSource'}]});
+  assert.doesNotMatch(next.prompt, /ObservationFromDetachedSource/);
+  assert.deepEqual(next.frames, []);
+});
+
+test('a replacement preview withdraws consent during login, with no staged attachments', async () => {
+  const {body} = await footage();
+  const released = path.join(root, randomUUID());
+  await install({status: untilReleased(released, 'console.error("Logged in using ChatGPT")')});
+  const {id} = await preview({...body, sharing: all});
+  const sending = post(dispatch(id));
+  await waitForCalls(1);
+  for (const name of await fs.readdir(root)) {
+    if (name.startsWith('studio-agent-')) assert.deepEqual(await fs.readdir(path.join(root, name)), []);
+  }
+  const fresh = await preview({...body, turn: randomUUID(), sharing: none});
+  assert.doesNotMatch(fresh.prompt, /Secret/);
+  await fs.writeFile(released, '');
+  assert.equal((await sending).status, 409);
+  assert.deepEqual((await calls()).map(call => call.input), ['']);
+});
+
+test('absent choices default to no sharing and review, never automatic', async () => {
+  const {body} = await footage();
+  const off = await api<RequestPreview>('requests', {...body, sharing: undefined, policy: undefined});
+  assert.deepEqual(off.frames, []);
+  assert.doesNotMatch(off.prompt, /Secret/);
+  await install({reply: {text: 'Muted', operations: [{op: 'clip', id: 'clip1', set: {muted: true}}]}});
+  const {id} = await api<RequestPreview>('requests', {...body, sharing: {details: true}, policy: undefined});
+  const reply = await api<AgentReply>(dispatch(id));
+  assert.equal(reply.suggestion?.automatic, false);
+});
+
+test('a missing tool or non-JSON diagnostic cannot expose accounts, launch the other tool or persist a turn', async () => {
+  const body = await draft((await video((await project()).id)).id);
+  await install({provider: 'claude'});
+  const unavailable = await preview(body);
+  const missing = await post(dispatch(unavailable.id));
+  assert.equal(missing.status, 502);
+  assert.match(await missing.text(), /install/i);
+  assert.deepEqual(await calls(), []);
+  await install({send: 'console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message", text:"PRIVATE_RAW_DIAGNOSTIC"}}))'});
+  const invalid = await preview(body);
+  const failure = await post(dispatch(invalid.id));
+  assert.equal(failure.status, 422);
+  assert.doesNotMatch(await failure.text(), /PRIVATE_RAW/);
+  await assert.rejects(fs.stat(turnFile(body.project, body.turn)), {code: 'ENOENT'});
+});
+
+test('cancelling while the local proposal finishes leaves neither turn file behind', async t => {
+  const {body} = await footage();
+  await install({reply: {text: 'Muted', operations: [{op: 'clip', id: 'clip1', set: {muted: true}}]}});
+  const {id} = await preview({...body, sharing: {...none, details: true}});
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (to.includes('/agent-conversations/')) assert.ok((await cancel(id)).ok);
+    return rename(from, to);
+  });
+  const response = await post(dispatch(id));
+  assert.equal(response.status, 409);
+  for (const after of [true, false]) await assert.rejects(fs.stat(turnFile(body.project, body.turn, after)), {code: 'ENOENT'});
+});
+
+test('a comment accompanying a small selected change must still be reviewed on desktop', async () => {
+  const {body} = await footage();
+  await install({reply: {text: 'Edited', operations: [
+    {op: 'clip', id: 'clip1', set: {muted: true}}, {op: 'addComment', id: 'marker', set: {clip: 'clip1', text: 'Here'}},
+  ]}});
+  const {id} = await preview({...body, sharing: {...none, details: true}, policy: 'Hybrid'});
+  assert.equal((await api<AgentReply>(dispatch(id))).suggestion?.automatic, false);
+});

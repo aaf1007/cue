@@ -1,4 +1,5 @@
-import {spawn, execFile} from 'node:child_process';
+import {execFile} from 'node:child_process';
+import {writeFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,10 +7,11 @@ import {promisify} from 'node:util';
 import {FRAMES, type Effort, type StudioModel} from '../shared/assistant.ts';
 import type {Clip, MediaInfo} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
+import {runCli} from './providers.ts';
 import {protectedSources} from './privacy.ts';
 
 const run = promisify(execFile);
-export type Sample = {description: string; jpeg: Buffer};
+export type Sample = {description: string; jpeg: Buffer; alias?: string};
 type Shot = {src: string; at: number; id: string};
 
 // With nothing on the timeline yet, a first cut's moments are picked by these stills alone. Every recording gets one,
@@ -33,13 +35,16 @@ export function frameCandidates(clips: Clip[], media: MediaInfo[]): Shot[] {
 
 // Frames are attached only to a message sent with "Send frames" on. A few small stills stand for each recording, so
 // the originals never leave this Mac.
-export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal): Promise<Sample[]> {
+export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal, aliases?: ReadonlyMap<string, string>): Promise<Sample[]> {
   const bySrc = new Map(media.map(m => [m.src, m]));
   const candidates = frameCandidates(clips, media);
   const count = Math.min(clips.length ? FRAMES.cut : FRAMES.clips, candidates.length);
   const shots = Array.from({length: count}, (_, i) => candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))]);
   const read = async (shot: Shot): Promise<Sample[]> => {
-    const proxy = bySrc.get(shot.src)?.proxy;
+    // The desktop preview samples the verified originals, never a stale proxy.
+    const label = aliases ? aliases.get(shot.src) : shot.id;
+    if (aliases && (!label || !bySrc.has(shot.src))) return [];
+    const proxy = aliases ? undefined : bySrc.get(shot.src)?.proxy;
     const src = proxy ?? shot.src;
     // Recordings that share a stem have hashed proxies in by-source/. Only the media list can point there, not a clip.
     const hashedProxy = /^proxies\/by-source\/[0-9a-f]{40}\.mp4$/.test(proxy ?? '');
@@ -49,7 +54,10 @@ export async function sampleFrames(project: string, clips: Clip[], media: MediaI
         '-nostdin', '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
         '-frames:v', '1', '-vf', 'scale=320:384:force_original_aspect_ratio=decrease', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
       ], {encoding: 'buffer', timeout: 15000, signal});
-      if (stdout.length) return [{description: shot.id + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout}];
+      if (stdout.length) return [{
+        description: label + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout,
+        ...(aliases ? {alias: label} : {}),
+      }];
     } catch {
       signal.throwIfAborted();
     }
@@ -65,7 +73,10 @@ export async function sampleFrames(project: string, clips: Clip[], media: MediaI
   return samples;
 }
 
-type ProviderInput = {model: StudioModel; effort?: Effort; prompt: string; samples: Sample[]; signal: AbortSignal};
+type ProviderInput = {
+  model: StudioModel; effort?: Effort; prompt: string; samples: Sample[]; signal: AbortSignal;
+  beforeDispatch?: () => Promise<void>;
+};
 
 function parseOutput(model: StudioModel, text: string): string {
   if (model.provider === 'Claude') {
@@ -79,34 +90,9 @@ function parseOutput(model: StudioModel, text: string): string {
   return answer;
 }
 
-// Runs a provider's CLI and gives back what it printed. `answer` reads that, and throws what went wrong.
-export function runCli(command: string, args: string[], input: string, {cwd, signal, timeout, label, answer}: {cwd: string; signal: AbortSignal; timeout: number; label: string; answer: (output: string) => unknown}): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {cwd, signal, timeout, stdio: 'pipe'});
-    let output = '';
-    let errors = '';
-    child.stdout.setEncoding('utf8').on('data', (data: string) => {
-      output += data;
-      if (output.length > 4_000_000) child.kill();
-    });
-    child.stderr.setEncoding('utf8').on('data', (data: string) => { errors = (errors + data).slice(-500); });
-    child.stdin.on('error', () => {}); // an early CLI exit is reported by close
-    child.once('error', reject);
-    child.once('close', (code, term) => {
-      if (code === 0) return resolve(output);
-      let reason = errors.trim();
-      try { answer(output); } catch (error) {
-        if (error instanceof Error && !(error instanceof SyntaxError)) reason = error.message;
-      }
-      reject(new Error(label + ' stopped. ' + (reason || term || 'Check that the CLI is signed in.').slice(-400)));
-    });
-    child.stdin.end(input + '\n');
-  });
-}
-
 // Each turn receives explicit, project-scoped history. A provider never runs in
 // the user's video folder and has no direct edit tool on the live cut.
-export async function runProvider({model, effort, prompt, samples, signal}: ProviderInput): Promise<string> {
+export async function runProvider({model, effort, prompt, samples, signal, beforeDispatch}: ProviderInput): Promise<string> {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-agent-'));
   try {
     const claude = model.provider === 'Claude';
@@ -118,6 +104,7 @@ export async function runProvider({model, effort, prompt, samples, signal}: Prov
           '--disable', 'plugins', '--disable', 'browser_use', '--disable', 'image_generation', '-c', 'web_search="disabled"',
           '--model', model.id, '--json'];
     let input = prompt;
+    const attachments: {file: string; jpeg: Buffer}[] = [];
     if (samples.length && claude) {
       args.push('--input-format', 'stream-json');
       const images = samples.flatMap(({description, jpeg}) => [
@@ -128,14 +115,23 @@ export async function runProvider({model, effort, prompt, samples, signal}: Prov
     } else if (!claude) {
       for (const [i, sample] of samples.entries()) {
         const file = path.join(cwd, i + '.jpg');
-        await fs.writeFile(file, sample.jpeg);
+        if (beforeDispatch) attachments.push({file, jpeg: sample.jpeg});
+        else await fs.writeFile(file, sample.jpeg);
         args.push('--image', file);
       }
       args.push('-');
     }
     signal.throwIfAborted();
-    const stdout = await runCli(claude ? 'claude' : 'codex', args, input, {cwd, signal, timeout: 240000, label: model.label, answer: (output) => parseOutput(model, output)});
-    return parseOutput(model, stdout);
+    return await runCli(model.provider, args, input, {
+      cwd, signal, timeout: 240000, label: model.label, answer: output => parseOutput(model, output),
+      beforeDispatch: beforeDispatch && (async () => {
+        await beforeDispatch();
+        signal.throwIfAborted();
+        // No preview images on disk during login. Stage only the bounded,
+        // approved JPEGs, without yielding again before the CLI starts.
+        for (const {file, jpeg} of attachments) writeFileSync(file, jpeg, {flag: 'wx', mode: 0o600});
+      }),
+    });
   } finally {
     await fs.rm(cwd, {recursive: true, force: true});
   }
