@@ -2,26 +2,20 @@ import React, {useLayoutEffect, useRef, useState} from 'react';
 import type {MigrationResult} from '../../shared/desktopMigration.ts';
 import {IconCheck, IconImport} from '../components/icons.tsx';
 import {importedCounts, requestImport} from './importProject.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import './importProject.css';
 
 type Props = {onClose: () => void; onImported: (videoId: string) => void};
 
 export function ImportProject({onClose, onImported}: Props): React.ReactElement {
-  const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
+  const dialog = useDesktopDialog({busy, onClose});
   const [problem, setProblem] = useState('');
   const [result, setResult] = useState<MigrationResult | null>(null);
+  useLayoutEffect(() => () => request.current?.abort(), []);
   useLayoutEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    return () => {
-      request.current?.abort();
-      modal.close();
-    };
-  }, []);
-  useLayoutEffect(() => {
-    dialog.current?.querySelector<HTMLElement>(busy ? 'h2' : '.cue-primary')?.focus();
+    dialog.ref.current?.querySelector<HTMLElement>(busy ? 'h2' : '.cue-primary')?.focus();
   }, [busy]);
 
   async function choose(): Promise<void> {
@@ -41,9 +35,7 @@ export function ImportProject({onClose, onImported}: Props): React.ReactElement 
     }
   }
 
-  return <dialog ref={dialog} className="cue-import" aria-labelledby="cue-import-heading"
-    onKeyDown={event => event.stopPropagation()}
-    onCancel={event => {event.preventDefault(); if (!busy) onClose();}}>
+  return <dialog {...dialog} className="cue-import" aria-labelledby="cue-import-heading">
     <header>
       <span>{result ? <IconCheck size={23}/> : <IconImport size={23}/>}</span>
       <h2 id="cue-import-heading" tabIndex={-1}>{result ? 'Project imported' : busy ? 'Importing a copy…' : 'Import a browser project'}</h2>

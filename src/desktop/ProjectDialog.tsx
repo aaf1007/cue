@@ -1,4 +1,5 @@
-import React, {useLayoutEffect, useRef, useState} from 'react';
+import React, {useLayoutEffect, useState} from 'react';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import type {DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {DesktopStyle} from '../../shared/desktopStyle.ts';
 import {desktopApi} from './api.ts';
@@ -11,17 +12,14 @@ export function ProjectDialog({target, styles, onClose, onSaved}: {
   onClose: () => void;
   onSaved: (created?: DesktopProject) => void;
 }): React.ReactElement {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [title, setTitle] = useState(target.item?.title ?? '');
   const [styleId, setStyleId] = useState(target.kind === 'project' ? target.item?.defaultStyleId : undefined);
   const [busy, setBusy] = useState(false);
+  const dialog = useDesktopDialog({busy, onClose});
   const [error, setError] = useState('');
   const label = target.kind === 'video' ? 'Rename video' : target.item ? 'Project settings' : 'New project';
   useLayoutEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
-    modal.querySelector('input')?.select();
-    return () => modal.close();
+    dialog.ref.current?.querySelector('input')?.select();
   }, []);
 
   async function save(): Promise<void> {
@@ -34,16 +32,14 @@ export function ProjectDialog({target, styles, onClose, onSaved}: {
         if (target.item.defaultStyleId === styleId) await desktopApi.updateProject(target.item.id, rename);
         else await desktopApi.updateProject(target.item.id, styleId === undefined
           ? {...rename, inheritStyle: true} : {...rename, defaultStyleId: styleId});
-      }
-      else return onSaved(await desktopApi.createProject(title.trim()));
+      } else return onSaved(await desktopApi.createProject(title.trim()));
       onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Couldn’t save. Try again.');
       setBusy(false);
     }
   }
-  return <dialog ref={dialog} className="cue-modal" aria-label={label}
-    onCancel={event => {event.preventDefault(); if (!busy) onClose();}}>
+  return <dialog {...dialog} className="cue-modal" aria-label={label}>
     <form onSubmit={event => {event.preventDefault(); void save();}}>
       <h2>{label}</h2>
       <label>Name<input required autoFocus maxLength={255} value={title} onChange={e => setTitle(e.target.value)} disabled={busy}/></label>

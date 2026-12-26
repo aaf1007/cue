@@ -8,6 +8,7 @@ import {CutPlayer} from '../components/CutPlayer.tsx';
 import {IconClose} from '../components/icons.tsx';
 import {allowedSharing, chatRequest, checkPreview, initialReviewMoment, noSharing, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
 import {desktopApi} from './api.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 
 export const providerName = (model: StudioModel): string => model.provider === 'Claude' ? 'Claude Code' : 'Codex';
 export const policyNames = {Review:'Ask first', Hybrid:'Apply small edits', Ask:'Advice only'};
@@ -20,14 +21,8 @@ export const revoke = (id: string): void => {
 type DialogProps = {title: string; onClose: () => void; children: React.ReactNode; className?: string; busy?: boolean};
 
 export function ChatDialog({title, onClose, children, className = '', busy}: DialogProps): React.ReactElement {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return <dialog ref={ref} className={'cue-chat-dialog ' + className} aria-label={title}
-    onKeyDown={event => event.stopPropagation()} onCancel={event => {event.preventDefault(); if (!busy) onClose();}}>
+  const dialog = useDesktopDialog({busy, onClose});
+  return <dialog {...dialog} className={'cue-chat-dialog ' + className} aria-label={title}>
     <div className="cue-dialog-title">
       <b>{title}</b>
       <button type="button" className="cue-icon" disabled={busy} aria-label="Close" onClick={onClose}><IconClose/></button>

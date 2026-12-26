@@ -114,8 +114,13 @@ export async function startCue({root, staged = false, offline = false}) {
     while (running() && performance.now()-start < 30000) {
       const port = log.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)?.[1];
       if (port) {
-        const response = await fetch('http://127.0.0.1:' + port + '/json/list', {signal:AbortSignal.timeout(3000)});
-        target = (await response.json()).find(t => t.type === 'page' && t.url.startsWith('cue://app/'));
+        // Electron can announce the socket before its first list of windows is responsive.
+        try {
+          const response = await fetch('http://127.0.0.1:' + port + '/json/list', {signal:AbortSignal.timeout(3000)});
+          target = (await response.json()).find(t => t.type === 'page' && t.url.startsWith('cue://app/'));
+        } catch (error) {
+          if (error.name !== 'TimeoutError' && error.cause?.code !== 'ECONNREFUSED') throw error;
+        }
         if (target) break;
       }
       await sleep(40);

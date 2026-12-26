@@ -7,6 +7,7 @@ import {clock} from '../components/projectList.ts';
 import {ACCEPT} from '../newProject.ts';
 import {desktopApi} from './api.ts';
 import {canSelect, verifiedMedia} from './library.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import {
   addFootage, createDraft, footageName, fromLibrary, recording, resolvedStyle, suggestedTitle,
   type Footage, type VideoSelection, type VideoStyle,
@@ -111,14 +112,8 @@ function Landscapes(): React.ReactElement {
 function Picker({title, close, children, busy}: {
   title: string; close: () => void; children: React.ReactNode; busy?: boolean;
 }): React.ReactElement {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return <dialog ref={ref} className="nv-picker" aria-label={title}
-    onCancel={event => busy ? event.preventDefault() : close()}>
+  const dialog = useDesktopDialog({busy, onClose: close});
+  return <dialog {...dialog} className="nv-picker" aria-label={title}>
     <div className="nv-picker-heading">
       <h2>{title}</h2>
       <button className="cue-icon" aria-label="Close" onClick={close} disabled={busy}><IconClose /></button>

@@ -1,4 +1,5 @@
-import React, {useLayoutEffect, useRef, useState} from 'react';
+import React, {useRef, useState} from 'react';
+import {useDesktopDialog} from './useDesktopDialog.ts';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {EditDoc} from '../../shared/types.ts';
 import {IconPlus} from '../components/icons.tsx';
@@ -15,18 +16,13 @@ type Props = {
 };
 
 export function VideoMedia({video, edit, rows, onClose, onSaved}: Props): React.ReactElement {
-  const modal = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [media, setMedia] = useState(rows);
   const [selection, setSelection] = useState(video.mediaIds);
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
   const used = new Set(edit.clips.map(clip => clip.src));
-  useLayoutEffect(() => {
-    const dialog = modal.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
+  const dialog = useDesktopDialog({busy, onClose});
 
   async function add(files: File[]): Promise<void> {
     setIssue('');
@@ -56,8 +52,7 @@ export function VideoMedia({video, edit, rows, onClose, onSaved}: Props): React.
     }
   }
 
-  return <dialog className="cue-modal cue-media-dialog" ref={modal} aria-label="Video media"
-    onCancel={event => {event.preventDefault(); if (!busy) onClose();}}>
+  return <dialog {...dialog} className="cue-modal cue-media-dialog" aria-label="Video media">
     <h2>Media for {video.title}</h2>
     <p>Choose recordings in the order you want. Removing one from this selection keeps the original in Library.</p>
     <input hidden type="file" multiple accept={ACCEPT} ref={picker} onChange={event => {

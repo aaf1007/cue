@@ -101,6 +101,11 @@ async function exercise() {
     await evaluate(choose + '.click()');
     await waitFor('document.querySelector("progress")');
     const {owner, options, finish} = await opened.promise;
+    for (let i = 0; i < 2; i++) {
+      const handled = await evaluate(`!document.querySelector("dialog").dispatchEvent(
+        new KeyboardEvent("keydown", {key:"Escape", bubbles:true, cancelable:true}))`);
+      assert.ok(handled, 'Escape must stay inside an import until the operation has finished');
+    }
     assert.equal(owner, win);
     assert.ok(options.properties.includes('openDirectory'));
     assert.ok(!options.properties.includes('multiSelections'));
