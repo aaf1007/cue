@@ -4,7 +4,7 @@ import {distance, intermediateFrame} from './referenceTransitions.ts';
 export type Frame = {
   brightness:number; chroma:number; warmth:number;
   paletteShift:number; detail:number; distributed:boolean;
-  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; regions:Uint8Array;
+  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; changedDetails:boolean; slide:number; regions:Uint8Array;
 };
 
 // Weak jumps in an otherwise still view can be a menu opening on one side,
@@ -46,11 +46,92 @@ function screenUpdate(previous:Buffer, frame:Buffer):boolean {
     contrast > .005*pixels && contrast < .15*pixels;
 }
 
+// Two recordings of the same application can share a textured backdrop
+// while text changes across the title, document and status area at once.
+function changedDetails(before:Buffer, after:Buffer):boolean {
+  const rows = new Uint8Array(side), columns = new Uint8Array(side);
+  const fixed = [0,0,0,0], changed = [0,0,0,0];
+  let stationary = 0;
+  const light = (image:Buffer, i:number) => (image[i]+image[i+1]+image[i+2])/3;
+  for (let y=0;y<side;y++) {
+    let menu = 0;
+    for (let x=0;x<side;x++) {
+      const i = 3*(y*side+x);
+      const a = light(before,i), b = light(after,i);
+      const delta = Math.abs(b-a);
+      if (delta>3 && delta<12) continue;
+      const oldColumn = x>0 && Math.abs(a-light(before,i-3))>=8;
+      const newColumn = x>0 && Math.abs(b-light(after,i-3))>=8;
+      const oldEdge = oldColumn || (y>0 && Math.abs(a-light(before,i-3*side))>=8);
+      const newEdge = newColumn || (y>0 && Math.abs(b-light(after,i-3*side))>=8);
+      const q = (x<side/2 ? 0 : 1) + (y<side/2 ? 0 : 2);
+      if (delta<=3) {
+        stationary++;
+        if (oldEdge && newEdge) fixed[q]++;
+        if (oldColumn && newColumn) menu++;
+      } else if (oldEdge || newEdge) {
+        changed[q]++;
+        rows[y]++;
+        columns[x]++;
+      }
+    }
+    // A fixed strip of icons at the screen edge suggests in-app navigation.
+    if ((y===0 || y===side-1) && !rows[y] && menu>=side/3) return false;
+  }
+  if (stationary<side*side/2 || Math.min(...fixed,...changed)<2) return false;
+  // Ignore isolated cursor motion and a single panel or line of text.
+  const occupied = (n:number) => n>=2;
+  const margin = Math.ceil(side/10);
+  return rows.subarray(0,margin).some(occupied) && rows.subarray(-margin).some(occupied) &&
+    rows.filter(occupied).length>=side/3 && columns.filter(occupied).length>=side/2;
+}
+
+// A page can travel one viewport in two sampled steps. Match the part
+// that remains visible in both frames after removing any side padding.
+function pageOffset(before:Buffer, after:Buffer, change:number):number {
+  if (change<3 || change>=40) return 0;
+  const black = (x:number) => {
+    for (let i=x*3;i<before.length;i+=side*3) {
+      if (Math.max(before[i],before[i+1],before[i+2],after[i],after[i+1],after[i+2])>12) return false;
+    }
+    return true;
+  };
+  let margin = 0;
+  while (margin<side/4 && black(margin) && black(side-1-margin)) margin++;
+  const width = side-2*margin;
+  const edge = margin ? margin+1 : 0; // A sample can mix image and padding.
+  let offset = 0, best = Math.min(4,change/3);
+  for (let dx=-Math.floor(width*.75);dx<=width*.75;dx++) {
+    if (Math.abs(dx)<width/4) continue;
+    const left = edge+Math.max(0,-dx), right = side-edge-Math.max(0,dx);
+    const samples = 3*(right-left)*side;
+    let error = 0, stationary = 0, detail = 0;
+    for (let y=0;y<side && error<best*samples;y++) {
+      const first = 3*(y*side+left), last = 3*(y*side+right);
+      for (let i=first;i<last;i++) {
+        error+=Math.abs(after[i]-before[i+3*dx]);
+        stationary+=Math.abs(after[i]-before[i]);
+        if (i>=first+3) detail+=Math.abs(after[i]-after[i-3]);
+      }
+    }
+    if (error>=best*samples || 3*error>=stationary || error>=detail) continue;
+    best=error/samples;
+    offset=dx/(width-(margin ? 1 : 0));
+  }
+  return offset;
+}
+
 export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:number, changedArea:number):
-  Pick<Frame,'shifted'|'screenUpdate'> {
-  if (!previous || change < 10 || changedArea < .14) return {shifted:false,screenUpdate:false};
-  return {shifted:shiftedFrame(previous,frame,change),screenUpdate:
-    persistentToolbar(previous,frame,change) || (change < 40 && screenUpdate(previous,frame)) || desktopOverlay(previous,frame,changedArea)};
+  Pick<Frame,'shifted'|'screenUpdate'|'changedDetails'|'slide'> {
+  const large = change>=10 && changedArea>=.14;
+  if (!previous) return {shifted:false, screenUpdate:false, changedDetails:false, slide:0};
+  const details = change>=3 && change<17 && changedArea<.5 && changedDetails(previous,frame);
+  // Check scrolling even for a faint redraw. Only large shifts contribute
+  // to the existing multi-frame pan test.
+  const shifted = (large || details) && shiftedFrame(previous,frame,change);
+  return {slide:pageOffset(previous,frame,change), shifted:large && shifted, changedDetails:details && !shifted, screenUpdate:large &&
+    (persistentToolbar(previous,frame,change) || (change<40 && screenUpdate(previous,frame)) ||
+      desktopOverlay(previous,frame,changedArea))};
 }
 
 // A tab or dialog can replace most of the page. Look for a persistent row
@@ -267,17 +348,22 @@ function coveredLens(frames:Frame[], i:number):boolean {
 export function boundaries(frames:Frame[], fps:number):Candidate[] {
   const gap = Math.max(1,Math.round(.15*fps));
   const hold = Math.min(2,gap);
+  const quiet = Math.max(2,gap-1);
   const cuts:Candidate[] = [];
   const broad = frames.map(({change,changedArea,regions,paletteShift},i) => i > 0 && change >= 40 &&
     changedArea >= .5 && (distance(frames[i-1].regions,regions) >= 30 ||
       (changedArea >= .85 && paletteShift >= .6 && distance(frames[i-1].regions,regions) >= 20)));
   for (let i = 1; i < frames.length; i++) {
     const {change,changedArea,shifted} = frames[i];
-    if (change < 10 || changedArea < .14) continue;
+    // Require a quiet interval on both sides. A scroll or gradual redraw
+    // can also change text in distant parts of a window.
+    const detailCut = frames[i].changedDetails && !frames[i].screenUpdate &&
+      frames.slice(Math.max(0,i-quiet),i+quiet+1).every(frame => frame===frames[i] || frame.change<1);
+    if (!detailCut && (change < 10 || changedArea < .14)) continue;
     const adjacent = Math.max(frames[i-1].change,frames[i+1]?.change ?? 0);
     const movement = Math.max(adjacent,frames[i-2]?.change ?? 0, frames[i+2]?.change ?? 0);
     const sustained = sustainedChange(frames,i,adjacent,movement);
-    if ((change < 17 || changedArea < .25 || (frames[i].screenUpdate && adjacent < 2)) && !sustained) continue;
+    if ((change < 17 || changedArea < .25 || (frames[i].screenUpdate && adjacent < 2)) && !sustained && !detailCut) continue;
     if (frames.length-i < gap && frames[i].brightness < 5 && frames.slice(i).every(f=>f.brightness < 5)) continue;
     // A second large spike two samples away may be a second rapid cut.
     // Smaller spikes have to stand out from movement across both samples.
@@ -285,6 +371,9 @@ export function boundaries(frames:Frame[], fps:number):Candidate[] {
       [i-2,i+2].every(j => !frames[j] || broad[j] || change >= 2.25*frames[j].change);
     if (!strong && change < 2.25*movement && !stagedReveal(frames,broad,i) && !sustained && !coveredLens(frames,i)) continue;
     if (blendStep(frames,broad,i,gap)) continue;
+    const slide = frames[i].slide;
+    if (slide && frames.slice(Math.max(0,i-gap+1),i+gap).some(next =>
+      next!==frames[i] && Math.abs(Math.abs(slide+next.slide)-1)<=2/side)) continue;
     if (shifted && frames.slice(Math.max(0,i-gap+1),i+gap).some(f => f !== frames[i] && f.shifted)) continue;
 
     const last = cuts.at(-1);

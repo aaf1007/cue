@@ -71,9 +71,37 @@ test('a doubled or tripled intermediate frame in a 10 fps dissolve is not a flas
 const browserChrome = "drawbox=x=0:y=0:w=iw:h=20:c=0x434343:t=fill," +
   "drawbox=x=0:y=7:w=iw:h=8:c=0xe1e1e1:t=fill," +
   [30,62,128,178,248,270].map(x => 'drawbox=x='+x+':y=3:w=12:h=14:c=0x121212:t=fill').join(',');
+const windowGrid = 'color=0x22262c:s=240x240:r=30:d=2,drawgrid=w=30:h=20:t=2:c=0x646c75';
+const fields = (rows:number[]) => rows.map((y,i) =>
+  "drawbox=x="+(10+i%4*55)+":y="+y+":w=38:h=7:c=0xdedede:t=fill:enable='gte(n,30)'").join(',');
+const tableCut = windowGrid + ',' + fields([3,25,45,65,85,105,125,145,165,185,205,228]);
+const menu = 'drawbox=x=0:y=0:w=iw:h=6:c=black:t=fill,' + Array.from({length:12},
+  (_,i) => 'drawbox=x='+i*20+':y=0:w=10:h=6:c=white:t=fill').join(',');
+const scrollTable = 'color=0x22262c:s=240x320:r=30:d=2,drawgrid=w=30:h=20:t=2:c=0x646c75,' +
+  Array.from({length:16},(_,i) =>
+    'drawbox=x='+(10+i%4*55)+':y='+(20*i+5)+':w=38:h=7:c=0x707070:t=fill').join(',');
+const pages = 'nullsrc=s=480x240:r=30:d=2,' +
+  "geq=lum='45+mod(floor(X/12)*floor(Y/10),31)+70*lt(X,160)*gte(Y,100)':cb=128:cr=128";
+const pageSlide = pages+",crop=240:240:x='if(lt(n,30),0,if(lt(n,32),160,240))':y=0";
 const textured = 'nullsrc=s=192x192:r=30:d=2,' +
   "geq=lum='75+40*mod(floor(X/12)+floor(Y/12),2)+2*mod(N,2)':cb=128:cr=128";
 for (const [label,filter,starts] of [
+  ['a page slides left in two steps', pageSlide, [0]],
+  ['a page slides right with side padding', pageSlide+',pad=320:240:40:0,hflip', [0]],
+  ['one abrupt horizontal reframing still counts as a cut',
+    pages+",crop=240:240:x='if(lt(n,30),0,160)':y=0", [0,30]],
+  ['a jump directly to the next page still counts as a cut',
+    pages+",crop=240:240:x='if(lt(n,30),0,240)':y=0,pad=320:240:40:0", [0,30]],
+  ['a jump between dark tables changes the header, rows and footer', tableCut, [0,30]],
+  ['a jump between light tables changes the header, rows and footer', tableCut+',negate', [0,30]],
+  ['rows update below the same header and above the same footer',
+    windowGrid+','+fields([30,45,65,85,105,125,145,165,185,201]), [0]],
+  ['a full page update keeps a fixed system menu', tableCut+','+menu, [0]],
+  ['a full page update keeps a fixed system dock', tableCut+','+menu+',vflip', [0]],
+  ['a table redraws in two steps', tableCut+
+    ",drawbox=x=24:y=144:w=100:h=10:c=white:t=fill:enable='gte(n,33)'", [0]],
+  ['a low-contrast table scrolls one row in a single step',
+    scrollTable+",crop=240:240:x=0:y='if(lt(n,30),0,20)'", [0]],
   ['a subject changes pose in a fixed room', 'nullsrc=s=192x192:r=30:d=2,' +
     "geq=lum='52+36*mod(floor(X/12)+floor(Y/12),2)+6*mod(N,2)':cb=128:cr=128," +
     "drawbox=x=52:y=52:w=88:h=88:c=0xfdfdfd:t=fill:enable='gte(n,30)'",[0,30]],
