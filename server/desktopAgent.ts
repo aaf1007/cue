@@ -1,5 +1,6 @@
 import {coverFrames} from './coverFrames.ts';
 import {localMatch} from './localMatch.ts';
+import {ShotRhythmError} from './shotRhythm.ts';
 import {recordingSources} from '../shared/visuals.ts';
 import {createHash, randomUUID} from 'node:crypto';
 import {existsSync, renameSync, statSync} from 'node:fs';
@@ -88,7 +89,7 @@ function readRequest(input: unknown): DesktopRequest {
   const flags = fields(value.sharing === undefined ? {} : value.sharing, sharingKeys);
   requireInput(Object.values(flags).every(flag => typeof flag === 'boolean'));
   const sharing = Object.fromEntries(sharingKeys.map(key => [key, flags[key] === true])) as Sharing;
-  if (value.match !== undefined) requireInput(!!value.reference && validMatch(value.match));
+  if (value.match !== undefined) requireInput(!!value.reference && validMatch(value.match) && !value.match.montage);
   if (value.reference !== undefined) {
     const {kind, id, frames} = fields(value.reference, ['kind','id','frames']);
     requireInput(sharing.details && typeof id === 'string' && id);
@@ -728,8 +729,9 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
 function failure(res: Response, error: unknown): void {
   if (res.destroyed) return;
   if (error instanceof RequestError) res.status(error.status).json({error: error.message});
-  else if (error instanceof SceneError || error instanceof InvalidStoryboard) res.status(422).json({error:error.message});
-  else if (error instanceof ProviderFailure) res.status(502).json({error: error.message});
+  else if (error instanceof SceneError || error instanceof InvalidStoryboard || error instanceof ShotRhythmError) {
+    res.status(422).json({error:error.message});
+  } else if (error instanceof ProviderFailure) res.status(502).json({error: error.message});
   else if (error instanceof InvalidSuggestion) res.status(422).json({error: error.message === 'This proposal changed locked footage.'
     ? 'Keep my cuts blocked a timing or audio change. Ask for visual changes only or turn off the lock.'
     : error.message === 'This proposal changed an unchecked style part.' ?
@@ -833,14 +835,7 @@ export function registerDesktopAgent(app: Express): void {
       // policy as a file match when checking the selected takes.
       req.match = match;
       const snapshot = await snapshotFor(req,check === undefined ? controller.signal : undefined);
-      const {edit,scope} = snapshot;
-      if (check !== undefined) {
-        if (check !== scope) throw new RequestError(409,changed);
-        res.json({ok:true});
-        return;
-      }
-      const source = snapshot.reference ?? (edit.preset?.pattern && {kind:'file' as const,...edit.preset.pattern});
-      if (!source) throw new RequestError(400,'Choose an example or a measured style.');
+      const {edit} = snapshot;
       const media = snapshot.media.filter(item => !snapshot.protected(item.src) && (!item.proxy || !snapshot.protected(item.proxy)));
       const main = new Set(edit.clips.length ? edit.clips.map(clip => clip.src) :
         (match.keepCuts ? media.slice(0,1) : media).map(item => item.src));
@@ -848,6 +843,16 @@ export function registerDesktopAgent(app: Express): void {
       if (match.parts.includes('text') && !edit.texts.some(item => item.kind === 'caption')) {
         for (const {src} of media) if (main.has(src)) heard[src] = await cachedSpeech(req.project,src);
       }
+      const scope = digest(JSON.stringify([req.project,req.base,snapshot.scope,match.keepCuts,!!match.montage,
+        !!match.preserveOrder,!!match.ticks,match.parts,heard]));
+      if (check !== undefined) {
+        if (check !== scope) throw new RequestError(409,changed);
+        await revalidate(req,snapshot);
+        res.json({ok:true});
+        return;
+      }
+      const source = snapshot.reference ?? (edit.preset?.pattern && {kind:'file' as const,...edit.preset.pattern});
+      if (!source) throw new RequestError(400,'Choose an example or a measured style.');
       const result = localMatch({edit,media,reference:source,match,heard});
       const problem = sourcePrivacyProblem(result.after,snapshot.rules);
       if (problem) throw new RequestError(409,problem);

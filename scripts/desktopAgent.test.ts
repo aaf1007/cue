@@ -1273,6 +1273,20 @@ test('a saved reference changing during dispatch also invalidates the answer and
   await assertStale(request, await whileWaiting(request, () => fs.appendFile(other.file,' ')));
 });
 
+test('a local montage approval is bound to the video, order, effects and chosen inputs',async () => {
+  const {owner,body,source} = await finishedExample();
+  const first = await video(owner.id,[source.mediaId]);
+  const sibling = await video(owner.id,[source.mediaId]);
+  const match = {keepCuts:false,montage:true,preserveOrder:true,ticks:true,parts:['shots']};
+  const input = {project:first.id,base:(await draft(first.id)).base,reference:body.reference,match};
+  const {scope:check} = await api<import('../shared/referenceMatch.ts').MatchPreview>('match',input);
+  assert.equal((await post('match',{...input,check})).status,200);
+  for (const options of [{ticks:false},{preserveOrder:false},{parts:[]}]) {
+    assert.equal((await post('match',{...input,check,match:{...match,...options}})).status,409);
+  }
+  assert.equal((await post('match',{...input,check,project:sibling.id,base:(await draft(sibling.id)).base})).status,409);
+});
+
 test('local preview keeps the example off the timeline and rejects a changed or protected reference before apply',async () => {
   const {owner,body,source,protectReference} = await finishedExample();
   const first = await video(owner.id,[source.mediaId]);

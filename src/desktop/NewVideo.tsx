@@ -447,7 +447,7 @@ export function NewVideo({library, entry, defaultStyleId,
           {!footage.length && <button className="cue-pill nv-motion" disabled={busy} onClick={() => void start(false,true)}>Motion graphics</button>}
         </div>
         {footage.length > 0 && (example || (style && 'pattern' in style && style.pattern)) &&
-          <MatchControls firstCut value={match} disabled={busy} onChange={setMatch}/>}
+          <MatchControls firstCut allowMontage value={match} disabled={busy} onChange={setMatch}/>}
         {footage.some(item => 'media' in item && item.media.protected) &&
           <p className="nv-note">Protected footage needs privacy coverage in the editor.</p>}
         {busy && <p className="nv-note" role="status">{pending ? `Importing ${footageName(pending)}…` : 'Creating video…'}</p>}

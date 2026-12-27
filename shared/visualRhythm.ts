@@ -20,8 +20,7 @@ export function scriptLines(edit:EditDoc) {
 export function referenceTimeline(edit: EditDoc, lengths: number[], referenceFps?: number) {
   const total = clipsTotal(edit);
   const sourceFrames = lengths.reduce((sum, frames) => sum + frames, 0);
-  const beats: {index:number; from:number; len:number}[] = [];
-  if (!sourceFrames || !total) return {cycle:total, beats};
+  if (!sourceFrames || !total) return {cycle:total, beats:[]};
   let cycle = total;
   if (edit.clips.length === 1 && lengths.length > 1 && referenceFps && referenceFps > 0) {
     const native = sourceFrames * edit.fps / referenceFps;
@@ -30,18 +29,26 @@ export function referenceTimeline(edit: EditDoc, lengths: number[], referenceFps
     const maxPasses = Math.max(1, Math.floor(MAX_VISUALS_PER_CLIP / Math.floor(lengths.length / 2)));
     cycle = Math.min(total, Math.max(native, total / maxPasses));
   }
-  // Round absolute positions once so fractional frame rates never drift.
+  return {cycle, beats:referenceBeats(lengths,total,cycle)};
+}
+
+// The preview, punch-ins and editable cuts must share the same frame grid.
+export function referenceBeats(lengths:readonly number[], total:number, cycle=total) {
+  const sourceFrames = lengths.reduce((sum,frames) => sum + frames,0);
+  const beats: {index:number; from:number; len:number}[] = [];
+  if (!sourceFrames || !total || !cycle) return beats;
+  // Multiply before dividing so exact half-frame boundaries round up.
   for (let pass = 0; pass < Math.ceil(total / cycle); pass++) {
     let at = 0;
     for (const [index, length] of lengths.entries()) {
-      const from = Math.round((pass + at / sourceFrames) * cycle);
+      const from = Math.round(pass * cycle + at * cycle / sourceFrames);
       if (from >= total) break;
       at += length;
-      const to = Math.min(total, Math.round((pass + at / sourceFrames) * cycle));
+      const to = Math.min(total, Math.round(pass * cycle + at * cycle / sourceFrames));
       if (to > from) beats.push({index, from, len:to - from});
     }
   }
-  return {cycle, beats};
+  return beats;
 }
 
 export function visualRhythm(edit:EditDoc, lengths:number[], options:{

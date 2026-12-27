@@ -8,7 +8,7 @@
 .cue-desktop .cue-match-controls p { margin: 6px 0; color: var(--muted); }
 .cue-desktop .cue-match-controls input { vertical-align: middle; margin: 0 4px 0 0; accent-color: var(--accent); }
 .nv-inner .cue-match-controls { padding-inline: 8px; text-align: left; }
-.nv-inner .cue-choices { display: flex; flex-wrap: wrap; margin: 8px 0; gap: 7px; }
+.cue-match-controls .cue-choices { display: flex; flex-wrap: wrap; margin: 8px 0; gap: 7px; }
 .nv-inner .cue-choices label { background: var(--fill); border-radius: 16px; padding: 5px 10px; }
 .nv-inner .cue-choices label:has(:checked) { background: var(--accent-soft); }
 .cue-desktop .cue-studio-host .cue-chat-dialog.edit-studio, .cue-desktop .cue-chat .cue-chat-dialog.cut-review.reference-pair { width: min(990px,96vw); }
