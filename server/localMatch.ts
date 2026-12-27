@@ -4,6 +4,7 @@ import {styleAutoCaptions, styleNewClip} from '../shared/desktopStyle.ts';
 import {keepsCuts, type MatchChoices, type MatchPreview} from '../shared/referenceMatch.ts';
 import {extractPattern} from '../shared/referencePattern.ts';
 import {hasContent, type EditDoc, type MediaInfo, type Transition} from '../shared/types.ts';
+import {montageVisuals} from '../shared/visualRhythm.ts';
 import {InvalidSuggestion, planEdit} from './assistantPlan.ts';
 import type {MatchSource} from './assistantStyle.ts';
 import {describeReference} from './finishedReference.ts';
@@ -34,11 +35,11 @@ export function localMatch({edit, reference, media, match, heard}:{
   if (match.montage && (match.keepCuts || hasContent(edit))) {
     throw new ShotRhythmError('Match shot rhythm needs an empty timeline with Keep my cuts off.');
   }
+  const rhythm = match.montage ? shotRhythm({fps:edit.fps,media,reference,preserveOrder:match.preserveOrder}) : undefined;
   if (!edit.clips.length) {
     const main = media[0];
     if (!main) throw new InvalidSuggestion('Add an unprotected recording as your main take.');
     const takes = match.keepCuts ? [main] : media;
-    const rhythm = match.montage ? shotRhythm({fps:edit.fps,media,reference,preserveOrder:match.preserveOrder}) : undefined;
     const windows = rhythm?.windows ?? takes.map(({src,duration}) => ({src,in:0,out:duration}));
     const clips = windows.map(({src,in:start,out}) => {
       const clip = {id:randomUUID(),src,in:start,out};
@@ -76,10 +77,14 @@ export function localMatch({edit, reference, media, match, heard}:{
     if (count) changes.push('Add ' + count + ' lines from your transcript');
   }
   // The style pass must leave the allocated source frames and audio intact.
-  const choices = match.montage ? {keepCuts:true,parts:match.parts} : match;
-  const operations = match.montage && !match.parts.length ? [] : [{op:'matchReference'}];
+  const choices = rhythm ? {keepCuts:true,parts:match.parts.filter(part => part !== 'rhythm' && part !== 'overlays')} : match;
+  const operations = rhythm && !choices.parts.length ? [] : [{op:'matchReference'}];
   const plan = planEdit({before, reference:style, media, match:choices, operations, policy:'Review', selection:null});
-  const after = plan?.after ?? before;
+  let after = plan?.after ?? before;
+  const punch = match.parts.includes('rhythm'), overlays = match.parts.includes('overlays');
+  if (rhythm && (punch || overlays)) {
+    after = {...after,clips:montageVisuals(after,rhythm.windows,{punch,overlays,media})};
+  }
   if (match.keepCuts && !keepsCuts(edit,after,media[0])) throw new InvalidSuggestion('This proposal changed locked footage.');
   validate(after);
   const added = after.clips.flatMap(clip => clip.visuals ?? []).length - edit.clips.flatMap(clip => clip.visuals ?? []).length;

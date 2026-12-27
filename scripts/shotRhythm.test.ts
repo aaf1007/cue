@@ -237,3 +237,79 @@ test('a split inside a long reference beat adds no extra tick',()=>{
   assert.deepEqual(after.sounds?.map(cue=>cue.clip),[after.clips[2].id]);
   assert.equal(localMatch(options).after.sounds?.length??0,0);
 });
+
+for (const {takes,beats,sources} of [
+  {takes:[2,3,3],beats:[1,1,3,1],sources:[0,0,1,2]},
+  {takes:[10,2,2],beats:[1,1,1],sources:[0,1,2]},
+  {takes:[10,1],beats:[1,1],sources:[0,1]},
+  {takes:[2,1,3],beats:[1,1,2,1],sources:[0,1,2,2]},
+  {takes:[3,1,4],beats:[1,2,1,1],sources:[0,0,1,2]},
+]) test('ordered takes '+takes+' leave complete beats for later recordings',()=>{
+  const data = input(takes,beats.map(seconds=>seconds*30));
+  const plan = shotRhythm({...data,preserveOrder:true});
+  assert.equal(plan.splits,0);
+  assert.deepEqual(plan.windows.map(w=>w.src),sources.map(i=>data.media[i].src));
+});
+
+test('thousands of chronological beats and recordings need no per-pair table',()=>{
+  const data = input(Array(9000).fill(15),Array(9000).fill(1));
+  const plan = shotRhythm({...data,preserveOrder:true});
+  assert.equal(plan.splits,0);
+  assert.deepEqual(plan.windows.map(w=>w.src),data.media.map(item=>item.src));
+});
+
+for (const {takes,beats,sources} of [
+  {takes:[4,5],beats:[3,2,2,2],sources:[1,0,1,0]},
+  {takes:[1,2],beats:[1,1,1],sources:[1,0,1]},
+]) test('alternating takes '+takes+' can start on the second recording to avoid repeats and splits',()=>{
+  const data = input(takes,beats.map(seconds=>seconds*30));
+  const plan = shotRhythm({...data,preserveOrder:false});
+  assert.equal(plan.splits,0);
+  assert.deepEqual(plan.windows.map(w=>w.src),sources.map(i=>data.media[i].src));
+});
+
+test('montage punch-ins fit inside long beats, after transitions and away from short shots',()=>{
+  const options = example([30],[90,90,15]);
+  options.reference.shots[1].transition = {type:'dissolve',dur:1};
+  const {after} = localMatch({...options,match:{...montage,parts:['rhythm','transitions']}});
+  assert.deepEqual(after.clips.map(c=>c.visuals),[undefined,
+    [{kind:'punch',from:30,frames:46,auto:true}],undefined]);
+  assert.deepEqual(checkEdit(after),[]);
+});
+
+test('silent montage inserts use fresh windows of unused recordings without changing shots or speech',()=>{
+  const options = example([30,30,30,30,30],[90,90,90,90]);
+  const screen = options.media[4];
+  screen.src = 'raw/Screen recording.mov';
+  screen.duration = 4.5;
+  const match = {...montage,preserveOrder:true,ticks:true};
+  const plain = localMatch({...options,match}).after;
+  const {after} = localMatch({...options,match:{...match,parts:['overlays']}});
+  const visuals = after.clips.flatMap(c=>c.visuals ?? []);
+  assert.deepEqual(visuals,[
+    {kind:'screen',src:screen.src,in:0,from:14,frames:62,auto:true},
+    {kind:'screen',src:screen.src,in:62/30,from:14,frames:62,auto:true},
+  ]);
+  assert.deepEqual(after.clips.map(({id,visuals,...clip})=>clip),plain.clips.map(({id,...clip})=>clip));
+  assert.deepEqual(after.sounds?.map(s=>s.clip),after.clips.slice(1).map(c=>c.id));
+  assert.deepEqual(normalizeEdit(after).warnings,[]);
+  const both = localMatch({...options,match:{...match,parts:['rhythm','overlays']}}).after;
+  assert.deepEqual(both.clips.flatMap(c=>c.visuals?.map(v=>v.kind) ?? []),['screen','punch','screen']);
+});
+
+test('extra cuts inside a single long reference beat do not invent accents',()=>{
+  const options = example([3,3],[180]);
+  const {after} = localMatch({...options,match:{...montage,parts:['rhythm'],preserveOrder:true}});
+  assert.equal(after.clips.length,2);
+  assert.ok(after.clips.every(c=>!c.visuals));
+});
+
+for (const {takes,beats,used} of [
+  {takes:[2,2,1,1],beats:[1,1,3],used:3},
+  {takes:[2,3,1,3],beats:[1,1,4,1],used:4},
+]) test('an unavoidable split uses only two takes for the long beat with '+takes,()=>{
+  const data = input(takes,beats.map(seconds=>seconds*30));
+  const plan = shotRhythm({...data,preserveOrder:true});
+  assert.equal(plan.splits,1);
+  assert.equal(plan.used,used);
+});
