@@ -3,7 +3,8 @@ import {backgroundRequest, isLaunchFilm, motionSize, motionSelection, type Motio
 import {allLayers, updateLayer} from '../shared/motionTimeline.ts';
 import {moveLayer, SceneError, scenePose, sceneProgramGuide, validateGradient, type ScenePose, type SceneKey, type MotionScene, type SceneLayer} from '../shared/scene.ts';
 import {FONT_NAMES} from '../shared/types.ts';
-import {assembleFilm, filmShots, localFilm, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
+import {logoSurface} from './launchArtwork.ts';
+import {assembleFilm, filmShots, launchSequence, launchShot, wordmark, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
 import {compileScene} from './sceneCompiler.ts';
 
 type Row = Record<string,unknown>;
@@ -106,7 +107,7 @@ export function motionPrompt(input:FilmInput):string {
     if (launch && schedule.length===1) {
       direction.push('Design the background artwork for shot 1. Cue adds the brand mark and approved title and closing line. Do not use the IDs mark, title or copy.');
     } else if (launch) {
-      direction.push('Cue has arranged the launch timeline and closing brand card. Choose up to eight shots that best tell this product story and author bespoke environments for them. Each submitted shot replaces its background artwork. Omitted shots keep their local designs. The closing card is reserved. Cue composites the brand mark at the center over your environments. Do not draw the mark or give another layer the id mark. Use the schedule and kit to make the artwork interact with the mark. Draw inspiration from the rhythm and framing, invent visual subjects from the new product.');
+      direction.push('Cue has arranged the launch timeline and closing brand card. You can design every shot up to the closing card. Give each beat a distinct visual purpose in the product story. Favor a clear silhouette for fast cuts and let longer shots reveal detail. Keep the center clear for the mark, 13.4% of the short edge. Integrate it into at least three environments. Use each supplied product image once at most unless the brief calls for repeats. Any omitted shot keeps an editable local design. The closing card is reserved. Cue composites the brand mark at the center over your environments. Do not draw the mark or give another layer the id mark. Use the schedule and kit to make the artwork interact with the mark. Draw inspiration from the rhythm and framing, invent visual subjects from the new product.');
     } else if (schedule.length > 1 || (storyboard && brief.parts.includes('timing'))) {
       direction.push('Design each numbered shot on the supplied schedule. Name the main moving motif mark so its movement can be compared with the reference.');
     } else {
@@ -170,7 +171,7 @@ async function compileShot(input:FilmInput,shot:FilmShot,row:Row,signal:AbortSig
       let name = 'brand-plate';
       const used = new Set(layers.map(layer=>layer.id));
       while (used.has(name)) name+='-1';
-      layers.push({...plate,id:name,name:'Logo backing'});
+      layers.push({...plate,id:name,name:'Logo backing',fill:logoSurface(input.brief.accent,typeof background==='string'?background:'')});
     }
     if (mark) layers.push(mark);
     // An uncut reference or very short reveal has a single editable shot.
@@ -412,7 +413,6 @@ export async function compileFilm(input:FilmInput,value:unknown,signal:AbortSign
   const rows = scenes.map(item=>fields(item,['name','shot','frames','layers','background','params','seed']));
   const shots = shotSchedule(input,rows);
   const launch = isLaunchFilm(input.brief);
-  const basis = launch ? localFilm(input).after.scenes!.slice(-shots.length) : [];
   const custom = new Map<number,Row>();
   for (const [i,row] of rows.entries()) {
     const index = row.shot===undefined ? i : Number(row.shot)-1;
@@ -423,14 +423,17 @@ export async function compileFilm(input:FilmInput,value:unknown,signal:AbortSign
     custom.set(index,row);
   }
   if (!launch && custom.size!==shots.length) throw new SceneError('Some shots are missing from this proposal.');
-  const result:MotionScene[] = [];
+  const authored = new Map<number,MotionScene>();
   const warnings:string[] = [];
   for (const [i,shot] of shots.entries()) {
     signal.throwIfAborted();
     const row = custom.get(i);
-    result.push(row ? await compileShot(input,shot,row,signal,warnings,basis[i]) : basis[i]);
+    if (!row) continue;
+    const base = !launch ? undefined : shots.length===1 ? wordmark(input,shot) : launchShot(input,shot);
+    authored.set(i,await compileShot(input,shot,row,signal,warnings,base));
   }
-  return assembleFilm(input,shots,result,warnings);
+  const planned = launch ? launchSequence(input,shots,authored) : Array.from(authored.values());
+  return assembleFilm(input,shots,planned,warnings);
 }
 
 export {changeParameters} from './sceneParameters.ts';

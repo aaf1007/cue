@@ -1,6 +1,7 @@
 import {backgroundRequest, isLaunchFilm, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, requireLocks, sceneSpans, updateLayer, validateTimeline} from '../shared/motionTimeline.ts';
-import {SceneError, solidFill, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
+import {distributePictures, launchArtwork, logoSurface} from './launchArtwork.ts';
+import {SceneError, sceneAssets, solidFill, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
 import type {Storyboard, StoryboardShot} from '../shared/storyboard.ts';
 import {clipAtFrame, secondsFor} from '../shared/timing.ts';
 import {timelineFrames, type EditDoc, type Sound} from '../shared/types.ts';
@@ -14,11 +15,6 @@ const colors:Record<string,string> = {
   blue:'#2563eb',red:'#dc2626',orange:'#f97316',pink:'#ec4899',green:'#16a34a',teal:'#0d9488',yellow:'#facc15',
   white:'#ffffff',black:'#000000',cream:'#f7edd4',violet:'#6d28d9',purple:'#9333ea',navy:'#131f47',
 };
-const contrast = (color:string):string => {
-  const [r,g,b] = color.slice(1).match(/../g)?.map(value=>parseInt(value,16)) ?? [];
-  return r*.299 + g*.587 + b*.114 > 145 ? '#14161c' : '#fffaf0';
-};
-
 const locked = () => {throw new SceneError('Unlock this shot or layer before changing it.');};
 const many = (n:number, fn:(i:number)=>SceneLayer):SceneLayer[] => Array.from({length:n},(_,i)=>fn(i));
 const center = (scene:MotionScene) => ({x:(scene.width ?? 1920)/2,y:(scene.height ?? 1080)/2});
@@ -80,18 +76,18 @@ function canvas(shot:FilmShot, name:string):MotionScene {
 function logo(brief:MotionBrief, size:number, ratios?:Record<string,number>):SceneLayer {
   if (brief.logo) {
     const ratio = ratios?.[brief.logo] || 1;
-    return {type:'image',id:'mark',name:'Mark',src:brief.logo,width:size*Math.min(1,ratio),height:size/Math.max(1,ratio)};
+    return {type:'image',id:'mark',name:'Mark',src:brief.logo,width:Math.max(.01,size*Math.min(1,ratio)),height:Math.max(.01,size/Math.max(1,ratio))};
   }
-  if (brief.brand.toLowerCase() === 'cue') return {type:'logo',id:'mark',name:'Mark',size};
-  return {type:'text',id:'mark',name:'Mark',size:size*.86,weight:800,text:Array.from(brief.brand)[0]};
+  if (brief.brand.toLowerCase() === 'cue') return {type:'logo',id:'mark',name:'Mark',size:Math.max(1,size)};
+  return {type:'text',id:'mark',name:'Mark',size:Math.max(1,size*.86),weight:800,text:Array.from(brief.brand.trim())[0]};
 }
 
-function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
+export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const {brief,ratios} = input;
   const scene = canvas(shot,'End title');
   const {x,y} = center(scene);
   const unit = Math.min(x,y)*2;
-  const size = Math.min(unit*.174,1.46*x/Math.max(2,brief.brand.length*.65));
+  const size = Math.max(1,Math.min(unit*.174,1.46*x/Math.max(2,brief.brand.length*.65)));
   const region = brief.parts.includes('typography') && shot.reference?.typeRegions[0];
   const shift = region && region.confidence>.7 ? Math.max(-.1,Math.min(.1,region.y+region.height*.5-.5)) * unit : 0;
   const base = y + shift;
@@ -100,99 +96,47 @@ function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   scene.background = dark;
   const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:brief.accent,keys:enter};
   scene.layers = [mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:'#fffaf1'}];
-  if (brief.copy) scene.layers.push({id:'copy',type:'text',name:'Closing line',text:brief.copy,x,y:base+unit*.196,
-    size:Math.min(unit*.045,x*2.25/brief.copy.length),fill:'#e2dfd8',weight:500});
+  if (brief.copy.trim()) scene.layers.push({id:'copy',type:'text',name:'Closing line',text:brief.copy,x,y:base+unit*.196,
+    size:Math.max(1,Math.min(unit*.045,x*2.25/brief.copy.length)),fill:'#e2dfd8',weight:500});
   return scene;
 }
 
-const places = ['The cut','Sound levels','Frame advance','Focus','Color wheel','Clip stack','Scrub','Reel','Playback','Shutter','Select','Trim'];
-function launchShot(input:FilmInput,shot:FilmShot):MotionScene {
+// A background or camera move should never displace the brand anchor. Keep
+// these elements siblings so each can also be selected and locked separately.
+export function launchShot(input:FilmInput,shot:FilmShot,picture?:string):MotionScene {
   const {brief,ratios} = input;
-  const {index,reference} = shot;
-  const scene = canvas(shot,places[index%places.length]);
+  const scene = canvas(shot,'Launch');
   const {x,y} = center(scene);
-  const unit = Math.min(x,y)*2;
-  const accent = brief.accent;
-  const palette = ['#171923','#f5efdb',accent,'#263ca8','#c8e2cf','#352138','#fed456','#e9dbe9','#0d3235','#eb552f','#132441','#eee8dc'];
-  const paint = brief.parts.includes('palette') && reference?.palette.find(color=>/^#[0-9a-f]{6}$/i.test(color));
-  const bg = paint || palette[(index + Math.floor(index/places.length)*3)%palette.length];
-  const ink = contrast(bg);
-  const paper = ink === '#14161c' ? '#fffaf1' : '#222531';
-  const highlight = bg.toLowerCase() === accent.toLowerCase() ? ink : accent;
-  const side = index%2 ? 1 : -1;
-  const size = unit*(.196+index%4*.009);
-  const texture = (id:string,layers:SceneLayer[], keys:SceneKey[]):SceneLayer => ({id,type:'group',x,y,layers,keys});
-  const rect = (id:string,x:number,y:number,w:number,h:number,fill:string,rx=0):SceneLayer =>
-    ({id,type:'rect',x,y,width:w,height:h,fill,rx});
-  const ring = (id:string,r:number,stroke:string,strokeWidth:number):SceneLayer =>
-    ({id,type:'circle',r,stroke,strokeWidth,fill:'none'});
-  const base = (id:string,r:number,fill:string):SceneLayer=>({id,type:'circle',x,y,r,fill});
-  const spin:SceneKey[] = [{at:0,rotate:side*-10,easing:'out'},{at:1,rotate:side*12}];
-  const drift:SceneKey[] = [{at:0,x:x-unit*.08*side},{at:1,x:x+unit*.08*side}];
-  const zoom:SceneKey[] = [{at:0,scale:1.13,easing:'out'},{at:1,scale:1}];
-  const layers = scene.layers;
-  scene.background = bg;
-  const picture = brief.pictures[Math.floor(index/4)%brief.pictures.length];
-  if (picture && index%4===2) {
-    const ratio = ratios?.[picture] ?? 16/9;
-    const width = Math.min(x*1.85,ratio*y*1.7);
-    layers.push({id:'screen',name:'Product screen',type:'image',src:picture,x,y,width,height:width/ratio,keys:zoom});
-    layers.push(base('disc',size*.81,bg));
-  } else switch (index%places.length) {
-    case 0: case 11: {
-      const clips = many(14,i => rect('clip-'+i,(i%7-3)*unit*.39,(i<7?-1:1)*unit*.09,unit*.37,unit*.155,
-        i===3 || i===10 ? highlight : i%3===0 ? '#a5c7e3' : ink,unit*.016));
-      layers.push(texture('timeline',clips,drift),rect('playhead',x,y,unit*.008,unit*.88,highlight),base('hub',size*.76,bg));
-      break;
-    }
-    case 1: case 6: {
-      const n = 47;
-      layers.push(texture('levels',many(n,i=>{
-        const factor = .12+.88*Math.abs(Math.sin(i*4.6+index)*Math.cos(i*.46));
-        return {...rect('level-'+i,(i/(n-1)-.5)*x*2.1,0,x*.026,unit*.82*factor,i%5 ? ink : highlight,unit*.02),
-          keys:[{at:0,scaleY:.3+.65*Math.sin(i*.2)**2},{at:1,scaleY:1}]};
-      }),drift),base('disc',size*.86,bg));
-      break;
-    }
-    case 2: case 5: {
-      layers.push(texture('contacts',many(13,i=>{
-        const h=unit*(.52-Math.abs(i-6)*.034);
-        return {...rect('frame-'+i,(i-6)*unit*.137,0,unit*.31,h,i===6 ? paper : i%2 ? '#90b8d8' : '#e7c896',unit*.018),
-          rotate:(i-6)*4,stroke:bg,strokeWidth:unit*.005};
-      }),spin));
-      layers.push(base('button',size*.77,bg));
-      break;
-    }
-    case 3: case 10: {
-      layers.push(texture('finder',many(4,i=>({id:'edge-'+i,type:'path',
-        d:'M -230 -118 V -230 H -118',stroke:ink,strokeWidth:11,rotate:i*90,scale:unit/900})),zoom));
-      layers.push({...ring('focus',unit*.339,highlight,unit*.012),x,y,keys:[{at:0,draw:.7},{at:1,draw:1}]});
-      break;
-    }
-    case 4: case 9: {
-      layers.push(texture('iris',many(32,i=>({type:'group',id:'ray-'+i,rotate:i*11.25,layers:[
-        rect('stripe-'+i,0,-unit*.4,unit*.046,unit*(.31+.1*Math.sin(i*1.3)),i%4?ink:highlight,unit*.022)]})),spin));
-      break;
-    }
-    default: {
-      layers.push(texture('wheel',[ring('edge',unit*.367,ink,unit*.006),ring('tape',unit*.324,ink,unit*.052),
-        ...many(12,i=>({id:'slot-'+i,type:'circle',x:Math.sin(i*Math.PI/6)*unit*.236,y:Math.cos(i*Math.PI/6)*unit*.236,
-          r:unit*.047,fill:i%3===0?highlight:ink}))],spin));
-    }
-  }
-  const camera = brief.parts.includes('movement') && reference?.camera;
+  const unit = 2*Math.min(x,y);
+  const artwork = launchArtwork({brief,index:shot.index,
+    w:Math.min(12000,2000*x/unit),h:Math.min(12000,2000*y/unit),
+    background:brief.parts.includes('palette') ? shot.reference?.palette.find(color=>/^#[0-9a-f]{6}$/i.test(color)) : undefined,
+    picture,ratio:picture ? ratios?.[picture] : undefined});
+  scene.name = artwork.name;
+  scene.background = artwork.background;
+  const environment:SceneLayer = {type:'group',id:'environment',name:artwork.name,x,y,scale:unit/1000,layers:artwork.layers};
+  const camera = brief.parts.includes('movement') && shot.reference?.camera;
   if (camera && camera.confidence >= .6 && camera.poses.length>1 && camera.easing !== 'still') {
-    const poses = camera.poses;
-    const background = texture('camera',layers.splice(0),poses.map((pose,i)=>({
-      at:i/(poses.length-1),x:(pose.x-.5)*unit,y:(pose.y-.5)*unit,scale:Math.max(.5,Math.min(2,pose.scale)),
+    environment.keys = camera.poses.map((pose,i)=>({
+      at:i/(camera.poses.length-1),x:x+(pose.x-.5)*unit,y:y+(pose.y-.5)*unit,
+      scale:unit/1000*Math.max(.5,Math.min(2,pose.scale)),
       easing:camera.easing === 'ease-in'?'in':camera.easing==='ease-out'?'out':'linear',
-    })));
-    layers.push({...background,x:0,y:0});
+    }));
   }
-  const mark = logo(brief,size,ratios);
-  if (brief.logo) layers.push(base('paper',size*.716,contrast(accent)));
-  layers.push({...mark,x,y,fill:ink,keys:[{at:0,scale:.955,easing:'out'},{at:1,scale:1}]});
+  scene.layers = [environment];
+  const size = Math.max(1,unit*.134);
+  if (brief.logo) scene.layers.push({id:'paper',name:'Logo backing',type:'circle',x,y,
+    r:size*.72,fill:logoSurface(brief.accent,artwork.background)});
+  scene.layers.push({...logo(brief,size,ratios),x,y,fill:artwork.ink});
   return scene;
+}
+
+export function launchSequence(input:FilmInput,shots:FilmShot[],authored=new Map<number,MotionScene>()):MotionScene[] {
+  const used = new Set(Array.from(authored.values()).flatMap(scene=>sceneAssets(scene)));
+  const open = shots.slice(0,-1).map(s=>s.index).filter(i=>!authored.has(i));
+  const pictures = distributePictures(open,input.brief.pictures.filter(src=>!used.has(src) && src!==input.brief.logo));
+  return shots.map((shot,i)=>authored.get(i) ?? (i===shots.length-1 ?
+    wordmark(input,shot) : launchShot(input,shot,pictures.get(i))));
 }
 
 function waveform(input:FilmInput, shot:FilmShot):MotionScene {
@@ -375,9 +319,8 @@ export function localFilm(input:FilmInput):MotionProposal {
     throw new SceneError('Choose a color, edit a layer directly or use the agent for this revision.');
   }
   const schedule = filmShots(input);
-  const launch = isLaunchFilm(brief);
-  const scenes = schedule.map((shot,i)=>{
-    if (launch) return i===schedule.length-1?wordmark(input,shot):launchShot(input,shot);
+  if (isLaunchFilm(brief)) return assembleFilm(input,schedule,launchSequence(input,schedule));
+  const scenes = schedule.map(shot=>{
     if (/\b(?:skyline|waveform|sound ?wave)\b/i.test(brief.message)) return waveform(input,shot);
     if (/\b(?:route|map|trail)\b/i.test(brief.message)) return route(input,shot);
     if (storyboard || /\b(?:mark|logo)\b/i.test(brief.message)) return reframe(input,shot);
