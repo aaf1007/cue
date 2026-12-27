@@ -1,7 +1,7 @@
 // Find and replace over the words of a cut: what matches, where it shows, and the edit a replacement makes.
 import {lastFullFrame, settledFrame} from '../shared/motion.ts';
 import {clipSpans, laneSpan, partsOf, type TextPart} from '../shared/texts.ts';
-import {totalFrames, type EditDoc, type TextItem, type TextKind} from '../shared/types.ts';
+import {hasContent, totalFrames, type EditDoc, type TextItem, type TextKind} from '../shared/types.ts';
 
 export type TextMatch = {
   key: string;
@@ -62,7 +62,7 @@ export function findMatches(edit: EditDoc, query: string, matchCase: boolean): T
   const literal = query.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replace(/(?<=\S) (?=\S)/g, '(?: |\\s*\\n\\s*)');
   const starred = query.includes('*');
   const pattern = new RegExp(literal, matchCase ? 'gu' : 'giu');
-  const total = edit.clips.length ? totalFrames(edit) : 0;
+  const total = hasContent(edit) ? totalFrames(edit) : 0;
   const spans = new Map(clipSpans(edit).map((span) => [span.clip.id, span]));
   return edit.texts
     .map((text) => ({text, ...laneSpan(edit, text, spans)}))

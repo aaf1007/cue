@@ -1,3 +1,4 @@
+import {scenePictures} from '../shared/motionTimeline.ts';
 import {recordingSources} from '../shared/visuals.ts';
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
@@ -129,6 +130,7 @@ export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[],
     ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), composition(files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
     ...sounds.map(({src}) => [src, soundUrl(project, src)]),
+    ...scenePictures(edit).map(src => [src, mediaUrl(project, src)]),
     ...picturesOf(texts).map(({src}) => [src, mediaUrl(project, src)]),
   ]);
 }

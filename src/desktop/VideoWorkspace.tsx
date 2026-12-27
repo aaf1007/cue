@@ -4,7 +4,7 @@ import {EditStudio, type StudioTab} from './EditStudio.tsx';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopVideo, DesktopProject, DesktopMedia} from '../../shared/desktopLibrary.ts';
 import {styleGuidance, styleNewItems} from '../../shared/desktopStyle.ts';
-import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {onEvent} from '../api.ts';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import {EditView, type EditorHandle} from '../components/EditView.tsx';
@@ -31,6 +31,7 @@ export type DesktopControls = {
   setRange: (value?: FrameRange) => void;
   onPreview: (change: Partial<Preferences>) => void;
   onChange: () => void; onMedia: () => void; onFind: () => void; onTimeline: () => void; onChat: () => void;
+  onMotion?: (scene?:string)=>void;
   onRefresh: () => Promise<void>;
 };
 type Props = {
@@ -42,7 +43,8 @@ type Props = {
   onMode: (view: 'agent'|'timeline') => void; onRefresh: () => Promise<void>; onIssue: (text: string) => void;
   onLibrary: () => void; onRename: () => void; onStyles: () => void;
 };
-type FootageAction = {kind: 'find' | 'media' | StudioTab; setup?:MatchSetup; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
+type MotionSelection = {scene?:string; message?:string};
+type FootageAction = {motion?:MotionSelection; kind: 'find' | 'media' | StudioTab; setup?:MatchSetup; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
 const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
 
 export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle,
@@ -81,7 +83,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     if (event.type === 'resync' || (event.type === 'protection' && event.project === project.id)) closed();
   }), [closed, project.id]);
 
-  async function openFootage(kind: FootageAction['kind'], initial?:MatchSetup): Promise<void> {
+  async function openFootage(kind: FootageAction['kind'], initial?:MatchSetup, motion?:MotionSelection): Promise<void> {
     const handle = editor.current;
     if (!handle?.assistant || handle.project !== video.id) return;
     const token = ++request.current;
@@ -94,7 +96,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       const current = handle.current();
       if (!current || !latest) throw new Error('Reopen this video to check the selected footage.');
       if (initial) onSetup();
-      setFootage({kind, setup:initial, edit:current.edit, video:latest, media:kind === 'find' ? selectedFootage(latest,rows) : rows});
+      setFootage({kind, motion, setup:initial, edit:current.edit, video:latest, media:kind === 'find' ? selectedFootage(latest,rows) : rows});
     } catch (error) {
       if (request.current === token) onIssue(error instanceof Error ? error.message : 'Couldn’t load the recordings.');
     }
@@ -116,13 +118,13 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   useEffect(() => {
     if (!active || !edit || !setup || opening.current === setup) return;
     opening.current = setup;
-    void openFootage('Match',setup);
+    void openFootage(setup.motion ? 'Motion':'Match',setup);
   },[active,edit,setup,onSetup]);
   useLayoutEffect(() => {
     // Undo can restore the exact same object. A picker invalidated by an edit must stay closed.
     if (footage?.kind === 'find' && footage.edit !== edit) closed();
   }, [footage, edit, closed]);
-  const selected = scopedSelection(range, video.id, edit?.clips.length ? totalFrames(edit) : 0);
+  const selected = scopedSelection(range, video.id, edit ? timelineFrames(edit) : 0);
   const workspace = agent && ws.side !== 'versions' && ws.side !== 'comments' ? 'side-chat' : workspaceClasses(ws);
   const showMedia = (): void => {void openFootage('media');};
   const find = (): void => {void openFootage('find');};
@@ -134,6 +136,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
     exportOptions:{title: video.title, projectTitle: project.title, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
+    onMotion:scene => void openFootage('Motion',undefined,{scene}),
     onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onFind:find, onRefresh,
   };
 
@@ -147,7 +150,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       <div className="topbar-status" ref={setStatus}/>
       <div className="topbar-tools" ref={setTools}/>
       <button className="cue-pill studio-open" disabled={!edit || busy} onClick={() => void openFootage('Match',setup)}
-        title="Match a reference, edit the script or design a cover">Studio</button>
+        title="Create motion graphics, match a reference, edit the script or design a cover">Studio</button>
       <div className="topbar-slot" ref={setActions}>
         {agent ? <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" title="Edit timeline" onClick={switchView}>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
@@ -167,7 +170,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
           </EditorBoundary>
         </main>
       </TopbarSlots.Provider>
-      <AgentChat ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
+      <AgentChat onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
         model={prefs.model} policy={prefs.policy} onModel={model => configure({model})} onPolicy={policy => configure({policy})}
         onManual={() => onMode('timeline')} onMedia={showMedia} onFind={find} onStyles={onStyles}
         range={selected} setRange={desktop.setRange} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
@@ -175,7 +178,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       {!agent && <SideResizer/>}
       {footage && footage.kind !== 'media' && footage.kind !== 'find' && active && footage.video.id === video.id &&
         <EditStudio key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
-          rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
+          motion={footage.motion} model={prefs.model} allowFrames={prefs.allowFrames} rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
           setRange={desktop.setRange}/>}
       {keys && <KeyboardGuide onClose={() => setKeys(false)}/>}
       {footage?.kind === 'media' && <VideoMedia video={footage.video} edit={footage.edit} rows={footage.media}

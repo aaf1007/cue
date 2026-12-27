@@ -1,3 +1,4 @@
+import {hasContent} from '../../shared/types.ts';
 // The library's subtitle files (Captions): the cut's captions out as SRT or WebVTT, and a file's captions in after a
 // preview. Files are read and made in the browser; nothing is uploaded.
 import React, {useEffect, useId, useMemo, useRef, useState} from 'react';
@@ -101,7 +102,7 @@ export const SubtitleFiles: React.FC<Props> = ({project, edit, update}) => {
     >
       <div className="panel-title" id={titleId}>Subtitle files</div>
       <div className="subtitles-actions">
-        <button ref={importButton} onClick={() => picker.current?.click()} disabled={!edit.clips.length} title={edit.clips.length ? 'Import captions from an SRT or WebVTT file' : 'Add a clip first'}>
+        <button ref={importButton} onClick={() => picker.current?.click()} disabled={!hasContent(edit)} title={hasContent(edit) ? 'Import captions from an SRT or WebVTT file' : 'Add a clip first'}>
           Import
         </button>
         {FORMATS.map(({format, name, type}) => (

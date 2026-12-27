@@ -191,3 +191,24 @@ test('a full or unreadable store is explained and leaves the automatic history u
   await assert.rejects(keepCut('blocked', 'Blocked', blocked), /could not be read/);
   assert.equal((await listVersions('blocked', cut(2))).versions.length, 1);
 });
+
+test('a graphics-only named cut restores layers, locks, source, timing and individual sounds', async () => {
+  const {createOrbitScene} = await import('../shared/scene.ts');
+  const scene = createOrbitScene({from: 15, frames: 45, src: 'pictures/mark-abcdef12.png'});
+  scene.layers[0].locked = true;
+  scene.source = JSON.stringify(scene);
+  const film: EditDoc = {...emptyEdit(), texts: [], scenes: [scene], sounds: [{id: 'tick', src: 'click', start: 0.5}]};
+  const base = await save('motion', film);
+  const named = await keepCut('motion', 'Brand launch', base);
+  assert.ok(named);
+  assert.equal(named.seconds, 2);
+  assert.equal(named.scenes, 1);
+  assert.ok(named.frame >= 15 && named.frame < 60);
+  await save('motion', cut(3));
+  assert.equal(await keepCut('motion', 'Out of date', base), null);
+  assert.deepEqual(await listKeptCuts('motion'), {versions: [named], skipped: 0});
+  assert.deepEqual(await getKeptCut('motion', String(named.stamp)), film);
+  const invalid = {...film, scenes: [{...scene, layers: [scene.layers[0], scene.layers[0]]}]};
+  await writeFile(folder('motion', '.studio/kept/cut-' + start + '.json'), JSON.stringify({name: 'Broken', edit: invalid}));
+  assert.deepEqual(await listKeptCuts('motion'), {versions: [named], skipped: 1});
+});

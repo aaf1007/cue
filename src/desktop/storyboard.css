@@ -1,0 +1,96 @@
+.cue-desktop .cue-motion-reference {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 8px;
+  color: var(--text);
+  font: 13px/1.4 var(--ui-font);
+
+  & fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+  & .cue-reference { display: flex; gap: 6px; align-items: flex-end; margin: 0; }
+  & .cue-reference label { display: grid; grid-template-columns: minmax(0,1fr); flex: 1; min-width: 0; gap: 6px; font-weight: 550; }
+  & .cue-reference select { width: 100%; height: 30px; padding: 4px 24px 4px 8px; font-weight: 400;
+    background-image: var(--chevron); background-repeat: no-repeat; background-position: right 6px center; }
+  & .cue-reference .cue-pill { font-size: 12px; min-height: 30px; padding-inline: 10px; }
+  & .mr-parts legend { padding: 0; font-weight: 550; }
+  & .mr-parts > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: 6px; margin-top: 6px; }
+  & .mr-parts label { display: flex; gap: 6px; align-items: center; justify-content: flex-start; font-size: 12px; }
+  & .mr-parts input { width: 15px; height: 15px; }
+  & :is(small, [role=status]) { color: var(--muted); font-size: 12px; }
+  & :is(.mr-issue, .cue-chat-error) { color: var(--danger); font-size: 12px; }
+  & .mr-issue button { margin-left: 8px; }
+  & summary { cursor: pointer; padding: 6px 0; font-weight: 500; }
+  & summary:focus-visible { outline: 2px solid var(--accent-line); border-radius: 5px; }
+  & .mr-reset { min-height: 24px; font-size: 12px; margin-top: 6px; }
+}
+
+.cue-desktop .cue-storyboard {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0 4px;
+  color: var(--text);
+  font: 12px/1.4 var(--ui-font);
+  font-variant-numeric: tabular-nums;
+
+  & :is(button, select, input[type=number]) {
+    min-width: 0;
+    min-height: 28px;
+    height: auto;
+    padding: 5px 8px;
+    font: inherit;
+    color: inherit;
+    border-radius: 8px;
+  }
+  & button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-weight: 500;
+    white-space: normal;
+  }
+  & button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-line); }
+  & :is(input, select, button):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+  & :is(.sb-nav, .sb-tools, .sb-scrub, .sb-cuts > div, .sb-share, label) { display: flex; gap: 6px; align-items: center; }
+  & :is(.sb-tools, .sb-cuts > div, .sb-share) { flex-wrap: wrap; justify-content: space-between; }
+  & :is(.sb-tools > span, dt, time, small, .sb-share > span) { color: var(--muted); font-size: 12px; }
+  & :is([role=alert], em) { color: var(--danger); font-style: normal; }
+  & .sb-nav select { flex: 1; padding-right: 25px; font-weight: 550; border: 1px solid var(--line); }
+  & .sb-nav button { flex: none; padding: 5px; }
+  & .sb-nav button:first-child svg { transform: rotate(90deg); }
+  & .sb-nav button:last-child svg { transform: rotate(-90deg); }
+  & .sb-stage {
+    display: grid;
+    justify-items: center;
+    align-items: center;
+    min-height: 76px;
+    border-radius: 10px;
+    background: #101114;
+    color: #ededed;
+    overflow: hidden;
+  }
+  & .sb-stage > div { position: relative; }
+  & .sb-stage video { display: block; width: 100%; height: auto; }
+  & .sb-stage i {
+    position: absolute;
+    border: 1.5px solid #6be8e0;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px #1118, inset 0 0 0 1px #1118;
+    pointer-events: none;
+  }
+  & .sb-stage i[data-kind=type] { border: 2px dashed #ffcf65; }
+  & .sb-scrub input { flex: 1; width: 0; margin: 0 4px 0 0; }
+  & .sb-scrub time { white-space: nowrap; }
+  & .sb-evidence { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 4px 14px; margin: 0; }
+  & .sb-evidence dd { margin: 0; overflow-wrap: anywhere; }
+  & .sb-palette { display: flex; gap: 3px; align-items: center; }
+  & .sb-palette span { width: 22px; height: 13px; box-shadow: inset 0 0 0 1px var(--line); border-radius: 4px; }
+  & :is(.sb-cuts, .sb-share) { border-top: 1px solid var(--line); padding-top: 8px; }
+  & .sb-cuts { display: grid; gap: 6px; }
+  & .sb-cuts > div > button { flex: 1; }
+  & .sb-cuts > div > label { flex: 1.35; white-space: nowrap; }
+  & .sb-cuts input[type=number] { width: 64px; text-align: right; }
+  & .sb-share label { justify-content: flex-start; font-weight: 500; }
+  & .sb-share small { flex: 1 0 100%; }
+}

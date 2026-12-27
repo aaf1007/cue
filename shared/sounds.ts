@@ -1,7 +1,7 @@
 // Sounds along the cut: the ones Studio has, when each one plays, what edit.json may say about them, and the edits that
 // place them. Shared by the composition, the editor and the server.
-import {clipAtFrame, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
-import {SOUND_NAMES, VOLUME_MAX, type Clip, type EditDoc, type Sound, type SoundName} from './types.ts';
+import {clipAtFrame, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
+import {timelineFrames, SOUND_NAMES, VOLUME_MAX, type Clip, type EditDoc, type Sound, type SoundName} from './types.ts';
 
 // In the library's order. Each is as long as it says here.
 export const SOUNDS: Record<SoundName, {name: string; seconds: number}> = {
@@ -13,6 +13,7 @@ export const SOUNDS: Record<SoundName, {name: string; seconds: number}> = {
   thud: {name: 'Thud', seconds: 0.4},
   pop: {name: 'Pop', seconds: 0.2},
   click: {name: 'Click', seconds: 0.12},
+  tick: {name: 'Tick', seconds: 0.05},
   glitch: {name: 'Glitch', seconds: 0.5},
   ding: {name: 'Ding', seconds: 1.6},
   chime: {name: 'Chime', seconds: 1.3},
@@ -59,7 +60,7 @@ export type PlayedSound = {sound: Sound; from: number; part: Clip};
 export function playedSounds(edit: EditDoc): PlayedSound[] {
   const {fps, sounds} = edit;
   if (!sounds?.length) return [];
-  const total = clipsTotal(edit);
+  const total = timelineFrames(edit);
   const spans = spanMap(edit);
   return sounds.flatMap((sound) => {
     const span = sound.muted || sound.volume === 0 ? null : soundSpan(edit, sound, spans);
@@ -169,7 +170,7 @@ export const removeSound = (edit: EditDoc, id: string): EditDoc => withSounds(ed
 
 // Its place in the cut for a start on `frame` (below 0: before the video): stuck to the clip there, or counted from 0:00.
 function placeAt(edit: EditDoc, frame: number, stick: boolean): Pick<Sound, 'clip' | 'start'> {
-  const at = stick ? clipAtFrame(edit, Math.max(0, Math.min(frame, clipsTotal(edit) - 1))) : null;
+  const at = stick ? clipAtFrame(edit, Math.max(0, Math.min(frame, timelineFrames(edit) - 1))) : null;
   const offset = frame - (at?.from ?? 0);
   return {clip: at?.clip.id, start: offset ? secondsFor(offset, edit.fps) : undefined};
 }
@@ -207,7 +208,7 @@ export function duplicateSound(edit: EditDoc, id: string, newId: string): EditDo
   const span = sound && soundSpan(edit, sound);
   if (!sound || !span) return edit;
   const after = span.from + span.len;
-  const place = after < clipsTotal(edit) ? placeAt(edit, after, !!sound.clip) : {};
+  const place = after < timelineFrames(edit) ? placeAt(edit, after, !!sound.clip) : {};
   return withSounds(edit, edit.sounds!.flatMap((one) => (one === sound ? [one, orderSound({...one, ...place, id: newId})] : [one])));
 }
 

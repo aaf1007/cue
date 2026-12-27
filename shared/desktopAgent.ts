@@ -1,3 +1,4 @@
+import type {MotionBrief, MotionProposal} from './motionBrief.ts';
 import type {AgentReply, AgentTarget, EditPolicy, ModelId} from './assistant.ts';
 import type {MatchChoices, MatchSummary} from './referenceMatch.ts';
 
@@ -20,6 +21,7 @@ export type DesktopRequest = {
   guidance?: string;
   reference?: DesktopReference;
   match?: MatchChoices;
+  motion?: MotionBrief;
   range?: {from: number; to: number}; // Timeline frames, to exclusive.
 };
 
@@ -39,4 +41,4 @@ export type RequestPreview = {
 };
 
 // A stale answer stays in its chat, without a target or actionable suggestion.
-export type DesktopReply = AgentReply & {regenerate?: string};
+export type DesktopReply = AgentReply & {regenerate?: string; motion?:MotionProposal};

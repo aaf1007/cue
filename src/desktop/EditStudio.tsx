@@ -1,3 +1,5 @@
+import type {ModelId} from '../../shared/assistant.ts';
+import {MotionStudio} from './MotionStudio.tsx';
 import React, {useEffect, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -18,8 +20,9 @@ import {StyleReferencePicker} from './StyleReferencePicker.tsx';
 import {selectedFootage, type FrameRange} from './session.ts';
 import './editStudio.css';
 
-export type StudioTab = 'Match'|'Script'|'Cover';
+export type StudioTab = 'Match'|'Motion'|'Script'|'Cover';
 type Props = {
+  motion?:{scene?:string;message?:string}; model:ModelId; allowFrames:boolean;
   tab:StudioTab; video:DesktopVideo; edit:EditDoc; rows:DesktopMedia[]; handle:EditorHandle|null;
   initial?:MatchSetup; cuts:Pick<DesktopVideo,'id'|'title'>[];
   onSaveStyle:(style:DesktopStyle)=>void; onClose:()=>void; setRange:(range:FrameRange)=>void;
@@ -91,7 +94,7 @@ export function EditStudio(props:Props):React.ReactElement {
     }
   }
   useEffect(() => {
-    if (initial) void analyze();
+    if (initial && !initial.motion) void analyze();
     return () => request.current?.abort();
   },[]);
 
@@ -147,9 +150,13 @@ export function EditStudio(props:Props):React.ReactElement {
       setIssue('');
     } catch (error) {setIssue(messageOf(error));}
   }
+  if (tab === 'Motion') return <MotionStudio video={video} edit={edit} initial={props.motion}
+    reference={initial?.reference?.kind==='file'?initial.reference.id:undefined}
+    media={media} base={base} applying={applying} issue={issue} model={props.model} allowFrames={props.allowFrames}
+    start={handle?.frame?.()??0} onApply={apply} onClose={onClose}/>;
   return <div className="cue-studio-host"><ChatDialog title="Edit studio" className="edit-studio" busy={applying} onClose={() => leaving ? setLeaving(undefined) : leave('close')}>
-    <nav aria-label="Studio tools">{(['Match','Script','Cover'] as const).map(name =>
-      <button key={name} disabled={busy || (first && name !== 'Match')} aria-pressed={name === tab}
+    <nav aria-label="Studio tools">{(['Match','Motion','Script','Cover'] as const).map(name =>
+      <button key={name} disabled={busy || (first && name !== 'Match' && name !== 'Motion')} aria-pressed={name === tab}
         onClick={() => leave(name)}>{name}</button>)}</nav>
     {leaving && <div role="alert" className="studio-actions">
       Discard the unapplied Script changes?

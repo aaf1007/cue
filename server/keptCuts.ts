@@ -4,8 +4,9 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {CUT_NAME_MAX, type KeptCut, type KeptCuts} from '../shared/keptCuts.ts';
+import {openingScene} from '../shared/comparison.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
-import {totalFrames, type EditDoc} from '../shared/types.ts';
+import {hasContent, timelineFrames, type EditDoc} from '../shared/types.ts';
 import {editHash} from './chat.ts';
 import {projectPath} from './paths.ts';
 import {validate} from './validate.ts';
@@ -64,8 +65,8 @@ async function findKept(project: string, stamp: string): Promise<string> {
 export function parseKept(text: string): SavedFile {
   const saved = JSON.parse(text) as {name?: unknown; edit?: Partial<EditDoc>} | null;
   const edit = readEdit(saved?.edit);
-  const whole = (['clips', 'texts', 'sounds'] as const).every(list => edit[list]?.length === saved?.edit?.[list]?.length);
-  if (!edit.clips.length || !whole) {
+  const whole = (['clips', 'texts', 'sounds', 'scenes'] as const).every(list => edit[list]?.length === saved?.edit?.[list]?.length);
+  if (!hasContent(edit) || !whole) {
     throw new Error('Part of the cut is missing.');
   }
   return {name: cutName(saved?.name), edit, hash: editHash(text)};
@@ -84,10 +85,11 @@ async function readKept(project: string, filename: string): Promise<SavedFile> {
 }
 
 const summarize = (stamp: number, {name, edit, hash}: SavedFile): KeptCut => ({
-  stamp, name, hash, summary: name, frame: 0,
+  stamp, name, hash, summary: name, frame: openingScene(edit)?.frame ?? 0,
   clips: edit.clips.length,
   texts: edit.texts.length,
-  seconds: totalFrames(edit) / edit.fps,
+  ...(edit.scenes?.length && {scenes: edit.scenes.length}),
+  seconds: timelineFrames(edit) / edit.fps,
 });
 
 export async function listKeptCuts(project: string): Promise<KeptCuts> {
@@ -140,7 +142,7 @@ async function keep(project: string, label: unknown, base: string | undefined): 
   if ((current === null ? '' : editHash(current)) !== base) return null;
   if (current === null) throw new Error('This project has no saved cut yet. Make an edit first.');
   const edit = readEdit(JSON.parse(current));
-  if (!edit.clips.length) throw new Error('Add a clip before you keep this cut.');
+  if (!hasContent(edit)) throw new Error('Add a clip or a motion scene before you keep this cut.');
   if ((await keptNames(project)).length >= KEPT_LIMIT) {
     throw new Error(`This project already has ${KEPT_LIMIT} named cuts, the most it can keep. Select one you no longer need in the list and remove it, then try again.`);
   }

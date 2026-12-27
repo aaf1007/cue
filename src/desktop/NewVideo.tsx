@@ -1,3 +1,4 @@
+import {isMotionRequest} from '../../shared/motionBrief.ts';
 import {defaultMatch, validMatch, type MatchSetup} from '../../shared/referenceMatch.ts';
 import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
@@ -334,7 +335,7 @@ export function NewVideo({library, entry, defaultStyleId,
 
   const match = customMatch ?? (!example && style && 'pattern' in style ? style.pattern?.choices : undefined) ?? defaultMatch;
 
-  async function start(editManually: boolean): Promise<void> {
+  async function start(editManually: boolean, motion = false): Promise<void> {
     if (busy) return;
     manual.current = editManually;
     setBusy(true);
@@ -343,8 +344,9 @@ export function NewVideo({library, entry, defaultStyleId,
     let video: DesktopVideo;
     let setup:MatchSetup | undefined;
     try {
-      if (example || (style && 'pattern' in style && style.pattern && footage.length)) {
-        if (!footage.length) throw new Error('Add your main take separately from the example.');
+      if (motion || (!footage.length && (example || isMotionRequest(brief)))) {
+        setup = {match, motion:true};
+      } else if (example || (style && 'pattern' in style && style.pattern && footage.length)) {
         if (!validMatch(match)) throw new Error('Choose something to match.');
         if (example && footage.some(item => 'file' in item && item.file.name === example.file.name &&
             item.file.size === example.file.size && item.file.lastModified === example.file.lastModified)) {
@@ -442,8 +444,9 @@ export function NewVideo({library, entry, defaultStyleId,
           {example ? <><span>{example.file.name}</span><button aria-label="Remove reference" className="cue-icon"
             disabled={busy} onClick={() => setExample(undefined)}><IconClose/></button></> :
             <span>Optional · stays off the timeline</span>}
+          {!footage.length && <button className="cue-pill nv-motion" disabled={busy} onClick={() => void start(false,true)}>Motion graphics</button>}
         </div>
-        {(example || (style && 'pattern' in style && style.pattern)) &&
+        {footage.length > 0 && (example || (style && 'pattern' in style && style.pattern)) &&
           <MatchControls firstCut value={match} disabled={busy} onChange={setMatch}/>}
         {footage.some(item => 'media' in item && item.media.protected) &&
           <p className="nv-note">Protected footage needs privacy coverage in the editor.</p>}

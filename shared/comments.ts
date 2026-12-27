@@ -1,7 +1,7 @@
 // Comments on the cut: when each is, what edit.json may say about them, and the edits that keep them where they belong.
 // They are never in the video.
-import {clipAtFrame, clipsTotal, secondsFor, spanMap, type ClipSpan} from './timing.ts';
-import type {Comment, EditDoc} from './types.ts';
+import {clipAtFrame, secondsFor, spanMap, type ClipSpan} from './timing.ts';
+import {timelineFrames, type Comment, type EditDoc} from './types.ts';
 
 const isPlace = (n: unknown): n is number => typeof n === 'number' && n >= 0 && n <= 1;
 const isTime = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
@@ -10,7 +10,7 @@ const isTime = (n: unknown): n is number => typeof n === 'number' && Number.isFi
 // its clip doesn't exist.
 export function commentFrame(edit: EditDoc, {clip, start = 0}: Comment, spans: Map<string, ClipSpan> = spanMap(edit)): number | null {
   const at = Math.round(start * edit.fps);
-  if (!clip) return Math.max(0, Math.min(at, clipsTotal(edit) - 1));
+  if (!clip) return Math.max(0, Math.min(at, timelineFrames(edit) - 1));
   const span = spans.get(clip);
   return span ? span.from + Math.min(at, span.len - 1) : null;
 }
@@ -77,8 +77,10 @@ const withComments = ({comments: _, ...edit}: EditDoc, comments: Comment[]): Edi
 export const findComment = (edit: EditDoc, id: string): Comment | undefined => edit.comments?.find((comment) => comment.id === id);
 // On this frame, stuck to the clip there.
 export function addComment(edit: EditDoc, id: string, words: Pick<Comment, 'text' | 'x' | 'y'>, frame: number): EditDoc {
-  const at = clipAtFrame(edit, Math.max(0, Math.min(Math.round(frame), clipsTotal(edit) - 1)));
-  return withComments(edit, [...(edit.comments ?? []), orderComment({id, ...words, clip: at?.clip.id, start: at?.offset ? secondsFor(at.offset, edit.fps) : undefined})]);
+  const time = Math.max(0, Math.min(Math.round(frame), timelineFrames(edit) - 1));
+  const at = clipAtFrame(edit, time);
+  const offset = at?.offset ?? time;
+  return withComments(edit, [...(edit.comments ?? []), orderComment({id, ...words, clip: at?.clip.id, start: offset ? secondsFor(offset, edit.fps) : undefined})]);
 }
 // Change some fields of one; a field set to undefined is removed.
 export const patchComment = (edit: EditDoc, id: string, patch: Partial<Comment>): EditDoc =>

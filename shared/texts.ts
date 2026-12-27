@@ -1,3 +1,4 @@
+import {validateTimeline} from './motionTimeline.ts';
 import {sliceVisuals} from './visuals.ts';
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts and sounds along. Shared by the composition, the editor, the server and the scripts.
@@ -11,9 +12,9 @@ import {readFollow, readMotion} from './motion.ts';
 import {MAX_COMMANDS_PER_FRAME, MotionError} from './motionDesign.ts';
 import {splitCaption} from './captionTiming.ts';
 import {afterMotionSplit, MotionLinkError, motionOrigin, resolveMotion, type ResolvedMotion} from './originalMotion.ts';
-import {clipAtFrame, clipSpans, clipsTotal, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
+import {clipAtFrame, clipSpans, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
-import {CARD_NAMES, FONT_NAMES, PICTURE_EDGES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
+import {timelineFrames, CARD_NAMES, FONT_NAMES, PICTURE_EDGES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 import type {Box} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
@@ -37,7 +38,7 @@ export function textSpan(edit: EditDoc, t: TextItem, spans: Map<string, ClipSpan
   const fps = edit.fps;
   const frames = (s: number | undefined) => Math.round((s ?? 0) * fps);
   if (t.kind === 'end') {
-    const total = clipsTotal(edit);
+    const total = timelineFrames(edit);
     const len = Math.min(total, Math.round((t.dur ?? END_SECONDS) * fps));
     return {from: total - len, len};
   }
@@ -305,7 +306,7 @@ function foldInto(texts: TextItem[], t: LegacyText, what: string, warnings: stri
 function migrateV1(doc: EditDocV1, warnings: string[]): EditDoc {
   const fps = doc.fps;
   const spans = clipSpans(doc);
-  const total = clipsTotal(doc);
+  const total = timelineFrames(doc);
   const seen = new Set<string>();
   doc.clips.forEach((c, i) => {
     if (seen.has(c.id)) warnings.push(`two clips have the id ${c.id}; texts stuck to ${c.id} follow the last one`);
@@ -721,6 +722,7 @@ export function normalizeEdit(input: unknown): {edit: EditDoc; warnings: string[
   doc = frameNumbers(doc, warnings);
   doc = clipNumbers(doc, warnings);
   doc = stringClipIds(doc, warnings);
+  validateTimeline(doc as unknown as EditDoc);
   doc = cleanSoundtrack(doc, warnings);
   doc = cleanSounds(doc, warnings);
   doc = cleanComments(doc, warnings);
@@ -754,7 +756,7 @@ export function motionPlan(edit: EditDoc, spans = spanMap(edit)): MotionPlan {
   if (!edit.texts.some(t => t.originalMotion !== undefined)) return {drawings, issues};
   const visible = new Set<string>();
   const clipped: {textId: string; clock: string}[] = [];
-  const total = clipsTotal(edit);
+  const total = timelineFrames(edit);
   const events: {frame: number; work: number; item: TextItem}[] = [];
   for (const item of edit.texts) {
     if (item.originalMotion === undefined) continue;
@@ -815,7 +817,7 @@ export function checkEdit(edit: EditDoc): EditWarning[] {
     seenClip.add(c.id);
   }
   const seen = new Set<string>();
-  const total = clipsTotal(edit);
+  const total = timelineFrames(edit);
   for (const t of edit.texts) {
     if (seen.has(t.id)) out.push({msg: `two texts have the id ${t.id}`, textId: t.id});
     seen.add(t.id);
@@ -823,7 +825,7 @@ export function checkEdit(edit: EditDoc): EditWarning[] {
     if (t.font && !FONT_NAMES.includes(t.font)) out.push({msg: `text ${t.id} has an unknown font "${t.font}" (it uses the style's font)`, textId: t.id});
     if (t.kind === 'end' && t.clip) out.push({msg: `text ${t.id}: "clip" is ignored on the end card`, textId: t.id});
     if (isClipText(t) && !spans.has(t.clip!)) out.push({msg: `text ${t.id} is stuck to clip ${t.clip}, which doesn't exist`, textId: t.id, fix: 'missing-clip'});
-    else if (!t.hidden && edit.clips.length) {
+    else if (!t.hidden && total) {
       // (With no clips nothing shows yet, so a new project's end card isn't worth a warning.)
       const s = textSpan(edit, t, spans);
       if (s && s.len <= 0) out.push({msg: `text ${t.id} never shows (it has no time on screen)`, textId: t.id});
@@ -891,7 +893,10 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
       else texts.push(t);
     }
   }
-  return {...splitComments(splitSounds(edit, clipId, offset, newClipId), clipId, offset, newClipId), clips, texts};
+  const scenes = edit.scenes?.map(scene => scene.clip === clipId && scene.from >= offset
+    ? {...scene, clip: newClipId, from: scene.from - offset} : scene);
+  return {...splitComments(splitSounds(edit, clipId, offset, newClipId), clipId, offset, newClipId),
+    ...(scenes && {scenes}), clips, texts};
 }
 
 // Copy a clip right after itself, with copies of its texts and sounds but not of its comments. The cut between the two is a plain one.
@@ -905,12 +910,15 @@ export function duplicateClip(edit: EditDoc, clipId: string, newClipId: string, 
     texts.push(t);
     if (isClipText(t) && t.clip === clipId) texts.push(orderText({...independentCopy(t), id: newTextId(t), clip: newClipId}));
   }
-  return {...copySounds(edit, clipId, newClipId, newTextId), clips, texts};
+  const scenes = edit.scenes?.flatMap(scene => scene.clip === clipId
+    ? [scene, {...scene, id: newTextId(scene), clip: newClipId}] : [scene]);
+  return {...copySounds(edit, clipId, newClipId, newTextId), ...(scenes && {scenes}), clips, texts};
 }
 
 // Delete a clip and the texts, sounds and comments stuck to it.
 export function deleteClip(edit: EditDoc, clipId: string): EditDoc {
-  return {...dropComments(dropSounds(edit, clipId), clipId), clips: edit.clips.filter((c) => c.id !== clipId), texts: edit.texts.filter((t) => !(isClipText(t) && t.clip === clipId))};
+  const scenes = edit.scenes?.filter(scene => scene.clip !== clipId);
+  return {...dropComments(dropSounds(edit, clipId), clipId), ...(scenes && {scenes}), clips: edit.clips.filter((c) => c.id !== clipId), texts: edit.texts.filter((t) => !(isClipText(t) && t.clip === clipId))};
 }
 
 export {textsOf as clipTexts};
@@ -1045,7 +1053,7 @@ export function retimeText(edit: EditDoc, id: string, from: number, len: number)
   const t = edit.texts.find((x) => x.id === id);
   if (!t) return edit;
   const fps = edit.fps;
-  const total = clipsTotal(edit);
+  const total = timelineFrames(edit);
   const f = Math.max(0, Math.round(from));
   const n = Math.max(1, Math.round(len));
   if (t.kind === 'end') return patchText(edit, id, {dur: secondsFor(Math.min(n, Math.max(1, total)), fps)});

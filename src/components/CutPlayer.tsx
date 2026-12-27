@@ -1,7 +1,7 @@
 import React, {useMemo} from 'react';
 import {Player, type PlayerRef} from '@remotion/player';
 import {Vlog} from '../../remotion/Vlog.tsx';
-import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {hasContent, totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {cutUrls} from '../api.ts';
 import {SoundAlert} from './SoundtrackPanel.tsx';
 
@@ -19,7 +19,7 @@ type Props = {
 // The editor's selection, playhead and undo stack stay untouched while reviewing.
 export function CutPlayer({project, edit, media, start, player, loopRange, spaceKeyToPlayOrPause = true}: Props): React.ReactElement {
   const input = useMemo(() => ({edit, urls: cutUrls(project, edit, media)}), [edit, media, project]);
-  if (!edit.clips.length) return <span>Empty sequence</span>;
+  if (!hasContent(edit)) return <span>Empty sequence</span>;
   const duration = totalFrames(edit);
   const preview = (
     <Player ref={player} component={Vlog} inputProps={input} durationInFrames={duration}

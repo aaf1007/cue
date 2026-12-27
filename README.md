@@ -50,7 +50,16 @@ Finished videos give approximate results. Similar scenes, fast edits, complex mo
 
 You can also pick a saved Cue edit for its shot effects, transitions, timing and text styling. To reuse styling inside the current cut, select a caption and ask “Copy this caption’s typography to the others. Keep their positions and animation.” No reference file is needed.
 
-See the [reference matching and motion graphics PRD](#reference-matching-and-motion-graphics-prd) for proposed improvements to fast cuts and custom animation.
+### Make motion graphics
+
+In a build from this branch, open **New video → Motion graphics**. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
+
+- **Preview locally** sketches a launch, waveform or route and supports simple color changes. For a new visual idea, choose a signed-in model and **Review agent request**. Read the prompt and inspect the images before sending. Cue checks the returned drawing instructions in an isolated process before adding them to the preview.
+- To match an example, import a **Style reference**. Check the shot boundaries, split or merge shots, and select the features to carry over. Reference images stay local unless you enable sharing and choose up to six stills. The result uses your assets. Fast camera moves and overlays can fool the detector.
+- For an existing cut, open **Studio → Motion → Overlay**. Set the start frame or enter words from the local transcript. The overlay follows its clip. **Append** puts new scenes after the current edit.
+- Select a shot or layer to adjust timing, keyframes and artwork. Lock anything you want to preserve. In **Revise**, try “Change only the background of shot seven to blue.” Check the reported differences, then apply the proposal as one undoable change. You can reopen, play and export saved graphics without contacting a model.
+
+The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows.
 
 ### Library, recovery and migration
 
@@ -247,6 +256,10 @@ npm run check:source-tree
 npm run check:history
 ```
 
+For a local motion check, build the desktop app and run `node scripts/check-desktop-motion.mjs --screenshots --agent --export`. This uses a temporary library, a test provider and generated fixtures. It checks sharing approval, cancellation, undo, reopening and preview frames against an exported MP4. Set `CUE_DUSK` to a local reference to try the launch example.
+
+Run `node scripts/eval.ts` for the comparison workflow. Use `node scripts/eval.ts demo DIR` with a new directory outside the checkout to practice scoring offline. A full study requires approved inputs, pinned skills, a built desktop app and a signed-in account. Only `run DIR --live` calls the model. Review the sharing and usage implications first. Prepare the randomized scorecards with `review DIR`, import completed forms with `score DIR` and read the results with `report DIR`. Keep the study directory and recordings private.
+
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
 `npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then exports MP4s and measures their sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
@@ -272,7 +285,7 @@ A creator should be able to describe an original animation in plain language, pr
 
 ### What creators should be able to do
 
-Cue can already match selected features of a finished edit. Today, the agent’s [custom drawing operation](server/assistantPlan.ts) needs a caption, and [video export](server/render.ts) needs a clip. A creator who wants an animated logo from scratch has no way to start. The proposal covers three entry points into the same editable timeline.
+At the start of this project, the agent’s [custom drawing operation](server/assistantPlan.ts) needed a caption, and [video export](server/render.ts) needed a clip. A creator who wanted an animated logo from scratch had no way to start. The proposal covers three entry points into the same editable timeline.
 
 | Starting point | Example request | Expected result |
 | --- | --- | --- |

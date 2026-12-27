@@ -114,7 +114,7 @@ export function stageNotices(root: string, stage: string, dependencies: Set<stri
 }
 
 function allowedFile(name: string): boolean {
-  if (['package.json', 'main.cjs', 'server/index.mjs', 'ui/index.html', 'render/index.html', 'render/favicon.ico'].includes(name)) return true;
+  if (['package.json', 'main.cjs', 'server/index.mjs', 'server/sceneWorker.mjs', 'ui/index.html', 'render/index.html', 'render/favicon.ico'].includes(name)) return true;
   if (/^ui\/assets\/[\w.-]+\.(?:css|js|woff2)$/.test(name)) return true;
   if (/^render\/(?:(?:\d+\.)?bundle\.js|[a-f0-9]+\.woff2)$/.test(name)) return true;
   if (/^tools\/(?:ffmpeg|ffprobe|mac\/(?:caption-layout|draw-qr|find-person|read-picture|listen))$/.test(name)) return true;

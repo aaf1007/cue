@@ -58,3 +58,28 @@ test('a later reorder keeps each rapid caption revision distinct and previews th
   assert.equal(versions[0].frame, versions[1].frame);
   assert.ok(versions[0].frame > 0 && versions[0].frame < 3 * current.fps);
 });
+
+test('a graphics-only history previews the changed pose and reopens both versions', async () => {
+  const history = path.join(root, 'videos', 'animation', '.studio', 'history');
+  await mkdir(history, {recursive: true});
+  const cut = (x: number) => ({...current, texts: [], scenes: [{
+    version: 1 as const, name: 'Intro', id: 'intro', from: 30, frames: 31, layers: [
+      {type: 'group' as const, id: 'orbital', layers: [
+        {type: 'logo' as const, id: 'mark', name: 'Logo', size: 200, keys: [{at: 0, x: 50}, {at: 0.8, x}]},
+      ]},
+    ],
+  }]});
+  for (const [index, item] of [cut(120), cut(180), cut(240)].entries()) {
+    await writeFile(path.join(history, path.basename(file(start + index))), JSON.stringify(item));
+  }
+  const {versions, skipped} = await listVersions('animation', cut(240));
+  assert.equal(skipped, 0);
+  assert.equal(versions.length, 2);
+  assert.deepEqual(versions.map(item => item.frame), [54, 45]);
+  assert.deepEqual(versions.map(item => item.scenes), [1, 1]);
+  assert.match(versions[0].summary, /Intro · Logo · keyframes/);
+  assert.equal(versions[1].summary, 'Scene · Intro');
+  assert.equal(versions[0].seconds, 61 / 30);
+  assert.deepEqual(await getVersion('animation', String(versions[0].stamp)), cut(180));
+  assert.deepEqual(await getVersion('animation', String(versions[1].stamp)), cut(120));
+});

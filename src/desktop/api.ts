@@ -1,3 +1,5 @@
+import type {MotionProposal, MotionRequest} from '../../shared/motionBrief.ts';
+import type {MotionScene} from '../../shared/scene.ts';
 import {type MatchSetup, type MatchPreview} from '../../shared/referenceMatch.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopRecovery, DesktopVideo, DraftOffer, DraftReviewRequest, NewVideoInput, RecoveryRequest} from '../../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../../shared/captions.ts';
@@ -46,6 +48,12 @@ export const desktopApi = {
   setSharing,
   coverFrames:(project:string,base:string,signal:AbortSignal):Promise<{frame:number; face:boolean}[]> =>
     req('POST','/api/desktop/cover-frames',{project,base},{},{signal}),
+  motionDraft: (input:MotionRequest, signal:AbortSignal):Promise<MotionProposal> =>
+    req('POST','/api/desktop/motion/draft',input,{}, {signal}),
+  checkMotion: (input:MotionRequest, check:string, signal:AbortSignal):Promise<{ok:true}> =>
+    req('POST','/api/desktop/motion/draft',{...input,check},{}, {signal}),
+  motionParameters: (input:{project:string; base:string; scene:string; params:Record<string,number>}, signal:AbortSignal):Promise<MotionScene> =>
+    req('POST','/api/desktop/motion/parameters',input,{}, {signal}),
   match: (input:MatchSetup & {project:string; base:string}, signal:AbortSignal):Promise<MatchPreview> =>
     req('POST','/api/desktop/match',input,{}, {signal}),
   checkMatch: (input:MatchSetup & {project:string; base:string; check:string}, signal:AbortSignal):Promise<{ok:true}> =>

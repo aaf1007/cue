@@ -101,15 +101,21 @@ async function readStills(project: string, shots: Shot[], media: MediaInfo[], si
 type ProviderInput = {
   model: StudioModel; effort?: Effort; prompt: string; samples: Sample[]; signal: AbortSignal;
   beforeDispatch?: () => Promise<void>;
+  timeoutMs?: number;
+  onUsage?: (usage: {inputTokens:number; cachedTokens:number; outputTokens:number}) => void;
 };
 
-function parseOutput(model: StudioModel, text: string): string {
+function parseOutput(model: StudioModel, text: string, onUsage?: ProviderInput['onUsage']): string {
   if (model.provider === 'Claude') {
     const result = JSON.parse(text.trim().split('\n').at(-1)!);
     if (result.is_error || !result.result) throw new Error(result.result || 'No answer from Claude.');
     return String(result.result);
   }
   const events = text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  const usage = events.findLast(event => event.type === 'turn.completed')?.usage;
+  if (onUsage && usage && Number.isSafeInteger(usage.input_tokens) && Number.isSafeInteger(usage.output_tokens)) {
+    onUsage({inputTokens:usage.input_tokens, cachedTokens:usage.cached_input_tokens ?? 0, outputTokens:usage.output_tokens});
+  }
   const answer = events.findLast(e => e.type === 'item.completed' && e.item?.type === 'agent_message')?.item.text;
   if (!answer) throw new Error(events.findLast(e => e.type === 'error')?.message || 'No answer from Codex.');
   return answer;
@@ -117,14 +123,14 @@ function parseOutput(model: StudioModel, text: string): string {
 
 // Each turn receives explicit, project-scoped history. A provider never runs in
 // the user's video folder and has no direct edit tool on the live cut.
-export async function runProvider({model, effort, prompt, samples, signal, beforeDispatch}: ProviderInput): Promise<string> {
+export async function runProvider({model, effort, prompt, samples, signal, beforeDispatch, timeoutMs, onUsage}: ProviderInput): Promise<string> {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'studio-agent-'));
   try {
     const claude = model.provider === 'Claude';
     const args = claude
       ? ['-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--tools', '', '--setting-sources', '', '--no-session-persistence', '--model', model.id,
           ...(effort ? ['--effort', effort] : [])]
-      : [...codexArgs('chat'), '--model', model.id, '--json'];
+      : [...codexArgs('chat'), '--model', model.id, ...(effort ? ['--effort',effort] : []), '--json'];
     let input = prompt;
     const attachments: {file: string; jpeg: Buffer}[] = [];
     if (samples.length && claude) {
@@ -145,7 +151,7 @@ export async function runProvider({model, effort, prompt, samples, signal, befor
     }
     signal.throwIfAborted();
     return await runCli(model.provider, args, input, {
-      cwd, signal, timeout: 240000, label: model.label, answer: output => parseOutput(model, output),
+      cwd, signal, timeout: timeoutMs ?? 240000, label: model.label, answer: output => parseOutput(model, output, onUsage),
       beforeDispatch: beforeDispatch && (async () => {
         await beforeDispatch();
         signal.throwIfAborted();

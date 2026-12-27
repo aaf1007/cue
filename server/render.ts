@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {makeCancelSignal, renderMedia, selectComposition} from '@remotion/renderer';
-import {isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
+import {hasContent, isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
 import {DesktopExportError, desktopExportOptions, exportEdit} from '../shared/desktopExports.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import {isStudioSound, playedSounds} from '../shared/sounds.ts';
@@ -13,7 +13,7 @@ import {editHash} from './chat.ts';
 import {DesktopExport} from './desktopExports.ts';
 import {requireDesktopSource, requireDesktopVideo} from './desktopLibrary.ts';
 import {withProjectWrite} from './desktopWrites.ts';
-import {redactRenderError, renderRuntime} from './renderRuntime.ts';
+import {redactRenderError, renderRuntime, type RenderRuntime} from './renderRuntime.ts';
 import {checkMusic, checkSounds, soundUrl} from './soundtrack.ts';
 import {matteOf, matteUrls} from './mattes.ts';
 import {pictureUrls} from './pictures.ts';
@@ -31,7 +31,7 @@ export type MovieWriter = (input: {
 }) => Promise<void>;
 
 export function startRender(project: string, edit: EditDoc, notify: Notify): Started {
-  if (!isRendering(renderStatus(project)) && !edit.clips.length) throw new Error('Add a clip before exporting.');
+  if (!isRendering(renderStatus(project)) && !hasContent(edit)) throw new Error('Add a clip or a graphic before exporting.');
   return runRender(project, task => encode(project, edit, task, writeMovie), notify);
 }
 
@@ -46,7 +46,7 @@ export async function startDesktopRender(
     desktop.assertRepeats(current);
     return {started: false, status: current};
   }
-  if (!saved.clips.length) throw new DesktopExportError('Add a clip before exporting.');
+  if (!hasContent(saved)) throw new DesktopExportError('Add a clip or a graphic before exporting.');
   const edit = exportEdit(saved, desktop.options);
   const snapshot = structuredClone(saved);
   try {
@@ -119,9 +119,9 @@ async function encode(project: string, edit: EditDoc, task: RenderTask, writer: 
   }
 }
 
-const writeMovie: MovieWriter = async ({edit, urls, outputLocation, attempt, crf, muted}) => {
+export async function writeMovie({edit, urls, outputLocation, attempt, crf, muted}: Parameters<MovieWriter>[0], pinned?: RenderRuntime): Promise<void> {
   const {signal, report, concurrency} = attempt;
-  const runtime = await untilAborted(renderRuntime(), signal);
+  const runtime = pinned ?? await untilAborted(renderRuntime(), signal);
   const inputProps = {edit, urls};
   const {cancelSignal, cancel} = makeCancelSignal();
   signal.addEventListener('abort', cancel, {once: true});
@@ -132,7 +132,7 @@ const writeMovie: MovieWriter = async ({edit, urls, outputLocation, attempt, crf
     ...runtime, composition, codec: 'h264', outputLocation, inputProps, cancelSignal, concurrency, crf, muted,
     onProgress: ({progress, renderedFrames}) => report(progress, renderedFrames),
   });
-};
+}
 
 async function renderVideo(
   project: string, edit: EditDoc, urls: Record<string, string>, attempt: RenderAttempt, writer: MovieWriter, desktop?: DesktopExport,

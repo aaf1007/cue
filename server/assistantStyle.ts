@@ -1,4 +1,4 @@
-import {measuredLine, type ReferencePattern} from '../shared/referencePattern.ts';
+import {extractPattern, measuredLine, patternShot, portableEffect, type ReferencePattern} from '../shared/referencePattern.ts';
 import {visualRhythm} from '../shared/visualRhythm.ts';
 import {isDeepStrictEqual} from 'node:util';
 import {lookFor, placementOf} from '../remotion/styles.ts';
@@ -10,7 +10,7 @@ import {clipsTotal, spanMap} from '../shared/timing.ts';
 import type {MatchChoices, ReferenceLayout} from '../shared/referenceMatch.ts';
 import type {FinishedReference} from './finishedReference.ts';
 import {
-  FONT_NAMES, TEXT_MOTIONS, clipFrames, clipSpeed, type Clip, type MediaInfo, type ClipEffects, type EditDoc, type Effect, type TextItem,
+  FONT_NAMES, TEXT_MOTIONS, clipFrames, clipSpeed, type Clip, type MediaInfo, type ClipEffects, type EditDoc, type TextItem,
 } from '../shared/types.ts';
 
 // Normalization can keep unknown fields even inside an otherwise valid effect.
@@ -18,17 +18,15 @@ import {
 const paint = (value?: string): string | undefined =>
   typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value) ? value : undefined;
 const finite = (value?: number): number | undefined => Number.isFinite(value) ? value : undefined;
-const effect = <T extends string>({type, amount}: Effect<T>): Effect<T> =>
-  amount === undefined ? {type} : {type, amount};
 
 export function shotStyle({effects, transition}: Clip): Pick<Clip, 'effects' | 'transition'> {
   const result: Pick<Clip, 'effects' | 'transition'> = {};
   if (effects) {
     const {look, move, over} = effects;
     result.effects = {};
-    if (look) result.effects.look = effect(look);
-    if (move) result.effects.move = effect(move);
-    if (over?.length) result.effects.over = over.map(effect);
+    if (look) result.effects.look = portableEffect(look);
+    if (move) result.effects.move = portableEffect(move);
+    if (over?.length) result.effects.over = over.map(portableEffect);
   }
   if (transition) {
     const {type, dur} = transition;
@@ -158,7 +156,14 @@ export function referenceSummary(reference: StyleReference) {
   const sample = <T>(items: T[], limit: number): T[] => items.length <= limit ? items :
     Array.from({length:limit}, (_, index) => items[position(index, limit, items.length)]);
   if (reference.kind === 'file') {
-    return {...reference, shotCount:reference.shots.length, shots:sample(reference.shots, 40)};
+    // Style matching predates the storyboard. Keep its measurement contract
+    // independent of richer local motion, audio and subject analysis.
+    const items = sample(reference.shots,40);
+    const {fps,caption,title,shots} = extractPattern({...reference,shots:items});
+    return {kind:reference.kind,fps,caption,title,shotCount:reference.shots.length,
+      ...(reference.textUnavailable && {textUnavailable:true}),
+      shots:items.map(({fromFrame,brightness,chroma,warmth,motion},i) =>
+        ({...shots[i],fromFrame,brightness,chroma,warmth,motion}))};
   }
   return {...reference, shotCount:reference.shots.length, textCount:reference.texts.length,
     shots:sample(reference.shots, 40), texts:sample(reference.texts, 24)};
@@ -188,6 +193,11 @@ function pacedLengths(edit: EditDoc, reference: MatchSource): number[] {
   };
   for (const [index,clip] of edit.clips.entries()) {
     for (const item of clip.visuals ?? []) limits[index].minimum = Math.max(limits[index].minimum, item.from + item.frames);
+  }
+  for (const scene of edit.scenes ?? []) {
+    if (!scene.clip) continue;
+    const anchor = spans.get(scene.clip);
+    if (anchor) keep(scene.clip, anchor.from + scene.from + scene.frames);
   }
   const {drawings} = motionPlan(edit, spans);
   for (const text of edit.texts) {
@@ -261,7 +271,7 @@ export function matchReference(edit: EditDoc, reference: MatchSource, parts: unk
       if (shots && (source.effects?.look || reference.kind === 'cut')) selected.push('look');
       if (motion && (source.effects?.move || reference.kind === 'cut')) selected.push('move');
       if (transitions && !repeated && (source.transition || reference.kind === 'cut')) selected.push('transition');
-      if (selected.length) next = matchShotStyle(clip, source, i, selected);
+      if (selected.length) next = matchShotStyle(clip,reference.kind === 'file' ? patternShot(source) : source,i,selected);
     }
     if (!lengths || lengths[i] === clipFrames(clip, edit.fps)) return next;
     return {...next, out:clip.in + lengths[i] * clipSpeed(clip) / edit.fps};

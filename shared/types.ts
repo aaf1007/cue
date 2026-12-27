@@ -1,6 +1,7 @@
 // Data contract shared by the Studio UI, the server, the Remotion composition and Claude.
 // Documented for agents in /CLAUDE.md. Bump `version` on breaking changes.
 
+import type {MotionScene} from './scene.ts';
 import type {CaptionMotion} from './motionDesign.ts';
 import type {DesktopStyle} from './desktopStyle.ts';
 
@@ -147,7 +148,7 @@ export type Soundtrack = {
 };
 
 // The sounds Studio has. Their names and lengths are in sounds.ts, and server/soundMaker.ts makes them.
-export const SOUND_NAMES = ['whoosh', 'swipe', 'deep-whoosh', 'riser', 'boom', 'thud', 'pop', 'click', 'glitch', 'ding', 'chime', 'sparkle'] as const;
+export const SOUND_NAMES = ['whoosh', 'swipe', 'deep-whoosh', 'riser', 'boom', 'thud', 'pop', 'click', 'tick', 'glitch', 'ding', 'chime', 'sparkle'] as const;
 export type SoundName = (typeof SOUND_NAMES)[number];
 
 // A sound at one moment of the cut, in the preview and in the MP4. It plays once, up to the cut's end at the latest.
@@ -187,6 +188,7 @@ export type EditDoc = {
   style?: StyleName; // default "clean"
   preset?: DesktopStyle; // The version applied to this cut, independent of later edits in Styles.
   clips: Clip[]; // play in array order
+  scenes?: MotionScene[]; // independent graphics or overlays anchored to a shot
   texts: TextItem[]; // later entries draw on top
   notes?: string; // brief, open corrections, decisions (not rendered)
   soundtrack?: Soundtrack; // music to time the cut to, in the MP4 only when included (shared/soundtrack.ts)
@@ -235,7 +237,7 @@ export type MediaInfo = {
   revision?: string; // changes when the file the preview plays (the proxy, else src) is replaced at its path
 };
 
-export type VersionSummary = {stamp: number; clips: number; texts: number; seconds: number; summary: string; frame: number};
+export type VersionSummary = {stamp: number; clips: number; texts: number; scenes?: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
 // starting: the tab's own stage until the server gives the job an id. finishing: too late to cancel, the MP4
@@ -293,8 +295,20 @@ export function clipGainAt(c: Clip, fps: number, t: number): number {
 // The gain on the clip's output frame `f` (0 = its first frame): the curve at the middle of the frame.
 export const clipGain = (c: Clip, fps: number, f: number) => (f >= 0 && f < clipFrames(c, fps) ? clipGainAt(c, fps, (f + 0.5) / fps) : 0);
 
-export const totalFrames = (e: {clips: Clip[]; fps: number}) =>
-  Math.max(1, e.clips.reduce((n, c) => n + clipFrames(c, e.fps), 0));
+type Timeline = Pick<EditDoc, 'clips' | 'fps' | 'scenes'>;
+
+// The duration of the saved cut. Only standalone graphics can extend the recording.
+export function timelineFrames(edit: Timeline): number {
+  let end = edit.clips.reduce((n, clip) => n + clipFrames(clip, edit.fps), 0);
+  for (const scene of edit.scenes ?? []) if (!scene.clip) end = Math.max(end, scene.from + scene.frames);
+  return end;
+}
+
+export const hasContent = (edit: Timeline | null | undefined): boolean =>
+  !!edit && (edit.clips.length > 0 || !!edit.scenes?.some(scene => !scene.clip));
+
+// Remotion requires at least one frame, including while a draft is empty.
+export const totalFrames = (edit: Timeline): number => Math.max(1, timelineFrames(edit));
 
 export const emptyEdit = (): EditDoc => ({
   version: 2,

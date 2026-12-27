@@ -1,3 +1,5 @@
+import {Scene} from './Scene.tsx';
+import {sceneSpans} from '../shared/motionTimeline.ts';
 import React, {useEffect, useMemo, useRef} from 'react';
 import {AbsoluteFill, Freeze, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
 import {punchScale} from '../shared/visuals.ts';
@@ -151,6 +153,7 @@ const Shot: React.FC<{urls: VlogProps['urls']; clip: Clip; url?: string; fps: nu
 
 export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused}) => {
   const edit = useMemo(() => normalizeEdit(input).edit, [input]);
+  const scenes = useMemo(() => sceneSpans(edit), [edit]);
   const fps = edit.fps;
   const look = lookFor(edit.style);
   const {persons, behind} = useMemo(() => {
@@ -180,6 +183,10 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
           </Sequence>
         );
       })}
+      {scenes.map(({scene,from,len}) =>
+        <Sequence key={'motion-' + scene.id} name={scene.name} from={from} durationInFrames={len}>
+          <Scene scene={scene} urls={urls} />
+        </Sequence>)}
       <SoundtrackLayer edit={edit} urls={urls} />
       <SoundLayer edit={edit} urls={urls} />
       <TextLayer edit={edit} look={look} hideText={hideText} show={behind.size ? (id) => !behind.has(id) : undefined} urls={urls} />

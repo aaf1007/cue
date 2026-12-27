@@ -181,6 +181,14 @@ const MAKERS: Record<SoundName, {peak: number; make: (seconds: number) => Stereo
       ]);
     },
   },
+  // A single attack stays distinct on cuts just two or three frames apart.
+  tick: {
+    peak: 0.62,
+    make: seconds => mix(seconds, [
+      {sound: shape(filter(noise(seconds, 121), 'band', () => 3500, 2), dies(.0035))},
+      {sound: shape(filter(noise(seconds, 122), 'band', () => 1200, 4), dies(.006)), gain: .8},
+    ]),
+  },
   glitch: {
     peak: 0.5,
     make: (s) => {

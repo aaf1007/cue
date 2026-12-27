@@ -8,7 +8,7 @@ import {EFFORTS, MODELS, ROLES, selectedShot, targetFrame, type AgentReply, type
 import {CARDS, type PictureFile} from '../shared/cards.ts';
 import {SOUNDS, findSound} from '../shared/sounds.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, TRANSITION_SECONDS} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {timelineFrames, BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {DESKTOP, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
@@ -219,7 +219,7 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
   }
   reply.target = plan.target ?? reply.target;
   const changed = plan.after.clips.filter((clip, index) => clip !== data.edit.clips[index]);
-  const seconds = (edit: EditDoc) => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
+  const seconds = (edit: EditDoc) => timelineFrames(edit) / edit.fps;
   const length = seconds(plan.after) - seconds(data.edit);
   const timeline = length === 0 ? 'Same length' : (length > 0 ? '+' : '−') + Math.abs(length).toFixed(2) + ' s';
   reply.suggestion = {

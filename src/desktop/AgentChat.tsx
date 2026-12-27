@@ -1,3 +1,4 @@
+import {isMotionRequest} from '../../shared/motionBrief.ts';
 import {recordingSources} from '../../shared/visuals.ts';
 import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore} from 'react';
 import {MODELS, targetFrame, type AgentTarget, type EditPolicy, type ModelId, type StudioModel} from '../../shared/assistant.ts';
@@ -29,6 +30,7 @@ type Props = {
   policy: EditPolicy;
   onPolicy: (policy: EditPolicy) => void;
   onManual: () => void;
+  onMotion?: (message:string)=>void;
   onMedia: () => void;
   onFind?: () => void;
   onStyles: () => void;
@@ -140,6 +142,10 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const scope = useRef(new AbortController());
   const editor = getEditor();
   const current = editor?.project === video.id ? editor.current() : null;
+  const motion = props.onMotion && !busy && !tooLong && !!chat.draft.trim() && policy !== 'Ask' &&
+    (!video.mediaIds.length || isMotionRequest(chat.draft));
+  const submitDraft = () => motion ? props.onMotion?.(chat.draft) : void prepare();
+
   const selection = current ? editor?.assistant?.selection() ?? null : null;
 
   useEffect(() => {
@@ -418,8 +424,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       <div className="cue-chat-thread" role="log" aria-label="Conversation">
         {!chat.turns.length && !active && <div className="cue-chat-start">
           {!video.mediaIds.length ? <>
-            <h2>Start with your footage</h2>
-            <p>Keep your idea here and add a recording to make the first cut.</p>
+            <h2>{current?.edit.scenes?.length ? 'Refine your animation' : 'Start with an idea or footage'}</h2>
+            <p>Describe a graphic, add your logo or import a recording.</p>
+            {props.onMotion && <button className="cue-pill" onClick={()=>props.onMotion?.(chat.draft)}>Motion graphics</button>}
             <button className="cue-pill" onClick={props.onMedia}><IconPlus/>Add footage</button>
           </> : <>
             <h2>{chat.draft ? 'Ready to review?' : 'What would you like to change?'}</h2>
@@ -446,7 +453,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         </div>}
       </div>
     </div>
-    <form className="cue-composer" onSubmit={event => {event.preventDefault(); void prepare();}}>
+    <form className="cue-composer" onSubmit={event => {event.preventDefault(); submitDraft();}}>
       {(selection || range) && <div className="cue-chat-target">
         {selection && <><button type="button" onClick={() => focus(selection)}>Selected {selection.kind}</button>
           <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></>}
@@ -457,7 +464,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         value={active ? '' : chat.draft} onChange={event => book.change(video.id,chat.id,{draft:event.target.value})}
         onKeyDown={event => {
           event.stopPropagation();
-          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); void prepare();}
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); submitDraft();}
         }}/>
       <div className="cue-composer-tools">
         <button type="button" className="cue-icon" aria-label="Add media" title="Add media" onClick={props.onMedia}><IconPlus size={17}/></button>
@@ -479,7 +486,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             event.preventDefault();
             cancel(active);
           }}><IconStop/></button> :
-          <button className="cue-icon cue-primary" type="submit" aria-label="Review request" title="Review request (Enter)" disabled={!canReview}><IconSend size={18}/></button>}
+          <button className="cue-icon cue-primary" type="submit" aria-label="Review request" title={motion?"Review motion brief":"Review request (Enter)"} disabled={!motion && !canReview}><IconSend size={18}/></button>}
       </div>
     </form>
     {history && <ChatDialog title="Previous chats" onClose={() => setHistory(false)}>

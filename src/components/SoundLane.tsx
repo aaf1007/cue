@@ -3,7 +3,7 @@ import React, {useMemo, useState} from 'react';
 import {framesLeft, lastSoundIn, retimeSound, skippedFrames, soundName, soundPart, soundSeconds, soundSpan} from '../../shared/sounds.ts';
 import {laneRows} from '../../shared/texts.ts';
 import {spanMap, type Span} from '../../shared/timing.ts';
-import {totalFrames, type Clip, type EditDoc, type Sound} from '../../shared/types.ts';
+import {hasContent, totalFrames, type Clip, type EditDoc, type Sound} from '../../shared/types.ts';
 import {soundUrl} from '../api.ts';
 import {PEAKS, usePeaks} from '../soundPeaks.ts';
 import {waveBars} from './TimelineMedia.tsx';
@@ -110,7 +110,7 @@ export const SoundLane: React.FC<LaneProps & {project: string; rows: SoundRows; 
         const words = name.length * 6.5 + 14; // px, about
         const beside = width < words && room.get(id)! > width + words;
         const why = missing ? `stuck to clip ${sound.clip}, which doesn't exist` : `${(from / fps).toFixed(2)}–${((from + len) / fps).toFixed(2)}s${quiet ? ', muted' : ''}`;
-        const cls = ['lane-block', 'sound-block', selection?.kind === 'sound' && selection.id === id ? 'sel' : '', quiet ? 'quiet' : '', missing ? 'missing' : '', edit.clips.length ? '' : 'idle', flash.has(id) ? 'flash' : '', beside ? 'beside' : width < 32 ? 'narrow' : ''].filter(Boolean).join(' ');
+        const cls = ['lane-block', 'sound-block', selection?.kind === 'sound' && selection.id === id ? 'sel' : '', quiet ? 'quiet' : '', missing ? 'missing' : '', hasContent(edit) ? '' : 'idle', flash.has(id) ? 'flash' : '', beside ? 'beside' : width < 32 ? 'narrow' : ''].filter(Boolean).join(' ');
         return (
           <div
             key={id}

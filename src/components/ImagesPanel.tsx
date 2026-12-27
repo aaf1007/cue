@@ -1,3 +1,4 @@
+import {hasContent} from '../../shared/types.ts';
 // The library's pictures: the creator's own, ones found on Wikimedia Commons and ones made with AI. A press puts one at the
 // playhead.
 import React, {useEffect, useRef, useState} from 'react';
@@ -26,7 +27,7 @@ export const ImagesPanel: React.FC<Props> = ({project, edit, part, onPart, pictu
   const picker = useRef<HTMLInputElement>(null);
   const {busy, error, run} = useTask();
   const [over, setOver] = useState(false);
-  const empty = !edit.clips.length;
+  const empty = !hasContent(edit);
   const add = (picture: PictureFile) => onAdd({kind: 'picture', ...pictureFields(picture), ...(picture.whole ? {edge: 'sticker'} : {})});
   // One that comes while the creator is somewhere else is kept, and leaves the video as it is.
   const here = useRef(true);

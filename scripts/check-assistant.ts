@@ -305,3 +305,14 @@ for (const [name, operation] of bad) {
     assert.deepEqual(before, untouched);
   });
 }
+
+test('a normal clip deletion cannot silently remove a protected scene', () => {
+  const annotated: EditDoc = {...before, scenes:[{
+    id:'tag', name:'Station', version:1, clip:'bus', from:0, frames:12,
+    layers:[{type:'logo', id:'badge', size:140, locked:true}],
+  }]};
+  const remove = () => planEdit({before:annotated, operations:[{op:'deleteClip',id:'bus'}], selection:null, policy:'Review', media});
+  assert.throws(remove, (e:Error) => e instanceof InvalidSuggestion && /Unlock.*Station/.test(e.message));
+  delete annotated.scenes![0].layers[0].locked;
+  assert.equal(remove()?.after.scenes?.length ?? 0,0);
+});

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import {openBrowser, renderStill, selectComposition} from '@remotion/renderer';
 import type {Express, Request, Response} from 'express';
 import {normalizeEdit, requireMotionSupport} from '../shared/texts.ts';
-import {totalFrames, type EditDoc} from '../shared/types.ts';
+import {hasContent, totalFrames, type EditDoc} from '../shared/types.ts';
 import {DesktopResourceError} from './desktopResource.ts';
 import {DesktopDamageError, requireDesktopVideo} from './desktopLibrary.ts';
 import {withProjectWrite} from './desktopWrites.ts';
@@ -38,7 +38,7 @@ async function savedCut(project: string, base: string | undefined, frame: unknow
   const {edit} = normalizeEdit(JSON.parse(raw));
   validate(edit);
   requireMotionSupport(edit);
-  if (!edit.clips.length) throw new Refused(400, 'Add a clip before saving a frame.');
+  if (!hasContent(edit)) throw new Refused(400, 'Add a clip or a graphic before saving a frame.');
   if (frame >= totalFrames(edit)) throw new Refused(400, 'This frame is after the end of the cut.');
   await registerSourcePrivacy(project, edit);
   await assertSourcePrivacy(project, edit, frame);

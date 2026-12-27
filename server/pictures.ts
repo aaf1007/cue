@@ -1,3 +1,4 @@
+import {scenePictures} from '../shared/motionTimeline.ts';
 // The project's pictures: files the creator adds, and the same ones with their background cut away. Each is read by the Mac
 // itself, which knows a phone's formats, and written again upright, at a size a video can use and without what a camera adds
 // (the place it was taken). They go in pictures/, each with a small .json of what is known about it.
@@ -174,16 +175,19 @@ const STARTS = {'.png': '89504e47', '.jpg': 'ffd8ff'} as const;
 export async function pictureUrls(project: string, edit: EditDoc, origin: string): Promise<Record<string, string>> {
   const total = totalFrames(edit);
   const urls: Record<string, string> = {};
+  const sources = new Set(scenePictures(edit));
   for (const text of picturesOf(edit.texts)) {
     const at = textWindow(edit, text);
-    if (!at || at.from >= total || Object.hasOwn(urls, text.src)) continue;
+    if (at && at.from < total) sources.add(text.src);
+  }
+  for (const src of sources) {
     const root = await fs.realpath(projectPath(project));
-    const file = await fs.realpath(path.join(root, text.src)).catch(() => '');
+    const file = await fs.realpath(path.join(root, src)).catch(() => '');
     const start = file.startsWith(root + path.sep) ? (await fs.readFile(file).catch(() => Buffer.alloc(0))).subarray(0, 4).toString('hex') : '';
-    if (!start.startsWith(STARTS[path.extname(text.src) as keyof typeof STARTS])) {
-      throw new Error(`The picture “${pictureName(text.src)}” is missing or can’t be read. Take it off the timeline or choose another one, then export.`);
+    if (!start.startsWith(STARTS[path.extname(src) as keyof typeof STARTS])) {
+      throw new Error(`The picture “${pictureName(src)}” is missing or can’t be read. Take it off the timeline or choose another one, then export.`);
     }
-    urls[text.src] = mediaUrl(project, text.src, origin);
+    urls[src] = mediaUrl(project, src, origin);
   }
   return urls;
 }

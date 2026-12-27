@@ -1,7 +1,7 @@
 // The library's sound effects: Studio's own and the imported ones in the cut. A press plays one, + puts it at the playhead.
 import React, {useEffect, useRef, useState} from 'react';
 import {isStudioSound, soundName, soundSeconds, type SoundFile} from '../../shared/sounds.ts';
-import {SOUND_NAMES, type EditDoc} from '../../shared/types.ts';
+import {hasContent, SOUND_NAMES, type EditDoc} from '../../shared/types.ts';
 import {soundUrl} from '../api.ts';
 import {PEAKS, usePeaks} from '../soundPeaks.ts';
 import {IconPlay, IconPlus, IconStop} from './icons.tsx';
@@ -71,7 +71,7 @@ function useListen(): {playing: string | null; press: (url: string) => void} {
 export const SoundsPanel: React.FC<{project: string; edit: EditDoc; imports: AudioImport; under: PlayUnder; onAdd: (file: SoundFile, frame?: number) => void}> = ({project, edit, imports, under, onAdd}) => {
   const picker = useRef<HTMLInputElement>(null);
   const {playing, press} = useListen();
-  const empty = !edit.clips.length;
+  const empty = !hasContent(edit);
   const imported = new Map((edit.sounds ?? []).filter(({src}) => !isStudioSound(src)).map(({src, name, duration}) => [src, {src, name, duration}]));
   const grid = (files: SoundFile[]) => (
     <div className="cut-grid">

@@ -36,6 +36,7 @@ export type MatchSummary = {
 };
 
 export type MatchSetup = {
+  motion?:boolean;
   match:MatchChoices;
   reference?:import('./desktopAgent.ts').DesktopReference;
 };

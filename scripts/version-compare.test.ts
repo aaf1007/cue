@@ -154,3 +154,58 @@ test('a version without shots offers nothing to jump to', () => {
   assert.deepEqual(rows(groups), [['Caption · “One”', 'becomes “Two”']]);
   assert.equal(groups[0].changes[0].jump, undefined);
 });
+
+test('compare nested graphics by ID and jump to a changed pose in local clip time', () => {
+  const graphic = (color: string, amount: number) => cut([clip('a'), clip('b')], [], {scenes: [{
+    id: 'opening', version: 1, name: 'Opening', clip: 'b', from: 4, frames: 21, layers: [
+      {type: 'group', id: 'group', layers: [
+        {type: 'circle', id: 'marker', name: 'Dot', r: 4, fill: color, keys: [{at: 0.25, y: amount}]},
+      ]},
+    ],
+  }]});
+  const before = graphic('#aaaaaa', 10);
+  const saved = graphic('#3366ff', 20);
+  const groups = compareVersions(before, saved);
+  assert.deepEqual(titles(groups), ['Change 1 layer']);
+  assert.deepEqual(rows(groups), [['Opening · Dot', 'fill from #aaaaaa to #3366ff · keyframes changed']]);
+  assert.deepEqual(groups[0].changes[0].jump, {inCurrent: false, frame: 69, seconds: 69 / 30});
+  assert.deepEqual(reviewMoments(before, saved)[0].range, {from: 64, len: 21});
+  assert.equal(reviewMoments(before, saved)[0].frame, 69);
+  assert.deepEqual(compareVersions(saved, structuredClone(saved)), []);
+});
+
+test('graphics additions and removals seek the side that contains them and never print saved programs or asset paths', () => {
+  const original = cut([]);
+  const opened = cut([], [], {scenes: [{
+    version: 1, id: 'end', name: 'Logo', from: 20, frames: 10, layers: [{type: 'logo', id: 'mark', size: 100}],
+  }]});
+  for (const [current, saved, removing] of [[opened, original, true], [original, opened, false]] as const) {
+    const groups = compareVersions(current, saved);
+    assert.deepEqual(titles(groups), [removing ? 'Remove 1 scene' : 'Add 1 scene']);
+    assert.deepEqual(groups[0].changes[0].jump, {inCurrent: removing, frame: 25, seconds: 25 / 30});
+  }
+  const changed = structuredClone(opened);
+  changed.scenes![0].background = '#abbbee';
+  changed.scenes![0].source = JSON.stringify({layers: [], title: 'secret words'});
+  changed.scenes![0].layers.push({id: 'asset', type: 'image', width: 100, height: 100, src: 'pictures/private-12345678.png'});
+  const groups = compareVersions(changed, opened);
+  assert.deepEqual(titles(groups), ['Remove 1 layer', 'Change 1 scene']);
+  assert.ok(groups[0].changes[0].jump?.inCurrent);
+  assert.match(groups[1].changes[0].detail, /background/);
+  assert.doesNotMatch(JSON.stringify(groups), /secret words|private-12345678|Project detail/);
+});
+
+test('a layer reorder produces one row and sampled motion seeks the changed output frame', () => {
+  const current = cut([], [], {scenes: [{
+    version: 1, name: 'Three dots', id: 'dots', from: 5, frames: 11,
+    layers: ['a', 'b', 'c'].map(id => ({id, type: 'circle', r: 30, samples: {x: [20, 50, 70]}})),
+  }]});
+  const saved = structuredClone(current);
+  const [a, b, c] = saved.scenes![0].layers;
+  c.samples!.x![2] = 99;
+  saved.scenes![0].layers = [b, a, c];
+  const groups = compareVersions(current, saved);
+  assert.deepEqual(titles(groups), ['Reorder 1 layer', 'Change 1 layer']);
+  assert.equal(groups[1].changes[0].jump?.frame, 15);
+  assert.equal(groups[1].changes[0].label, 'Three dots · c');
+});

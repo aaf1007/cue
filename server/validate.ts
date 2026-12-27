@@ -1,3 +1,4 @@
+import {validateTimeline} from '../shared/motionTimeline.ts';
 import {validVisuals} from '../shared/visuals.ts';
 // What a saved edit.json must be: a version 2 doc the composition can draw. The editor's PUT is
 // refused otherwise (a tab from before the update still holds a version 1 doc).
@@ -25,6 +26,7 @@ export function validate(e: EditDoc) {
     if (!t || !t.id || !TEXT_KINDS.includes(t.kind) || typeof t.text !== 'string') throw new Error(`bad text ${t?.id || '?'}: needs id, kind and text`);
     if (t.kind === 'picture' && (!isPictureSrc(t.src) || (t.ratio !== undefined && !isRatio(t.ratio)) || (t.whole && !isPictureSrc(t.whole.src)))) throw new Error(`bad picture ${t.id}: needs one imported into this project`);
   }
+  validateTimeline(e);
   requireMotionSupport(e, 'save');
   if (e.preset !== undefined) validateDesktopStyle(e.preset);
   if (e.sounds !== undefined) {

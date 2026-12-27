@@ -8,6 +8,8 @@ import {commentName, findComment, orderComment, patchComment} from '../shared/co
 import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
 import {StyleError, styleNewClip, styleNewText} from '../shared/desktopStyle.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
+import {requireLocks} from '../shared/motionTimeline.ts';
+import {SceneError} from '../shared/scene.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {MAX_ANCHOR_WORDS, MotionError} from '../shared/motionDesign.ts';
 import {bindMotion, captionWords} from '../shared/originalMotion.ts';
@@ -232,7 +234,7 @@ export function planEdit(input: PlanInput): EditPlan | null {
   try {
     return applyOperations(input);
   } catch (error) {
-    if (error instanceof MotionError || error instanceof StyleError) throw new InvalidSuggestion(error.message);
+    if (error instanceof SceneError || error instanceof MotionError || error instanceof StyleError) throw new InvalidSuggestion(error.message);
     throw error;
   }
 }
@@ -623,6 +625,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
     throw new InvalidSuggestion('This proposal changed locked footage.');
   }
   if (match) checkMatchParts(before,edit,match);
+  requireLocks(before,edit);
   validate(edit);
   target = checkDrawings(edit, proposedDrawings) ?? target;
   const normalized = normalizeEdit(edit);

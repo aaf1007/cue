@@ -1,0 +1,150 @@
+import type {SpokenWord} from './captions.ts';
+import {isPictureSrc} from './cards.ts';
+import {allLayers,sceneSpans} from './motionTimeline.ts';
+import {SceneError} from './scene.ts';
+import {clipSpans} from './timing.ts';
+import {clipSpeed, type EditDoc} from './types.ts';
+import type {MotionTargets} from './motionReview.ts';
+
+export const motionParts = ['timing','movement','layout','typography','palette','sound'] as const;
+export type MotionPart = typeof motionParts[number];
+export type MotionTarget = {scene:string; layer?:string};
+export type MotionBrief = {
+  message:string;
+  mode:'compose'|'overlay'|'revise';
+  format:'project'|'landscape'|'portrait'|'square';
+  seconds:number;
+  at:number;
+  brand:string;
+  copy:string;
+  brandNotes?:string;
+  accent:string;
+  logo?:string;
+  pictures:string[];
+  parts:MotionPart[];
+  starts?:number[];
+  referenceRevision?:string;
+  stills:number[];
+  target?:MotionTarget;
+  word?:string;
+};
+
+export type MotionProposal = {
+  after:EditDoc;
+  changes:string[];
+  warnings:string[];
+  targets:MotionTargets;
+  scope?:string;
+};
+export type MotionRequest = {
+  project:string;
+  base:string;
+  brief:MotionBrief;
+  reference?:string;
+};
+
+const numbers = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
+const parseNumber = (word:string):number => Number(word) || Math.max(0,numbers.indexOf(word.toLowerCase()));
+
+const quantity = String.raw`(\d+(?:\.\d+)?|${numbers.slice(1).join('|')})`;
+const durationPattern = new RegExp(String.raw`\b${quantity}[-\s]?(?:s|seconds?)\b`,'i');
+const sequencePattern = new RegExp(String.raw`\b${quantity}\s+${durationPattern.source}\s+(?:(?:animated|silent|separate)\s+)?(?:scenes|shots|clips)\b`,'i');
+
+export function motionPreferences(message:string):Partial<Pick<MotionBrief,'format'|'seconds'>> {
+  const sequence = message.match(sequencePattern);
+  const length = message.match(durationPattern);
+  const duration = sequence ? parseNumber(sequence[1])*parseNumber(sequence[2]) : length && parseNumber(length[1]);
+  const format = /\b(?:portrait|vertical|9:16)\b/i.test(message) ? 'portrait'
+    : /\b(?:square|1:1)\b/i.test(message) ? 'square'
+    : /\b(?:landscape|horizontal|16:9)\b/i.test(message) ? 'landscape' : undefined;
+  return {...(duration && {seconds:Math.min(60,Math.max(.1,duration))}), ...(format && {format})};
+}
+
+export function defaultMotion(message:string):MotionBrief {
+  return {message,mode:'compose',format:'project',seconds:7,...motionPreferences(message),
+    at:0,brand:'Cue',copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
+}
+
+export const isLaunch = (message:string):boolean => /\b(?:launch|montage|trailer|brand reveal|logo reveal)\b/i.test(message);
+export const isMotionRequest = (text:string):boolean => isLaunch(text) ||
+  /\b(?:animat(?:e|ed|ion)|motion graphics?|kinetic|logo|waveform|skyline|storyboard|route across|shot .{1,12}background)\b/i.test(text);
+
+export function readMotionBrief(input:unknown):MotionBrief {
+  const value = input as MotionBrief;
+  const plain = (text:unknown,max:number):text is string => typeof text === 'string' && text.length <= max && !/[\u0000-\u001f]/.test(text);
+  const frames = (items:number[], max:number):boolean => Array.isArray(items) && items.length <= max &&
+    new Set(items).size === items.length && items.every(frame => Number.isSafeInteger(frame) && frame >= 0);
+  if (!value || typeof value !== 'object' || Object.keys(value).some(key =>
+    !['message','mode','format','seconds','at','brand','copy','brandNotes','accent','logo','pictures','parts','starts','referenceRevision','stills','target','word'].includes(key)) ||
+    typeof value.message !== 'string' || !value.message.trim() || value.message.length > 8000 || value.message.includes('\0') ||
+    !['compose','overlay','revise'].includes(value.mode) || !['project','portrait','landscape','square'].includes(value.format) ||
+    !Number.isFinite(value.seconds) || value.seconds < .1 || value.seconds > 60 || !Number.isSafeInteger(value.at) || value.at < 0 ||
+    !plain(value.brand,64) || !value.brand.trim() || !plain(value.copy,120) || !plain(value.accent,7) || !/^#[a-f0-9]{6}$/i.test(value.accent) ||
+    (value.brandNotes !== undefined && (typeof value.brandNotes!=='string' || value.brandNotes.length>2000 || value.brandNotes.includes('\0'))) ||
+    (value.logo !== undefined && !isPictureSrc(value.logo)) || !Array.isArray(value.pictures) || value.pictures.length > 6 ||
+    !value.pictures.every(isPictureSrc) || !Array.isArray(value.parts) || !value.parts.every(part=>motionParts.includes(part)) ||
+    new Set(value.parts).size !== value.parts.length || !frames(value.stills,6) ||
+    (value.starts !== undefined && (!frames(value.starts,4096) || value.starts[0] !== 0)) ||
+    (value.referenceRevision !== undefined && !plain(value.referenceRevision,256)) ||
+    (value.word !== undefined && !plain(value.word,100)) ||
+    (value.target !== undefined && (!value.target || !plain(value.target.scene,96) ||
+      (value.target.layer !== undefined && !plain(value.target.layer,96)) ||
+      Object.keys(value.target).some(key=>key!=='scene' && key!=='layer')))) {
+    throw new SceneError('Check the motion brief, duration, selection and brand assets.');
+  }
+  return value;
+}
+
+// Match the visible strip. Array order is the stacking order and can change
+// independently when a scene is moved on the timeline.
+function requestedShot(edit:EditDoc,message:string):string|null|undefined {
+  const scenes = sceneSpans(edit).sort((a,b)=>a.from-b.from).map(item=>item.scene);
+  const number = message.match(/\b(?:shot|scene)\s*#?\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i);
+  if (number) return scenes[parseNumber(number[1])-1]?.id ?? null;
+  const ordinal = message.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(?:shot|scene)\b/i);
+  if (ordinal) {
+    const index = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(ordinal[1].toLowerCase());
+    return scenes[index]?.id ?? null;
+  }
+  if (/\bmiddle (?:shot|scene)\b/i.test(message)) return scenes.length%2===1 ? scenes[Math.floor(scenes.length/2)].id : null;
+  if (/\b(?:last|final|ending)\b/i.test(message)) return scenes.at(-1)?.id;
+  const named = scenes.filter(item=>message.toLowerCase().includes(item.name.toLowerCase()));
+  return named.length===1 ? named[0].id : undefined;
+}
+
+export function namedShot(edit:EditDoc,message:string):string|undefined {
+  return requestedShot(edit,message) ?? undefined;
+}
+
+export function resolveTarget(edit:EditDoc, message:string, selected?:MotionTarget):MotionTarget|undefined {
+  const scenes = edit.scenes ?? [];
+  const named = requestedShot(edit,message);
+  if (named===null) throw new SceneError('Choose a unique shot that exists in the timeline.');
+  if (selected && named && selected.scene!==named) throw new SceneError('The named shot differs from the selection. Select that shot and try again.');
+  const scene = scenes.find(item=>item.id===(named??selected?.scene)) ?? (!selected && scenes.length===1 ? scenes[0] : undefined);
+  if (!scene) return;
+  const layers = allLayers(scene.layers);
+  const words = ' '+message.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+  const matches = layers.filter(item=>[item.name,item.id].some(value=>value && value.length>1 &&
+    words.includes(' '+value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ')));
+  const layer = selected?.layer ?? (matches.length===1 && !/background|backdrop/i.test(message) ? matches[0].id : undefined);
+  if (layer && !layers.some(item=>item.id===layer)) throw new SceneError('Choose a layer in this shot.');
+  return {scene:scene.id,...(layer && {layer})};
+}
+
+// Only local word timing is used. The agent receives the resulting frame and never the transcript.
+export function speechFrame(edit:EditDoc, speech:Record<string,SpokenWord[]>, phrase:string):number|undefined {
+  const normalize = (word:string) => word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+  const words = phrase.trim().split(/\s+/).map(normalize).filter(Boolean);
+  if (!words.length) return;
+  for (const {clip,from,len} of clipSpans(edit)) {
+    const source = speech[clip.src]?.filter(word => word.from >= clip.in && word.to <= clip.out) ?? [];
+    const hit = source.find((_,i)=>words.every((word,j)=>source[i+j] && normalize(source[i+j].text)===word));
+    if (hit) return from + Math.min(len-1, Math.round((hit.from-clip.in) * edit.fps / clipSpeed(clip)));
+  }
+}
+
+export function motionSize(edit:EditDoc, brief:MotionBrief):Pick<EditDoc,'width'|'height'> {
+  if (edit.clips.length || edit.scenes?.length || brief.format === 'project') return {width:edit.width,height:edit.height};
+  return {width:brief.format === 'landscape' ? 1920 : 1080, height:brief.format === 'portrait' ? 1920 : 1080};
+}

@@ -108,3 +108,14 @@ test('a separate folder never reads the configured library', () => {
   put(sandbox, 'raw/shared.mov', 'sandbox recording');
   assert.deepEqual(served(sandbox, ['raw/shared.mov', 'raw/live.mov']), {'raw/shared.mov': 'sandbox recording', 'raw/live.mov': null});
 });
+
+test('an archived graphics-only version resolves the picture inside a nested layer', async () => {
+  const {renderUrls} = await import('./render-lib.ts');
+  const {emptyEdit} = await import('../shared/types.ts');
+  const src = 'pictures/mark-aabbccdd.png';
+  const urls = await renderUrls(sandbox, 'trip', {...emptyEdit(), texts: [], scenes: [{
+    version: 1, name: 'Opening', id: 'opening', from: 0, frames: 10,
+    layers: [{id: 'group', type: 'group', layers: [{id: 'logo', type: 'image', src, width: 120, height: 120}]}],
+  }]}, 'http://127.0.0.1:4000');
+  assert.match(urls[src], /\/trip\/pictures\/mark-aabbccdd\.png$/);
+});

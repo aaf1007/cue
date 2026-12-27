@@ -1,0 +1,354 @@
+// npm run build:desktop && node scripts/check-desktop-motion.mjs [--agent] [--export] [--screenshots]
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {sleep} from './cdp.mjs';
+import {cueRequest, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
+import {exportDesktopCut} from './desktop-motion.mjs';
+
+const root = await makeCueRoot();
+const evidence = await mkdtemp(path.join(tmpdir(),'cue-motion-check-'));
+const agent = process.argv.includes('--agent');
+const screenshots = process.argv.includes('--screenshots');
+const kit = process.env.CUE_QA_KIT;
+const opening = [0,4,7,10,13,16,19,23,27];
+const ready = '!!window.__studio?.edit && !__studio.dirty && !__studio.saving';
+const dialog = '.motion-studio';
+const brief = '[aria-label="Describe the motion"]';
+const summary = '.motion-summary';
+const prompt = 'Make a seven-second launch video for Cue in the style of this reference, using my brand kit.';
+const q = sel => 'document.querySelector('+JSON.stringify(sel)+')';
+const exists = sel => '!!'+q(sel);
+const value = (sel,v) => q(sel)+'?.value === '+JSON.stringify(v);
+const ffmpeg = (args, input) => execFileSync('ffmpeg',['-nostdin','-v','error',...args],{input,maxBuffer:32*1024*1024});
+const saved = async () => JSON.parse(await readFile(path.join(root,'videos',video.id,'edit.json'),'utf8'));
+let page;
+let video;
+
+function fixture() {
+  const reference = path.join(root,'Reference.mp4');
+  const logo = path.join(root,'Product mark.png');
+  const screen = path.join(root,'Screen.png');
+  const starts = [...opening,32,40,52,69,93,128,170];
+  const colors = ['#4027bd','#f58a12','#037667','#69a2ff','#df2a79','#303128','#01f7ba','#ff304a'];
+  const parts = starts.map((frame,index) => {
+    const duration = (starts[index+1]??210)-frame;
+    const rgb = Buffer.from(colors[index%colors.length].slice(1),'hex');
+    return Buffer.alloc(160*90*3*duration,rgb);
+  });
+  ffmpeg(['-f','rawvideo','-pix_fmt','rgb24','-s','160x90','-r','30','-i','pipe:0',
+    '-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=7','-pix_fmt','yuv420p','-c:v','libx264','-c:a','aac',reference],Buffer.concat(parts));
+  ffmpeg(['-f','lavfi','-i','color=c=white:s=120x120,drawbox=x=35:y=12:w=50:h=96:c=0xe34717:t=fill','-frames:v','1',logo]);
+  ffmpeg(['-f','lavfi','-i','testsrc2=size=320x180','-frames:v','1',screen]);
+  return {reference,logo,screen};
+}
+
+async function launch() {
+  page = await startCue({root,staged:!process.argv.includes('--packaged')});
+  await page.viewport(1440,855);
+  console.log('Desktop',await page.evaluate('navigator.userAgent'));
+}
+async function capture(name) {
+  if (screenshots) await writeFile(path.join(evidence,name+'.png'),await page.screenshot());
+}
+const button = (scope,label) => pressText(page,scope+' button',label);
+async function fill(sel,text) {
+  await page.press(sel);
+  await page.key('a',4,['selectAll']);
+  await page.send('Input.insertText',{text});
+  await page.waitFor(value(sel,text));
+}
+async function openMotion() {
+  await page.press('.studio-open');
+  await button('.edit-studio nav','Motion');
+  await page.waitFor(exists(dialog));
+}
+async function apply() {
+  await button(summary,'Apply changes');
+  await page.waitFor('!'+exists(dialog)+' && '+ready);
+}
+async function preview() {
+  await button('.motion-generate','Preview locally');
+  await page.waitFor(exists(summary),{timeout:45000,what:'local graphic review'});
+}
+async function installMock() {
+  const dir = path.join(root,'.local/bin');
+  await mkdir(dir,{recursive:true});
+  const cli = await readFile(new URL('./desktop-agent-cli.mjs',import.meta.url),'utf8');
+  await writeFile(path.join(dir,'codex'),'#!'+process.execPath+'\n'+cli,{mode:0o700,flag:'wx'});
+}
+async function select(sel,option) {
+  await page.evaluate(`{
+    const item=${q(sel)};
+    item.value=${JSON.stringify(option)};
+    item.dispatchEvent(new Event('change',{bubbles:true}));
+  }`);
+  await page.waitFor(value(sel,option));
+}
+
+async function optIn() {
+  await page.press('.cue-nav-footer .cue-nav-link');
+  await button('.cue-settings-nav','Agent');
+  await page.waitFor(q('.pref-providers [aria-label="Codex"]')+'?.innerText.includes("Signed in")');
+  await page.press('.pref-providers [aria-label="Codex"]');
+  await page.press('[aria-label="Allow frame sharing"]');
+  await button('.cue-bar','Done');
+  await page.waitFor(exists('.nv-page'));
+}
+const requests = async () => (await readFile(path.join(root,'calls.jsonl'),'utf8')).trim().split('\n')
+  .map(line=>JSON.parse(line)).filter(item=>!item.status);
+const reply = async (answer,gate) => writeFile(path.join(root,'reply.json'),JSON.stringify({reply:answer,gate}));
+const outgoing = '.motion-outgoing';
+const review = async () => {
+  await button('.motion-generate','Review agent request');
+  await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
+  return page.evaluate(q(outgoing+' pre')+'.textContent');
+};
+async function agentPreview(original,shots) {
+  const artwork = {scenes:[{shot:1,name:'Wind rose',background:'#163337',params:{radius:85},layers:[
+    {type:'circle',id:'rose',r:'radius',fill:'#fcbe2f',x:'w/2+250*cos(2*pi*(i/n+t))',y:'h/2+250*sin(2*pi*(i/n+t))',repeat:9},
+  ]}]};
+  await select('[aria-label="Motion model"]','gpt-6.3-astra');
+  const text = await review();
+  assert.ok(text.includes(prompt));
+  assert.ok(!/pictures\/|\/Users\/|\.mp4|data:image|\.png|raw\//.test(text));
+  const data = JSON.parse(text.split('\n').at(-1));
+  assert.equal(data.measured.shots.length,shots);
+  assert.ok(!data.measured.shots.some(item=>item.palette));
+  assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),0);
+  await button(outgoing,'Back to brief');
+  await page.waitFor('!'+exists(outgoing));
+  assert.deepEqual(await requests(),[]);
+  const share = '.sb-share input';
+  for (let i=0;i<6;i++) {
+    await page.press(share);
+    await page.waitFor(q(share)+'.checked');
+    await page.press('[aria-label="Next reference shot"]');
+  }
+  assert.equal(await page.evaluate(q(share)+'.disabled'),true);
+  assert.ok(await page.evaluate(q('.sb-share')+'.innerText.includes("6 of 6")'));
+  await review();
+  await page.waitFor('document.querySelectorAll(".motion-stills img").length===6');
+  await capture('six-stills');
+  const permission = allowFrames => cueRequest(page,'/api/desktop/sharing',{method:'POST',body:{allowFrames,allowTranscript:false}});
+  await permission(false);
+  await permission(true);
+  await button(outgoing,'Send to Codex');
+  await page.waitFor(exists('.motion-status[role=alert]'));
+  assert.deepEqual(await requests(),[]);
+  assert.deepEqual(await page.evaluate('__studio.edit'),original);
+  const gate=path.join(root,'hold');
+  await writeFile(gate,'wait');
+  await reply(artwork,'hold');
+  await review();
+  await button(outgoing,'Send to Codex');
+  for (let i=0;i<150 && !(await requests()).length;i++) await sleep(50);
+  assert.equal((await requests()).length,1,'Expected one held request');
+  await button('.motion-status','Stop');
+  await rm(gate);
+  await page.waitFor('!'+exists(outgoing));
+  assert.deepEqual(await page.evaluate('__studio.edit'),original);
+  await reply(artwork);
+  const sent = await review();
+  const stills = await page.evaluate('[...document.querySelectorAll(".motion-stills img")].map(img=>img.src.split(",")[1])');
+  assert.equal(stills.length,6);
+  await button(outgoing,'Send to Codex');
+  await page.waitFor(exists(summary),{timeout:45000});
+  const calls = await requests();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].input.trim(),sent.trim());
+  assert.deepEqual(calls[1].images,stills);
+  assert.deepEqual(await page.evaluate('__studio.edit'),original);
+  await page.waitFor(exists('.ms-strip [aria-label*="Wind rose"]'));
+  await capture('agent');
+  await apply();
+  const edit = await saved();
+  assert.equal(edit.scenes[0].name,'Wind rose');
+  assert.equal(edit.scenes[0].params.radius,85);
+  assert.equal(edit.scenes.length,shots);
+  assert.deepEqual(edit.clips,[]);
+  assert.ok(!JSON.stringify(edit).includes('data:image'));
+  console.log('ok    Revocation, six-still limit, stop in flight, clean retry, inspect and apply');
+}
+
+async function lockAndCancel(before) {
+  await openMotion();
+  await page.press('.ms-strip [aria-label^="Shot 1,"]');
+  await select('.cue-motion-inspector select','mark');
+  await button('.cue-motion-inspector','Lock layer');
+  await button(summary,'Check changes');
+  await page.waitFor(q(summary)+'?.innerText.includes("Apply changes")',{timeout:35000});
+  await apply();
+  const locked = await saved();
+  const scene = locked.scenes[0];
+  assert.equal(scene.layers.find(layer=>layer.id==='mark').locked,true);
+  assert.deepEqual(locked.scenes.slice(1),before.scenes.slice(1));
+  await openMotion();
+  await page.press('.ms-strip [aria-label^="Shot 1,"]');
+  await select('.cue-motion-inspector select','mark');
+  await fill(brief,'Change only this layer to red.');
+  await button('.motion-generate','Preview locally');
+  await page.waitFor(q('.motion-status')+'?.innerText.match(/unlock/i)');
+  await button('.cue-motion-inspector','Unlock layer');
+  await page.key('Escape');
+  await page.waitFor(q('[role="alert"]')+'?.innerText.includes("Discard")');
+  await button('.motion-status','Keep editing');
+  await page.key('Escape');
+  await button('.motion-status','Discard changes');
+  await page.waitFor('!'+exists(dialog));
+  assert.deepEqual(await saved(),locked);
+  console.log('ok    Manual layer lock, blocked revision, Escape, keep editing and discard');
+}
+
+async function compose() {
+  if (agent) await optIn();
+  const built = fixture();
+  const source = process.env.CUE_DUSK ?? built.reference;
+  await fill('[aria-label="Describe your video"]',prompt);
+  await page.choose('.nv-example button',source);
+  await page.waitFor(exists('[aria-label="Remove reference"]'));
+  await page.press('.nv-create');
+  await page.waitFor(exists(dialog),{timeout:30000});
+  await page.waitFor(value(brief,prompt));
+  const library = await cueRequest(page,'/api/desktop/library');
+  video = library.videos[0];
+  const shots = await page.waitFor('document.querySelectorAll(\'[aria-label="Reference shot"] option\').length',{timeout:45000});
+  assert.ok(shots>=opening.length,'Rapid cuts were lost');
+  await page.press('[aria-label="Next reference shot"]');
+  await page.waitFor(value('[aria-label="Reference shot"]','1'));
+  await capture('storyboard');
+  await fill('.motion-kit input[placeholder="Optional closing line"]','Cut by feel.');
+  await page.choose('.motion-kit .studio-actions button:first-child',kit?path.join(kit,'cue-mark.png'):built.logo);
+  await page.waitFor(q('.motion-kit select')+'?.value.startsWith("pictures/")');
+  await page.choose('.motion-kit .studio-actions button:last-child',kit?path.join(kit,'cue-editor.png'):built.screen);
+  await page.waitFor(exists('.motion-pictures img'));
+  await capture('setup');
+  const original = await page.evaluate('__studio.edit');
+  assert.deepEqual(original.clips,[]);
+  if (agent) await agentPreview(original,shots);
+  else {
+    await preview();
+    await capture('proposal');
+    assert.equal(await page.evaluate('document.querySelectorAll(".ms-strip button").length'),shots);
+    assert.deepEqual(await page.evaluate('__studio.edit'),original);
+    await apply();
+  }
+  await page.waitFor('__studio.edit.scenes?.length > 8 && '+ready);
+  const after = await saved();
+  assert.equal(after.scenes.length,shots);
+  assert.deepEqual(after.scenes.slice(0,9).map(scene=>scene.from),opening);
+  assert.ok(after.scenes.at(-1).frames>=15);
+  assert.ok(after.scenes.at(-1).layers.some(layer=>layer.text==='Cue'));
+  assert.ok(after.scenes.at(-1).layers.some(layer=>layer.text==='Cut by feel.'));
+  assert.equal(after.scenes.at(-1).from+after.scenes.at(-1).frames,210);
+  assert.deepEqual(after.sounds.slice(0,8).map(sound=>Math.round(sound.start*30)),opening.slice(1));
+  assert.deepEqual(after.clips,[]);
+  assert.ok(!JSON.stringify(after).includes(path.basename(source)));
+  assert.equal(after.width,1920);
+  assert.equal(after.height,1080);
+  console.log('ok   ',after.scenes.length,'shots with',after.sounds.length,'ticks on an empty timeline');
+  return after;
+}
+async function revise(before) {
+  await openMotion();
+  await fill(brief,'Change only shot seven’s background to blue.');
+  await preview();
+  await capture('revision');
+  await apply();
+  const expected = structuredClone(before);
+  expected.scenes[6].background='#2563eb';
+  assert.deepEqual(await saved(),expected);
+  await page.key('z',4);
+  await page.waitFor('__studio.edit.scenes?.[6].background!== "#2563eb" && '+ready);
+  assert.deepEqual(await saved(),before);
+  await page.key('z',12);
+  await page.waitFor('__studio.edit.scenes?.[6].background=== "#2563eb" && '+ready);
+  assert.deepEqual(await saved(),expected);
+  assert.deepEqual(page.errors,[]);
+  await page.close();
+  await launch();
+  await page.waitFor(ready+' && __studio.edit.scenes?.length > 8',{timeout:30000});
+  assert.deepEqual(await page.evaluate('__studio.edit'),expected);
+  console.log('ok    Shot seven only, undo, redo, save and full relaunch');
+  return expected;
+}
+
+const width = 128;
+const height = 72;
+const samples = width*height*3;
+function rgb(input,bytes) {
+  return ffmpeg([...input,'-vf','scale='+width+':'+height+':flags=area','-pix_fmt','rgb24','-f','rawvideo','-'],bytes);
+}
+
+async function comparePreview(file,edit) {
+  if (screenshots) await copyFile(file,path.join(evidence,'film.mp4'));
+  const rgbFrames = rgb(['-i',file]);
+  assert.equal(rgbFrames.length,samples*210,'MP4 length');
+  const pcm = ffmpeg(['-i',file,'-map','0:a:0','-ac','1','-ar','48000','-f','s16le','-']);
+  const peaks = Array.from({length:210},(_,f)=>{
+    let max = 0;
+    for(let i=f*3200; i<Math.min(pcm.length,(f+1)*3200); i+=2) max=Math.max(max,Math.abs(pcm.readInt16LE(i)));
+    return max;
+  });
+  for(const frame of opening.slice(1)) {
+    assert.ok(peaks[frame]>1000 || peaks[frame+1]>1000,'Missing original tick at frame '+frame);
+  }
+  assert.ok(Math.max(...peaks.slice(-12))<100,'Unexpected sound at the end');
+  const checks = [...edit.scenes.map(scene=>scene.from),209];
+  const errors = [];
+  for(const f of checks) {
+    const scene = edit.scenes.findLast(item=>item.from<=f);
+    await page.evaluate('__studio.player.seekTo('+f+')');
+    const svg = q('.player-wrap [data-motion-scene="'+scene.id+'"]');
+    await page.waitFor('__studio.frame==='+f+' && !!'+svg);
+    const box = await page.evaluate(`(async () => {
+      const frame=${svg};
+      await document.fonts.ready;
+      await Promise.all([...frame.querySelectorAll('img')].map(img=>img.decode()));
+      await new Promise(resolve=>setTimeout(resolve,40));
+      const {x,y,width,height}=frame.getBoundingClientRect();
+      return {x,y,width,height};
+    })()`);
+    assert.ok(box.width>200 && box.height>100);
+    const png=await page.screenshot(box);
+    const preview=rgb(['-f','image2pipe','-i','pipe:0'],png);
+    const movie=rgbFrames.subarray(f*samples,(f+1)*samples);
+    assert.equal(preview.length,samples);
+    let error=0;
+    for(let i=0;i<samples;i++) error+=Math.abs(preview[i]-movie[i]);
+    errors.push(+(error/samples).toFixed(2));
+    if(screenshots) await writeFile(path.join(evidence,'preview-'+f+'.png'),png);
+  }
+  console.log('Preview and export mean absolute RGB errors at cuts and final frame',JSON.stringify(errors));
+  assert.ok(Math.max(...errors)<10,'Preview and export differ by more than 10 levels per channel');
+  console.log('ok    Compared',checks.length,'frames, 8 opening ticks and a silent ending');
+}
+
+try {
+  console.log('Profile',root,'evidence',evidence);
+  await installMock();
+  await launch();
+  const original = await compose();
+  const edit = await revise(original);
+  await capture('reopened');
+  if (process.argv.includes('--export')) {
+    const file = await exportDesktopCut(page,'/api/project/'+video.id,path.join(root,'videos',video.id));
+    console.log('Exported',file);
+    await comparePreview(file,edit);
+    assert.deepEqual(await saved(),edit);
+  }
+  if (agent) await lockAndCancel(edit);
+  assert.deepEqual(page.errors,[]);
+} catch (error) {
+  if (page) {
+    await writeFile(path.join(evidence,'failure.png'),await page.screenshot().catch(()=>Buffer.alloc(0)));
+    console.error(await page.evaluate('document.body.innerText.slice(-2200)').catch(()=>''),page.errors);
+  }
+  throw error;
+} finally {
+  await page?.close();
+  await rm(root,{recursive:true,force:true});
+  if (!screenshots) await rm(evidence,{recursive:true,force:true});
+}

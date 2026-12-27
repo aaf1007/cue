@@ -26,7 +26,7 @@ export function regions(rgb: Buffer): Uint8Array {
   return cells;
 }
 
-const distance = (a: Uint8Array, b: Uint8Array): number => {
+export const distance = (a: Uint8Array, b: Uint8Array): number => {
   let error = 0;
   for (let i = 0; i < a.length; i++) error += Math.abs(a[i] - b[i]);
   return error / a.length;
@@ -34,6 +34,19 @@ const distance = (a: Uint8Array, b: Uint8Array): number => {
 
 type Frame = {brightness:number; chroma:number; regions:Uint8Array};
 const blank = ({brightness, chroma}: Frame): boolean => chroma <= 15 && (brightness <= 9 || brightness >= 246);
+
+function blendProgress(a:Uint8Array, middle:Uint8Array, b:Uint8Array, total:number):number | undefined {
+  if (total < 35) return;
+  const progress = distance(a,middle) / total;
+  let error = 0;
+  for (let j = 0; j < middle.length; j++) error += Math.abs((1-progress)*a[j] + progress*b[j] - middle[j]);
+  if (error / middle.length <= Math.max(5,total*.14)) return progress;
+}
+
+export function intermediateFrame(a:Frame, middle:Frame, b:Frame):boolean {
+  const progress = blendProgress(a.regions,middle.regions,b.regions,distance(a.regions,b.regions));
+  return progress !== undefined && progress > .1 && progress < .9;
+}
 
 // Each interior frame must be close to a blend of the two endpoints, with
 // progress in one direction. This rules out most camera moves and wipes.
@@ -43,12 +56,8 @@ function blends(frames: Frame[], first: number, last: number): boolean {
   if (total < 35 || last - first < 2) return false;
   let previous = 0;
   for (let i = first + 1; i < last; i++) {
-    const c = frames[i].regions;
-    const p = distance(a, c) / total;
-    if (p < previous - .04 || p - previous > .7) return false;
-    let error = 0;
-    for (let j = 0; j < c.length; j++) error += Math.abs((1 - p) * a[j] + p * b[j] - c[j]);
-    if (error / c.length > Math.max(5, total * .14)) return false;
+    const p = blendProgress(a,frames[i].regions,b,total);
+    if (p === undefined || p < previous - .04 || p - previous > .7) return false;
     previous = p;
   }
   return previous >= .3;

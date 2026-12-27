@@ -1,3 +1,4 @@
+import {hasContent} from '../../shared/types.ts';
 // Comments on the cut: the panel that lists them, the pins over the video and the marks on the timeline's ruler. A new one is
 // for the moment at the playhead, and for a place in the picture when the video is clicked first.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -71,7 +72,7 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
   useEffect(() => stop, [stop]);
   const add = () => {
     const text = words.trim();
-    if (!text || !edit.clips.length) return;
+    if (!text || !hasContent(edit)) return;
     const id = newId('n');
     update((doc) => addComment(doc, id, {text, ...spot}, frame));
     setWords('');
@@ -86,7 +87,7 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
         e.preventDefault();
         add();
       }}>
-        <textarea ref={composer} rows={3} value={words} disabled={!edit.clips.length} aria-label={`New comment at ${at(frame, edit.fps)}`} placeholder={edit.clips.length ? `Comment at ${at(frame, edit.fps)}` : 'Add a clip first'}
+        <textarea ref={composer} rows={3} value={words} disabled={!hasContent(edit)} aria-label={`New comment at ${at(frame, edit.fps)}`} placeholder={hasContent(edit) ? `Comment at ${at(frame, edit.fps)}` : 'Add a clip first'}
           onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
@@ -101,7 +102,7 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
           }} />
         <div className="comment-bar">
           {spot ? <button type="button" className="link" onClick={() => place(null)} title="Comment on the moment only"><IconClose size={12} /> At a place on the video</button>
-            : <button type="button" className={`link ${placing ? 'on' : ''}`} aria-pressed={placing} disabled={!edit.clips.length} onClick={() => (placing ? stop() : begin())}><IconPlace size={14} /> {placing ? 'Click the video…' : 'Pick a place'}</button>}
+            : <button type="button" className={`link ${placing ? 'on' : ''}`} aria-pressed={placing} disabled={!hasContent(edit)} onClick={() => (placing ? stop() : begin())}><IconPlace size={14} /> {placing ? 'Click the video…' : 'Pick a place'}</button>}
           <button type="submit" className="primary" disabled={!words.trim()}>Comment</button>
         </div>
       </form>

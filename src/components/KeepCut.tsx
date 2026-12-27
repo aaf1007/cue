@@ -64,7 +64,7 @@ export function KeepCut({project, base, disabled, status, onStatus, onKept}: Pro
             readOnly={saving} aria-invalid={!!error} aria-describedby={error ? `${id}error ${id}hint` : id + 'hint'}
             onChange={e => {setName(e.target.value); setError('');}}/>
           <button type="submit" disabled={disabled}>{saving ? 'Saving…' : 'Save'}</button>
-          <p id={id + 'hint'}>Keeps the edit past the last 60 saves. Leave the original recordings in place.</p>
+          <p id={id + 'hint'}>Keeps the edit past the last 60 saves. Leave the original recordings and pictures in place.</p>
           {error && <div id={id + 'error'} className="msg error" role="alert">{error}</div>}
         </form>
       )}

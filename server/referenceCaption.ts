@@ -1,4 +1,5 @@
 import {macTool, type MacTool} from './macTool.ts';
+import type {Region} from '../shared/storyboard.ts';
 
 // Ask Vision for rectangles only. The helper never recognizes strings or saves
 // frames. The same caption band has to recur before it can guide another cut.
@@ -11,9 +12,12 @@ import Foundation
 import Vision
 
 struct Box: Encodable {
+  let x: Double
   let y: Double
   let height: Double
   let width: Double
+  let confidence: Float
+  let centered: Bool
   let count: Int
   let ink: [Int]?
   let partial: Bool
@@ -88,20 +92,25 @@ func ink(_ image: CGImage, _ box: CGRect) -> [Int]? {
       FileHandle.standardOutput.write(try JSONEncoder().encode(scores))
       return
     }
+    generator.requestedTimeToleranceBefore = .zero
+    generator.requestedTimeToleranceAfter = .zero
     var frames = [[Box]]()
     for time in CommandLine.arguments.dropFirst(2).compactMap(Double.init) {
       let at = CMTime(seconds:time, preferredTimescale:600)
-      guard let image = try? generator.copyCGImage(at:at, actualTime:nil) else { continue }
+      guard let image = try? generator.copyCGImage(at:at, actualTime:nil) else { frames.append([]); continue }
       let request = VNDetectTextRectanglesRequest()
       request.reportCharacterBoxes = true
       try VNImageRequestHandler(cgImage:image, options:[:]).perform([request])
       let rows = (request.results ?? []).compactMap { row -> Box? in
         let b = row.boundingBox
-        guard (row.characterBoxes?.count ?? 0) >= 3, abs(b.midX - 0.5) <= 0.12,
-          (0.08...0.96).contains(b.width), (0.012...0.085).contains(b.height),
-          (0.08...0.84).contains(1 - b.maxY) else { return nil }
+        let count = row.characterBoxes?.count ?? 0
+        guard count >= 2, b.width >= 0.03, b.height >= 0.01 else { return nil }
+        let centered = count >= 3 && abs(b.midX - 0.5) <= 0.12 &&
+          (0.08...0.96).contains(b.width) && (0.012...0.085).contains(b.height) &&
+          (0.08...0.84).contains(1 - b.maxY)
         let partial = b.width < 0.15 || abs(b.midX - 0.5) > 0.065
-        return Box(y:1-b.maxY, height:b.height, width:b.width, count:row.characterBoxes?.count ?? 0, ink:partial ? nil : ink(image,b), partial:partial)
+        return Box(x:b.minX, y:1-b.maxY, height:b.height, width:b.width, confidence:row.confidence,
+          centered:centered, count:count, ink:!centered || partial ? nil : ink(image,b), partial:partial)
       }
       frames.append(rows)
     }
@@ -112,7 +121,8 @@ func ink(_ image: CGImage, _ box: CGRect) -> [Int]? {
 };
 
 export type CaptionLayout = {y:number; height:number; color?:string};
-type Box = {y:number; height:number; width?:number; count?:number; ink?:number[]; partial?:boolean};
+type Box = {x?:number; y:number; height:number; width?:number; count?:number; ink?:number[];
+  partial?:boolean; centered?:boolean; confidence?:number};
 
 const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const rounded = (value: number) => Number(value.toFixed(3));
@@ -149,8 +159,8 @@ export function repeatedCaption(frames: Box[][]): CaptionLayout | undefined {
 
 type ReferenceText = {title?:CaptionLayout; caption?:CaptionLayout; textUnavailable?:true};
 
-// Geometry stays local. A persistent upper line of the same width and glyph
-// count is a likely headline, even when the images behind it are changing.
+// A persistent upper line of the same width and glyph count is a likely
+// headline, even when the images behind it are changing.
 export function classifyText(frames: Box[][]): ReferenceText {
   const same = (a:Box, b:Box) => a.count === b.count && a.width && b.width &&
     Math.abs(a.width - b.width) < .014 && Math.abs(a.y - b.y) < .009 && Math.abs(a.height - b.height) < .008;
@@ -161,10 +171,30 @@ export function classifyText(frames: Box[][]): ReferenceText {
   return {title:repeatedCaption(headings), caption:repeatedCaption(captions)};
 }
 
-export async function referenceText(file: string, times: number[], signal: AbortSignal): Promise<ReferenceText> {
+export function typeRegions(rows:Box[]):Region[] {
+  return rows.flatMap(({x,y,width,height,confidence}) => {
+    if (x === undefined || width === undefined || !(x >= 0 && y >= 0 && width > 0 && height > 0 &&
+        x+width <= 1.001 && y+height <= 1.001)) return [];
+    return [{x:rounded(x),y:rounded(y),width:rounded(Math.min(1-x,width)),height:rounded(Math.min(1-y,height)),
+      confidence:rounded(Math.max(0,Math.min(1,confidence ?? .5)))}];
+  }).sort((a,b) => b.width*b.height-a.width*a.height).slice(0,6);
+}
+
+export async function referenceText(file:string, times:number[], signal:AbortSignal, shots:number[] = []):
+  Promise<ReferenceText & {byTime?:Map<number,Region[]>}> {
   try {
-    const boxes = await macTool(CAPTION_LAYOUT, [file, ...times.map(String)], {signal, timeout:15000});
-    return classifyText(JSON.parse(boxes));
+    // Bound expensive native reads on long montages. All shots still have
+    // their own local preview and color, layout and movement estimates.
+    const samples = shots.length <= 120 ? shots :
+      Array.from({length:120}, (_,i) => shots[Math.round(i*(shots.length-1)/119)]);
+    const moments = [...new Set([...times,...samples])].sort((a,b) => a-b);
+    const boxes = await macTool(CAPTION_LAYOUT,[file,...moments.map(String)],{signal,timeout:15000});
+    const frames:Box[][] = JSON.parse(boxes);
+    if (frames.length !== moments.length) return {textUnavailable:true};
+    const rows = new Map(moments.map((time,i) => [time,frames[i]]));
+    const text = classifyText(times.map(time => rows.get(time)!.filter(box => box.centered !== false)));
+    if (!shots.length) return text;
+    return {...text,byTime:new Map(samples.map(time => [time,typeRegions(rows.get(time)!)]))};
   } catch {
     // Some formats FFmpeg can read have no native decoder. Keep the measured
     // shot timing and colour, and leave the destination captions alone.

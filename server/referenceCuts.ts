@@ -1,0 +1,228 @@
+import {side} from './referenceMotion.ts';
+import {distance, intermediateFrame} from './referenceTransitions.ts';
+
+export type Frame = {
+  brightness:number; chroma:number; warmth:number;
+  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; regions:Uint8Array;
+};
+
+// Weak jumps in an otherwise still view can be a menu opening on one side,
+// or controls loading onto the same light/dark surface. A full solid-color
+// swap has no contrasting controls, so it remains a possible edit.
+function screenUpdate(previous:Buffer, frame:Buffer):boolean {
+  const halves = [0,0,0,0];
+  let light = 0, dark = 0, contrast = 0;
+  for (let i = 0; i < frame.length; i += 3) {
+    const delta = Math.abs(frame[i]-previous[i]) + Math.abs(frame[i+1]-previous[i+1]) +
+      Math.abs(frame[i+2]-previous[i+2]);
+    if (delta > 36) {
+      const pixel = i/3;
+      halves[pixel%side < side/2 ? 0 : 1]++;
+      halves[pixel < side*side/2 ? 2 : 3]++;
+    }
+    if (delta > 120) contrast++;
+    if (Math.min(frame[i],frame[i+1],frame[i+2],previous[i],previous[i+1],previous[i+2]) > 190) light++;
+    if (Math.max(frame[i],frame[i+1],frame[i+2],previous[i],previous[i+1],previous[i+2]) < 65) dark++;
+  }
+  const pixels = side*side;
+  if (Math.min(...halves) < .01*pixels) return true;
+  return Math.max(light,dark) >= .75*pixels && contrast > .005*pixels && contrast < .15*pixels;
+}
+
+export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:number, changedArea:number):
+  Pick<Frame,'shifted'|'screenUpdate'> {
+  if (!previous || change < 17 || changedArea < .25) return {shifted:false,screenUpdate:false};
+  return {shifted:shiftedFrame(previous,frame,change),screenUpdate:
+    persistentToolbar(previous,frame) || (change < 40 && screenUpdate(previous,frame)) || desktopOverlay(previous,frame,changedArea)};
+}
+
+// A tab or dialog can replace most of the page. Look for a persistent row
+// of controls above it. Ignore the outer margins, and require horizontal
+// detail across the bar so a letterbox or watermark cannot hide a real cut.
+function persistentToolbar(before:Buffer, after:Buffer):boolean {
+  const margin = side/8, rows = Math.floor(side/12);
+  const width = (side-2*margin)/4;
+  const samples = rows*width*3;
+  let detailed = 0;
+  for (let section = 0; section < 4; section++) {
+    let change = 0, texture = 0;
+    for (let y = 0; y < rows; y++) {
+      const start = 3*(y*side+margin+section*width);
+      for (let i = start; i < start+3*width; i++) {
+        change += Math.abs(before[i]-after[i]);
+        texture += Math.abs(before[i]-before[i-3]);
+      }
+    }
+    if (change > 3*samples) return false;
+    if (texture > 3*samples) detailed++;
+  }
+  return detailed >= 3;
+}
+
+// A large window can replace half a desktop instantly while the wallpaper
+// on every side stays still. A modal instead darkens the same wallpaper.
+// Look for structure in that background so a solid matte around a real cut
+// or a plain change of color still counts.
+function desktopOverlay(before:Buffer,after:Buffer,area:number):boolean {
+  let left=side, top=side, right=-1, bottom=-1;
+  let a=0,b=0,aa=0,ab=0,bb=0,count=0;
+  let brighter=0,darker=0;
+  for (let y=0;y<side;y++) for (let x=0;x<side;x++) {
+    const index=3*(y*side+x);
+    const old = (before[index]+before[index+1]+before[index+2])/3;
+    const next = (after[index]+after[index+1]+after[index+2])/3;
+    if (Math.abs(next-old)>24) {
+      left=Math.min(left,x); right=Math.max(right,x);
+      top=Math.min(top,y); bottom=Math.max(bottom,y);
+    }
+    if (x>=side/4 && x<3*side/4 && y>=side/4 && y<3*side/4) {
+      if (next>old+8) brighter++;
+      if (old>next+8) darker++;
+    }
+    // For a window the backing remains unchanged. For a dimmed page,
+    // compare the side margins away from the dialog and the title bar.
+    if (area<.75 ? Math.abs(next-old)>6 : y<side/10 || (x>=side/5 && x<4*side/5)) continue;
+    count++;
+    a+=old; b+=next; aa+=old*old; ab+=old*next; bb+=next*next;
+  }
+  if (count<side*side*.1) return false;
+  const varianceA = aa-a*a/count;
+  const varianceB = bb-b*b/count;
+  if (area<.75) {
+    if (right<left || left<2 || top<2 || right>=side-2 || bottom>=side-2) return false;
+    const fill=area*side*side/((right-left+1)*(bottom-top+1));
+    return fill>.7 && Math.min(varianceA,varianceB)>100*count;
+  }
+  const revealed = a>b ? brighter : darker;
+  if (revealed<side*side*.012 || Math.min(varianceA,varianceB)<20*count) return false;
+  const correlation = (ab-a*b/count)/Math.sqrt(varianceA*varianceB);
+  // The same texture should explain most of the variation on the dimmed sides.
+  return correlation>Math.SQRT1_2 && Math.min(a,b)<.86*Math.max(a,b);
+}
+
+// Fast pans can look like a sequence of jump cuts after frame duplication.
+// Check the overlapping pixels, quitting as soon as a shift cannot explain
+// enough of the difference. A single reframing can still be a real cut.
+function shiftedFrame(previous:Buffer, frame:Buffer, change:number):boolean {
+  for (let dy = -side/4; dy <= side/4; dy++) {
+    for (let dx = -side/4; dx <= side/4; dx++) {
+      if (!dx && !dy) continue;
+      const left = Math.max(0,-dx), right = Math.min(side,side-dx);
+      const top = Math.max(0,-dy), bottom = Math.min(side,side-dy);
+      const delta = 3 * (dy * side + dx);
+      const area = (right-left)*(bottom-top);
+      // Screen diagonal offsets on a sparse grid before comparing the
+      // full overlap. This keeps large noisy sequences bounded.
+      const rough = area / 36 * 3 * .75 * change;
+      let error = 0;
+      for (let y = top+2; y < bottom && error < rough; y += 6) {
+        for (let x = left+2; x < right; x += 6) {
+          const i = 3 * (y*side + x);
+          error += Math.abs(frame[i]-previous[i+delta])+Math.abs(frame[i+1]-previous[i+delta+1])+
+            Math.abs(frame[i+2]-previous[i+delta+2]);
+        }
+      }
+      if (error >= rough) continue;
+      const limit = area * 3 * .38 * change;
+      error = 0;
+      for (let y = top; y < bottom && error < limit; y++) {
+        const end = 3 * (y*side + right);
+        for (let i = 3 * (y*side + left); i < end; i++) error += Math.abs(frame[i] - previous[i+delta]);
+      }
+      if (error < limit) return true;
+    }
+  }
+  return false;
+}
+
+// A 10 fps source on the 30 fps grid holds one intermediate image for three
+// frames. Compare successive distinct images on either side of each spike.
+function blendStep(frames:Frame[], broad:boolean[], i:number, gap:number):boolean {
+  function neighbor(start:number, direction:-1|1):number | undefined {
+    for (let d = 1; d < gap; d++) {
+      const next = start + d * direction;
+      if (!frames[next]) break;
+      if (frames[next].change >= 1) return next;
+    }
+  }
+  function blends(start:number, end:number):boolean {
+    if (!intermediateFrame(frames[start-1],frames[start],frames[end])) return false;
+    if (end-start < 2 || !broad[start] || !broad[end]) return true;
+    // A held color inside a montage can be exactly halfway between its
+    // neighbors. Keep both cuts when the surrounding beats change direction.
+    const left = neighbor(start,-1), right = neighbor(end,1);
+    if (!left || !right || !broad[left] || !broad[right]) return true;
+    return intermediateFrame(frames[left-1],frames[start-1],frames[start]) ||
+      intermediateFrame(frames[start],frames[end],frames[right]);
+  }
+  const before = neighbor(i,-1), after = neighbor(i,1);
+  return (before !== undefined && blends(before,i)) || (after !== undefined && blends(i,after));
+}
+
+type Candidate = {frame:number; strong:boolean};
+
+// A short modal can dim almost the entire window before revealing the
+// original page again. Require both the dimmed backing and an undimmed
+// foreground region, so a real cut away to another color still counts.
+function dimmedDialog(frames:Frame[], start:number, end:number):boolean {
+  for (let i = start+1; i < end; i++) if (frames[i].change > 2) return false;
+  const before = frames[start-1].regions;
+  const {change,regions} = frames[start];
+  let background = 0, dialog = false;
+  for (let i = 0; i < regions.length; i += 3) {
+    const dimming = (before[i]-regions[i]+before[i+1]-regions[i+1]+before[i+2]-regions[i+2])/3;
+    if (dimming >= .75*change && dimming <= 1.25*change) background++;
+    const cell = i/3;
+    if (cell >= 4 && cell < 12 && cell%4 !== 0 && cell%4 !== 3 && dimming < .9*change) dialog = true;
+  }
+  return background >= 12 && dialog;
+}
+
+// A graphic can reveal its background first and fill in two frames later.
+// Count the first step only when both spikes would otherwise suppress one
+// another and the picture is stable on either side.
+function stagedReveal(frames:Frame[], broad:boolean[], i:number):boolean {
+  if (broad[i] || !broad[i+2] || frames[i].changedArea < .4 || frames[i].shifted || frames[i+2].shifted) return false;
+  if (frames[i+2].change >= 2.25*frames[i].change) return false;
+  const surroundings = [i-2,i-1,i+1,i+3,i+4];
+  return surroundings.every(j => frames[j] && frames[j].change*3 < frames[i].change) &&
+    distance(frames[i-1].regions,frames[i+2].regions) >= 35;
+}
+
+export function boundaries(frames:Frame[], fps:number):Candidate[] {
+  const gap = Math.max(1,Math.round(.15*fps));
+  const hold = Math.min(2,gap);
+  const cuts:Candidate[] = [];
+  const broad = frames.map(({change,changedArea,regions},i) => i > 0 && change >= 40 &&
+    changedArea >= .5 && distance(frames[i-1].regions,regions) >= 30);
+  for (let i = 1; i < frames.length; i++) {
+    const {change,changedArea,shifted} = frames[i];
+    if (change < 17 || changedArea < .25) continue;
+    const adjacent = Math.max(frames[i-1].change,frames[i+1]?.change ?? 0);
+    if (frames[i].screenUpdate && adjacent < 2) continue;
+    // A second large spike two samples away may be a second rapid cut.
+    // Smaller spikes have to stand out from movement across both samples.
+    const strong = broad[i] && change >= 4*adjacent &&
+      [i-2,i+2].every(j => !frames[j] || broad[j] || change >= 2.25*frames[j].change);
+    const movement = Math.max(adjacent,frames[i-2]?.change ?? 0, frames[i+2]?.change ?? 0);
+    if (!strong && change < 2.25*movement && !stagedReveal(frames,broad,i)) continue;
+    if (blendStep(frames,broad,i,gap)) continue;
+    if (shifted && frames.slice(Math.max(0,i-gap+1),i+gap).some(f => f !== frames[i] && f.shifted)) continue;
+
+    const last = cuts.at(-1);
+    // Compare the scene before a flash or short modal to the returning image.
+    if (last && i-last.frame <= .5*fps && distance(frames[last.frame-1].regions,frames[i].regions) < 8 &&
+        (i-last.frame < gap || dimmedDialog(frames,last.frame,i))) {
+      cuts.pop();
+      continue;
+    }
+    if (last && i-last.frame < gap) {
+      if (!strong || !last.strong || i-last.frame < hold) {
+        if (change > frames[last.frame].change) cuts[cuts.length-1] = {frame:i,strong};
+        continue;
+      }
+    }
+    cuts.push({frame:i,strong});
+  }
+  return cuts.filter(({frame,strong}) => Math.min(frame,frames.length-frame) >= (strong ? hold : gap));
+}

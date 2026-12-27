@@ -9,7 +9,7 @@ import {ReferenceReview} from './ReferenceReview.tsx';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
 import {transitionName} from '../../shared/transitions.ts';
-import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {CutPlayer} from '../components/CutPlayer.tsx';
 import {IconClose} from '../components/icons.tsx';
 import {allowedSharing, chatRequest, checkPreview, initialReviewMoment, matchVideoMessage, noSharing, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
@@ -211,7 +211,7 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
   const [frame, setFrame] = useState(selected?.frame ?? 0);
   const [looping, setLooping] = useState(true);
   const edit = current ? before : after;
-  const duration = edit.clips.length ? totalFrames(edit) : 0;
+  const duration = timelineFrames(edit);
   const bounds = reviewLoop(selected?.range, duration);
   const show = (original: boolean): void => {
     if (current === original) return;

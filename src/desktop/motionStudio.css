@@ -1,0 +1,103 @@
+.cue-desktop .cue-studio-host .cue-chat-dialog.motion-studio {
+  width: min(1430px, 97vw);
+  height: min(900px, 94dvh);
+  max-width: 97vw;
+  max-height: 94dvh;
+  overflow: clip;
+  font-size: 13px;
+  container-type: inline-size;
+}
+.motion-studio {
+  & .motion-layout {
+    display: grid;
+    grid-template-columns: minmax(272px, .83fr) minmax(304px, 1.65fr) minmax(266px, .8fr);
+    min-height: 0;
+    flex: 1;
+  }
+  & .motion-side {
+    overflow: auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 15px;
+    gap: 15px;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  & .motion-side > * { flex-shrink: 0; }
+  & .motion-brief { border-right: 1px solid var(--line); }
+  & .motion-brief .cue-motion-reference .cue-reference label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .motion-controls { border-left: 1px solid var(--line); }
+  & .motion-canvas { min-height: 0; min-width: 0; padding: 14px 16px; background: var(--panel); }
+  & .motion-brief > fieldset, & .motion-kit fieldset { padding: 0; margin: 0; border: 0; min-width: 0; display: grid; gap: 11px; }
+  & .motion-board:not([hidden]) {
+    --reference-height: 42dvh;
+    overflow: auto;
+    height: 100%;
+    padding-inline: 8px;
+  }
+  & .motion-board summary { cursor: pointer; font-weight: 600; padding-block: 8px; }
+  & .motion-board .cue-storyboard { gap: 13px; }
+  & .motion-board .sb-stage { min-height: 205px; }
+  & [data-reviewing=true] .motion-brief > fieldset > :not(textarea), & [data-reviewing=true] .motion-generate { display: none; }
+  & [data-reviewing=true] .motion-brief textarea { resize: none; color: var(--muted); min-height: 76px; }
+  & .motion-side summary { cursor: pointer; font-weight: 600; }
+  & .motion-side small { display: block; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  & .motion-kit { border-block: 1px solid var(--line); padding-block: 12px; }
+  & .motion-kit fieldset { padding-top: 10px; }
+  & .motion-mode { display: flex; gap: 3px; padding: 3px; background: var(--fill); border-radius: 10px; }
+  & .motion-mode button { background: transparent; color: var(--muted); border: 0; padding: 7px 2px; border-radius: 8px; font: inherit; flex: 1; }
+  & .motion-mode [aria-pressed=true] { background: var(--raised); color: var(--text); box-shadow: 0 1px 4px #0002; }
+  & .motion-fields { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 8px; }
+  & :is(.motion-brief > fieldset, .motion-kit, .motion-fields) label { display: grid; min-width: 0; gap: 5px; font-size: 12px; font-weight: 500; }
+  & :is(.motion-brief > fieldset, .motion-kit, .motion-fields, .motion-generate) :is(textarea, input:not([hidden]), select) {
+    width: 100%; min-width: 0; height: 34px; padding: 6px 9px; box-sizing: border-box; border-radius: 8px;
+    border: 1px solid var(--line-strong); background: var(--fill); color: var(--text); font: 13px/1.5 var(--ui-font);
+  }
+  & :is(.motion-brief > fieldset, .motion-kit) textarea { min-height: 98px; resize: vertical; }
+  & .motion-kit textarea { min-height: 64px; }
+  & :is(.motion-brief > fieldset, .motion-kit) input[type=color] { padding: 3px 4px; cursor: pointer; }
+  & button:disabled { opacity: .52; }
+  & .motion-pictures { display: flex; gap: 8px; flex-wrap: wrap; }
+  & .motion-pictures button { width: 66px; height: 50px; position: relative; padding: 0; border: 0; background: var(--fill); border-radius: 6px; overflow: hidden; }
+  & .motion-pictures img { width: 100%; height: 100%; object-fit: contain; }
+  & .motion-pictures span { position: absolute; right: 0; top: 0; width: 17px; background: #000a; color: #fff; }
+  & .motion-side .cue-pill { font-size: 12px; padding-inline: 11px; }
+  & .motion-generate { display: grid; gap: 8px; margin-top: auto; }
+  & .motion-generate .cue-pill { width: 100%; justify-content: center; min-height: 34px; }
+  & .motion-status { padding: 9px 18px; border-bottom: 1px solid var(--line); color: var(--text); background: var(--accent-soft); }
+  & .motion-status[role=alert] { color: var(--text); background: color-mix(in srgb, #dd8b31 18%, transparent); }
+  & .motion-summary { display: grid; gap: 9px; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+  & .motion-summary ul { padding-left: 18px; margin: 0; max-height: 135px; overflow: auto; overflow-wrap: anywhere; }
+  & .motion-summary details { background: var(--fill); border-radius: 10px; padding: 8px; }
+  & .motion-empty-controls p { max-width: 28ch; margin: 6px 0; color: var(--muted); }
+  & .motion-outgoing { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+  & .motion-outgoing :is(h3,p,figure,pre) { margin: 0; }
+  & .motion-outgoing p { color: var(--muted); }
+  & .motion-outgoing pre { padding: 12px; font-size: 12px; overflow: auto; flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--fill); border-radius: 9px; user-select: text; }
+  & .motion-stills { display: flex; flex-wrap: wrap; gap: 8px; max-height: 35%; overflow: auto; }
+  & .motion-stills figure { width: calc(33% - 6px); }
+  & .motion-stills img { width: 100%; max-height: 80px; object-fit: contain; }
+  & .motion-stills figcaption { font-size: 11px; }
+}
+@container (max-width: 855px) {
+  .motion-studio .motion-layout {
+    grid-template-columns: minmax(245px, 1fr) minmax(290px, 1.3fr);
+    grid-template-rows: minmax(0, 1.65fr) minmax(0, 1fr);
+  }
+  .motion-studio .motion-brief { grid-row: 1 / 3; }
+  .motion-studio .motion-controls { border-top: 1px solid var(--line); border-left: 0; }
+}
+@media (max-height: 550px) {
+  .motion-studio .motion-canvas { padding: 8px; }
+  .motion-studio .ms-caption span { display: none; }
+  .motion-studio .ms-strip button { width: 72px; }
+}
+@container (max-width: 550px) {
+  .motion-studio .motion-layout { display: flex; flex-direction: column; overflow: auto; }
+  .motion-studio .motion-side { overflow: visible; flex: none; border: 0; }
+  .motion-studio .motion-canvas { flex: none; min-height: 345px; height: 54dvh; }
+}
