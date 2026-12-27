@@ -81,7 +81,8 @@ for (const mode of ['early exit', 'cancelled startup']) {
       const rejected = assert.rejects(attempt, mode === 'early exit' ? /closed|EPIPE|ECONNRESET/ : {name: 'AbortError'});
       if (mode === 'cancelled startup') {
         const deadline = AbortSignal.timeout(10000);
-        while (!existsSync(marker)) await delay(10, undefined, {signal: deadline});
+        // Opening the marker and writing HOME are separate operations.
+        while (!existsSync(marker) || !readFileSync(marker, 'utf8')) await delay(10, undefined, {signal: deadline});
         controller.abort();
       }
       await rejected;
