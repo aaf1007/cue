@@ -19,6 +19,48 @@ async function shot(name) {
   assert.ok(width <= 1, name + ' overflowed the window by ' + width);
   if (keep) await writeFile(path.join(root, name+'.png'), await page.screenshot());
 }
+const rect = selector => page.evaluate(`document.querySelector(${html(selector)}).getBoundingClientRect().toJSON()`);
+
+const sidebarHandle = '[aria-label="Resize sidebar"]';
+const sidebarWidth = () => page.evaluate('document.querySelector(".cue-sidebar").offsetWidth');
+async function resizeSidebar(width) {
+  const {x,y} = await page.point(sidebarHandle);
+  const delta = width - await sidebarWidth();
+  await page.drag(x, y, x + delta, y);
+  assert.equal(await sidebarWidth(), width);
+  assert.equal(await page.evaluate('Number(localStorage.getItem("cue.sidebarWidth"))'), width);
+}
+
+async function checkEditorLayout() {
+  const [editor, timeline, canvas, playback, side] = await Promise.all(
+    ['.edit', '.timeline', '.stage .canvas', '.cue-stage-playback', '.ws-chat-slot'].map(rect));
+  assert.ok(Math.abs(timeline.width - editor.width) < 2, 'The timeline spans the editor');
+  assert.ok(side.bottom <= timeline.top, 'The right panel stays clear of the tracks');
+  assert.ok(canvas.height >= 420 && canvas.bottom <= playback.top && playback.bottom <= timeline.top,
+    'The portrait preview and playback controls fit above the tracks');
+  assert.ok((await rect('.track-add')).right <= timeline.right, 'A short cut fits on opening');
+
+  const handle = await page.point('.tl-resize');
+  await page.drag(handle.x, handle.y, handle.x, handle.y - 60);
+  const larger = await rect('.timeline');
+  assert.ok(Math.abs(larger.height - timeline.height - 60) <= 1);
+  assert.equal(await page.evaluate('Number(localStorage.getItem("studio.tlHeight"))'), larger.height);
+  const moved = await page.point('.tl-resize');
+  await page.dblclick(moved.x, moved.y);
+  assert.equal((await rect('.timeline')).height, timeline.height);
+  assert.equal(await page.evaluate('localStorage.getItem("studio.tlHeight")'), null);
+
+  await page.press('.tl-zoom [aria-label="Zoom out"]');
+  const zoom = 'document.querySelector(".tl-zoom input").value';
+  const manual = await page.evaluate(zoom);
+  for (const [width, height] of [[760,610], [390,720], [1240,769]]) {
+    await page.viewport(width, height);
+    await shot('timeline-' + width);
+    for (const control of ['.tp-input', '.cue-preview-speed select', '.tp-full', '.tl-add-text', '.tl-size',
+      '.tl-bar [aria-label="Undo"]', '.studio-open', '.cue-back-to-agent', '.cue-export-button']) await page.point(control);
+    assert.equal(await page.evaluate(zoom), manual, 'Resizing preserves the manual time scale');
+  }
+}
 async function type(selector,text) {
   await page.press(selector);
   await page.key('a',4,['selectAll']);
@@ -35,10 +77,15 @@ const draft = 'Find the laugh and hold it for a beat.';
 const first = 'The ten users';
 async function run() {
   page = await launch();
-  await page.viewport(1440,855);
+  await page.viewport(1240,769);
   await page.waitFor('document.querySelector(".nv-page")?.offsetWidth > 0');
   await shot('new');
+  const composer = await rect('.nv-composer');
+  const panel = await rect('.nv-page');
+  assert.ok(composer.width <= 620 && Math.abs(composer.left + composer.right - panel.left - panel.right) < 4,
+    'The prompt stays centered at laptop size');
   await type(brief,draft);
+  await resizeSidebar(300);
   await button(nav,'Library');
   await page.waitFor(view('library'));
   await button(nav,'Styles');
@@ -46,12 +93,17 @@ async function run() {
   await shot('styles');
   await page.press('.cue-nav-footer .cue-nav-link');
   await page.waitFor('!!document.querySelector(".cue-settings-nav")');
+  assert.equal(await sidebarWidth(), 300);
+  await resizeSidebar(268);
   await shot('settings');
+  const settings = await rect('.cue-settings-scroll');
+  assert.ok((await rect('.pref-content')).bottom <= settings.bottom + 1, 'General settings fit without scrolling');
   await page.press('.pref-swatches [data-swatch="purple"]');
   await button('.cue-bar button','Done');
   await page.waitFor(view('styles'));
   await page.key('n',4);
   await page.waitFor(view('new'));
+  assert.equal(await sidebarWidth(), 268);
   assert.equal(await page.evaluate(`document.querySelector('${brief}').value`), draft);
   await page.choose('.nv-add',file);
   await page.waitFor('document.querySelector(".nv-page").innerText.includes("Numbered source.mp4")');
@@ -93,6 +145,9 @@ async function run() {
   await page.evaluate('__studio.player.seekTo(56); window.originalPlayer = __studio.player; true');
   await page.waitFor('__studio.frame === 56');
   await shot('agent');
+  const previewRect = await rect('.stage .canvas');
+  assert.ok(previewRect.height >= 495 && previewRect.bottom < (await rect('.cue-transport')).top,
+    'The preview fills the space between the header and playback controls');
   await button('.cue-range-tools button','Select range');
   await page.evaluate('__studio.player.seekTo(90)');
   await page.waitFor('__studio.frame === 90');
@@ -105,16 +160,28 @@ async function run() {
   await button('.cue-cut-head button','Back to chat');
   await type(message,'A private second draft');
   const state = await page.evaluate('[__studio.frame,__studio.selection,__studio.undoDepth,__studio.savedHash]');
+  await resizeSidebar(292);
+  await page.evaluate(`document.querySelector('${sidebarHandle}').focus()`);
+  await page.key('ArrowLeft');
+  assert.equal(await sidebarWidth(), 276);
   await page.press('[aria-label="Edit timeline"]');
   await page.waitFor('!!document.querySelector(".timeline")');
+  assert.equal(await page.evaluate('document.querySelector(".cue-sidebar-resize")'), null);
   const sameState = async () => {
     assert.equal(await page.evaluate('__studio.player === originalPlayer'),true);
     assert.deepEqual(await page.evaluate('[__studio.frame,__studio.selection,__studio.undoDepth,__studio.savedHash]'),state);
   };
   await sameState();
   await shot('timeline');
+  await checkEditorLayout();
+  await page.press('.tp-mute');
+  await page.waitFor('__studio.player.isMuted() && document.querySelector(".tp-mute").ariaLabel === "Unmute"');
   await page.press('[aria-label="Back to Agent"]');
   await page.waitFor(view('agent'));
+  assert.equal(await sidebarWidth(), 276);
+  assert.equal(await page.evaluate('__studio.player.isMuted()'), true);
+  await page.press('[aria-label="Unmute preview"]');
+  await page.waitFor('!__studio.player.isMuted()');
   await sameState();
   assert.equal(await page.evaluate(`document.querySelector('${message}').value`),'A private second draft');
   await page.press('[aria-label="Saved versions"]');
@@ -129,12 +196,29 @@ async function run() {
   await page.key('z',4);
   await page.waitFor('__studio.edit.preset?.id!=="serif" && '+clean);
   console.log('ok    Auditioned a manual moment, selected a range, commented, switched views with the same player, applied a style and undid it');
+  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.tl-add-text');
+  await page.waitFor("document.activeElement?.dataset?.typing?.endsWith(':text')");
+  await page.type('A new caption');
+  await page.press('.tp-input');
+  await page.waitFor('__studio.edit.texts[0]?.text === "A new caption" && ' + clean);
+  await page.press('.tl-bar [aria-label="Undo"]');
+  await page.waitFor('__studio.edit.texts.length === 0 && ' + clean);
+  await page.press('.tl-bar [aria-label="Redo"]');
+  await page.waitFor('__studio.edit.texts[0]?.text === "A new caption" && ' + clean);
+  await page.press('.tl-bar [aria-label="Undo"]');
+  await page.waitFor('__studio.edit.texts.length === 0 && ' + clean);
+  await page.press('[aria-label="Back to Agent"]');
+  await page.waitFor(view('agent'));
+  console.log('ok    Added text from the timeline toolbar, then undid, redid and removed it');
   await page.viewport(760,610);
   await shot('narrow');
-  await page.viewport(1440,855);
+  await page.viewport(1240,769);
   await button(nav,'Library');
   await page.waitFor('!!document.querySelector(".cl-still")');
   await shot('library');
+  assert.equal(await page.evaluate('getComputedStyle(document.querySelector(".cl-grid")).gridTemplateColumns.split(" ").length'),4);
+  await page.viewport(1440,855);
   await page.press('.cl-still');
   await button('.cl-order ~ button, .cl-order + button, .cue-page button','New video');
   await page.waitFor(view('new'));
@@ -158,6 +242,11 @@ async function run() {
   await page.close();
   page = await launch();
   await page.waitFor(editorReady + ' && ' + preview);
+  assert.equal(await sidebarWidth(), 276, 'Relaunch keeps the sidebar width');
+  const handle = await page.point(sidebarHandle);
+  await page.dblclick(handle.x, handle.y);
+  assert.equal(await page.evaluate('localStorage.getItem("cue.sidebarWidth")'), null);
+  console.log('ok    Sidebar resizing preserved the draft, player and playhead, survived relaunch and reset');
   assert.equal(await page.evaluate('document.querySelector(".cue-desktop").dataset.accent'), 'purple');
   assert.equal(await page.evaluate(`document.querySelector('${message}').value`),'A private second draft');
   assert.equal(await page.evaluate('__studio.edit.comments[0].text'),'Keep this reaction.');

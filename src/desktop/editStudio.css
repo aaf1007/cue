@@ -1,7 +1,8 @@
 .cue-desktop .nv-example, .cue-desktop .studio-actions, .cue-desktop .edit-studio nav {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
-.cue-desktop .nv-example { width: 100%; margin-top: 12px; padding-inline: 8px; font-size: 13px; color: var(--muted); }
+.cue-desktop .nv-example { width: 100%; margin-top: .72em; padding-inline: .5em; font-size: .92em; color: var(--muted); }
+.cue-desktop .nv-example .cue-pill { font-size: inherit; }
 .nv-example span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
 .cue-desktop .cue-match-controls { width: 100%; font-size: 13px; margin: 14px 0; border-top: 1px solid var(--line); padding-top: 14px; }
 .cue-desktop .cue-match-controls p { margin: 6px 0; color: var(--muted); }

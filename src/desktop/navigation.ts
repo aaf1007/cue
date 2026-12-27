@@ -47,6 +47,17 @@ export function navigationItems(library: DesktopLibrary, summaries: ProjectSumma
   return {projects, videos, recent: videos.slice(0, 3)};
 }
 
+// Resolve at display time so a revoked thumbnail never becomes part of a saved style.
+export function stylePosters(library: DesktopLibrary, summaries: ProjectSummary[]): Map<string, string> {
+  const styleIds = new Map(library.videos.map(video => [video.id, video.styleId]));
+  const posters = new Map<string, string>();
+  for (const {id, cover} of navigationItems(library, summaries, '').videos) {
+    const styleId = styleIds.get(id);
+    if (styleId && cover && !posters.has(styleId)) posters.set(styleId, cover);
+  }
+  return posters;
+}
+
 const folded = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export function searchNavigation({projects, videos}: NavigationItems, query: string): (ProjectLink | VideoLink)[] {

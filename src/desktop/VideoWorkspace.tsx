@@ -104,7 +104,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     editor.current?.assistant?.pause();
     if (agent) {
       if (editor.current?.assistant?.selection()) ws.showItem({asked:true});
-      else ws.showVideo();
+      else ws.showChat();
       ws.setTimelineOpen(true);
       onMode('timeline');
     } else {
@@ -139,7 +139,6 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
 
   return <WorkspaceContext.Provider value={ws}>
     <header className="cue-bar cue-video-bar">
-      {!agent && <button className="cue-pill" aria-label="Back to Agent" onClick={switchView}><IconBack/>Back to Agent</button>}
       <div className="cue-path">
         <button onClick={onLibrary} title={project.title}>{project.title}</button>
         <span>/</span>
@@ -150,10 +149,13 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       <button className="cue-pill studio-open" disabled={!edit || busy} onClick={() => void openFootage('Match',setup)}
         title="Match a reference, edit the script or design a cover">Studio</button>
       <div className="topbar-slot" ref={setActions}>
-        {agent && <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" onClick={switchView}>
+        {agent ? <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" title="Edit timeline" onClick={switchView}>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
             <rect x="2" y="2" width="14" height="14" rx="2"/><path d="M2 11h14M7 11v5"/>
-          </svg>Edit timeline</button>}
+          </svg><span>Edit timeline</span></button> :
+          <button className="cue-pill cue-back-to-agent" aria-label="Back to Agent" title="Back to Agent" onClick={switchView}>
+            <IconBack/><span>Back to Agent</span>
+          </button>}
       </div>
     </header>
     <div className={'cue-page app on-edit cue-workspace ' + (agent ? 'cue-agent ' : 'cue-timeline ') + workspace}>

@@ -271,7 +271,7 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
    one comes or goes. One that is out of view is hidden with visibility (it keeps its scroll and its state), never
    display: none. Below 900 px the library and the right panel share one place, behind tabs. */
 .edit {
-  --tl-row: round(clamp(220px, var(--tl-h), 100% - 340px), 1px); /* the splitter keeps to the same limits */
+  --tl-row: round(clamp(var(--tl-min, 220px), var(--tl-h), 100% - 340px), 1px);
   position: relative; height: 100%; padding: 0 8px 8px; display: grid; gap: 8px;
   grid-template-columns: var(--rail-w) var(--lib-w) minmax(0, 1fr) calc(var(--side-w) - 4px);
   grid-template-rows: minmax(0, 1fr) var(--tl-row);

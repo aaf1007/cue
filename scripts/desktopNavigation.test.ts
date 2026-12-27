@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {DesktopLibrary, DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {ProjectSummary} from '../shared/types.ts';
-import {navigationItems, searchNavigation} from '../src/desktop/navigation.ts';
+import {navigationItems, searchNavigation, stylePosters} from '../src/desktop/navigation.ts';
 
 const video = (id: string, projectId: string, title: string, createdAt: number): DesktopVideo =>
   ({id, projectId, title, createdAt, mediaIds: []});
@@ -55,6 +55,19 @@ for (const cover of ['raw/take.jpg', 'thumbs/../raw/take.jpg', 'thumbs/take.mp4'
 test('an ambiguous summary cannot authorize a poster', () => {
   const {recent} = navigationItems(library, [summary('first', {cover: null}), summary('first')], 'first');
   assert.equal(recent[0].cover, null);
+});
+
+test('style covers follow saved style IDs and the newest available sidebar poster', () => {
+  const cuts = {...library, videos: library.videos.map(v => ({...v, styleId: v.id === 'other' ? 'b' : 'a'}))};
+  const older = summary('first');
+  const latest = summary('noon', {updated: 9, cover: 'thumbs/new.jpg'});
+  const unrelated = summary('other', {cover: null, coverFrame: {src: 'raw/private.mp4', at: 2}});
+  assert.deepEqual([...stylePosters(cuts, [older, latest, unrelated, summary('orphan', {updated: 20})])],
+    [['a', '/media/noon/thumbs/new.jpg?v=v%3A1']]);
+  assert.deepEqual([...stylePosters(cuts, [older, {...latest, cover: null}, unrelated])],
+    [['a', '/media/first/thumbs/A%20%231.jpg?v=v%3A1']]);
+  assert.equal(stylePosters(cuts, []).size, 0);
+  assert.equal(stylePosters(cuts, [older, older, unrelated]).size, 0);
 });
 
 test('search matches projects including empty ones and narrows duplicate videos by project title', () => {

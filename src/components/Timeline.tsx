@@ -8,12 +8,10 @@ import {dropShot, stepShot} from '../shotOrder.ts';
 import {clipSpans, clipTexts} from '../../shared/texts.ts';
 import {transitionName} from '../../shared/transitions.ts';
 import {clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
-import type {PlayerRef} from '@remotion/player';
-import {ClipFilm, ClipWave, usePlayerMuted} from './TimelineMedia.tsx';
+import {ClipFilm, ClipWave} from './TimelineMedia.tsx';
 import type {Sel, Update} from './EditView.tsx';
 import {SoundLane, useSoundRows} from './SoundLane.tsx';
 import {TextLane, useTextRows} from './TextLane.tsx';
-import {PlayTime, PreviewControls} from './Transport.tsx';
 import {TimelineSplitter} from './Splitter.tsx';
 import {mutedHere, rememberMuted} from './muteMemory.ts';
 import {loadTextSnap, saveTextSnap} from './textSnap.ts';
@@ -39,7 +37,11 @@ class ClipSensor extends PointerSensor {
 }
 
 type Props = {
-  player: PlayerRef | null;
+  fitOnOpen?: boolean;
+  leadingTools: React.ReactNode;
+  trailingTools: React.ReactNode;
+  onAddCaption?: () => void;
+  playerMuted: boolean;
   edit: EditDoc;
   mediaBySrc: Record<string, MediaInfo>;
   project: string;
@@ -48,8 +50,6 @@ type Props = {
   allCuts: boolean; // every cut has a marker, to add a transition: the transitions are open
   onCut: (id: string) => void;
   frame: number;
-  playing: boolean;
-  onPlay: () => void;
   onJump: (frame: number) => void; // a typed time: a seek that also pauses
   onSelect: (s: Sel) => void;
   onAudio: () => void;
@@ -72,6 +72,8 @@ type Props = {
 const PAD = 4; // px before the first clip
 const ZOOM_MIN = 15;
 const ZOOM_MAX = 200;
+// Leave space for the Add button after the last shot.
+const fitScale = (width: number, seconds: number): number => (width - PAD - 64) / seconds;
 // Read out with a focused shot, in place of dnd-kit's own (its keyboard sensor isn't used).
 const SHOT_KEYS = {draggable: 'Press Enter or Space to select this shot. Press Shift and Up Arrow to move it one place earlier, or Shift and Down Arrow to move it one place later.'};
 const two = (n: number) => String(n).padStart(2, '0');
@@ -173,12 +175,14 @@ const ClipBlock: React.FC<{
   );
 };
 
-export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, playing, onPlay, onJump, onSelect, onAudio, onSeek, update, endGroup, onType, onComment, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
-  const playerMuted = usePlayerMuted(player);
+export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTools, onAddCaption, playerMuted,
+  edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, onJump, onSelect, onAudio, onSeek, update,
+  endGroup, onType, onComment, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
   const texts = useTextRows(edit);
   const comments = useMemo(() => commentsInOrder(edit), [edit]);
   const sounds = useSoundRows(edit);
   const [pps, setPps] = useState(70); // pixels per second
+  const initialFit = useRef(fitOnOpen);
   const [snap, setSnap] = useState(loadTextSnap);
   const [guide, setGuide] = useState<number | null>(null); // the frame a dragged text or sound is snapped to
   const toggleSnap = (): void => {
@@ -215,17 +219,27 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
   const sensors = useSensors(useSensor(ClipSensor, {activationConstraint: {distance: 6}}));
   const fps = edit.fps;
   const total = totalFrames(edit);
+  const secs = total / fps;
   const widthPx = (total / fps) * pps + PAD * 2 + 200;
   // A seek from chat or the preview can land well beyond the visible timeline.
   const scrubbing = useRef(false);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || scrubbing.current || dragging.current) return;
+    // Fit short desktop cuts once. Trimming and resizing must not change the time scale under the pointer.
+    if (viewW > 0 && initialFit.current) {
+      initialFit.current = false;
+      const scale = secs > 0 ? Math.floor(fitScale(viewW, secs)) : 0;
+      if (scale >= ZOOM_MIN) {
+        setPps(Math.min(scale, ZOOM_MAX));
+        return;
+      }
+    }
     const x = PAD + frame * pps / fps;
     if (viewW > 0 && (x < el.scrollLeft || x > el.scrollLeft + viewW - 2)) {
       el.scrollLeft = Math.max(0, x - viewW * 0.25);
     }
-  }, [frame, pps, fps, viewW]);
+  }, [frame, pps, fps, viewW, secs]);
 
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
@@ -300,7 +314,6 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
 
   // At most about 2000 named times: a doc whose clips run for days (an out or a speed written by hand) still
   // draws a ruler instead of hanging the page. (None for a length that isn't a number.)
-  const secs = total / fps;
   const [named, parts] = STEPS.find(([s]) => s * pps >= 112) ?? STEPS[STEPS.length - 1];
   let step: number = named;
   while (secs / step > 2000) step *= 10;
@@ -309,9 +322,8 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
   for (let i = 0; i <= shown / step; i++) ticks.push(i * step);
 
   const zoomTo = (v: number) => setPps(Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v))));
-  // Zoom so the whole video fits the visible width, with room for the add button after it.
   const fit = () => {
-    if (viewW > 0 && secs > 0) zoomTo((viewW - PAD - 64) / secs);
+    if (viewW > 0 && secs > 0) zoomTo(fitScale(viewW, secs));
   };
   // The Main track's speaker mutes every clip's camera audio. It remembers which clips it muted
   // (muteMemory.ts), so the next click unmutes only those and a clip muted on purpose stays muted; with
@@ -347,11 +359,13 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
     <section className="timeline" ref={panel} aria-label="Timeline">
       <TimelineSplitter target={panel} />
       <div className="tl-bar">
-        <PlayTime player={player} playing={playing} onToggle={onPlay} frame={frame} duration={total} fps={fps} onSeek={onJump} />
+        {leadingTools}
         <div className="tl-tools">
           <button className="icon-btn" onClick={onSplit} disabled={!edit.clips.length} title="Split the clip at the playhead (S)" aria-label="Split"><IconSplit size={18} /></button>
           <button className="icon-btn" onClick={onDuplicate} disabled={!selection} title="Duplicate the selection (⌘D)" aria-label="Duplicate"><IconCopy size={18} /></button>
           <button className="icon-btn" onClick={onDelete} disabled={!canDelete} title="Delete the selection (⌫); a clip takes its texts and sounds with it" aria-label="Delete"><IconTrash size={18} /></button>
+          {onAddCaption && <button className="tb-btn tl-add-text" onClick={onAddCaption} disabled={!edit.clips.length}
+            title="Add text at the playhead (T)" aria-label="Add text"><IconText size={17}/><span>Add text</span></button>}
         </div>
         <div className="spacer" />
         <button
@@ -371,7 +385,7 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
           <button className="icon-btn" onClick={() => zoomTo(pps * 1.25)} disabled={pps >= ZOOM_MAX} title="Zoom in" aria-label="Zoom in"><IconZoomIn size={18} /></button>
           <button className="icon-btn" onClick={fit} title="Fit the whole video" aria-label="Fit"><IconFit size={18} /></button>
         </div>
-        <PreviewControls player={player} muted={playerMuted} />
+        {trailingTools}
         <button className="icon-btn tl-ghost tl-size" onClick={() => onOpen(!open)} aria-expanded={open} title={open ? 'Hide the tracks' : 'Show the tracks'} aria-label={open ? 'Hide timeline' : 'Show timeline'}>
           <IconChevron size={18} />
         </button>
