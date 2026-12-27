@@ -1,6 +1,6 @@
 # Cue
 
-Cue is a local video editor for short, vertical videos. The Mac app and browser Studio share the same timeline and renderer. Each keeps its own library.
+Cue is a local video editor for footage and motion graphics. The Mac app and browser Studio share the same timeline and renderer. Each keeps its own library.
 
 ## Cue Desktop for Apple silicon
 
@@ -10,14 +10,21 @@ Open the disk image, drag **Cue** into **Applications**, then open Cue from ther
 
 [Release notes](https://github.com/aaf1007/cue/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.1.0/SHA256SUMS-notarized.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz)
 
-The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). Reference matching, Script and Cover are available in newer source builds.
+The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). This branch adds reference matching, motion graphics, Script, Cover, custom canvas sizes and QuickTime export. Build from source to use them.
 
 Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
 - **One recording, several videos.** Select footage in **Library** and choose **New video** for each story. Each video gets its own timeline, versions, conversations and exports. **Edit timeline** and **Back to Agent** keep the same cut and undo history.
 - **Find a moment.** Search available words, audition a passage and adjust the range before inserting it. English speech recognition requires Apple silicon and macOS 26 or later. The first transcription may download an Apple language model. You can always set times by hand. Optional text to speech uses [uv](https://docs.astral.sh/uv/) and separate voice downloads.
 - **Reuse a look.** Customize a starter in **Styles** and save a personal copy. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
-- **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older MP4s separately. A new mask cannot change an existing file.
+- **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older exports separately. A new mask cannot change an existing file.
+
+### Choose a canvas and export format
+
+- In **New video**, choose portrait, landscape, square, 4:5, 4:3, ultrawide or a 4K preset. **Custom size** takes even widths and heights from 2 to 8,192 pixels. Choose a starting size under **Settings → New videos**. Very large frames require more memory.
+- To resize an existing video, open **Frame** above the preview. Enter dimensions, swap width and height or choose **Match current clip**. Select **Apply size**. Undo restores the previous framing. Check the crop and overlays before exporting.
+- Select a shot and open **Transform**. **Fill** crops to cover the canvas. **Fit** shows the whole recording with black bars where needed, before zoom. Cue blocks framing changes that could uncover a masked area.
+- In **Export**, choose **MP4** or **MOV** under **File format**. Both use H.264 video and AAC when audio is enabled. Clear **Include audio** for a silent file. Change the default under **Settings → Export**. Existing settings keep MP4 by default. Each finished file has a preview and **Save a Copy** in **Past exports**.
 
 ### Optional chat
 
@@ -30,7 +37,7 @@ Frame and transcript sharing start off. Enable either in **Settings → Agent �
 In **New video**, add the main take first. Add any screen recordings and B-roll as extra footage. Use **Match a finished video…** for the example. On an existing video, open **Studio → Match**. Cue can build a preview on this Mac without signing in to a provider.
 
 - **Keep my cuts** starts on. It locks the order, timing, speed and camera audio of your shots. A new edit starts from the first recording in full. **Trim in order** uses all selected recordings in order. On an existing edit, turning off **Keep my cuts** lets Cue shorten shot ends where the attached captions, sounds and visuals allow it.
-- For a local first cut, choose **Match shot rhythm** to cut your recordings to the example’s timing. Keep recording order for a chronological story or turn it off to alternate between takes. Cue skips ahead within longer takes and never loops footage. If you run short, the preview fits the rhythm to the available time and reports extra cuts. Camera audio follows each shot, so listen for clipped words.
+- For a local first cut, choose **Match shot rhythm** to cut your recordings to the example’s timing. Keep recording order for a chronological story or turn it off to alternate between takes. Cue balances screen time across the selected takes and skips ahead without looping footage. For short recordings without caption timing, it looks locally for clearer moments with less camera shake. If you run short, the preview fits the rhythm to the available time and reports extra cuts. Camera audio follows each shot, so listen for clipped words.
 - **Add ticks on cuts** adds editable Cue sounds to the first 128 reference cuts. The reference audio stays out of your video. Saving the style remembers these choices for new videos. Applying the style to an existing edit keeps your cuts locked.
 - Pick color, camera moves, transitions, captions, titles or punch-ins. **Silent inserts** uses additional selected footage. Screen recordings with “screen” or “display” in the name appear as an inset. Other clips fill the frame. Review these choices in **Script**.
 - On a long talking take, **Punch-ins** repeat the timing of a shorter example and follow nearby caption starts. The take and its audio play once. Scrub the aligned tracks to compare the result with the muted example. **Apply match** makes one undoable edit. **Save style** stores your selected settings, per-shot timing, looks and text measurements locally so a future video can use them without the file.
@@ -57,6 +64,7 @@ You can also pick a saved Cue edit for its shot effects, transitions, timing and
 In a build from this branch, open **New video → Motion graphics**. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
 
 - **Preview locally** sketches a launch, waveform or route and supports simple color changes. For a new visual idea, choose a signed-in model and **Review agent request**. Read the prompt and inspect the images before sending. Cue checks the returned drawing instructions in an isolated process before adding them to the preview.
+- In a launch film, Cue holds the mark at the center and reserves the ending for the brand and approved copy. The agent can design every intervening shot. Cue fills any gaps with editable local artwork.
 - To match an example, import a **Style reference**. Check the shot boundaries, split or merge shots, and select the features to carry over. Reference images stay local unless you enable sharing and choose up to six stills. The result uses your assets. Fast camera moves and overlays can fool the detector.
 - For an existing cut, open **Studio → Motion → Overlay**. Set the start frame or enter words from the local transcript. The overlay follows its clip. **Append** puts new scenes after the current edit.
 - Select a shot or layer to adjust timing, keyframes and artwork. Lock anything you want to preserve. In **Revise**, try “Change only the background of shot seven to blue.” Check the reported differences, then apply the proposal as one undoable change. You can reopen, play and export saved graphics without contacting a model.
@@ -163,7 +171,7 @@ The instructions below cover the browser version. Start on **Home** with your cl
 
 ### Run browser Studio locally
 
-The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for MP4 export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
+The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for video export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
 
 Some features need more. Backgrounds, pictures and the QR code need macOS 14 and Apple's command line tools (`xcode-select --install`). Auto captions and dictation need those tools, macOS 26 and Apple silicon. Text to speech needs [uv](https://docs.astral.sh/uv/) (`brew install uv`).
 
@@ -206,9 +214,9 @@ In browser Studio, **Send frames** is on for a first cut. It sends up to 40 smal
 4. To blend one shot into the next, open **Transitions** on the left. It names the cut nearest the playhead, such as *Shot 3 → 4*. Point at a tile to see what it does and click it to use it. Studio then plays that cut once. Set its length there, and its direction if it has one, or choose **Apply to all**. A marker on the timeline shows each cut that has one. Click the marker to change it, or press **Delete** then to remove it. The next shot starts on its cut as before and plays under the transition, so the video keeps its length.
 5. To change how a text comes on and goes, select it and choose **Animation** beside the video. **In** is how it arrives, **Out** how it leaves. Point at a tile to see what it does and click it to use it. Studio then plays that part once. **Auto** is what the video's text style does by itself. **Shake** trembles the text for as long as it shows. The button under it gives the other texts of its kind the same animation. A popup only opens and closes its own way.
 6. Click a waveform, or select a clip and choose **Audio** beside the video. Set the volume and fades there. The speaker above the timeline affects monitoring only. Muting a clip affects export.
-7. To add a sound effect, open **Sounds** on the left. Press a tile to hear it, and its **+** to put it at the playhead. **Import sound** adds an MP3, PCM WAV or AAC M4A of your own, up to 10 minutes long. Each sound gets a block under the shots. Drag it to move it and pull its edges to trim it. It moves with the shot it starts on. Select it to set its volume, fades, start and length. Sound effects play in the preview and go into the MP4. Studio makes its built-in ones itself, so there is no licence to check.
-8. To add music, open **Sounds**, then **Music**, and choose **Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in MP4** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the MP4. **Remove** takes it out of the cut and deletes neither your file nor the copy.
-9. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. **Past exports**, in the menu beside **Export**, lists the finished ones, and Home and the project menu link to the last of them. The MP4 carries the camera audio and the sound effects, and the soundtrack only when **Include music in MP4** is on. If included music or a sound is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
+7. To add a sound effect, open **Sounds** on the left. Press a tile to hear it, and its **+** to put it at the playhead. **Import sound** adds an MP3, PCM WAV or AAC M4A of your own, up to 10 minutes long. Each sound gets a block under the shots. Drag it to move it and pull its edges to trim it. It moves with the shot it starts on. Select it to set its volume, fades, start and length. Sound effects play in the preview and export with the video. Studio makes its built-in ones itself, so there is no licence to check.
+8. To add music, open **Sounds**, then **Music**, and choose **Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in exports** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the export. **Remove** takes it out of the cut and deletes neither your file nor the copy.
+9. **Export** saves a timestamped MP4. For MOV, open the arrow beside **Export** and choose **Export QuickTime**. Both save to the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to see progress and open or download the result. **Past exports**, in the menu beside **Export**, lists the finished ones, and Home and the project menu link to the last of them. Both formats carry camera audio and sound effects. The soundtrack is included only when **Include music in exports** is on. If included music or a sound is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
 
 Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Export** to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
 
@@ -227,7 +235,7 @@ Unless a line says otherwise, these run on your Mac and upload nothing.
 
 ## Share an export
 
-In browser Studio, **Share**, beside **Export**, has three ways to pass on a finished MP4.
+In browser Studio, **Share**, beside **Export**, has three ways to pass on a finished MP4 or MOV.
 
 - **Send to a phone** shows a QR code. A phone on the same Wi-Fi can then watch and save the video. Anyone on that network who has the link can too, so don't use it on a public one. It stops after an hour, when you choose **Stop sharing**, or when Studio stops. If macOS asks whether Node may accept incoming connections, allow it.
 - **AirDrop, Messages…** opens the Mac's share sheet, in browsers that have it.
@@ -258,13 +266,15 @@ npm run check:source-tree
 npm run check:history
 ```
 
+After `npm run build:desktop`, run `node scripts/check-desktop-formats.mjs --export --screenshots` to check custom sizes, Fit, settings, undo, reopening and playable MP4 and MOV exports through 4K. The check inspects the file container, decoded frames and audio.
+
 For a local motion check, build the desktop app and run `node scripts/check-desktop-motion.mjs --screenshots --agent --export`. This uses a temporary library, a test provider and generated fixtures. It checks sharing approval, cancellation, undo, reopening and preview frames against an exported MP4. Set `CUE_DUSK` to a local reference to try the launch example.
 
 Run `node scripts/eval.ts` for the comparison workflow. Use `node scripts/eval.ts demo DIR` with a new directory outside the checkout to practice scoring offline. A full study requires approved inputs, pinned skills, a built desktop app and a signed-in account. Only `run DIR --live` calls the model. Review the sharing and usage implications first. Prepare the randomized scorecards with `review DIR`, import completed forms with `score DIR` and read the results with `report DIR`. Keep the study directory and recordings private.
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then exports MP4s and measures their sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then checks MP4 and MOV exports and measures sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. Cue loads the same bundled fonts in preview and export, including when offline.
 
