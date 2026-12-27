@@ -15,22 +15,57 @@ function City(): React.ReactElement {
   </svg>;
 }
 
-function Cover({style}: {style:DesktopStyle}): React.ReactElement {
-  if (!isStarter(style.id)) return <span className="style-art" data-art="personal" style={{fontFamily:style.font}}>
-    <span style={{color:style.color,fontSize:`${style.scale*9}cqw`}}>Make it <b style={{color:style.highlight}}>yours.</b></span>
-  </span>;
+// The starter covers work in an empty library, without opening footage or loading stock images.
+function Scenery({scene}: {scene: 'coast' | 'lake'}): React.ReactElement {
+  const id = React.useId();
+  return <svg viewBox="0 0 300 150" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <filter id={id} colorInterpolationFilters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency=".16 .27" numOctaves="4" seed="3" result="grain"/>
+        <feDisplacementMap in="SourceGraphic" in2="grain" scale="13" xChannelSelector="R" yChannelSelector="G" result="terrain"/>
+        <feColorMatrix in="grain" type="saturate" values="0"/>
+        <feBlend in2="terrain" mode="soft-light"/>
+      </filter>
+    </defs>
+    <g filter={'url(#'+id+')'}>
+      {scene === 'coast' ? <>
+        <path fill="#00687e" d="M-12-12H312V162H-12Z"/>
+        <path fill="#14869a" d="M-12 90Q103 57 188-12H312V162H-12Z"/>
+        <path fill="#166676" d="M-12 136Q114 48 163 42L239-12H312V162H-12Z"/>
+        <path fill="#5796a4" d="M69 162Q170 62 298-12H312V162Z"/>
+        <path fill="#305467" d="M185 162L312 54V162Z"/>
+        <path fill="none" stroke="#b2d9de" strokeWidth="8" d="M-12 136Q114 48 163 42L239-12M83 162Q178 68 298-12M147 162L312 20"/>
+        <path fill="none" stroke="#edffff" strokeWidth="2" d="M-12 133Q114 45 163 39L237-12M82 162Q179 66 298-12M160 162L312 19"/>
+      </> : <>
+        <path fill="#c0bfb7" d="M-12-12H312V162H-12Z"/>
+        <path fill="#758188" d="M-12 37 34 49 68 29 89 40 148 15 201 38 262 17 312 36V162H-12Z"/>
+        <path fill="#363f44" d="M-12 84 78 67 132 24 146 17 167 29 195 18 221 41 263 26 312 43V162H-12Z"/>
+        <path fill="#505a4a" d="M-12 91 88 71 136 58 151 41 155 63 225 47 312 65V162H-12Z"/>
+        <path fill="#273527" d="M-12 120 91 85 173 80 237 68 312 79V162H-12Z"/>
+        <path fill="#709899" d="M-12 78 84 74 38 86H-12ZM86 95Q130 90 312 132V162Q182 143 134 123Z"/>
+        <path fill="#364026" d="M-12 85Q118 77 134 117T310 162H-12Z"/>
+      </>}
+    </g>
+  </svg>;
+}
+
+function Cover({style, poster}: {style: DesktopStyle; poster?: string}): React.ReactElement {
+  if (!isStarter(style.id)) {
+    const words = style.title.trim().split(/\s+/);
+    const highlight = words.pop();
+    return <span className="style-art" data-art="personal" data-look={style.style} aria-hidden="true">
+      {poster && <img key={poster} src={poster} loading="lazy" alt="" draggable={false}
+        onError={event => {event.currentTarget.hidden = true;}}/>}
+      <span style={{fontFamily: style.font, color: style.color, borderColor: style.highlight,
+        fontSize: `calc(var(--sample-size) * ${style.scale})`}}>
+        {words.length ? <>{words.join(' ')} <span style={{color: style.highlight}}>{highlight}</span></> : highlight}
+      </span>
+    </span>;
+  }
   return <span className="style-art" data-art={style.style}>
     {style.style === 'bold' && <span>ALL IN<em>.</em></span>}
-    {style.style === 'clean' && <span>8:30 AM<small>a quiet morning</small></span>}
-    {style.style === 'serif' && <>
-      <svg viewBox="0 0 300 150" preserveAspectRatio="none">
-        <path fill="#718389" d="M0 72 42 21 57 34 90 13 153 74 211 26 228 38 249 24 300 55V150H0Z"/>
-        <path fill="#d4d6ca" d="M0 72 42 21 57 34 90 13 125 48 90 23 70 36 86 21 59 41 42 32ZM182 50 211 26 228 38 249 24 279 42 246 32 231 47 211 34Z"/>
-        <path fill="#394a4d" d="M0 40 56 69 108 46 167 76 234 49 300 64V150H0Z"/>
-        <path fill="#799d97" d="M0 92H300V150H0Z"/>
-        <path fill="#273b36" d="M0 79Q106 96 63 103T240 150H0ZM300 70Q146 87 173 94T300 116Z"/>
-      </svg><span>Somewhere</span>
-    </>}
+    {style.style === 'clean' && <><Scenery scene="coast"/><span>8:30 AM<small>a quiet morning</small></span></>}
+    {style.style === 'serif' && <><Scenery scene="lake"/><span>Somewhere</span></>}
     {style.style === 'typewriter' && <span>field notes<em>.</em></span>}
     {style.style === 'pixel' && <><City/><span>LEVEL UP</span></>}
     {style.style === 'handwritten' && <span>hello, world
@@ -43,6 +78,7 @@ function Cover({style}: {style:DesktopStyle}): React.ReactElement {
 type GalleryProps = {
   styles: DesktopStyle[];
   videos?:import('../../shared/desktopLibrary.ts').DesktopVideo[];
+  posters?: ReadonlyMap<string, string>;
   query: string;
   clear: () => void;
   customize: (style: DesktopStyle) => void;
@@ -50,7 +86,7 @@ type GalleryProps = {
   compare: (style: DesktopStyle) => void;
 };
 
-export function StyleGallery({styles, videos = [], query, clear, customize, duplicate, compare}: GalleryProps): React.ReactElement {
+export function StyleGallery({styles, videos = [], posters, query, clear, customize, duplicate, compare}: GalleryProps): React.ReactElement {
   const [selected, setSelected] = useState<DesktopStyle>();
   const dialog = useRef<HTMLDialogElement>(null);
   const filtered = styles.filter(s => [s.title, s.font, s.instructions].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
@@ -68,7 +104,7 @@ export function StyleGallery({styles, videos = [], query, clear, customize, dupl
       </div>
       <div className="style-grid">{items.map(style => <article key={style.id}>
         <button className="style-cover" aria-label={'Customize '+style.title} onClick={() => customize(style)}>
-          <Cover style={style}/><span>{style.title}</span>
+          <Cover style={style} poster={posters?.get(style.id)}/><span>{style.title}</span>
           {style.pattern && <small title={videos.filter(v => v.styleId === style.id).map(v => v.title).join(', ')}>
             {style.pattern.shots.length} shots · {videos.filter(v => v.styleId === style.id).length} videos created
           </small>}

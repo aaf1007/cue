@@ -8,6 +8,12 @@
 
 .cue-desktop {
   --ui-font: "Cue Inter", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* Scale the desktop chrome together, independently of the video and its zoom. */
+  --cue-size: clamp(13px, 1.04vw, 16px);
+  /* The Mac window buttons in desktop/main.ts are centered at 28 points. */
+  --cue-header: 56px;
+  --cue-sidebar-width: clamp(206px, 20vw, 330px);
+  --cue-inset: clamp(16px, 1.85vw, 32px);
   --text: #222327;
   --muted: #626873;
   --line: #161b2a16;
@@ -22,13 +28,13 @@
   --cue-selection: #ffffffb0;
   --cue-selected-shadow: 0 1px 4px #28304410, inset 0 0 0 1px #ffffffad;
   display: grid;
-  grid-template: "brand bar" 64px "sidebar page" minmax(0, 1fr) / clamp(230px, 20vw, 330px) minmax(0, 1fr);
+  grid-template: "brand bar" var(--cue-header) "sidebar page" minmax(0, 1fr) / var(--cue-sidebar-width) minmax(0, 1fr);
   height: 100dvh;
-  padding: 0 12px 12px 0;
+  padding: 0 round(.8em, 1px) round(.8em, 1px) 0;
   overflow: hidden;
   background: var(--cue-ground);
   color: var(--text);
-  font: 15px/1.4 var(--ui-font);
+  font: var(--cue-size)/1.4 var(--ui-font);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -50,13 +56,15 @@ html[data-theme="dark"] .cue-desktop {
 
 /* Only the two grid tracks change. The editor and its player stay in the page. */
 .cue-desktop:where([data-collapsed="true"], :has(> .cue-brand[data-collapsed="true"])) {
-  grid-template: "brand bar" 64px "page page" minmax(0, 1fr) / 104px minmax(0, 1fr);
+  grid-template: "brand bar" var(--cue-header) "page page" minmax(0, 1fr) / 104px minmax(0, 1fr);
   padding-left: 12px;
 }
 .cue-desktop[data-view="timeline"] {
-  grid-template: "bar" 64px "page" minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: "bar" var(--cue-header) "page" minmax(0, 1fr) / minmax(0, 1fr);
   padding-left: 12px;
+  background: var(--stage);
 }
+html:not([data-theme="dark"]) .cue-desktop[data-view="timeline"] { background: #f2f3f6; }
 .cue-desktop[data-view="timeline"] .cue-bar { padding-left: 78px; }
 /* The defaults must lose to each screen's classes regardless of CSS chunk order. */
 .cue-desktop :where(.cue-bar) {
@@ -97,22 +105,22 @@ html[data-theme="dark"] .cue-desktop {
   align-items: center;
   justify-content: center;
   flex: none;
-  gap: 7px;
-  height: 34px;
+  gap: .5em;
+  height: 2.4em;
   min-height: 0;
-  padding: 0 14px;
+  padding: 0 1em;
   border: none;
   border-radius: 99px;
   background: var(--cue-control);
   box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px #1727450a;
-  font: 500 14px/1.2 var(--ui-font);
+  font: 500 calc(var(--cue-size) * .94)/1.2 var(--ui-font);
   letter-spacing: -.018em;
   color: var(--text);
   text-decoration: none;
 }
 .cue-desktop :where(.cue-icon) {
-  width: 32px;
-  height: 32px;
+  width: 2.3em;
+  height: 2.3em;
   padding: 0;
   color: var(--muted);
   box-shadow: none;
@@ -129,24 +137,46 @@ html[data-theme="dark"] .cue-desktop {
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 0 18px 0 82px;
+  justify-content: space-between;
+  padding: 0 12px 0 90px;
 }
-.cue-desktop .cue-brand[data-collapsed="true"] { padding: 0; }
+.cue-desktop .cue-brand[data-collapsed="true"] { padding: 0; justify-content: flex-end; }
+.cue-desktop .cue-brand .cue-icon { width: 32px; height: 32px; }
 .cue-desktop .cue-wordmark {
   display: flex;
   align-items: center;
-  gap: 5.5px;
+  gap: .31em;
   letter-spacing: -.058em;
-  font-size: 17.5px;
+  font-size: 16px;
   font-weight: 650;
 }
+.cue-desktop .cue-wordmark svg { width: 1.27em; height: 1.27em; }
+
+.cue-sidebar-resize {
+  grid-area: sidebar;
+  justify-self: end;
+  position: relative;
+  z-index: 2;
+  width: 10px;
+  margin-right: -5px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.cue-sidebar-resize::before {
+  content: "";
+  position: absolute;
+  inset: 18px 4px;
+  border-radius: 2px;
+}
+.cue-sidebar-resize:focus-visible { outline: none; }
+.cue-sidebar-resize:is(:hover, :focus-visible, :active)::before { background: var(--accent-line); }
 
 .cue-desktop .cue-nav {
   display: flex;
   flex-direction: column;
-  padding: 6px 13px 4px;
+  padding: .35em .85em .35em;
 }
 .cue-desktop .cue-nav-list {
   flex: 1;
@@ -158,23 +188,23 @@ html[data-theme="dark"] .cue-desktop {
 .cue-desktop .cue-nav .cue-nav-link {
   display: flex;
   align-items: center;
-  gap: 11.5px;
+  gap: .78em;
   width: 100%;
-  height: 40px;
+  height: 2.68em;
   min-height: 0;
   min-width: 0;
-  padding: 0 12px;
+  padding: 0 .8em;
   border: 0;
   border-radius: 9px;
   background: transparent;
   color: var(--text);
   text-align: left;
-  font-size: 15px;
+  font-size: inherit;
   line-height: 1.2;
   font-weight: 460;
 }
 .cue-desktop .cue-nav-list > .cue-nav-link:first-child { font-weight: 520; }
-.cue-desktop .cue-nav-list .cue-nav-link > svg { flex: none; color: var(--accent-line); stroke-width: 1.55; }
+.cue-desktop .cue-nav-list .cue-nav-link > svg { flex: none; width: 1.24em; height: 1.24em; color: var(--accent-line); stroke-width: 1.55; }
 .cue-desktop .cue-nav-list .cue-nav-link > .icon { stroke-width: 1.1; }
 .cue-desktop .cue-nav .cue-nav-link:hover { background: var(--hover); }
 .cue-desktop .cue-nav .cue-nav-link:active { background: var(--fill-on); }
@@ -184,20 +214,19 @@ html[data-theme="dark"] .cue-desktop {
   box-shadow: var(--cue-selected-shadow);
   font-weight: 520;
 }
-.cue-desktop .cue-nav-key { margin-left: auto; color: var(--muted); font: 450 12.5px var(--ui-font); letter-spacing: .02em; }
+.cue-desktop .cue-nav-key { margin-left: auto; color: var(--muted); font: 450 .84em var(--ui-font); letter-spacing: .02em; }
 .cue-desktop .cue-nav h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 26px;
-  margin: 23px 0 6px;
-  padding: 0 4px 0 11px;
+  height: 2em;
+  margin: 1.85em 0 .4em;
+  padding: 0 .3em 0 .9em;
   color: var(--muted);
-  font-size: 13px;
+  font-size: max(11px, .86em);
   font-weight: 530;
 }
 .cue-desktop .cue-nav h2 .icon { stroke-width: 1.1; }
-.cue-desktop .cue-nav section + section h2 { margin-top: 24px; }
 .cue-desktop .cue-nav p { margin: 8px 12px; font-size: 14px; color: var(--muted); }
 .cue-desktop .cue-nav-row { position: relative; }
 .cue-desktop .cue-nav-title, .cue-desktop .cue-nav-info small > span, .cue-desktop .cue-nav-search small {
@@ -211,34 +240,34 @@ html[data-theme="dark"] .cue-desktop {
   display: flex;
   gap: .3em;
   color: var(--muted);
-  font-size: 11.8px;
+  font-size: max(10.5px, .82em);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 .cue-desktop .cue-recent .cue-nav-link {
-  height: 58.7px;
-  padding: 0 9px;
-  gap: 10px;
+  height: 4.1em;
+  padding: 0 .65em;
+  gap: .7em;
   border-radius: 11px;
   color: var(--muted);
-  font-size: 14.4px;
+  font-size: .96em;
   font-weight: 430;
 }
-.cue-desktop .cue-recent .cue-nav-info { flex-direction: column; gap: 4.5px; }
+.cue-desktop .cue-recent .cue-nav-info { flex-direction: column; gap: .32em; }
 .cue-desktop .cue-nav-poster {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 43px;
+  width: 2.38em;
+  height: 3em;
   border-radius: 5px;
   overflow: hidden;
   color: var(--muted);
   background: var(--fill-hover);
 }
 .cue-desktop .cue-nav-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cue-desktop .cue-folder .cue-nav-link[aria-expanded] { font-weight: 540; gap: 8.5px; }
+.cue-desktop .cue-folder .cue-nav-link[aria-expanded] { font-weight: 540; gap: .58em; }
 .cue-desktop .cue-folder [aria-expanded] > .icon { margin-left: auto; opacity: .75; }
 .cue-desktop .cue-folder [aria-expanded="false"] > .icon { transform: rotate(-90deg); }
 .cue-desktop .cue-nav-children { margin-left: 20px; padding-left: 5px; border-left: 1px solid var(--line); }
@@ -246,9 +275,9 @@ html[data-theme="dark"] .cue-desktop {
 .cue-desktop .cue-nav-children > :first-child { scroll-margin-block: 40px 34px; }
 .cue-desktop .cue-nav-children .cue-nav-link {
   gap: 7px;
-  height: 34px;
-  padding: 0 10px;
-  font-size: 14px;
+  height: 2.55em;
+  padding: 0 .72em;
+  font-size: .96em;
   color: var(--muted);
 }
 .cue-desktop .cue-child .cue-nav-info { align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -275,7 +304,7 @@ html[data-theme="dark"] .cue-desktop {
   padding: 10px 2px 0 0;
   border-top: 1px solid var(--line);
 }
-.cue-desktop .cue-nav-footer .cue-nav-link { width: auto; height: 32px; gap: 7px; padding: 0 11px; color: var(--muted); font-size: 13.7px; }
+.cue-desktop .cue-nav-footer .cue-nav-link { width: auto; height: 32px; gap: 7px; padding: 0 .8em; color: var(--muted); font-size: .92em; }
 .cue-desktop .cue-nav-footer .icon { stroke-width: 1.05; }
 
 .cue-desktop :is(.cue-drawer, .cue-nav-search) {
@@ -287,7 +316,7 @@ html[data-theme="dark"] .cue-desktop {
 .cue-desktop :is(.cue-drawer, .cue-nav-search)::backdrop { background: var(--backdrop); }
 .cue-desktop .cue-drawer[open] {
   display: grid;
-  grid-template: "brand" 64px "sidebar" minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: "brand" var(--cue-header) "sidebar" minmax(0, 1fr) / minmax(0, 1fr);
   margin: 0;
   width: min(304px, 95vw);
   height: 100dvh;

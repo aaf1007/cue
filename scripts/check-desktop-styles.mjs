@@ -135,6 +135,13 @@ try {
   await click('Back to styles');
   await fits();
   await shot('narrow-gallery');
+  const poster = `${named('Customize Bold copy')}.querySelector('img')`;
+  assert.equal(await evaluate(poster), null, 'An unlinked style does not sample the open video');
+  await evaluate(`fixture.props.posters = new Map([[fixture.styles[0].id, document.createElement("canvas").toDataURL()]]);
+    fixture.render()`);
+  await waitFor(poster + '?.naturalWidth > 0');
+  await evaluate('fixture.props.posters = new Map(); fixture.render()');
+  await waitFor('!' + poster);
   await click('Customize Bold copy');
   await select('Animation',0);
   await click('Save style');

@@ -315,6 +315,16 @@ try {
   await wait(label('Find a moment')+'.querySelector("svg").checkVisibility()');
   await shot('dark');
   await fits();
+  const thread = 'document.querySelector(".cue-chat-scroll")';
+  const layout = () => evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  await page.viewport(306,330);
+  await wait(`((el) => el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2)(${thread})`);
+  await evaluate(thread + '.scrollTop = 0');
+  await layout();
+  await page.viewport(306,300);
+  await layout();
+  assert.equal(await evaluate(thread + '.scrollTop'), 0, 'Resizing keeps older messages in view when reading back');
+  await page.viewport(306,550);
   await evaluate('state.ref.current.send("Small change")');
   await review();
   await click('Send to Codex');

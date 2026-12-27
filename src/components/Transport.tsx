@@ -1,5 +1,4 @@
-// The Player's own controls are off (a click on the video selects text), so these are in the timeline's toolbar:
-// play and the time at its start, the preview's sound and full screen at its end.
+// The Player's own controls are off so a click on the video can select text.
 import React, {useId, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {parseTimecode, timecode} from '../navigation.ts';
@@ -90,9 +89,13 @@ export const PlayTime: React.FC<{player: PlayerRef | null; playing: boolean; onT
   </div>
 );
 
-export const PreviewControls: React.FC<{player: PlayerRef | null; muted: boolean}> = ({player, muted}) => (
+type PreviewProps = {player: PlayerRef | null; muted: boolean; onToggleMute?: () => void};
+
+export const PreviewControls: React.FC<PreviewProps> = ({player, muted, onToggleMute}) => (
   <>
-    <button className="icon-btn tp-mute" disabled={!player} onClick={() => (muted ? player?.unmute() : player?.mute())} title={muted ? 'Unmute the preview' : 'Mute the preview'} aria-label={muted ? 'Unmute' : 'Mute'}>
+    <button className="icon-btn tp-mute" disabled={!player}
+      onClick={onToggleMute ?? (() => muted ? player?.unmute() : player?.mute())}
+      title={muted ? 'Unmute the preview' : 'Mute the preview'} aria-label={muted ? 'Unmute' : 'Mute'}>
       {muted ? <IconMute size={18} /> : <IconVolume size={18} />}
     </button>
     <button className="icon-btn tl-ghost tp-full" disabled={!player} onClick={() => player?.requestFullscreen()} title="Full screen preview" aria-label="Full screen">

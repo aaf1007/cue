@@ -3,6 +3,7 @@ import type {DesktopLibrary} from '../../shared/desktopLibrary.ts';
 import {cueMark} from '../../shared/cueMark.ts';
 import type {ProjectSummary} from '../../shared/types.ts';
 import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch} from '../components/icons.tsx';
+import {read, write} from '../workspace.ts';
 import {navigationItems, searchNavigation, type VideoLink} from './navigation.ts';
 import './shell.css';
 
@@ -49,6 +50,72 @@ export function Brand({collapsed, onToggle}: Pick<Props, 'collapsed' | 'onToggle
       <SymbolIcon name="sidebar" />
     </button>
   </div>;
+}
+
+const widthKey = 'cue.sidebarWidth';
+const minWidth = 200;
+
+// The handle and the sidebar share a grid cell. Change just the column during a drag so the
+// editor, its player and the current draft stay mounted.
+export function SidebarResizer(): React.ReactElement {
+  const handle = useRef<HTMLDivElement>(null);
+  const drag = useRef<{pointer: number; offset: number} | null>(null);
+  const [viewport, setViewport] = useState(window.innerWidth);
+  const [preferred, setPreferred] = useState(() => {
+    const saved = Number(read(widthKey));
+    return Number.isFinite(saved) && saved >= minWidth ? saved : null;
+  });
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const maxWidth = Math.min(420, viewport - 780);
+  const clamp = (px: number): number => Math.max(minWidth, Math.min(maxWidth, Math.round(px)));
+  const width = clamp(dragWidth ?? preferred ?? Math.min(330, viewport * .2));
+
+  useLayoutEffect(() => {
+    const resize = (): void => setViewport(window.innerWidth);
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  useLayoutEffect(() => {
+    const style = handle.current!.parentElement!.style;
+    style.setProperty('--cue-sidebar-width', width + 'px');
+    return () => { style.removeProperty('--cue-sidebar-width'); };
+  }, [width]);
+
+  function save(next: number | null): void {
+    setPreferred(next);
+    write(widthKey, next === null ? null : String(next));
+  }
+
+  return <div ref={handle} className="cue-sidebar-resize" role="separator" tabIndex={0}
+    aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={minWidth} aria-valuemax={maxWidth}
+    aria-valuenow={width} aria-valuetext={width + ' pixels wide'} title="Drag to resize the sidebar · Double-click to reset"
+    onPointerDown={event => {
+      if (event.button !== 0 || event.ctrlKey || !event.isPrimary) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = {pointer: event.pointerId, offset: event.clientX - width};
+    }}
+    onPointerMove={event => {
+      if (event.pointerId === drag.current?.pointer) setDragWidth(clamp(event.clientX - drag.current.offset));
+    }}
+    onPointerUp={event => {
+      if (event.pointerId === drag.current?.pointer && dragWidth !== null) save(clamp(event.clientX - drag.current.offset));
+    }}
+    onLostPointerCapture={() => { drag.current = null; setDragWidth(null); }}
+    onDoubleClick={() => save(null)}
+    onKeyDown={event => {
+      const step = event.shiftKey ? 64 : 16;
+      switch (event.key) {
+        case 'ArrowLeft': save(clamp(width - step)); break;
+        case 'ArrowRight': save(clamp(width + step)); break;
+        case 'Home': save(minWidth); break;
+        case 'End': save(maxWidth); break;
+        case 'Enter': save(null); break;
+        default: return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    }} />;
 }
 
 type ModalProps = {label: string; className: string; onDismiss: () => void; children: React.ReactNode};
@@ -264,7 +331,7 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
 
   return <>
     <Brand collapsed={collapsed || narrow} onToggle={narrow ? () => setDrawer(true) : onToggle} />
-    {!narrow && !collapsed && sidebar}
+    {!narrow && !collapsed && <>{sidebar}<SidebarResizer /></>}
     {narrow && drawer && <Modal label="Navigation" className="cue-drawer" onDismiss={() => setDrawer(false)}>
       <Brand collapsed={false} onToggle={() => setDrawer(false)} />
       {sidebar}

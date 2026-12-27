@@ -54,11 +54,7 @@ export function AgentTransport({frame, duration, fps, muted, rate, playing, rang
         {playing ? <IconPause size={17}/> : <IconPlay size={17}/>}
       </button>
       <span>{previewClock(at, fps)}</span><span className="cue-total">/</span><span className="cue-total">{previewClock(duration, fps)}</span>
-      <label title="Preview speed">{rate}×
-        <select aria-label="Preview speed" value={rate} onChange={e => onPreview({playbackRate: Number(e.target.value)})}>
-          {PLAYBACK_RATES.map(item => <option value={item} key={item}>{item}×</option>)}
-        </select>
-      </label>
+      <PreviewSpeed rate={rate} onPreview={onPreview}/>
       <button className="cue-icon" aria-label={muted ? 'Unmute preview' : 'Mute preview'} onClick={() => onPreview({muted: !muted})}>
         {muted ? <IconMute size={17}/> : <IconVolume size={17}/>}
       </button>
@@ -73,4 +69,12 @@ export function AgentTransport({frame, duration, fps, muted, rate, playing, rang
       <button className="cue-pill" disabled={!enabled} onClick={onComment}><IconComment size={16}/>Comment here</button>
     </div>
   </div>;
+}
+
+export function PreviewSpeed({rate, onPreview}: Pick<Props, 'rate' | 'onPreview'>): React.ReactElement {
+  return <label className="cue-preview-speed" title="Preview speed">{rate}×
+    <select aria-label="Preview speed" value={rate} onChange={e => onPreview({playbackRate: Number(e.target.value)})}>
+      {PLAYBACK_RATES.map(item => <option value={item} key={item}>{item}×</option>)}
+    </select>
+  </label>;
 }

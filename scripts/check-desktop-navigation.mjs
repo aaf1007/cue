@@ -98,12 +98,38 @@ try {
   await waitFor('document.querySelectorAll("nav img").length === 3 && [...document.images].every(img => img.naturalWidth > 0)');
   await evaluate('document.fonts.ready.then(() => {window.screenNode = document.querySelector("main")})');
   await pageX(288);
-  assert.equal(await evaluate(q('.cue-page') + '.getBoundingClientRect().y'), 64);
+  assert.equal(await evaluate(q('.cue-page') + '.getBoundingClientRect().y'), 56);
   assert.equal(await evaluate(q('.cue-page') + '.getBoundingClientRect().bottom'), 843);
   assert.equal(await evaluate('getComputedStyle(' + q('.fixture-chat') + ').overflow'), 'auto',
     'screen styles take precedence even when the shared stylesheet loads last');
   assert.equal(await evaluate(q('nav [aria-current="page"] img') + '.getAttribute("src")'), '/media/v0/thumbs/cover.jpg?v=rev%3A0');
   await shot('workspace');
+  const resize = label('Resize sidebar');
+  const wordmark = () => evaluate(q('.cue-wordmark') + '.getBoundingClientRect().toJSON()');
+  const logo = await wordmark();
+  assert.equal(logo.left, 90);
+  assert.equal(Math.round(logo.y + logo.height / 2), 28);
+  await page.drag(288, 400, 368, 400);
+  await pageX(368);
+  assert.deepEqual(await wordmark(), logo, 'The logo stays beside the window controls');
+  await focus(resize);
+  await key('ArrowLeft');
+  await pageX(352);
+  await key('ArrowRight', 8);
+  await pageX(416);
+  await key('End');
+  await pageX(420);
+  await page.viewport(1100, 700);
+  await pageX(320);
+  await page.viewport(1440, 855);
+  await pageX(420);
+  await key('Home');
+  await pageX(200);
+  assert.ok((await wordmark()).right < await left(label('Hide sidebar')));
+  await page.dblclick(200, 400);
+  await pageX(288);
+  assert.equal(await evaluate(q(resize) + '.ariaValueNow'), '288');
+  assert.equal(await evaluate('screenNode === document.querySelector("main")'), true);
   await clicked(label('Why she quit · Off Script · 00:26'));
   await action(['video', 'v1']);
   await evaluate('revoke()');
@@ -151,6 +177,7 @@ try {
   await action(['rename', 'video', 'v0']);
   await clicked(label('Hide sidebar'));
   await pageX(12);
+  assert.equal(await evaluate(q(resize)), null);
   await key('k', 4);
   await searchFor('why she');
   await clicked('[role=option]:last-child');
@@ -168,6 +195,7 @@ try {
 
   await page.viewport(860, 650);
   await pageX(12);
+  assert.equal(await evaluate(q(resize)), null);
   await clicked(label('Show sidebar'));
   await waitFor('!!document.querySelector("dialog:modal nav")');
   await shot('drawer');

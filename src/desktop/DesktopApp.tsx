@@ -12,7 +12,7 @@ import {useTheme} from '../theme.ts';
 import {read, write} from '../workspace.ts';
 import {desktopApi} from './api.ts';
 import {Navigation} from './Navigation.tsx';
-import {navigationItems} from './navigation.ts';
+import {navigationItems, stylePosters} from './navigation.ts';
 import {NewVideo, type NewVideoEntry} from './NewVideo.tsx';
 import {readPreferences, writePreferences, type Preferences} from './preferences.ts';
 import {ProjectDialog, type NameTarget} from './ProjectDialog.tsx';
@@ -315,7 +315,8 @@ export function DesktopApp(): React.ReactElement {
         onManage={(project, recording) => setManagement({project, recording})}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
         onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
-      {view === 'styles' && <Styles videos={library.videos} ref={styleNavigation} styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
+      {view === 'styles' && <Styles videos={library.videos} posters={stylePosters(available, summaries)}
+        ref={styleNavigation} styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
         onBack={() => open(videoId,lastEdit)} onSave={style => setBook({styles: saveStyle(style)})}
         onNew={style => newVideo(project?.id, undefined, style)} onApply={applyStyle}/>}
       {recovery && <Recovery projectId={recovery.id} title={recovery.title} onClose={() => setRecovery(undefined)}
