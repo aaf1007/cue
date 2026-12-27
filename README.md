@@ -37,7 +37,7 @@ Some older builds cannot read projects that track removed recordings or unverifi
 
 ### Build and check the Mac app
 
-Use an Apple silicon Mac with Node.js 26, npm, Swift and the macOS 26 SDK. Dependency installation and a first build can download Electron and the pinned Chromium renderer. The package uses a local ad hoc signature. Distribution to other Macs still requires Developer ID signing and notarization.
+Use an Apple silicon Mac with Node.js 26, npm, Swift and the macOS 26 SDK. Dependency installation and a first build can download Electron and the pinned Chromium renderer. This command makes a local build with an ad hoc signature.
 
 ```sh
 npm ci
@@ -75,14 +75,24 @@ node scripts/check-offline-render.mjs
 
 The last check restricts the packaged server and its helpers to loopback traffic and checks a still and an MP4 after restarting. It does not launch the Mac window. For an end-to-end offline run, use `npm run verify:desktop -- --offline` on a disconnected Mac. It checks network interfaces before and after the run.
 
-### Before distributing a Mac build
+### Prepare a Mac disk image
 
-The local build is for testing. Its ad hoc signature verifies the files locally. Keep the app and the following records together when preparing a release.
+The disk image uses standalone FFmpeg 9.0.2 tools built from source for imports and preview generation. Remotion uses a separate patched FFmpeg n7.1 for export. Both builds are GPL v2 or later. The local `package:desktop` build uses the pinned @seankit tools until the release step replaces them in a separate copy.
 
-- Check the packaged notices in `Contents/Resources/app/licenses`, including the font licenses, Electron and Chromium notices and `THIRD-PARTY.txt`. The pinned headless browser also has its own license under `browser`.
-- Review [Remotion eligibility](https://www.remotion.dev/docs/license/faq) and [terms for video creation tools](https://www.remotion.dev/docs/license/pricing) for the organization and product being distributed. Check the renderer and player together.
-- Account for both FFmpeg builds. The arm64 tools in this preview report FFmpeg 9.0.2 under GPL v3 or later. The Remotion compositor includes a separate FFmpeg n7.1 under GPL v2 or later. Review [FFmpeg distribution guidance](https://ffmpeg.org/legal.html) and verify the license notices, corresponding source, build settings and codec rights for each binary before shipping. The tool build records are under `licenses/@seankit`.
-- Recheck the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security), sign and notarize the release build, and repeat the complete manual import, edit, restart and export on a disconnected Mac without development tools. Test provider sign-in separately with a consenting account. Keep rollback backups off the test library.
+To test the packaging steps, start with `npm run package:desktop` above. Extract the [media sources](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz) beside the checkout. Use pkg-config, Meson, Ninja and dmgbuild 2.0.0. The commands below create fresh directories. The local rehearsal requires no signing identity and is for testing only.
+
+```sh
+sources=../Cue-0.1.0-media-sources
+(cd "$sources" && shasum -a 256 -c SHA256SUMS)
+scripts/build-release-media.sh "$sources" dist/media-tools
+node scripts/prepare-mac-release.mjs "$sources" dist/media-tools dist/preview --local
+npm run verify:desktop -- --app "$PWD/dist/preview/Cue.app"
+node scripts/make-mac-dmg.mjs dist/preview/Cue.app dist/preview --local
+```
+
+For Developer ID distribution, pass the signing identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image. Test a fresh copy installed from the download, including first launch, manual import, restart and offline export. Keep signing credentials out of the repository and the release assets.
+
+The app includes notices under `Contents/Resources/app/licenses` and `Contents/Resources/app/browser`. Before redistributing, review [Remotion eligibility](https://www.remotion.dev/docs/license/faq), [terms for video creation tools](https://www.remotion.dev/docs/license/pricing), [FFmpeg distribution guidance](https://ffmpeg.org/legal.html), codec rights and the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security). Keep the corresponding media sources and checksums available with the download.
 
 ### Measuring preview performance
 
