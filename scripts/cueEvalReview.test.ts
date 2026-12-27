@@ -6,7 +6,9 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {compileFilm} from '../server/motionDirector.ts';
+import {localFilm} from '../server/motionFilm.ts';
 import {defaultMotion} from '../shared/motionBrief.ts';
+import {toStoryboard} from '../shared/storyboard.ts';
 import {scenePose} from '../shared/scene.ts';
 import {emptyEdit} from '../shared/types.ts';
 import {reviewCueEval} from './cueEvalReview.ts';
@@ -40,6 +42,20 @@ test('the offline inspector repairs a misplaced picture in a real compiled propo
   assert.deepEqual(review.after.scenes!.slice(1), snapshot.scenes!.slice(1));
   assert.deepEqual(review.after.sounds, snapshot.sounds);
   assert.deepEqual(edit, snapshot);
+});
+
+test('a portrait launch keeps wide wordmarks and moving taglines inside the canvas', browserTest, async () => {
+  const brief = {...defaultMotion('Make a launch film'), format: {width: 720, height: 1280},
+    brand: 'WWW'.repeat(4), copy: 'Wide WWW '.repeat(9).trim()};
+  const storyboard = toStoryboard({fps: 30, audio: 'silent', onsets: [], shots: Array.from({length: 27}, (_, i) => ({
+    fromFrame: i * 6, frames: i === 26 ? 54 : 6, brightness: .4, chroma: .7, warmth: .4, motion: 0,
+    palette: ['#102345'], sampleFrame: i * 6 + 2, confidence: .9,
+  }))});
+  const {after: edit, targets} = localFilm({edit: empty, brief, storyboard});
+  for (const name of ['Wordmark', 'Tagline', 'End title']) assert.ok(edit.scenes!.some(scene => scene.name === name));
+  const review = await reviewCueEval({edit, targets, pictures: {}, browserExecutable});
+  assert.deepEqual(review.warnings, []);
+  assert.equal(review.passes, 1);
 });
 
 test('one pass reports locked drift, missing assets and text clipping without mutating the proposal', browserTest, async () => {

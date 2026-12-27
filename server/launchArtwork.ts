@@ -199,8 +199,10 @@ export function launchArtwork({brief,index,w,h,background,picture,ratio=16/9}:La
       }
       case 13: case 23: {
         const copy = design===23 && brief.copy.trim() ? brief.copy : brand.trim();
-        const size = Math.min(384,w*1.35/Math.max(3,copy.length));
-        const words = repeat(2,i=>({type:'text',id:'type-'+i,text:copy,size,y:(i?1:-1)*Math.min(h*.35,340),
+        // Reserve space for wide glyphs, the full horizontal drift and the
+        // fixed mark between the two lines, including on square canvases.
+        const size = Math.min(246,w*.78/copy.length);
+        const words = repeat(2,i=>({type:'text',id:'type-'+i,text:copy,size,y:(i?1:-1)*Math.min(h*.31,340),
           fill:fg,spacing:-size*.056,weight:800,keys:drift((i?1:-1)*Math.min(91,w*.05)),
           ...(design===13 && {gradient:{type:'linear',colors:[soft,accent,soft],angle:45}})}));
         return {name:design===13?'Wordmark':'Tagline',layers:words};

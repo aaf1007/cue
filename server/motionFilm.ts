@@ -87,7 +87,7 @@ export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const scene = canvas(shot,'End title');
   const {x,y} = center(scene);
   const unit = Math.min(x,y)*2;
-  const size = Math.max(1,Math.min(unit*.174,1.46*x/Math.max(2,brief.brand.length*.65)));
+  const size = Math.max(1,Math.min(unit*.174,1.64*x/brief.brand.length));
   const region = brief.parts.includes('typography') && shot.reference?.typeRegions[0];
   const shift = region && region.confidence>.7 ? Math.max(-.1,Math.min(.1,region.y+region.height*.5-.5)) * unit : 0;
   const base = y + shift;
@@ -97,7 +97,7 @@ export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:brief.accent,keys:enter};
   scene.layers = [mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:'#fffaf1'}];
   if (brief.copy.trim()) scene.layers.push({id:'copy',type:'text',name:'Closing line',text:brief.copy,x,y:base+unit*.196,
-    size:Math.max(1,Math.min(unit*.045,x*2.25/brief.copy.length)),fill:'#e2dfd8',weight:500});
+    size:Math.max(1,Math.min(unit*.045,x*1.64/brief.copy.length)),fill:'#e2dfd8',weight:500});
   return scene;
 }
 
@@ -116,7 +116,10 @@ export function launchShot(input:FilmInput,shot:FilmShot,picture?:string):Motion
   scene.background = artwork.background;
   const environment:SceneLayer = {type:'group',id:'environment',name:artwork.name,x,y,scale:unit/1000,layers:artwork.layers};
   const camera = brief.parts.includes('movement') && shot.reference?.camera;
-  if (camera && camera.confidence >= .6 && camera.poses.length>1 && camera.easing !== 'still') {
+  // The two text rows already animate within the title safe area.
+  // A second camera transform can push the copy off screen.
+  if (camera && camera.confidence >= .6 && camera.poses.length>1 && camera.easing !== 'still' &&
+      !artwork.layers.some(layer=>layer.type==='text')) {
     environment.keys = camera.poses.map((pose,i)=>({
       at:i/(camera.poses.length-1),x:x+(pose.x-.5)*unit,y:y+(pose.y-.5)*unit,
       scale:unit/1000*Math.max(.5,Math.min(2,pose.scale)),
