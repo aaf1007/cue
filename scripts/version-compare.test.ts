@@ -103,10 +103,10 @@ test('soundtrack levels and export read from now to after the restore', () => {
   const saved = scored(track());
   assert.deepEqual(titles(compareVersions(now, saved)), ['Change 1 project detail']);
   assert.deepEqual(rows(compareVersions(now, saved)), [
-    ['Soundtrack · Morning coffee.mp3', 'volume from 60% to 100% · MP4 export from included to preview only'],
+    ['Soundtrack · Morning coffee.mp3', 'volume from 60% to 100% · Music export from included to preview only'],
   ]);
   assert.deepEqual(rows(compareVersions(saved, now)), [
-    ['Soundtrack · Morning coffee.mp3', 'volume from 100% to 60% · MP4 export from preview only to included'],
+    ['Soundtrack · Morning coffee.mp3', 'volume from 100% to 60% · Music export from preview only to included'],
   ]);
   assert.deepEqual(rows(compareVersions(saved, scored(track({start: 12.5, muted: true, fadeIn: 1.5, fadeOut: 2})))), [[
     'Soundtrack · Morning coffee.mp3',

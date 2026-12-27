@@ -40,12 +40,12 @@ const clock = (seconds: number): string => {
   return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
 };
 
-// Where the music is heard. Mute silences it everywhere; Include only decides about the MP4.
+// Muting silences music everywhere. Include controls the exported video.
 function status(edit: EditDoc, track: Soundtrack): string {
-  if (exportedSoundtrack(edit)) return 'Included: the preview and the MP4 both have this music.';
-  if (audibleSoundtrack(edit)) return 'Preview only: the MP4 leaves this music out, so you can add it in Instagram.';
+  if (exportedSoundtrack(edit)) return 'The music plays in the preview and is available for export.';
+  if (audibleSoundtrack(edit)) return 'The music plays only in the preview. You can add it later in Instagram.';
   const [why, fix] = track.muted ? ['Muted', 'Unmute it'] : ['Volume is 0%', 'Turn it up'];
-  return why + ': no music in the preview or the MP4.' + (track.includeInExport ? ' ' + fix + ' to include it.' : '');
+  return why + '. No music in the preview or export.' + (track.includeInExport ? ' ' + fix + ' to include it.' : '');
 }
 
 function summary(edit: EditDoc): string {
@@ -93,7 +93,7 @@ export function SoundtrackPanel({project, edit, update, endGroup, music}: Props)
           <span className="muted small">{clock(track.duration)}</span>
         </div>
       ) : (
-        <p className="muted small">One file under the whole cut, to time your edit. The MP4 leaves it out unless you include it.</p>
+        <p className="muted small">One file under the whole cut, to time your edit. Exports leave it out unless you include it.</p>
       )}
       <input ref={picker} hidden type="file" accept=".mp3,.wav,.m4a" disabled={music.busy}
         onChange={event => {
@@ -113,7 +113,7 @@ export function SoundtrackPanel({project, edit, update, endGroup, music}: Props)
       {track ? (
         <>
           <label className="field check">
-            <span>Include music in MP4</span>
+            <span>Include music in exports</span>
             <input type="checkbox" className="switch" checked={!!track.includeInExport} aria-describedby={statusId} onChange={e => setFlag('includeInExport', e.target.checked)} />
           </label>
           <p id={statusId} role="status" className="muted small" data-soundtrack-status>{status(edit, track)}</p>
@@ -167,8 +167,8 @@ export function SoundAlert({project, edit, onOpen}: {project: string; edit: Edit
   const lost = [...sounds].flatMap(([url, name]) => (failed.has(url) ? ['“' + name + '”'] : []));
   const many = lost.length > 1;
   const next = exportedSoundtrack(edit)
-    ? ' To export, choose the file again and include it, or turn off “Include music in MP4”.'
-    : ' You can still export: the MP4 doesn’t use it.';
+    ? ' To export, choose the file again and include it, or turn off “Include music in exports”.'
+    : ' You can still export without this music.';
   return (
     <>
       {track && failed.has(music) ? (

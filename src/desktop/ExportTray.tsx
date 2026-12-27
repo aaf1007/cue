@@ -11,7 +11,7 @@ type Props = {
 
 type Queue = Record<string, RenderStatus>;
 function label(status: RenderStatus): string {
-  if (status.stage === 'done') return 'MP4 ready';
+  if (status.stage === 'done') return (status.format ?? 'mp4').toUpperCase() + ' ready';
   if (status.stage === 'error') return 'Export failed';
   if (status.stage === 'cancelled') return 'Export cancelled';
   if (status.stage === 'cancelling') return 'Cancelling…';
@@ -54,7 +54,7 @@ export function ExportTray(props: Props): React.ReactElement {
       });
       if (event.stage !== 'done' || !notifications || typeof Notification === 'undefined') return;
       const name = videos.find(video => video.id === id)?.title;
-      const notice = new Notification('Export complete', {body: name ? name + ' is ready.' : 'Your MP4 is ready.', tag:event.id});
+      const notice = new Notification('Export complete', {body: name ? name + ' is ready.' : 'Your video is ready.', tag:event.id});
       notice.onclick = () => {window.focus(); current.current.onOpen(id);};
     });
     return () => {alive = false; off();};

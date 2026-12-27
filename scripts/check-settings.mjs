@@ -164,8 +164,9 @@ try {
   await click('Notify when an export finishes');
   await click('Export');
   await set('Video quality','high');
-  await click('Include music in MP4');
-  await waitFor('saved().notifications && saved().quality === "high" && !saved().music && saved().muted && saved().playbackRate === 1.5 && saved().defaultStyleId === "s-1"');
+  await set('File format','mov');
+  await click('Include music in exports');
+  await waitFor('saved().notifications && saved().exportFormat === "mov" && saved().quality === "high" && !saved().music && saved().muted && saved().playbackRate === 1.5 && saved().defaultStyleId === "s-1"');
   await click('Shortcuts');
   await waitFor('document.body.innerText.includes("Split at the playhead")');
   await evaluate('window.badStorage = true');

@@ -1,5 +1,6 @@
 import {MODELS, type EditPolicy, type ModelId} from '../../shared/assistant.ts';
 import {read} from '../workspace.ts';
+import type {ExportFormat} from '../../shared/desktopExports.ts';
 import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 
 export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
@@ -21,6 +22,7 @@ export type Preferences = {
   playbackRate: number;
   muted: boolean;
   quality: 'standard' | 'high';
+  exportFormat?: ExportFormat;
   music: boolean;
   notifications: boolean;
 };
@@ -54,6 +56,7 @@ function validated(value: unknown): Preferences {
     playbackRate: PLAYBACK_RATES.find(rate => rate === data.playbackRate) ?? defaults.playbackRate,
     muted: flag(data.muted, defaults.muted),
     quality: quality === 'standard' || quality === 'high' ? quality : defaults.quality,
+    ...(data.exportFormat === 'mov' && {exportFormat: data.exportFormat}),
     music: flag(data.music, defaults.music),
     notifications: flag(data.notifications, defaults.notifications),
   };

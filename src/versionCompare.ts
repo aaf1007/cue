@@ -154,7 +154,7 @@ const TRACK_FIELDS: Field<Track>[] = [
   {name: 'file', keys: ['src', 'name', 'duration'], show: track => track.name, inLabel: true},
   {name: 'start', keys: ['start'], show: track => seconds(track.start ?? 0)},
   ...LEVELS,
-  {name: 'MP4 export', keys: ['includeInExport'], show: track => track.includeInExport ? 'included' : 'preview only'},
+  {name: 'Music export', keys: ['includeInExport'], show: track => track.includeInExport ? 'included' : 'preview only'},
 ];
 
 const valuesOf = (item: object): Record<string, unknown> => item as Record<string, unknown>;

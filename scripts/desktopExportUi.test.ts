@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {desktopExportFilename} from '../shared/desktopExports.ts';
 import {exportAudio, exportedSoundtrack} from '../shared/soundtrack.ts';
 import type {EditDoc} from '../shared/types.ts';
-import {exportDraft, exportMix, suggestedFilename} from '../src/desktop/exportOptions.ts';
+import {changeExportFormat, exportDraft, exportMix, suggestedFilename} from '../src/desktop/exportOptions.ts';
 
 const desktop = {title: 'First cut', projectTitle: 'Interview', quality: 'high', music: true} as const;
 const edit: EditDoc = {
@@ -19,6 +19,29 @@ test('prefills the video name and defaults, preserving a single MP4 extension', 
   assert.deepEqual(exportDraft(desktop), {filename: 'First cut.mp4', quality: 'high', includeAudio: true, includeMusic: true});
   assert.equal(suggestedFilename('  Café ☕.MP4 '), 'Café ☕.mp4');
   assert.equal(exportDraft({...desktop, music: false}).includeMusic, false);
+});
+
+test('choosing MOV updates just the container and extension and respects the current mix', () => {
+  const selected = exportDraft({...desktop, title:'Café.MP4', format:'mov'});
+  assert.equal(selected.format, 'mov');
+  assert.equal(selected.filename, 'Café.mov');
+  const typed = {...selected, filename:'My story.MOV', includeAudio:false};
+  assert.equal(exportMix(audio(edit),typed).label, 'This video will be silent.');
+  const mp4 = changeExportFormat(typed,'mp4');
+  assert.deepEqual(mp4,{filename:'My story.mp4', quality:'high', includeAudio:false, includeMusic:true});
+  assert.deepEqual(changeExportFormat(mp4,'mov'),{...typed,filename:'My story.mov'});
+  assert.equal(changeExportFormat({...typed,filename:''},'mp4').filename,'');
+  assert.equal(suggestedFilename('Morning.MOV'),'Morning.mp4');
+  assert.equal(suggestedFilename(' . ','mov'),'Video.mov');
+  assert.ok(Buffer.byteLength(suggestedFilename('☀'.repeat(200),'mov'))<=200);
+});
+
+test('a retry keeps its original container independently of the current export preferences', () => {
+  const mp4 = exportDraft(desktop);
+  const mov = changeExportFormat(mp4, 'mov');
+  assert.deepEqual(exportDraft({...desktop,format:'mov'},mp4),mp4);
+  assert.deepEqual(exportDraft(desktop,mov),mov);
+  assert.ok(!exportAudio(edit,'video').label.includes('MP4'));
 });
 
 for (const title of ['../story/part:1', ' . ', '🐳'.repeat(150), 'Raw\\cut', 'A\nB', 'Title.', 'A\u202eB', 'cut.partial']) {

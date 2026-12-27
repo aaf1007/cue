@@ -85,14 +85,14 @@ export function withMusic(edit: EditDoc, file: MusicFile): EditDoc {
   return {...edit, soundtrack: {...old, ...file, start, includeInExport: undefined}};
 }
 
-// What the MP4 will carry, for the Export button.
-export function exportAudio(edit: EditDoc): {silent: boolean; label: string} {
+// The desktop mix is shown before the user chooses a container.
+export function exportAudio(edit: EditDoc, output: 'MP4' | 'video' = 'MP4'): {silent: boolean; label: string} {
   const camera = edit.clips.some(clip => !clip.muted && clip.volume !== 0);
   const music = !!exportedSoundtrack(edit);
   const heard = [camera && 'camera audio', music && 'music', playedSounds(edit).length > 0 && 'sound effects'].filter(name => name !== false);
   const muted = camera ? '' : ' All camera audio is muted.';
   const left = music || !edit.soundtrack ? '' : audibleSoundtrack(edit) ? ' The music is for the preview only.' : ' The music is muted.';
-  if (!heard.length) return {silent: hasContent(edit), label: muted.trim() + left + ' This MP4 will be silent.'};
+  if (!heard.length) return {silent: hasContent(edit), label: muted.trim() + left + ' This ' + output + ' will be silent.'};
   const names = heard.length > 1 ? heard.slice(0, -1).join(', ') + ' and ' + heard.at(-1) : heard[0] + (camera ? '' : ' only');
-  return {silent: false, label: 'Export MP4 with ' + names + '.' + muted + left};
+  return {silent: false, label: 'Export ' + output + ' with ' + names + '.' + muted + left};
 }

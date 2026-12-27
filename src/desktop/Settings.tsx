@@ -56,7 +56,7 @@ function matches(query: string, styles: VideoStyle[]): Page[] {
     Shortcuts: 'keyboard keys find setting ' + shortcutGroups(true).flatMap(g => g.shortcuts.map(s => s.action)).join(' '),
     'New videos': 'format portrait canvas size resolution starting default style project ' + styles.map(style => style.title).join(' '),
     Playback: 'preview speed rate start muted mute volume audio',
-    Export: 'video quality standard high mp4 include music sound audio',
+    Export: 'video quality standard high format mp4 mov quicktime include music sound audio',
     Storage: 'library location folder files disk space clear previews cache cached media legacy browser project import a copy',
     'About Cue': 'version desktop',
   };
@@ -500,12 +500,14 @@ function Content({page, props}: {page: Page; props: SettingsProps}): React.React
       <Choice label="Playback speed" options={PLAYBACK_RATES.map(rate => ({id: String(rate), label: rate + '×'}))}
         value={String(prefs.playbackRate)} change={rate => onChange({playbackRate: Number(rate)})} />
       <Toggle label="Start muted" checked={prefs.muted} change={muted => onChange({muted})}
-        note="Preview speed and mute settings have no effect on your MP4." />
+        note="Preview speed and mute settings have no effect on your export." />
     </Group>;
     case 'Export': return <Group title="Export defaults">
+      <Choice label="File format" value={prefs.exportFormat ?? 'mp4'} change={exportFormat => onChange({exportFormat})}
+        options={[{id: 'mp4', label: 'MP4'}, {id: 'mov', label: 'MOV (QuickTime)'}]} note="Both use H.264 video. You can change this for each export." />
       <Choice label="Video quality" value={prefs.quality} change={quality => onChange({quality})}
         options={[{id: 'standard', label: 'Standard'}, {id: 'high', label: 'High quality'}]} />
-      <Toggle label="Include music in MP4" note="Use the music track from the timeline."
+      <Toggle label="Include music in exports" note="Use the music track from the timeline."
         checked={prefs.music} change={music => onChange({music})} />
     </Group>;
     case 'About Cue':

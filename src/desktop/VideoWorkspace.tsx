@@ -134,7 +134,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   };
   const desktop: DesktopControls = {
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
-    exportOptions:{title: video.title, projectTitle: project.title, quality:prefs.quality, music:prefs.music},
+    exportOptions:{title: video.title, projectTitle: project.title, format:prefs.exportFormat, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
     onMotion:scene => void openFootage('Motion',undefined,{scene}),
     onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onFind:find, onRefresh,

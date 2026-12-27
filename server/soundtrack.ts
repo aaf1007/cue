@@ -139,7 +139,7 @@ export async function checkMusic(project: string, edit: EditDoc): Promise<Soundt
   const track = exportedSoundtrack(edit);
   const problem = track && await fileProblem(project, track.src, track.duration);
   if (problem) {
-    throw new Error('The music “' + track.name + '” ' + problem + ' In Sounds, under Music, choose the file again and include it, or turn off “Include music in MP4”, then export.');
+    throw new Error('The music “' + track.name + '” ' + problem + ' In Sounds, under Music, choose the file again and include it, or turn off “Include music in exports”, then export.');
   }
   return track;
 }

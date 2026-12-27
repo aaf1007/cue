@@ -1399,7 +1399,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     }
   };
 
-  const audio = exportAudio(edit);
+  const audio = exportAudio(edit, desktop ? 'video' : 'MP4');
   const saveCut = async (): Promise<string | null> => {
     if (privacy?.problem) {
       flash(privacy.problem, 6000, true);
@@ -1467,7 +1467,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         onClick={() => (comparing ? closeVersions() : void openVersions())}><IconHistory /></button>
       {!desktop && <ShareMenu project={project} />}
       <ExportControls project={project} empty={!hasContent(edit)} desktop={desktop?.exportOptions}
-        audio={desktop ? {...audio, musicAllowed: !!exportedSoundtrack(edit), withoutMusic: exportAudio({...edit, soundtrack: undefined})} : audio}
+        audio={desktop ? {...audio, musicAllowed: !!exportedSoundtrack(edit), withoutMusic: exportAudio({...edit, soundtrack: undefined}, 'video')} : audio}
         saveCut={saveCut} captureFrame={captureFrame} notify={flash} question={question} />
     </>
   );

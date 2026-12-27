@@ -187,7 +187,7 @@ export function maskExportQuestion(edit: EditDoc, frame?: number, times?: FrameT
   if (!issues.length) return null;
   const more = issues.length - MOST_SHOWN;
   return [
-    `Something you blur may show in this ${frame === undefined ? 'MP4' : 'image'}:`,
+    `Something you blur may show in this ${frame === undefined ? 'video' : 'image'}:`,
     [...issues.slice(0, MOST_SHOWN), ...(more > 0 ? [`…and ${more} more.`] : [])].join('\n'),
     'To fix this, cancel, select the shot and check its Blur boxes before sharing.',
     'Export anyway, without this protection?',

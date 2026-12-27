@@ -83,7 +83,7 @@ function VideoExports({project, empty, audio, desktop, saveCut, captureFrame, no
       const base = await saveCut();
       if (base === null) return;
       const request = ++revision.current;
-      setRender({id: '', stage: 'starting', progress: 0});
+      setRender({id: '', stage: 'starting', progress: 0, format: options?.format});
       try {
         const {status} = options
           ? await req<{started: boolean; status: RenderStatus}>('POST', `/api/project/${encodeURIComponent(project)}/render`, options, {'X-Base-Hash': base})
