@@ -196,7 +196,15 @@ h3, h4 { margin: 0; font-size: var(--size-m); font-weight: 600; line-height: 20p
 .tb-btn.on { background: var(--accent-soft); color: var(--accent-line); }
 .tb-btn:disabled { opacity: 0.35; }
 .tb-frame { margin-right: 5px; padding: 0 8px 0 9px; }
-.tb-ratio { width: 8px; height: 14px; border: 1.5px solid currentColor; border-radius: 3px; }
+.tb-ratio { min-width: 5px; max-width: 22px; height: 14px; border: 1.5px solid currentColor; border-radius: 3px; }
+.frame-options { display: grid; gap: 10px; width: min(260px, 100%); padding: 6px 8px 12px; border-bottom: 1px solid var(--line); }
+.frame-options .card-note { padding: 0; justify-content: space-between; }
+.frame-options button { font-size: 12px; font-weight: 500; }
+.frame-match { color: var(--muted); text-align: left; }
+.frame-match:hover { color: var(--accent); }
+.frame-options > [role="alert"] { color: var(--danger); max-width: 242px; white-space: normal; }
+.frame-apply { border-radius: 7px; padding: 8px; color: white; background: var(--accent-line); }
+.frame-apply:disabled { opacity: .54; }
 .tb-group { display: flex; gap: 1px; }
 .tb-group > .tb-btn:not(:first-child) { border-top-left-radius: 3px; border-bottom-left-radius: 3px; }
 .tb-group > .tb-btn:not(:last-child) { border-top-right-radius: 3px; border-bottom-right-radius: 3px; }

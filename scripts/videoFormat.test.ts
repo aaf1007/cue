@@ -3,6 +3,31 @@ import test from 'node:test';
 import {aspect, formatForSize, validFormat, videoPresetIds, videoSize} from '../shared/videoFormat.ts';
 import {defaultMotion, motionSize, outputFormat, readMotionBrief} from '../shared/motionBrief.ts';
 import {emptyEdit} from '../shared/types.ts';
+import {resizeVideo} from '../shared/resizeVideo.ts';
+import {sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
+
+test('a new canvas preserves the underlying clips, words, sounds and design coordinates', () => {
+  const edit = {...emptyEdit(), clips:[{id:'a',src:'raw/a.mov',in:1,out:2}]};
+  const next = resizeVideo(edit,'feed');
+  assert.equal(next.problem,undefined);
+  assert.deepEqual(next.edit,{...edit,width:1080,height:1350});
+  assert.equal(next.edit.clips,edit.clips);
+  assert.equal(resizeVideo(edit,'portrait').edit,edit);
+  assert.equal(resizeVideo(edit,{width:721,height:480}).edit,edit);
+});
+
+test('local and inherited partial privacy masks block a frame change', () => {
+  const clip = {id:'clip',src:'raw/test.mp4',in:0,out:1};
+  const edit = {...emptyEdit(),clips:[{...clip,blur:[{x:0,y:0,w:.5,h:.5}]}]};
+  const masked = resizeVideo(edit,'landscape');
+  assert.match(masked.problem!,/protect|mask/i);
+  assert.equal(masked.edit,edit);
+  const rules = sourceRulesForEdit(edit);
+  const sibling = {...edit,clips:[clip]};
+  assert.equal(resizeVideo(sibling,'landscape',rules).edit,sibling);
+  const covered = {...edit,clips:[{...clip,blur:[{x:0,y:0,w:1,h:1}]}]};
+  assert.equal(resizeVideo(covered,'landscape',rules).edit.width,1920);
+});
 
 for (const format of videoPresetIds) test('round-trip the '+format+' preset', () => {
   const size = videoSize(format);

@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
 import {hasLocks} from '../../shared/motionTimeline.ts';
+import {resizeVideo} from '../../shared/resizeVideo.ts';
 import {commentFrame, findComment, openComments} from '../../shared/comments.ts';
 import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
 import {exportAudio, exportedSoundtrack} from '../../shared/soundtrack.ts';
@@ -1441,9 +1442,13 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     frame={frame} duration={duration} fps={edit.fps} onSeek={jumpTo}/>;
   const previewControls = <PreviewControls player={playerObj} muted={playerMuted}
     onToggleMute={desktop ? () => desktop.onPreview({muted: !playerMuted}) : undefined}/>;
+  const currentSource = clipAtFrame(edit,frame)?.clip.src;
+  const currentMedia = currentSource && media.find(item => item.src===currentSource && !item.missing);
   const tools = (
     <>
-      <FrameMenu edit={edit} guides={guides} onGuides={() => setGuides((g) => !g)} />
+      <FrameMenu edit={edit} guides={guides} onGuides={() => setGuides(g => !g)} rules={rules.current}
+        clipSize={currentMedia ? {width:currentMedia.width,height:currentMedia.height} : undefined}
+        onResize={format => update(current => resizeVideo(current,format,rules.current).edit)}/>
       <CanvasZoom zoom={zoom} onZoom={setZoom} />
       {(!inDesktop || agent) && historyTools}
     </>
