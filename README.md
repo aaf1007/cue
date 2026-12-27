@@ -19,6 +19,14 @@ Open **Cue.app** and choose **New video**. Choose a project, add footage, then c
 - **Reuse a look.** Customize a starter in **Styles** and save a personal copy. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
 - **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older MP4s separately. A new mask cannot change an existing file.
 
+### Mac updates
+
+Cue 0.1.0 needs one manual upgrade. When the first update-enabled release is available, quit Cue and drag the new app into Applications to replace your copy.
+
+After that, Cue checks GitHub 30 seconds after launch and every six hours while open. It downloads eligible updates in the background. Quit normally to install an update, then reopen Cue. Your library stays in place. Checks send no filenames, footage or chat content.
+
+Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Automatically Download Updates** to stop future background checks and downloads. Preview builds also receive prereleases. Local development builds skip updates.
+
 ### Optional chat
 
 Install and sign in to Claude Code or Codex separately. Choose **Settings → Agent** and **Check again**. Usage goes through the account for the selected provider. **Ask first** lets you review changes before applying them. **Advice only** leaves the cut alone. **Apply small edits** is limited to eligible edits on the selection. Structural edits and new drawings still require review.
@@ -132,7 +140,13 @@ node scripts/make-mac-dmg.mjs dist/preview/Cue.app dist/preview --local
 
 Local test images end in `-local.dmg`. Keep these off GitHub. For distribution, use a fresh output directory and pass the Developer ID Application identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image.
 
-Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. Run it again on a fresh download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg --update-zip`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. It then archives the app from the disk image and checks the unpacked copy against the runtime’s signing requirement. Run the check without `--update-zip` on a fresh installer download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+
+#### Publish an update
+
+1. Before building, increase the package version using three numbers, for example `0.1.1`. Keep the bundle ID and Developer ID team unchanged. For a GitHub prerelease, append `--preview` to the signed `prepare-mac-release.mjs` command. Stable builds only accept stable releases.
+2. Create a draft GitHub release with the matching tag, for example `v0.1.1`. Upload the verified `Cue-0.1.1-arm64.zip` alongside the DMG, media sources and checksums. Include the ZIP in the checksums. Keep its exact name. Select **Set as a pre-release** for preview builds.
+3. Publish when all assets are present. Cue reads the public GitHub release list and passes the ZIP URL, size and SHA-256 digest to the Mac updater. Check the upgrade from a previous update-enabled installation, including the version after reopening. A push or merge alone leaves installed copies unchanged.
 
 The app includes notices under `Contents/Resources/app/licenses` and `Contents/Resources/app/browser`. Before redistributing, review [Remotion eligibility](https://www.remotion.dev/docs/license/faq), [terms for video creation tools](https://www.remotion.dev/docs/license/pricing), [FFmpeg distribution guidance](https://ffmpeg.org/legal.html), codec rights and the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security). Keep the corresponding media sources and checksums available with the download.
 
