@@ -45,6 +45,20 @@ export function updateClip(edit: EditDoc, id: string, change: (clip: Clip) => Cl
   const before = clipSpeed(old);
   const after = clipSpeed(next);
   if (!trim && before === after) return {...edit, clips};
+  if (next.visuals?.length) {
+    // Anchor starts to speech. Inserts retain normal playback speed.
+    const origin = (frame:number) => Math.round((frame * before - trim) / after);
+    const visuals = next.visuals.flatMap((item,i) => {
+      const start = origin(item.from);
+      const nextStart = next.visuals?.[i+1]?.from;
+      const end = Math.min(start + item.frames, nextStart == null ? Infinity : origin(nextStart));
+      const from = Math.max(0, start);
+      if (end <= from) return [];
+      const source = item.kind === 'punch' ? item : {...item, in:item.in + (from - start) / fps};
+      return [{...source, from, frames:end - from}];
+    });
+    clips[index] = {...next, visuals};
+  }
   const texts = edit.texts.map(item => {
     if (item.kind !== 'caption' || item.clip !== id || !item.follow) return item;
     return retimeCaption(item, item.follow, {fps, trim, before, after});

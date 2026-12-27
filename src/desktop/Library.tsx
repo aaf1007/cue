@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary, DesktopMedia, DesktopProject} from '../../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../../shared/captions.ts';
-import {mediaUrl} from '../api.ts';
+import {libraryUrl} from './libraryUrl.ts';
 import {
   IconCheck, IconClose, IconDown, IconFrames, IconFullscreen, IconPlay, IconPlus, IconSearch, IconTrash,
   IconSwap, IconUp,
@@ -16,11 +16,6 @@ import {
 } from './library.ts';
 import {usableWords} from './moments.ts';
 import './library.css';
-
-function libraryUrl(media: DesktopMedia, asset?: string): string {
-  const url = mediaUrl(media.projectId, asset ?? media, media.revision);
-  return url + (url.includes('?') ? '&' : '?') + 'view=library';
-}
 
 type Props = {
   library: DesktopLibrary;

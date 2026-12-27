@@ -81,13 +81,13 @@ test('a missing packaged composition gives actionable guidance for both export p
 });
 
 const smoke = {skip: process.env.CUE_TEST_OFFLINE !== '1', timeout: 240_000};
-test('Xcode stages all four helpers and the packaged QR tool works without swiftc', smoke, async () => {
+test('Xcode stages the offline helpers and the packaged QR tool works without swiftc', smoke, async () => {
   const {buildMacTools} = await import('./buildMacTools.ts');
   const {macTool} = await import('../server/macTool.ts');
   const {QR} = await import('../server/share.ts');
   const output = path.join(root, 'tools/mac');
   await buildMacTools(output);
-  assert.deepEqual((await readdir(output)).sort(), ['draw-qr', 'find-person', 'listen', 'read-picture']);
+  assert.deepEqual((await readdir(output)).sort(), ['caption-layout', 'draw-qr', 'find-person', 'listen', 'read-picture']);
   const original = process.env.PATH;
   try {
     process.env.PATH = temp;

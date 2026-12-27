@@ -288,3 +288,7 @@ html[data-theme="dark"] .cue-desktop .nv-actions .cue-pill.nv-add {
 @media (prefers-reduced-motion: reduce) {
   .cue-desktop .nv-art :is(.rearLeft, .rearRight, .front) { transition: none; }
 }
+.cue-desktop .nv-inner:has(.cue-match-controls) { padding: 1.2em 0; }
+.cue-desktop .nv-inner:has(.cue-match-controls) .nv-art { display: none; }
+.cue-desktop .nv-inner:has(.cue-match-controls) h1 { font-size: 1.7em; }
+.cue-desktop .nv-inner:has(.cue-match-controls) > p { margin-bottom: 1em; }

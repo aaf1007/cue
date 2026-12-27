@@ -92,6 +92,7 @@ async function checkSelection({project, footage}: VideoSelection, api: DraftApi)
 
 export async function createDraft(
   draft: Draft, api: DraftApi, checkpoint: (selection: VideoSelection) => void,
+  beforeCreate?: (project:string, selected:ReadonlySet<string>) => Promise<void>,
 ): Promise<DesktopVideo> {
   await checkSelection(draft, api);
   const project = draft.project ?? await api.createProject('New project');
@@ -119,6 +120,7 @@ export async function createDraft(
       throw new FootageError(`Couldn’t add ${item.file.name}. ${reason}`, {cause: error});
     }
   }
+  await beforeCreate?.(project.id, mediaIds);
   return api.createVideo({
     projectId: project.id, title: draft.title.trim() || suggestedTitle(draft.brief, footage),
     mediaIds: [...mediaIds], format: 'portrait', styleId: draft.style?.id ?? null,

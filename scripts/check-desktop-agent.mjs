@@ -306,7 +306,7 @@ async function motion(origin) {
       details:'Edit details', frames:!adjusting,
     });
     assert.deepEqual(plan.data.selection, {kind:'text', id:'text1'});
-    assert.deepEqual(plan.data.edit.clips, [{id:'clip1', src:'source1', in:5, out:13, muted:false}]);
+    assert.deepEqual(plan.data.edit.clips, [{id:'clip1', src:'source1', in:5, out:13, frames:240, fromFrame:0, muted:false}]);
     const [caption] = plan.data.edit.texts;
     assert.deepEqual([caption.id, caption.clip, caption.kind, caption.wordCount], ['text1', 'clip1', 'caption', 3]);
     assert.equal(caption.text, undefined);
@@ -568,6 +568,104 @@ async function reuseDrawing(origin, {exportCuts}) {
   if (firstFile) assert.ok((await readFile(firstFile)).length > 0);
   console.log('ok    Reused the proposed drawing on different words after relaunch, undid and redid it, and kept the first edit and chat intact');
   if (exportCuts) console.log('ok    Both independent MP4s contain the drawing');
+
+  const start = await snapshot(sibling);
+  const match = await preview({text:'Use the text styling from my other cut.', details:'Edit details'});
+  const picker = '[aria-label="Style reference"]';
+  await page.waitFor(q(picker) + '?.options.length >= 2 && !' + q(picker) + '.disabled');
+  await select(picker, origin.id);
+  await page.waitFor(q(prompt) + '?.textContent.includes(\'"reference":\')');
+  match.input = await page.evaluate(q(prompt) + '.textContent');
+  assert.doesNotMatch(match.input, /Hold the spark|Private interview|Numbered source|Hook on a phrase|New words here/);
+  assert.ok(!match.input.includes(origin.id));
+  const {reference} = JSON.parse(match.input.trim().split('\n').at(-1));
+  assert.equal(reference.shots[0].frames, 180);
+  assert.equal(reference.texts.length, 1);
+  assert.equal(reference.texts[0].originalMotion, undefined);
+  const copied = {text:'Matched the caption look.', title:'Match caption styling', operations:[{op:'matchReference',parts:['text']}]};
+  await send(match, copied);
+  await compare({reply:copied,current:'1 clip · 4.00 s',proposed:'1 clip · 4.00 s'});
+  const matched = await apply(sibling, start);
+  assert.equal(matched.edit.style ?? 'clean', original.style ?? 'clean');
+  assert.equal(matched.edit.texts[0].font, source.font);
+  assert.equal(matched.edit.texts[0].text, caption.text);
+  assert.deepEqual(matched.edit.texts[0].originalMotion, caption.originalMotion);
+  assert.deepEqual(matched.edit.clips, changed.edit.clips);
+  await button(answer, 'Undo');
+  await page.waitFor(has(answer, 'Undone'));
+  assert.deepEqual((await snapshot(sibling)).edit, start.edit);
+  assert.deepEqual(await saved(origin), original);
+  console.log('ok    Matched a separate edit through the reference picker, compared, applied and undid with both cuts intact');
+
+  const file = path.join(root, 'Secret example.mp4');
+  const ffmpeg = 'node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg';
+  execFileSync(ffmpeg, ['-nostdin','-v','error','-f','lavfi','-i',
+    'testsrc2=size=576x864:rate=1:duration=1,drawgrid=w=82:h=75:t=4:c=white@0.7,' +
+    'zoompan=z=1.16:x=(iw-iw/zoom)*on/59:y=ih/2-ih/zoom/2:d=60:s=360x640:fps=30,setsar=1,hue=s=0,eq=brightness=-0.17[a];' +
+    'color=0x986433:s=360x640:d=0.5:r=30[b];color=0x4466bb:s=360x640:d=1:r=30[c];[a][b][c]concat=n=3:v=1:a=0,' +
+    'drawtext=fontfile=/System/Library/Fonts/Supplemental/Arial.ttf:text=Private example:fontsize=20:fontcolor=white:x=(w-text_w)/2:y=360:shadowcolor=black:shadowx=1:shadowy=1',
+    '-c:v','libx264','-pix_fmt','yuv420p',file]);
+  const prior = await snapshot(sibling);
+  const request = await preview({text:'Match the captions, color, camera moves and pace of my example.', details:'Edit details'});
+  await page.choose('.cue-reference button', file);
+  await page.waitFor(has('.cue-reference-summary', '3 estimated shots'));
+  assert.ok(await page.evaluate(has('.cue-reference-summary', '1 s median shot')));
+  assert.ok(await page.evaluate(has('.cue-reference-summary', 'Centered captions')));
+  assert.ok(await page.evaluate(has('.cue-reference-summary', 'Pan right')));
+  const local = JSON.parse((await page.evaluate(q(prompt) + '.textContent')).trim().split('\n').at(-1));
+  assert.ok(Math.abs(local.reference.caption.y - .5625) < .012);
+  assert.ok(local.reference.caption.height > .02 && local.reference.caption.height < .04);
+  assert.doesNotMatch(JSON.stringify(local), /Private example|Secret example/);
+  assert.equal(await page.evaluate('document.querySelectorAll(".cue-request-frames img").length'), 0);
+  await page.press('[aria-label="Reference stills"]');
+  await page.waitFor('document.querySelectorAll(".cue-request-frames img").length === 6');
+  request.images = await page.evaluate('[...document.querySelectorAll(".cue-request-frames img")].map(i => i.src)');
+  request.input = await page.evaluate(q(prompt) + '.textContent');
+  assert.doesNotMatch(request.input,/Private example|Secret example|\.mp4|New words here|Numbered source/);
+  const context = JSON.parse(request.input.trim().split('\n').at(-1));
+  assert.deepEqual(context.edit.sources, [{src:'source1',duration:17}]);
+  assert.deepEqual(context.reference.shots.map(s => s.frames),[60,15,30]);
+  assert.deepEqual(context.reference.shots[0].effects.move,{type:'pan-right',amount:1});
+  assert.ok(context.attachedFrames.every(description => description.startsWith('Style reference at ')));
+  const graded = {text:'Estimated the grade, movement, captions and pacing.', title:'Match finished video',
+    operations:[{op:'matchReference',parts:['shots','motion','text','pacing']}]};
+  await send(request, graded);
+  await compare({reply:graded,current:'1 clip · 4.00 s',proposed:'1 clip · 4.00 s'});
+  const final = await apply(sibling, prior);
+  // With the cut locked, the pacing request should emphasize the middle
+  // reference shot without trimming, splitting or retiming the narration.
+  assert.deepEqual(final.edit.clips,[{...prior.edit.clips[0],
+    visuals:[{kind:'punch',from:60,frames:15,auto:true}],
+    effects:{...prior.edit.clips[0].effects,look:{type:'mono'},move:{type:'pan-right',amount:1}}}]);
+  const [line] = final.edit.texts;
+  assert.deepEqual(line.originalMotion, prior.edit.texts[0].originalMotion);
+  assert.equal(line.text,prior.edit.texts[0].text);
+  assert.equal(line.font,prior.edit.texts[0].font);
+  assert.equal(line.y, local.reference.caption.y);
+  assert.equal(line.color, local.reference.caption.color);
+  assert.ok(line.scale > 1.2 && line.scale < 1.9);
+  assert.deepEqual((await library()).videos.find(video => video.id === sibling.id).mediaIds, sibling.mediaIds);
+  if (exportCuts) {
+    const rendered = await render(sibling);
+    const rgb = execFileSync(ffmpeg,['-v','error','-i',rendered,'-vf','crop=100:100:10:10,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','-']);
+    assert.equal(rgb.length,120 * 3);
+    for (let i=0; i<rgb.length; i+=3) {
+      const channels = rgb.subarray(i,i+3);
+      assert.ok(Math.min(...channels) > 25 && Math.max(...channels) - Math.min(...channels) < 8, 'Missing monochrome grade');
+    }
+    const crop = execFileSync(ffmpeg,['-v','error','-ss','0.9','-i',rendered,'-frames:v','1','-vf','crop=1080:280:0:970','-pix_fmt','rgb24','-f','rawvideo','-']);
+    let firstRow = Infinity;
+    for (let i=0;i<crop.length;i+=3) {
+      if (crop[i]>220 && crop[i+1]>220 && crop[i+2]>220) firstRow = Math.min(firstRow,970+Math.floor(i/(1080*3)));
+    }
+    assert.ok(Math.abs(firstRow/1920 - .5625) < .02, 'Caption top at row ' + firstRow);
+    console.log('ok    All 120 frames have the expected grade, the colored drawing survives and caption ink starts at row ' + firstRow + ' (reference 1080)');
+  }
+  await button(answer, 'Undo');
+  await page.waitFor(has(answer, 'Undone'));
+  assert.deepEqual((await snapshot(sibling)).edit, prior.edit);
+  assert.deepEqual(await saved(origin), original);
+  console.log('ok    Imported a finished MP4, reviewed six opt-in stills, preserved timing and undid the grade');
 }
 
 try {

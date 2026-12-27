@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef} from 'react';
 import {AbsoluteFill, Freeze, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
+import {punchScale} from '../shared/visuals.ts';
 import {matteKey} from '../shared/backdrop.ts';
 import {personShots, textsBehind} from '../shared/behind.ts';
 import {clipSpans, normalizeEdit} from '../shared/texts.ts';
@@ -33,13 +34,13 @@ const SEEK_PAST = 0.0003;
 // held: the shot is over and stays on its last frame while the next one comes in over it. That frame repeats, so its
 // sound must not: a render would carry on into the recording for it.
 // matte: where its person is, when something goes behind them: a backdrop, or `behind`.
-const ClipVideo: React.FC<{clip: Clip; url: string; fps: number; len: number; paused?: boolean; held: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, len, paused, held, matte, behind}) => {
+const ClipVideo: React.FC<{inset?:boolean; clip: Clip; url: string; fps: number; len: number; paused?: boolean; held: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, len, paused, held, matte, behind, inset}) => {
   const frame = useCurrentFrame(); // output frames since the clip started
   const z = clip.zoom;
   const frameStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
-    objectFit: 'cover',
+    objectFit: inset ? 'contain' : 'cover',
     ...(z && z.scale > 1 ? {transform: `scale(${z.scale})`, transformOrigin: `${z.x * 100}% ${z.y * 100}%`} : {}),
   };
   const rendering = getRemotionEnvironment().isRendering;
@@ -104,9 +105,10 @@ const Effects: React.FC<{clip: Clip; fps: number; len: number; width: number; he
 type Move = {type: TransitionType; frames: number};
 
 // A shot in its place in the cut: under the transition into it on its first frames, and on its last frame under the next.
-const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; height: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean; matte?: string; behind?: React.ReactNode}> = ({clip, url, fps, width, height, len, enter, leave, ...video}) => {
+const Shot: React.FC<{urls: VlogProps['urls']; clip: Clip; url?: string; fps: number; width: number; height: number; len: number; enter: Move | null; leave: Move | null; paused?: boolean; matte?: string; behind?: React.ReactNode}> = ({urls, clip, url, fps, width, height, len, enter, leave, ...video}) => {
   const frame = useCurrentFrame();
   const held = frame >= len;
+  const punch = punchScale(clip, Math.min(frame, len - 1));
   const move = held ? leave : enter && frame < enter.frames ? enter : null;
   const look = move && transitionLook(move.type, transitionAt(held ? frame - len : frame, move.frames));
   return (
@@ -114,7 +116,27 @@ const Shot: React.FC<{clip: Clip; url?: string; fps: number; width: number; heig
       <TransitionLayer layer={look && (held ? look.before : look.after)} width={width}>
         <Freeze frame={len - 1} active={held}>
           {url ? (
-            <Effects clip={clip} fps={fps} len={len} width={width} height={height}><ClipVideo clip={clip} url={url} fps={fps} len={len} held={held} {...video} /></Effects>
+            <Effects clip={clip} fps={fps} len={len} width={width} height={height}>
+              <AbsoluteFill style={{transform:punch > 1 ? 'scale(' + punch + ')' : undefined}}>
+                <ClipVideo clip={clip} url={url} fps={fps} len={len} held={held} {...video} />
+              </AbsoluteFill>
+              {clip.visuals?.map(item => {
+                if (item.kind === 'punch' || item.from >= len) return null;
+                const duration = Math.min(item.frames, len - item.from);
+                const inset = item.kind === 'screen';
+                const insert: Clip = {id:clip.id, src:item.src, in:item.in, out:item.in + duration / fps, muted:true};
+                return <Sequence key={clip.id + ':' + item.from} from={item.from} durationInFrames={duration} name={item.kind}>
+                  <AbsoluteFill style={inset ? {top:'8%', left:'5%', width:'90%', height:'31%', overflow:'hidden',
+                    borderRadius:width * .025, boxShadow:'0 10px 38px #0006', background:'#111'} : undefined}>
+                    {urls[item.src] ?
+                      <ClipVideo clip={insert} url={urls[item.src]} fps={fps} len={duration} held={held} paused={video.paused} inset={inset}/> :
+                      <AbsoluteFill style={{backgroundColor:'black',alignItems:'center',justifyContent:'center',fontSize:40,fontFamily:SYSTEM_FONT}}>
+                        Missing insert: {item.src}
+                      </AbsoluteFill>}
+                  </AbsoluteFill>
+                </Sequence>;
+              })}
+            </Effects>
           ) : (
             <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontSize: 40, fontFamily: SYSTEM_FONT}}>
               missing: {clip.src}
@@ -152,7 +174,7 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
         // frame in the mp4 too, so the clip itself lasts until it is over.
         return (
           <Sequence key={c.id} from={from} durationInFrames={len + (leave?.frames ?? 0)} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
-            <Shot clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused}
+            <Shot urls={urls} clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused}
               matte={persons.has(c.id) ? urls[matteKey(c.src)] : undefined}
               behind={persons.has(c.id) && behind.size ? <TextLayer edit={edit} look={look} hideText={hideText} show={(id) => behind.has(id)} from={from} urls={urls} /> : null} />
           </Sequence>

@@ -44,6 +44,7 @@ export type BackdropType = (typeof BACKDROP_TYPES)[number];
 export type Backdrop = {type: BackdropType; amount?: number; color?: string}; // amount: how strong, 0 to 1 (1 when left out)
 
 export type Clip = {
+  visuals?: import('./visuals.ts').Visual[]; // Sorted clip-relative intervals. See README → How visuals travel with a shot.
   id: string; // stable id, e.g. "c7"
   src: string; // path relative to the project folder, e.g. "raw/IMG_0412.MOV"
   in: number; // seconds into the source

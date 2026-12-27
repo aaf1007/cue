@@ -178,6 +178,12 @@ function* conflicts(edit: EditDoc, rules: readonly SourceRule[], frame?: number)
   if (!validRules(rules)) throw new SourcePrivacyError(broken);
   const all = [...rules, ...sourceRulesForEdit(edit)];
   if (!edit.clips.length) return;
+  const hidden = protectedSource(all);
+  for (const clip of edit.clips) {
+    if (clip.visuals?.some(item => item.kind !== 'punch' && hidden(item.src))) {
+      throw new SourcePrivacyError('An insert uses protected footage. Remove the insert before sharing.');
+    }
+  }
   const active = frame === undefined ? null : clipAtFrame(edit, frame);
   if (frame !== undefined && (!Number.isSafeInteger(frame) || !active)) throw new SourcePrivacyError(broken);
   const bySource = new Map<string, SourceRule[]>();

@@ -392,6 +392,16 @@ export const Timeline: React.FC<Props> = ({player, edit, mediaBySrc, project, se
             ))}
           </div>
           <TextLane {...lane} rows={texts} selectedRow={selectedRow} onSeek={onSeek} onType={onType} />
+          {edit.clips.some(clip => clip.visuals?.length) && <>
+            <div className="tl-heads tl-visual-head"><div className="tl-head"><IconOverlays/><span>Visuals</span></div></div>
+            <div className="tl-visuals">{clipSpans(edit).flatMap(({clip,from,len}) => clip.visuals?.map(item =>
+              item.from >= len ? null : <button key={clip.id + ':' + item.from} data-kind={item.kind}
+                style={{left:PAD + (from+item.from)*pps/fps,width:Math.min(item.frames,len-item.from)*pps/fps}}
+                title="Select this moment, then use Studio → Script to edit it"
+                onClick={event => {event.stopPropagation();onJump(from+item.from);}}>
+                {{punch:'Punch-in',screen:'Screen',broll:'B-roll'}[item.kind]}
+              </button>) ?? [])}</div>
+          </>}
           <div className={`tl-head tl-head-main ${onMain}`}>
             <IconClip /><span>Main</span>
             <button className={`tl-mute ${nMuted ? 'on' : ''}`} onClick={(e) => { e.stopPropagation(); muteAll(); }} disabled={!edit.clips.length} aria-pressed={allMuted ? true : nMuted ? 'mixed' : false} title={muteTitle} aria-label={allMuted ? 'Unmute clips' : 'Mute all clips'}>

@@ -1,3 +1,4 @@
+import {recordingSources} from '../../shared/visuals.ts';
 // The project's earlier cuts, in the right panel: every autosave and the ones kept by name. The one picked plays under
 // the list, with what restoring it would change.
 import React, {useEffect, useRef, useState} from 'react';
@@ -43,7 +44,7 @@ const entryKey = (item: SavedCut): string => `${item.name ? 'named' : 'automatic
 // Rules are scoped to selected media. A historical recording outside that set is unverified.
 function previewProblem(edit: EditDoc, media: MediaInfo[], rules: readonly SourceRule[]): string | null {
   const available = new Set(media.filter(item => !item.missing).map(item => item.src));
-  if (edit.clips.some(clip => !available.has(clip.src))) return 'A recording is missing or no longer selected.';
+  if ([...recordingSources(edit)].some(src => !available.has(src))) return 'A recording is missing or no longer selected.';
   return sourcePrivacyProblem(edit, rules);
 }
 

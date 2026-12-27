@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 // A page being left can only save with a keepalive request: the browser refuses one whose body is over
 // 64 KiB, and the page is gone before it knows whether a smaller one, or a save already out, got through. So
 // browsers keep unsaved cuts in this tab's sessionStorage on pagehide. Desktop also needs to survive losing
@@ -191,7 +192,7 @@ export function readRecovery(project: string, disk: EditDoc): Recovery | null {
 // checkpoint in this renderer, including one kept behind an in-flight save.
 export function draftUsesRecording(project: string, src: string): boolean {
   const name = foldSourceName(src);
-  const uses = (edit?: EditDoc): boolean => !!edit?.clips.some(clip => foldSourceName(clip.src) === name);
+  const uses = (edit?: EditDoc): boolean => [...recordingSources(edit)].some(src => foldSourceName(src) === name);
   if (uses(closedDraft(project)?.edit) || uses(tracked.get(project)?.latest.edit)) return true;
   try {
     const text = storage().getItem(keyOf(project));

@@ -55,10 +55,20 @@ const fixture = `
   };
   window.changeDefaults = changes => flushSync(()=>render(changes));
   const preview = (id,req)=>({id,model:req.model,prompt:'Exact outgoing text — '+req.message+(req.sharing.details?' with selection':''),
-    frames:req.sharing.frames?[{description:'Selected frame',url:document.createElement('canvas').toDataURL('image/jpeg')}]:[],
+    frames:req.reference?.frames?[{reference:true,description:'Style reference at 0.73s',url:document.createElement('canvas').toDataURL('image/jpeg')}]:
+      req.sharing.frames?[{description:'Selected frame',url:document.createElement('canvas').toDataURL('image/jpeg')}]:[],
+    analysis:req.reference?.kind==='file'?{shots:6,seconds:9,medianSeconds:1.35,looks:['warm','mono'],moves:['pan-up','push-in']}:undefined,
     omitted:req.sharing.transcript?[{kind:'Transcript',reason:'No cached speech for this clip.'}]:[],
     expiresAt:Date.now()+60000});
   Object.assign(desktopApi,{
+    media:async id=>[{id:'example',projectId:id,src:'raw/Example.mp4',duration:9},
+      {id:'hidden',projectId:id,src:'raw/Masked.mp4',duration:3,protected:true},
+      ...(state.imported?[{id:'imported',projectId:id,src:'raw/'+state.imported,duration:9}]:[])],
+    importMedia:async(id,file)=>{
+      if (file.name==='Unreadable.mp4') throw new Error('Cannot read this video');
+      state.imported=file.name;
+      return {mediaId:'imported'};
+    },
     agents:async()=>{state.checks++;return {...state.availability}},
     prepare:async req=>{
       const id='prepared-'+requests.push(req);
@@ -128,6 +138,9 @@ const check = async name => {
   await evaluate(label(name)+'.click()');
   await text('Exact outgoing text');
 };
+const importReference = name => evaluate(`{const files=new DataTransfer();files.items.add(new File(['sample'],${JSON.stringify(name)}));
+  const field=document.querySelector('.cue-reference input[type="file"]');field.files=files.files;
+  field.dispatchEvent(new Event("change",{bubbles:true}));}`);
 const shot = async name => {
   if (screenshots) await writeFile(path.join(screenshots,name+'.png'),await page.screenshot());
 };
@@ -398,12 +411,57 @@ try {
   assert.equal(await evaluate('sent.length'),9);
   // A first cut can use source aliases and durations without a transcript or stills.
   await click('New chat');
-  await evaluate('state.localRules=[];state.selection=null;state.edit={...state.before,clips:[]};render({range:undefined,allowTranscript:true,guidance:"Private style instructions"})');
+  await evaluate('state.localRules=[];state.selection=null;state.edit={...state.before,clips:[]};render({range:undefined,allowTranscript:true,guidance:"Private style instructions",references:[{id:"ref-1",title:"Library / First version"}]})');
+  const reference = label('Style reference');
+  const cannotSend = 'document.querySelector(".cue-dialog-actions .cue-primary").disabled';
+  const beforeMatch = await evaluate('requests.length');
+  await click('Match a video');
+  await click('Review request');
+  await text('Choose a style reference');
+  assert.ok(await evaluate(cannotSend));
+  await evaluate(label('Source aliases & durations') + '.click()');
+  await wait('!' + reference + '.disabled');
+  assert.equal(await evaluate('requests.length'), beforeMatch);
+  await importReference('Reference.mp4');
+  await wait('requests.at(-1).reference?.id==="imported" && !' + cannotSend);
+  await importReference('Unreadable.mp4');
+  await text('Cannot read this video');
+  assert.equal(await evaluate('requests.length'), beforeMatch + 1);
+  assert.ok(await evaluate(cannotSend));
+  await click('Back');
+  await click('New chat');
   await click('Suggest a first cut');
   await review();
+  assert.ok(await evaluate(reference + '?.disabled'));
+  assert.equal(await evaluate('requests.at(-1).reference'), undefined);
   await check('Source aliases & durations');
   await wait('requests.at(-1).sharing.details');
   assert.equal(await evaluate('JSON.stringify(requests.at(-1)).includes("Private style instructions")'),false);
+  await evaluate(`{const field=${reference};field.value="ref-1";field.dispatchEvent(new Event("change",{bubbles:true}));}`);
+  await wait('requests.at(-1).reference?.id==="ref-1"');
+  assert.ok(await evaluate('!JSON.stringify(requests.at(-1)).includes("First version")'));
+  await shot('style-reference');
+  await wait('!!' + reference + `.querySelector('option[value="file:example"]')`);
+  assert.equal(await evaluate(reference + '.textContent.includes("Masked")'), false);
+  await importReference('Reference.mp4');
+  await wait('requests.at(-1).reference?.id==="imported" && !!document.querySelector(".cue-reference-summary")');
+  assert.equal(await evaluate('state.imported'), 'Reference.mp4');
+  assert.deepEqual(await evaluate('requests.at(-1).reference'), {kind:'file',id:'imported',frames:false});
+  await text('Camera movement · Tilt up, Push in');
+  assert.ok(await evaluate('!JSON.stringify(requests.at(-1)).includes("Reference.mp4")'));
+  await check('Reference stills');
+  await wait('requests.at(-1).reference?.frames && document.images.length===1');
+  assert.equal(await evaluate('requests.at(-1).sharing.frames'), false);
+  await evaluate('document.querySelector(".cue-reference").scrollIntoView()');
+  await fits();
+  await shot('finished-reference');
+  await evaluate(`{const field=${reference};field.value="file:example";field.dispatchEvent(new Event("change",{bubbles:true}));}`);
+  await wait('requests.at(-1).reference?.id==="example" && !requests.at(-1).reference.frames && !document.images.length');
+  await check('Source aliases & durations');
+  await wait('!requests.at(-1).reference');
+  assert.ok(await evaluate(reference + '.disabled && !' + reference + '.value'));
+  await check('Source aliases & durations');
+  await wait('requests.at(-1).sharing.details && !requests.at(-1).reference');
   await check('Transcript');
   await check('Notes & style guidance');
   await wait('requests.at(-1).guidance==="Private style instructions"');

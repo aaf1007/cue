@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {createHmac, randomBytes} from 'node:crypto';
 import {readFileSync, statSync} from 'node:fs';
 import type {Express, Request, Response} from 'express';
@@ -51,7 +52,7 @@ async function inspect(id: string, {base, token}: Input): Promise<Result> {
   const {edit, warnings} = normalizeEdit(saved);
   if (warnings.length || new Set(edit.clips.map(clip => clip.id)).size !== edit.clips.length) throw new SourcePrivacyError(changed);
   sourceRulesForEdit(edit);
-  const sources = [...new Set(edit.clips.map(clip => clip.src))];
+  const sources = [...recordingSources(edit)];
   if (sources.some(src => !src.startsWith('raw/'))) throw new SourcePrivacyError(changed);
   const stamps = () => JSON.stringify([
     identity(id, 'edit.json'), identity(owner, '.studio/library.json'),

@@ -1,8 +1,10 @@
 import type {AgentReply, AgentTarget, EditPolicy, ModelId} from './assistant.ts';
+import type {MatchChoices, MatchSummary} from './referenceMatch.ts';
 
 // The renderer syncs both settings on startup and on every change. Each
 // request must still opt in separately through DesktopRequest.sharing.
 export type DesktopSharing = {allowFrames: boolean; allowTranscript: boolean};
+export type DesktopReference = {kind:'cut'; id:string} | {kind:'file'; id:string; frames:boolean};
 
 export type DesktopRequest = {
   project: string; // The active video ID, as in edit and turn storage.
@@ -16,13 +18,21 @@ export type DesktopRequest = {
   history: {role: 'user' | 'assistant'; text: string}[];
   sharing: {frames: boolean; transcript: boolean; details: boolean; notes: boolean; history: boolean};
   guidance?: string;
+  reference?: DesktopReference;
+  match?: MatchChoices;
   range?: {from: number; to: number}; // Timeline frames, to exclusive.
 };
+
+export function sharesFrames({sharing, reference}: Pick<DesktopRequest, 'sharing' | 'reference'>): boolean {
+  return sharing.frames || (reference?.kind === 'file' && reference.frames);
+}
 
 export type RequestPreview = {
   id: string;
   prompt: string;
-  frames: {description: string; url: string}[];
+  frames: {description: string; url: string; reference?: true}[];
+  analysis?: MatchSummary;
+  playback?: {sourceRevision:string; lengths:number[]; referenceFps?:number};
   omitted?: {kind: string; reason: string}[];
   model: ModelId;
   expiresAt: number;

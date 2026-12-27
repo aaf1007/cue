@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 // Shared by the still scripts: a media server for a videos/ folder, bundles, and Chrome settings.
 import fs from 'node:fs';
 import http from 'node:http';
@@ -61,7 +62,7 @@ function separateSource(root: string, src: string, clips: Clip[]): string {
   if (!copy?.isFile() || !copy.size) return src;
   const rawDir = path.join(root, 'raw');
   const onDisk = fs.existsSync(rawDir) ? fs.readdirSync(rawDir).filter((file) => VIDEO_EXT.test(file)) : [];
-  const inEdit = clips.filter((clip) => RAW.test(clip.src)).map((clip) => path.basename(clip.src));
+  const inEdit = [...recordingSources({clips})].filter(name => RAW.test(name)).map(name => path.basename(name));
   const key = (file: string): string => stem(file).normalize('NFC').toLowerCase();
   const sharing = [...onDisk, ...inEdit].filter((file) => key(file) === key(src));
   return new Set(sharing.map((file) => file.normalize('NFC'))).size === 1 ? mezz : src;
@@ -72,7 +73,7 @@ function separateSource(root: string, src: string, clips: Clip[]): string {
 export async function renderUrls(videos: string, project: string, edit: EditDoc, origin: string): Promise<Record<string, string>> {
   const configured = same(videos, VIDEOS);
   const urls: Record<string, string> = Object.fromEntries(picturesOf(edit.texts).map(({src}) => [src, mediaUrl(project, src, origin)]));
-  for (const {src} of edit.clips) {
+  for (const src of recordingSources(edit)) {
     if (Object.hasOwn(urls, src)) continue;
     const rel = configured ? await renderSource(project, src) : separateSource(path.join(videos, project), src, edit.clips);
     urls[src] = mediaUrl(project, rel, origin);

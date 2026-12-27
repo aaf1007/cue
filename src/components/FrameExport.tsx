@@ -10,23 +10,33 @@ type Props = {
   notify: (message: string, ms?: number, warn?: boolean) => void;
 };
 
-async function fetchFrame(project: string, {frame, base}: FrameCut, signal: AbortSignal): Promise<Blob> {
-  const response = await fetch(`/api/project/${encodeURIComponent(project)}/frame`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', 'X-Base-Hash': base},
-    body: JSON.stringify({frame}),
-    signal,
-  }).catch(() => {
-    throw new Error('Studio isn’t answering. Check that it is running, then try again.');
-  });
-  if (!response.ok) {
-    const failure: {error?: string} = await response.json().catch(() => ({}));
-    throw new Error(failure.error || `The frame could not be saved (${response.status}).`);
+export async function fetchFrame(project: string, {frame, base, withoutText}: FrameCut & {withoutText?:boolean}, signal: AbortSignal): Promise<Blob> {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    signal.throwIfAborted();
+    const response = await fetch(`/api/project/${encodeURIComponent(project)}/frame`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Base-Hash': base},
+      body: JSON.stringify({frame, withoutText}),
+      signal,
+    }).catch(() => {
+      throw new Error('Studio isn’t answering. Check that it is running, then try again.');
+    });
+    // A just-closed cover picker may still be finishing its last render.
+    if (withoutText && response.status === 429 && Date.now() < deadline) {
+      await response.body?.cancel();
+      await new Promise(resolve => setTimeout(resolve, 400));
+      continue;
+    }
+    if (!response.ok) {
+      const failure: {error?: string} = await response.json().catch(() => ({}));
+      throw new Error(failure.error || `The frame could not be saved (${response.status}).`);
+    }
+    return response.blob();
   }
-  return response.blob();
 }
 
-function download(png: Blob, name: string): void {
+export function download(png: Blob, name: string): void {
   const url = URL.createObjectURL(png);
   const link = document.createElement('a');
   link.href = url;

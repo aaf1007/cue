@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {execFile} from 'node:child_process';
 import {createHash, type Hash} from 'node:crypto';
 import {constants, type BigIntStats} from 'node:fs';
@@ -333,7 +334,7 @@ function restore(text: string, kept: boolean): EditDoc {
   return edit;
 }
 
-type Clip = {src?: unknown; blur?: unknown};
+type Clip = {src?: unknown; blur?: unknown; visuals?: import('../shared/visuals.ts').Visual[]};
 type SavedCut = {file: string; kept: boolean; data: unknown; clips: Clip[]};
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -363,12 +364,13 @@ function masksWithHistory(clip: Clip): {was: Record<string, unknown>}[] {
   return boxes.filter((box): box is {was: Record<string, unknown>} => isObject(box) && isObject(box.was));
 }
 
-const recordingNames = (clip: Clip): unknown[] => [clip.src, ...masksWithHistory(clip).flatMap(box => Object.keys(box.was))];
+const recordingNames = (clip: Clip): unknown[] => [clip.src, ...clip.visuals?.flatMap(item => item.kind === 'punch' ? [] : [item.src]) ?? [], ...masksWithHistory(clip).flatMap(box => Object.keys(box.was))];
 
 function renameRecordings(clips: Clip[], names: ReadonlyMap<string, string>): void {
   const renamed = (src: string): string => names.get(src) ?? src;
   for (const clip of clips) {
     if (typeof clip.src === 'string') clip.src = renamed(clip.src);
+    for (const item of clip.visuals ?? []) if (item.kind !== 'punch') item.src = renamed(item.src);
     for (const box of masksWithHistory(clip)) {
       box.was = Object.fromEntries(Object.entries(box.was).map(([src, times]) => [renamed(src), times]));
     }
@@ -463,7 +465,12 @@ class MediaCheck {
   }
 
   needAll(cut: string, edit: EditDoc): void {
-    for (const clip of edit.clips) this.need(cut, clip.src, duration => clip.out <= duration + 1 / edit.fps);
+    for (const clip of edit.clips) {
+      this.need(cut, clip.src, duration => clip.out <= duration + 1 / edit.fps);
+      for (const item of clip.visuals ?? []) if (item.kind !== 'punch') {
+        this.need(cut, item.src, duration => item.in + item.frames / edit.fps <= duration + 1 / edit.fps);
+      }
+    }
     for (const item of edit.texts) {
       if (item.kind !== 'picture' || !item.src) continue; // validate() requires a picture's src
       this.need(cut, item.src);
@@ -645,7 +652,7 @@ class StagedProject {
       const edit = this.rehearse(file, text, masked);
       if (!edit) continue;
       media.needAll(file, edit);
-      for (const clip of edit.clips) played.add(clip.src);
+      for (const src of recordingSources(edit)) played.add(src);
       if (file === 'edit.json') counts.comments = edit.comments?.length ?? 0;
       else if (isKept(file)) counts.keptCuts++;
       else counts.versions++;
@@ -672,7 +679,7 @@ class StagedProject {
       this.report.block(file, damageOf(file));
       return null;
     }
-    if (!edit.clips.every(clip => isRecording('raw', clip.src))) {
+    if (![...recordingSources(edit)].every(src => isRecording('raw', src))) {
       this.report.block(file, `has a shot that isn’t a recording in raw/ or ${SHOTS}/. Open it in the browser editor and replace that shot.`);
       return null;
     }

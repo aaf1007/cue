@@ -56,11 +56,13 @@ function developmentTool(tool: MacTool): Promise<string> {
 }
 
 // Runs one and gives back what it prints. What it says on stderr as it fails is written for the creator.
-export async function macTool(tool: MacTool, args: string[], {timeout = 600_000, onOutput}: {timeout?: number; onOutput?: (text: string) => void} = {}): Promise<string> {
+type Options = {timeout?: number; onOutput?: (text: string) => void; signal?: AbortSignal};
+export async function macTool(tool: MacTool, args: string[], {timeout = 600_000, onOutput, signal}: Options = {}): Promise<string> {
+  signal?.throwIfAborted();
   const ready = process.env.CUE_PREBUILT_TOOLS === '1' || DESKTOP
     ? desktopResource(`tools/mac/${tool.name}`, 'executable')
     : await developmentTool(tool);
-  const running = run(ready, args, {timeout, maxBuffer: 2 ** 26});
+  const running = run(ready, args, {timeout, maxBuffer: 2 ** 26, signal});
   if (onOutput) running.child.stdout?.on('data', onOutput);
   const {stdout} = await running.catch((error: {stderr?: string; message: string}) => {
     throw new Error(error.stderr?.trim() || error.message);

@@ -1,3 +1,5 @@
+import {defaultMatch, validMatch, type MatchSetup} from '../../shared/referenceMatch.ts';
+import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -13,6 +15,7 @@ import {
   type Footage, type VideoSelection, type VideoStyle,
 } from './newVideo.ts';
 import './newVideo.css';
+import './editStudio.css';
 
 export type NewVideoEntry = {
   projectId?: string;
@@ -27,7 +30,7 @@ type Props = {
   styles: VideoStyle[];
   model: ModelId;
   onModel: (model: ModelId) => void;
-  onCreated: (video: DesktopVideo, manual: boolean) => void;
+  onCreated: (video: DesktopVideo, manual: boolean, setup?:MatchSetup) => void;
   onRefresh: () => Promise<void>;
 };
 
@@ -278,6 +281,9 @@ export function NewVideo({library, entry, defaultStyleId,
   const [busy, setBusy] = useState(false);
   const manual = useRef(false);
   const files = useRef<HTMLInputElement>(null);
+  const reference = useRef<HTMLInputElement>(null);
+  const [example, setExample] = useState<{file:File; project?:string; id?:string}>();
+  const [customMatch,setMatch] = useState<MatchSetup['match']>();
   const lastEntry = useRef(entry);
   const {footage} = selection;
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
@@ -326,6 +332,8 @@ export function NewVideo({library, entry, defaultStyleId,
     if (!library.projects.some(item => item.id === destination.id)) refresh();
   }
 
+  const match = customMatch ?? (!example && style && 'pattern' in style ? style.pattern?.choices : undefined) ?? defaultMatch;
+
   async function start(editManually: boolean): Promise<void> {
     if (busy) return;
     manual.current = editManually;
@@ -333,8 +341,26 @@ export function NewVideo({library, entry, defaultStyleId,
     setError('');
     setNotice('');
     let video: DesktopVideo;
+    let setup:MatchSetup | undefined;
     try {
-      video = await createDraft({project, footage, brief, title: title ?? '', style}, desktopApi, setSelection);
+      if (example || (style && 'pattern' in style && style.pattern && footage.length)) {
+        if (!footage.length) throw new Error('Add your main take separately from the example.');
+        if (!validMatch(match)) throw new Error('Choose something to match.');
+        if (example && footage.some(item => 'file' in item && item.file.name === example.file.name &&
+            item.file.size === example.file.size && item.file.lastModified === example.file.lastModified)) {
+          throw new Error('Use a different recording for your main take.');
+        }
+        setup = {match};
+      }
+      video = await createDraft({project, footage, brief, title: title ?? '', style}, desktopApi, setSelection,
+        async (projectId, selected) => {
+          if (!example || !setup) return;
+          const id = example.id && example.project === projectId ? example.id :
+            (await desktopApi.importMedia(projectId,example.file)).mediaId;
+          setExample({...example,id,project:projectId});
+          if (selected.has(id)) throw new Error('The example is already in your footage. Choose another video.');
+          setup.reference = {kind:'file',id,frames:false};
+        });
     } catch (error) {
       setError(failure(error));
       setBusy(false);
@@ -342,7 +368,7 @@ export function NewVideo({library, entry, defaultStyleId,
       return;
     }
     // A failed refresh after a committed video must never offer to create the same video again.
-    onCreated(video, editManually);
+    onCreated(video, editManually, setup);
   }
 
   const pickFiles = (): void => files.current?.click();
@@ -403,7 +429,22 @@ export function NewVideo({library, entry, defaultStyleId,
               title="Create video (⌘↵)" onClick={() => start(false)}><IconSend size={22} /></button>
           </div>
         </div>
-        <Options {...{styles, style, choice, setChoice, model, onModel, busy}} />
+        <Options {...{styles, style, choice, model, onModel, busy}} setChoice={id => {setChoice(id);setMatch(undefined);}} />
+        <div className="nv-example">
+          <input type="file" hidden ref={reference} accept={ACCEPT} onChange={e => {
+            const file = e.target.files?.[0];
+            if (file) {setExample({file});setError('');}
+            e.target.value = '';
+          }}/>
+          <button type="button" className="cue-pill" disabled={busy} onClick={() => reference.current?.click()}>
+            <SymbolIcon name="brush"/>{example ? 'Change reference' : 'Match a finished video…'}
+          </button>
+          {example ? <><span>{example.file.name}</span><button aria-label="Remove reference" className="cue-icon"
+            disabled={busy} onClick={() => setExample(undefined)}><IconClose/></button></> :
+            <span>Optional · stays off the timeline</span>}
+        </div>
+        {(example || (style && 'pattern' in style && style.pattern)) &&
+          <MatchControls firstCut value={match} disabled={busy} onChange={setMatch}/>}
         {footage.some(item => 'media' in item && item.media.protected) &&
           <p className="nv-note">Protected footage needs privacy coverage in the editor.</p>}
         {busy && <p className="nv-note" role="status">{pending ? `Importing ${footageName(pending)}…` : 'Creating video…'}</p>}

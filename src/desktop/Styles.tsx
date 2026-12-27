@@ -17,6 +17,7 @@ export type StyleNavigation = {leave: (action: () => void) => void};
 type Props = {
   ref?: React.Ref<StyleNavigation>;
   styles: DesktopStyle[];
+  videos?:DesktopVideo[];
   video?: DesktopVideo | null;
   edit?: EditDoc | null;
   media?: PreviewFile[];
@@ -33,7 +34,7 @@ const copy = (style: DesktopStyle): DesktopStyle => ({
   ...style, id:'s-' + crypto.randomUUID(), title:style.title.slice(0,59) + ' copy', version:1,
 });
 
-export function Styles({ref, styles, video, edit, media, initialStyleId, onSave, onApply, onNew, onBack}: Props): React.ReactElement {
+export function Styles({ref, styles, videos, video, edit, media, initialStyleId, onSave, onApply, onNew, onBack}: Props): React.ReactElement {
   const [query,setQuery] = useState('');
   const [draft,setDraft] = useState<Draft | undefined>(() => {
     const style = styles.find(item => item.id === initialStyleId);
@@ -201,7 +202,7 @@ export function Styles({ref, styles, video, edit, media, initialStyleId, onSave,
       </>}
     </header>
     <main className="cue-page cue-panel style-page">
-      {home ? <StyleGallery styles={styles} query={query} clear={() => setQuery('')} compare={compare}
+      {home ? <StyleGallery videos={videos} styles={styles} query={query} clear={() => setQuery('')} compare={compare}
         duplicate={style => customize(copy(style),true)} customize={customize}/> :
       <div className="style-workspace" data-compare={!!pair}>
         <section className="style-studio">

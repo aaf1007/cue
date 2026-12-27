@@ -1,3 +1,4 @@
+import {placeVisual, type Visual} from '../shared/visuals.ts';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
@@ -5,16 +6,18 @@ import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
 import {updateClip} from '../shared/captionTiming.ts';
 import {commentName, findComment, orderComment, patchComment} from '../shared/comments.ts';
 import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
-import {styleNewClip, styleNewText} from '../shared/desktopStyle.ts';
+import {StyleError, styleNewClip, styleNewText} from '../shared/desktopStyle.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {MAX_ANCHOR_WORDS, MotionError} from '../shared/motionDesign.ts';
 import {bindMotion, captionWords} from '../shared/originalMotion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
-import {checkEdit, deleteClip, motionPlan, normalizeEdit, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
+import {LOOK_KEYS, checkEdit, deleteClip, motionPlan, normalizeEdit, orderText, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
 import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
+import {keepsCuts, type MatchChoices} from '../shared/referenceMatch.ts';
+import {matchReference, shotMatcher, textMatcher, textStyle, type MatchSource} from './assistantStyle.ts';
 import {validate} from './validate.ts';
 
 const short = (words: string, most: number): string => (words.length > most ? words.slice(0, most - 1).trimEnd() + '…' : words);
@@ -159,19 +162,25 @@ function checkText(text: TextItem, edit: EditDoc): void {
   string(text.text, 'text');
   if (text.clip !== undefined && !edit.clips.some(c => c.id === text.clip)) throw new InvalidSuggestion('Missing text anchor.');
   for (const k of ['time', 'sub', 'bar', 'button'] as const) if (text[k] !== undefined) string(text[k], k);
-  for (const k of ['x', 'y', 'w'] as const) if (text[k] !== undefined) number(text[k], k === 'w' ? 0.01 : 0, 1, k);
   for (const k of ['start', 'dur'] as const) if (text[k] !== undefined) number(text[k], k === 'dur' ? 0.001 : 0, 86400, k);
+  if (text.card !== undefined) choice(text.card, CARD_NAMES, 'card');
+  if (text.edge !== undefined) choice(text.edge, PICTURE_EDGES, 'picture border');
+  if (text.hidden !== undefined && typeof text.hidden !== 'boolean') throw new InvalidSuggestion('Invalid text visibility.');
+  if (text.behind !== undefined && typeof text.behind !== 'boolean') throw new InvalidSuggestion('Invalid text layer.');
+  checkAppearance(text);
+}
+
+// A style operation cannot change words or anchors. Check its fields here and
+// validate all anchors once with the completed timeline in checkEdit.
+function checkAppearance(text: TextItem): void {
+  for (const k of ['x', 'y', 'w'] as const) if (text[k] !== undefined) number(text[k], k === 'w' ? 0.01 : 0, 1, k);
   for (const k of ['color', 'highlight', 'fill'] as const) {
     if (text[k] !== undefined && !/^#[0-9a-f]{6}$/i.test(string(text[k], k))) throw new InvalidSuggestion('Invalid text color.');
   }
   if (text.scale !== undefined) number(text.scale, 0.2, 5, 'scale');
   if (text.turn !== undefined) number(text.turn, -180, 180, 'turn');
-  if (text.card !== undefined) choice(text.card, CARD_NAMES, 'card');
-  if (text.edge !== undefined) choice(text.edge, PICTURE_EDGES, 'picture border');
   if (text.align !== undefined) choice(text.align, ['left', 'center', 'right'], 'alignment');
   if (text.font !== undefined) choice(text.font, FONT_NAMES, 'font');
-  if (text.hidden !== undefined && typeof text.hidden !== 'boolean') throw new InvalidSuggestion('Invalid text visibility.');
-  if (text.behind !== undefined && typeof text.behind !== 'boolean') throw new InvalidSuggestion('Invalid text layer.');
   for (const k of ['enter', 'exit'] as const) if (text[k] !== undefined) choice(text[k], TEXT_MOTIONS, 'text animation');
   if (text.shake !== undefined && typeof text.shake !== 'boolean') throw new InvalidSuggestion('Invalid shake setting.');
 }
@@ -212,6 +221,8 @@ type PlanInput = {
   policy: EditPolicy;
   media: MediaInfo[];
   pictures?: PictureFile[]; // the project's
+  match?: MatchChoices;
+  reference?: MatchSource; // selected locally, never supplied by the model
 };
 
 export type EditPlan = {after: EditDoc; changes: string[]; automatic: boolean; target?: AgentTarget};
@@ -221,12 +232,47 @@ export function planEdit(input: PlanInput): EditPlan | null {
   try {
     return applyOperations(input);
   } catch (error) {
-    if (error instanceof MotionError) throw new InvalidSuggestion(error.message);
+    if (error instanceof MotionError || error instanceof StyleError) throw new InvalidSuggestion(error.message);
     throw error;
   }
 }
 
-function applyOperations({before, operations, selection, policy, media, pictures = []}: PlanInput): EditPlan | null {
+// Enforce the user's unchecked parts on the final edit, including changes
+// made through clip, text, copyStyle or a combination of operations.
+function checkMatchParts(before:EditDoc, after:EditDoc, {parts}:MatchChoices):void {
+  function guard(part:MatchChoices['parts'][number], a:unknown, b:unknown):void {
+    if (!parts.includes(part) && !isDeepStrictEqual(a,b)) throw new InvalidSuggestion('This proposal changed an unchecked style part.');
+  }
+  const original = new Map(before.clips.map(clip => [clip.id,clip]));
+  for (const clip of after.clips) {
+    const old = original.get(clip.id);
+    guard('shots',old?.effects?.look,clip.effects?.look);
+    if (!isDeepStrictEqual(old?.effects?.over,clip.effects?.over) || !isDeepStrictEqual(old?.backdrop,clip.backdrop)) {
+      throw new InvalidSuggestion('This proposal changed an unchecked style part.');
+    }
+    guard('motion',old?.effects?.move,clip.effects?.move);
+    guard('motion',old?.zoom,clip.zoom);
+    guard('transitions',old?.transition,clip.transition);
+    for (const kind of ['punch','screen','broll'] as const) {
+      const items = (shot?:Clip) => shot?.visuals?.filter(v => v.kind === kind) ?? [];
+      guard(kind === 'punch' ? 'rhythm' : 'overlays',items(old),items(clip));
+    }
+  }
+  const theme = (edit:EditDoc) => edit.style ?? 'clean';
+  const otherText = (edit:EditDoc) => edit.texts.filter(t => t.kind !== 'title' && t.kind !== 'caption');
+  const other = otherText(before);
+  if (!isDeepStrictEqual(other,otherText(after)) || (other.length && theme(before) !== theme(after))) {
+    throw new InvalidSuggestion('This proposal changed an unchecked style part.');
+  }
+  for (const part of ['titles','text'] as const) {
+    if (parts.includes(part)) continue;
+    const items = (edit:EditDoc) => edit.texts.filter(t => t.kind === (part === 'titles' ? 'title' : 'caption'));
+    guard(part,theme(before),theme(after));
+    guard(part,items(before),items(after));
+  }
+}
+
+function applyOperations({before, operations, selection, policy, media, pictures = [], reference, match}: PlanInput): EditPlan | null {
   if (policy === 'Ask' || operations == null) return null;
   if (!Array.isArray(operations) || operations.length > 250) throw new InvalidSuggestion('Invalid number of edits.');
   if (!operations.length) return null;
@@ -259,10 +305,110 @@ function applyOperations({before, operations, selection, policy, media, pictures
   for (const raw of operations) {
     const action = object(raw);
     const op = action.op;
-    const id = op === 'order' || op === 'style' ? '' : requiredId(action.id);
+    const id = op === 'order' || op === 'style' || op === 'copyStyle' || op === 'matchReference' ? '' : requiredId(action.id);
     // A comment is not in the video: resolving or leaving one never needs a review of its own.
     if (op !== 'comment' && op !== 'addComment' && ((op !== 'text' && op !== 'clip' && op !== 'sound') || selection?.kind !== op || selection?.id !== id)) automatic = false;
     switch (op) {
+      case 'removeVisual': {
+        allowedKeys(action,['op','id','from']);
+        const clip = clipById(id);
+        const found = clip.visuals?.find(item => item.from === action.from);
+        if (!found) throw new InvalidSuggestion('Choose an existing visual.');
+        const visuals = clip.visuals!.filter(item => item !== found);
+        edit = updateClip(edit,id,c => ({...c,visuals:visuals.length ? visuals : undefined}));
+        changes.push('Remove visual from ' + clipName(id));
+        target ??= {kind:'clip',id};
+        break;
+      }
+      case 'insert': {
+        allowedKeys(action, ['op','id','src','kind','in','from','frames']);
+        if (match && !match.parts.includes('overlays')) throw new InvalidSuggestion('Inserts are off.');
+        const host = clipById(id);
+        const {kind,src} = action;
+        const file = media.find(m => m.src === src && !m.protected && !m.missing);
+        if ((kind !== 'screen' && kind !== 'broll') || !file) throw new InvalidSuggestion('Choose insert footage.');
+        const length = clipFrames(host, edit.fps);
+        const from = number(action.from, 0, length - 1, 'from');
+        const frames = number(action.frames, 1, length - from, 'frames');
+        const start = number(action.in, 0, file.duration, 'in');
+        if (frames > Math.round((file.duration - start) * edit.fps)) throw new InvalidSuggestion('Insert ends after footage.');
+        const item: Visual = {kind, src:file.src, from, frames, in:start};
+        try {edit = updateClip(edit, id, clip => placeVisual(clip,item));}
+        catch {throw new InvalidSuggestion('Invalid or overlapping insert.');}
+        changes.push('Add a silent ' + (kind === 'screen' ? 'screen insert' : 'cutaway') + ' to ' + clipName(id));
+        target ??= {kind:'clip',id};
+        break;
+      }
+      case 'matchReference': {
+        allowedKeys(action, ['op', 'parts']);
+        if (!reference?.shots.length) throw new InvalidSuggestion('Choose a style reference.');
+        const next = matchReference(edit, reference, action.parts, match, media);
+        const affected = next.clips.filter((clip, i) => clip !== edit.clips[i]);
+        const texts = next.texts.filter((item, i) => item !== edit.texts[i]);
+        for (const clip of affected) {
+          if (clip.transition) checkTransition(clip.transition);
+          checkClip(clip, Math.max(clip.out, durations.get(clip.src) ?? 0));
+        }
+        for (const item of texts) checkAppearance(item);
+        const trimmed = next.clips.filter((clip, i) => clip.out !== edit.clips[i].out).length;
+        if (affected.length) target ??= {kind:'clip', id:affected[0].id};
+        else if (texts.length) target ??= {kind:'text', id:texts[0].id};
+        if (next.style !== edit.style) changes.push('Reference text style · ' + next.style);
+        if (texts.length) changes.push('Match ' + texts.length + (texts.length === 1 ? ' text' : ' texts') + ' to the reference');
+        if (affected.length) changes.push('Match ' + affected.length + (affected.length === 1 ? ' shot' : ' shots') +
+          ' to the reference' + (trimmed ? ' · shorten ' + trimmed : ''));
+        edit = next;
+        break;
+      }
+      case 'copyStyle': {
+        allowedKeys(action, ['op', 'kind', 'from', 'to', 'parts']);
+        const {kind, to, parts} = action;
+        const from = requiredId(action.from);
+        if (kind !== 'clip' && kind !== 'text') throw new InvalidSuggestion('Choose a shot or text to copy.');
+        let ids: Set<string> | undefined;
+        if (to !== 'all') {
+          if (!Array.isArray(to) || !to.length) throw new InvalidSuggestion('Choose style destinations.');
+          ids = new Set(to.map(requiredId));
+          if (ids.size !== to.length) throw new InvalidSuggestion('Choose distinct destinations.');
+        }
+        let count = 0;
+        const changed = (id: string): void => {
+          target ??= {kind, id};
+          count++;
+        };
+        if (kind === 'clip') {
+          const match = shotMatcher(clipById(from), parts);
+          const clips = edit.clips.map((clip, index) => {
+            if (ids && !ids.delete(clip.id)) return clip;
+            if (clip.id === from) return clip;
+            const next = match(clip, index);
+            if (next !== clip) {
+              if (next.transition) checkTransition(next.transition);
+              changed(clip.id);
+            }
+            return next;
+          });
+          if (count) edit = {...edit, clips};
+        } else {
+          const source = edit.texts.find(item => item.id === from);
+          if (!source) throw new InvalidSuggestion('Choose an existing text to copy.');
+          const match = textMatcher(textStyle(source), parts);
+          const texts = edit.texts.map(item => {
+            if (item.kind !== source.kind || (ids ? !ids.delete(item.id) : item.hidden) || item.id === from) return item;
+            const next = match(item);
+            if (next !== item) {
+              checkAppearance(next);
+              changed(item.id);
+            }
+            return next;
+          });
+          if (count) edit = {...edit, texts};
+        }
+        if (ids?.size) throw new InvalidSuggestion('Copy style only between existing items of the same kind.');
+        const detail = Array.isArray(parts) ? parts.join(', ') : 'style';
+        if (count) changes.push('Match ' + detail + ' on ' + count + (kind === 'clip' ? ' shot' : ' text') + (count === 1 ? '' : 's'));
+        break;
+      }
       case 'clip': {
         allowedKeys(action, ['op', 'id', 'set']);
         const fields = {...object(action.set)};
@@ -329,7 +475,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
         // A picture is one of the project's, and only has a width: a size asked for is one of that.
         if ((old ?? fields).kind === 'picture') {
           if ('scale' in fields) {
-            fields.w ??= Math.min(1, (old?.w ?? PICTURE.w) * number(fields.scale, 0.05, 20, 'scale'));
+            fields.w ??= fields.scale === null ? null : Math.min(1, (old?.w ?? PICTURE.w) * number(fields.scale, 0.05, 20, 'scale'));
             delete fields.scale;
           }
           const src = fields.src === undefined ? old?.src : string(fields.src, 'picture');
@@ -342,12 +488,15 @@ function applyOperations({before, operations, selection, policy, media, pictures
         if ((old ?? fields).kind === 'card') fields.text ??= old?.text ?? '';
         const item = {...old, ...fields, id} as TextItem;
         // Apply defaults before interpreting explicit clears and any later operations.
-        const asked = old ? item : styleNewText(item, edit.preset);
-        for (const key of ['clip', 'behind', 'edge', 'turn', 'fill', ...MOTION_KEYS] as const) if (fields[key] === null || fields[key] === false) delete asked[key];
+        const asked = old ? item : styleNewText(item, edit.preset, edit);
+        for (const key of LOOK_KEYS) if (fields[key] === null) delete asked[key];
+        for (const key of ['clip', 'behind', 'edge', 'turn', 'fill', ...MOTION_KEYS] as const) {
+          if (fields[key] === null || fields[key] === false) delete asked[key];
+        }
         checkText(asked, edit);
         const next = 'x' in fields ? offMargin(asked) : asked;
         if ('hidden' in fields || 'clip' in fields || (partsOf(next).includes('text') && !next.text.trim())) automatic = false;
-        edit = old ? patchText(edit, id, {clip: undefined, behind: undefined, edge: undefined, turn: undefined, fill: undefined, enter: undefined, exit: undefined, shake: undefined, ...next}) : {...edit, texts: [...edit.texts, next]};
+        edit = {...edit, texts: old ? edit.texts.map(t => t === old ? orderText(next) : t) : [...edit.texts, next]};
         target ??= {kind: 'text', id};
         const {text: _text, kind: _kind, src: _src, ratio: _ratio, credit: _credit, whole: _whole, ...rest} = fields;
         const details = describe(rest);
@@ -406,7 +555,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
         if (!len) throw new InvalidSuggestion('The source is not in this project.');
         const clip = {id: newId(id), src, in: number(action.in, 0, len, 'start'), out: number(action.out, 0, len, 'end')};
         checkClip(clip, len);
-        edit = {...edit, clips: [...edit.clips, styleNewClip(clip, edit.preset)]};
+        edit = {...edit, clips: [...edit.clips, match && !match.parts.includes('shots') ? clip : styleNewClip(clip, edit.preset)]};
         changes.push('Add ' + path.parse(src).name + ' · ' + seconds(clip.in) + '–' + seconds(clip.out) + ' s');
         break;
       }
@@ -470,6 +619,10 @@ function applyOperations({before, operations, selection, policy, media, pictures
         throw new InvalidSuggestion('Unsupported operation: ' + String(op));
     }
   }
+  if (match?.keepCuts && !keepsCuts(before, edit, media[0])) {
+    throw new InvalidSuggestion('This proposal changed locked footage.');
+  }
+  if (match) checkMatchParts(before,edit,match);
   validate(edit);
   target = checkDrawings(edit, proposedDrawings) ?? target;
   const normalized = normalizeEdit(edit);
@@ -511,6 +664,7 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
     if (key === 'enter' || key === 'exit') return motionWords(key, value as TextMotion | null);
     if (key === 'shake') return value ? 'shake' : 'no shake';
     if (key === 'clip') return value === null ? 'off its clip' : 'on ' + clipName(String(value));
+    if (value === null) return 'default ' + (LABELS[key] ?? key);
     if (key === 'align') return value + ' aligned';
     if (typeof value !== 'number') return (LABELS[key] ?? key) + ' ' + (String(value).slice(0, 38) || 'none');
     if (['x', 'y', 'w', 'scale', 'volume'].includes(key)) return (LABELS[key] ?? key) + ' ' + Math.round(value * 100) + '%';

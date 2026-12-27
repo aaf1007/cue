@@ -1,3 +1,6 @@
+import {defaultMatch} from './referenceMatch.ts';
+import {measuredLine, validPattern, type ReferencePattern} from './referencePattern.ts';
+import {visualRhythm} from './visualRhythm.ts';
 import {captionWay} from './captions.ts';
 import {validateMotionDesign, type MotionDesign} from './motionDesign.ts';
 import {bindMotion} from './originalMotion.ts';
@@ -23,6 +26,7 @@ export type DesktopStyle = {
   pacing: typeof PACING[number];
   instructions: string;
   design?: MotionDesign;
+  pattern?: ReferencePattern;
 };
 
 export type DrawingTarget = {
@@ -56,7 +60,7 @@ export const STARTER_STYLES: DesktopStyle[] = [
 ];
 
 export const isStarter = (id: string): boolean => STYLE_NAMES.some(name => name === id);
-const fields = new Set([...Object.keys(STARTER_STYLES[0]), 'design']);
+const fields = new Set([...Object.keys(STARTER_STYLES[0]), 'design', 'pattern']);
 const hex = (value: unknown): boolean => typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 const unsafe = /[\p{Cc}<>\\]|(?:^|\s)(?:~?\/|\.{1,2}\/)|(?:https?|file|data|javascript):|(?:raw|pictures|mezz|proxies|sounds|thumbs|mattes)\//iu;
 
@@ -76,6 +80,7 @@ export function validateDesktopStyle(value: unknown): asserts value is DesktopSt
     throw new StyleError('Unsupported caption settings.');
   if (!PACING.includes(s.pacing) || (s.grade !== null && !LOOK_TYPES.includes(s.grade)))
     throw new StyleError('Unsupported grade or pacing.');
+  if ('pattern' in s && (!s.pattern || !validPattern(s.pattern))) throw new StyleError('Invalid reference measurements.');
   if ('design' in s) validateMotionDesign(s.design);
 }
 
@@ -111,13 +116,17 @@ function gradeClip(clip: Clip, grade: DesktopStyle['grade']): Clip {
   return Object.keys(rest).length ? {...shot, effects: rest} : shot;
 }
 
-export function styleNewText(item: TextItem, preset?: DesktopStyle): TextItem {
-  if (!preset || item.kind !== 'caption') return item;
+export function styleNewText(item: TextItem, preset?: DesktopStyle, edit?: EditDoc): TextItem {
+  if (!preset || item.kind !== 'caption' || (preset.pattern?.choices && !preset.pattern.choices.parts.includes('text'))) return item;
+  if (preset.pattern) {
+    if (!preset.pattern.caption || !edit) return item;
+    return {...measuredLine(edit, 'caption', preset.pattern.caption), ...item};
+  }
   return {...captionSettings(preset), ...item};
 }
 
 export function styleNewClip(clip: Clip, preset?: DesktopStyle): Clip {
-  if (!preset?.grade || clip.effects?.look) return clip;
+  if (!preset?.grade || clip.effects?.look || (preset.pattern?.choices && !preset.pattern.choices.parts.includes('shots'))) return clip;
   return gradeClip(clip, preset.grade);
 }
 
@@ -142,7 +151,7 @@ export function styleNewItems(previous: EditDoc, next: EditDoc): EditDoc {
   let changed = false;
   const texts = next.texts.map(item => {
     if (existingText.has(item.id)) return item;
-    const styled = styleNewText(item, s);
+    const styled = styleNewText(item, s, next);
     changed ||= styled !== item;
     return styled;
   });
@@ -157,12 +166,15 @@ export function styleNewItems(previous: EditDoc, next: EditDoc): EditDoc {
 
 export function applyDesktopStyle(edit: EditDoc, style: DesktopStyle, target?: DrawingTarget): EditDoc {
   const pinned = pinDesktopStyle(edit, style);
-  const {design} = style;
+  const {design,pattern} = style;
+  const {parts} = pattern?.choices ?? defaultMatch;
+  if (pattern) pinned.style = edit.style;
   if (design && (!target || edit.texts.filter(t => t.id === target.captionId && t.kind === 'caption' && !t.hidden).length !== 1))
     throw new StyleError('Select a visible caption and choose replacement words for the drawing.');
   const texts = edit.texts.map(item => {
-    if (item.kind !== 'caption') return item;
-    const updated = {...item, ...captionSettings(style)};
+    if (item.kind !== 'caption' || !parts.includes('text')) return item;
+    const updated = pattern ? pattern.caption && !item.hidden ? {...item,...measuredLine(edit,'caption',pattern.caption)} : {...item}
+      : {...item, ...captionSettings(style)};
     if (design && target && item.id === target.captionId && !item.hidden) {
       const {first, count, timing} = target;
       const instance = timing ? {...design, timing} : design;
@@ -170,7 +182,25 @@ export function applyDesktopStyle(edit: EditDoc, style: DesktopStyle, target?: D
     }
     return updated;
   });
-  const result = {...pinned, clips: edit.clips.map(clip => gradeClip(clip, style.grade)), texts};
+  const result = {...pinned, clips: pattern ? edit.clips : edit.clips.map(clip => gradeClip(clip, style.grade)), texts};
+  if (pattern) {
+    const {shots,title} = pattern;
+    if (parts.includes('rhythm')) {
+      result.clips = visualRhythm(result, shots.map(shot => shot.frames), {
+        referenceFps:pattern.fps, punch:true, overlays:false, media:[],
+      });
+    }
+    const index = (at:number) => Math.round(at * (shots.length - 1) / Math.max(1,result.clips.length - 1));
+    result.clips = result.clips.map((clip,i) => {
+      const {effects,transition} = shots[index(i)];
+      const look = parts.includes('shots') && (style.grade ? {type:style.grade} : effects?.look);
+      const move = parts.includes('motion') && effects?.move;
+      return {...clip, ...((look || move) && {effects:{...clip.effects,...(look && {look}),...(move && {move})}}),
+        ...(parts.includes('transitions') && i > 0 && index(i) !== index(i-1) && transition && {transition})};
+    });
+    if (title && parts.includes('titles')) result.texts = result.texts.map(item => item.kind !== 'title' || item.hidden ? item :
+      {...item,...measuredLine(edit,'title',title)});
+  }
   if (design && target) {
     const {issues, drawings} = motionPlan(result);
     const problem = issues.find(issue => !issue.repairable || issue.textId === target.captionId);

@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {createHash, randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import type {Express, Request, Response} from 'express';
@@ -242,7 +243,7 @@ function readDraft(videoId: string, input: EditDoc): EditDoc {
   try {
     const edit = readMasks(input);
     // The editor keeps only sound cuts. One that needs fixing, masks included, isn't what it wrote.
-    if (!normalizeEdit(input).warnings.length && isComplete(input, edit) && edit.clips.every(clip => allowed.has(clip.src))) return edit;
+    if (!normalizeEdit(input).warnings.length && isComplete(input, edit) && [...recordingSources(edit)].every(src => allowed.has(src))) return edit;
   } catch { /* Refused below. */ }
   throw new RecoveryError(422, 'This draft is incomplete or uses recordings that aren’t in this video, so it can’t replace the lost cut.');
 }

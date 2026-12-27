@@ -3,7 +3,7 @@
 // the shot's id and the frame.
 import type {CSSProperties} from 'react';
 import {Easing, random} from 'remotion';
-import {amountOf} from '../shared/effects.ts';
+import {amountOf, smoothMoveAt} from '../shared/effects.ts';
 import type {ClipEffects, Effect, LookType, MoveType} from '../shared/types.ts';
 
 // ---------- colours ----------
@@ -43,18 +43,7 @@ export function moveAt({type, ...rest}: Effect<MoveType>, f: number, frames: num
   const p = frames > 1 ? Math.min(1, f / (frames - 1)) : 0;
   const t = f / fps;
   const still = {scale: 1, x: 0, y: 0, turn: 0};
-  const pan = (across: number, down: number): Move => {
-    const spare = 0.16 * k;
-    const way = 0.97 * spare * (p - 0.5); // not quite to the edge
-    return {scale: 1 + spare, x: across * way, y: down * way, turn: 0};
-  };
   switch (type) {
-    case 'push-in': return {...still, scale: 1 + 0.16 * k * p};
-    case 'pull-out': return {...still, scale: 1 + 0.16 * k * (1 - p)};
-    case 'pan-left': return pan(1, 0); // the camera turns left, so the picture goes right
-    case 'pan-right': return pan(-1, 0);
-    case 'pan-up': return pan(0, 1);
-    case 'pan-down': return pan(0, -1);
     case 'handheld': return {scale: 1 + 0.07 * k, x: wander(seed + 'x', t) * 0.022 * k, y: wander(seed + 'y', t) * 0.016 * k, turn: wander(seed + 'r', t * 0.8) * 0.45 * k};
     case 'shake': {
       const step = Math.floor(t * 20);
@@ -64,6 +53,7 @@ export function moveAt({type, ...rest}: Effect<MoveType>, f: number, frames: num
     case 'pulse': return {...still, scale: 1 + 0.09 * k * Math.exp(-(t % 0.5) * 7)};
     case 'zoom-hit': return {...still, scale: 1 + 0.4 * k * (1 - out(Math.min(1, t / 0.45)))};
     case 'jump-in': return {...still, scale: 1 + 0.28 * k * out(Math.min(1, Math.max(0, f - frames / 2) / (0.12 * fps)))};
+    default: return smoothMoveAt(type, k, p);
   }
 }
 export const moveStyle = ({scale, x, y, turn}: Move): string =>

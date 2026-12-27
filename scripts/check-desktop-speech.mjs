@@ -6,7 +6,7 @@ import {rm} from 'node:fs/promises';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {exportDesktopCut} from './desktop-motion.mjs';
-import {cueRequest, makeCueRoot, startCue} from './desktop-test.mjs';
+import {cueRequest, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
 
 const {values:{app, staged}} = parseArgs({options:{app:{type:'string'},staged:{type:'boolean'}}});
 assert.ok(!app || !staged, 'Choose either the stage or an app path.');
@@ -114,6 +114,17 @@ async function check() {
     assert.ok(text.auto && text.clip === clip.id && text.follow?.type === 'highlight');
     assert.equal(text.follow.at.length,text.text.split(/\s+/).length);
   }
+  await page.press('.studio-open');
+  await pressText(page,'.edit-studio button','Script');
+  await page.waitFor('document.querySelector(".script-lines")?.innerText.toLowerCase().includes("coffee")');
+  await page.press('.script-lines button:last-child');
+  const line = cut.texts.at(-1);
+  const position = Math.round((line.start ?? 0) * cut.fps);
+  await page.waitFor('document.querySelector(\'input[aria-label="Script time"]\').valueAsNumber === '+position);
+  await pressText(page,'.edit-studio button','Select in editor');
+  await page.waitFor('__studio.frame === '+position+' && !document.querySelector(".edit-studio")');
+  assert.deepEqual(await page.evaluate('__studio.edit'),cut);
+  console.log('ok    Script follows real words and selects the timed phrase in the editor');
   await page.key('z',4);
   await page.waitFor('__studio.edit.clips.length === 0 && __studio.edit.texts.length === 0 && '+clean);
   await page.key('z',12);

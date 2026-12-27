@@ -1,3 +1,4 @@
+import {recordingSources} from '../../shared/visuals.ts';
 import {MODELS, focusFrame, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
@@ -9,9 +10,13 @@ import type {EditDoc} from '../../shared/types.ts';
 
 export type Sharing = DesktopRequest['sharing'];
 export const noSharing: Sharing = {details:false, transcript:false, frames:false, notes:false, history:false};
+export const matchVideoMessage = ({firstCut}: {firstCut:boolean}): string =>
+  (firstCut ? 'Make a first cut using' : 'Match') +
+  ' the selected parts of my reference video. Follow my timing choice and keep my footage and words.';
 type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' | 'range' | 'selection'>;
 export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
+  example?:NonNullable<RequestPreview['playback']> & {id:string};
   date: number;
   answer: string;
   regenerate?: string;
@@ -103,7 +108,7 @@ export class ChatBook {
     if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
   }
 
-  receive(request: DesktopRequest, reply: DesktopReply): Turn {
+  receive(request: DesktopRequest, reply: DesktopReply, playback?:RequestPreview['playback']): Turn {
     const {project, conversation, turn, base, range, selection, model, policy, message} = request;
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
     const item: Turn = {project, conversation, turn, base, range, selection, model, policy, message, date:Date.now(), answer:reply.text};
@@ -113,6 +118,7 @@ export class ChatBook {
       item.plan = {title, summary, changes};
       item.target = target ?? reply.target;
       item.status = 'proposed';
+      if (request.reference?.kind === 'file' && playback) item.example = {...playback,id:request.reference.id};
     } else if (!reply.suggestion) item.target = reply.target;
     this.change(project, conversation, {draft:chat.draft === message ? '' : chat.draft, turns:[...chat.turns, item]});
     return item;
@@ -133,7 +139,7 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'policy' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'policy' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
 
@@ -148,11 +154,14 @@ export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
 export function chatRequest(input: ChatInput): DesktopRequest {
   const {video, chat, model, policy, selection, range, base, guidance} = input;
   const sharing = allowedSharing(input, input.sharing);
+  const reference = sharing.details ? input.reference : undefined;
   const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-50).flatMap(item => [
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    model, policy, selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined};
+    model, policy, selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
+    ...(reference && !range && input.match && {match:input.match}),
+    reference:reference?.kind === 'file' && !input.allowFrames ? {...reference, frames:false} : reference};
 }
 
 export class ChatError extends Error {}
@@ -165,8 +174,10 @@ export function checkPreview(request: DesktopRequest, preview: RequestPreview): 
   const {omitted} = preview;
   const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
     typeof item?.kind !== 'string' || !item.kind.trim() || typeof item.reason !== 'string' || !item.reason.trim()));
+  const referenceFrames = request.reference?.kind === 'file' && request.reference.frames;
   if (request.model !== preview.model || !preview.id || !preview.prompt || invalidOmissions ||
-    (!request.sharing.frames && preview.frames.length) || preview.frames.some(frame => !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
+    preview.frames.some(frame => !(frame.reference ? referenceFrames : request.sharing.frames) ||
+      !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
     throw new ChatError('Couldn’t verify the outgoing request. Nothing was sent.');
   }
 }
@@ -177,7 +188,7 @@ function matchesRequest(request: DesktopRequest, plan?: Suggestion): plan is Sug
 
 export function mayApplySmall(request: DesktopRequest, reply: DesktopReply): boolean {
   const plan = reply.suggestion;
-  return reply.regenerate === undefined && request.policy === 'Hybrid' && !!request.selection && matchesRequest(request, plan) &&
+  return reply.regenerate === undefined && !request.reference && request.policy === 'Hybrid' && !!request.selection && matchesRequest(request, plan) &&
     plan.automatic === true && canon(request.selection) === canon(plan.target);
 }
 
@@ -246,7 +257,7 @@ function checkPlayback({edit, sources, localRules, savedRules}: CurrentCut, afte
   if (!Array.isArray(savedRules) || !Array.isArray(localRules)) throw new ChatError('Couldn’t verify privacy rules. Reopen the video and try again.');
   const cuts = [edit];
   if (after) cuts.push(after);
-  if (cuts.some(cut => cut.clips.some(clip => !sources.includes(clip.src)))) throw new ChatError('Relink missing footage before playback.');
+  if (cuts.some(cut => [...recordingSources(cut)].some(src => !sources.includes(src)))) throw new ChatError('Relink missing footage before playback.');
   // A protection on either version applies to the other side of the comparison too.
   const rules = [...localRules, ...savedRules, ...cuts.flatMap(cut => sourceRulesForEdit(cut))];
   for (const [index, cut] of cuts.entries()) {

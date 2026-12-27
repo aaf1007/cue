@@ -1,3 +1,4 @@
+import {recordingSources} from '../../shared/visuals.ts';
 // The library, left: footage, pictures, sounds and music, captions, text presets, overlays, effects, transitions and the
 // video's text style,
 // one tab each on a rail.
@@ -160,7 +161,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
       </nav>
       <div className="asset-body">
         <div hidden={tab !== 'media'}>
-          <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={new Set(edit.clips.map(c => c.src))} onPreview={onPreview} project={project} media={media} preparing={preparing} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
+          <MediaBin picker={picker} unreadable={unreadable} selected={edit.clips.find(c => c.id === selectedId)} used={recordingSources(edit)} onPreview={onPreview} project={project} media={media} preparing={preparing} onAdd={onAdd} onProxies={onProxies} onRefresh={onRefresh} />
         </div>
         {tab === 'images' ? (
           <ImagesPanel project={project} edit={edit} part={images} onPart={showImages} pictures={pictures} search={search} maker={maker} onAdd={onAddLaid} />

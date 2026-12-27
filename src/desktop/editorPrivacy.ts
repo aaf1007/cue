@@ -1,3 +1,4 @@
+import {recordingSources} from '../../shared/visuals.ts';
 import {
   protectedSource, sourcePrivacyProblem, sourcePrivacyRepair, sourceRulesForEdit, SourcePrivacyError, type SourceRule,
 } from '../../shared/sourcePrivacy.ts';
@@ -21,7 +22,7 @@ export function editorPrivacy(edit: EditDoc, media: MediaInfo[], saved?: readonl
     const hidden = protectedSource(rules);
     const safe = media.map(row => row.protected || hidden(row.src) ? {...row, protected:true, thumb:null} : row);
     const available = new Set(safe.filter(item => !item.missing).map(item => item.src));
-    if (edit.clips.some(item => !available.has(item.src))) {
+    if ([...recordingSources(edit)].some(src => !available.has(src))) {
       return {media:safe, rules, repair:null, problem:'A recording is missing or no longer selected. Relink it in Library or choose it in Media.'};
     }
     const problem = sourcePrivacyProblem(edit, saved);

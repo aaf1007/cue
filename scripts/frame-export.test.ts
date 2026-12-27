@@ -59,6 +59,20 @@ test('the last frame of the saved cut comes back as a PNG and leaves no file in 
   assert.deepEqual(await readdir(path.join(root, 'videos', 'cut')), ['edit.json']);
 });
 
+test('cover frames omit timeline text without affecting normal stills or the saved cut', async () => {
+  const original:EditDoc = {...cut,texts:[{id:'head',kind:'title',text:'Already on the video'}]};
+  const hash = await save('cover',original);
+  const draws:EditDoc[] = [];
+  draw = async (_project,edit) => { draws.push(edit); return png; };
+  const cover = await fetch(origin + '/api/project/cover/frame', {
+    method:'POST', headers:{'Content-Type':'application/json','X-Base-Hash':hash},body:JSON.stringify({frame:0,withoutText:true}),
+  });
+  assert.equal(cover.status,200);
+  assert.equal((await ask('cover',hash,0)).status,200);
+  assert.deepEqual(draws[0].texts,[]);
+  assert.deepEqual(draws[1].texts,original.texts);
+});
+
 test('invalid frames, stale cuts and empty or unknown projects are refused before drawing', async () => {
   let draws = 0;
   draw = async () => {
