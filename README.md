@@ -50,6 +50,8 @@ Finished videos give approximate results. Similar scenes, fast edits, complex mo
 
 You can also pick a saved Cue edit for its shot effects, transitions, timing and text styling. To reuse styling inside the current cut, select a caption and ask “Copy this caption’s typography to the others. Keep their positions and animation.” No reference file is needed.
 
+See the [reference matching and motion graphics PRD](#reference-matching-and-motion-graphics-prd) for proposed improvements to fast cuts and custom animation.
+
 ### Library, recovery and migration
 
 The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles.
@@ -258,3 +260,95 @@ The source check reads the Git index and rejects unexpected files, binary data a
 ```sh
 install -m 755 scripts/protect-push.sh "$(git rev-parse --git-path hooks)/pre-push"
 ```
+
+## Reference matching and motion graphics PRD
+
+**Proposed for Cue Desktop · December 27, 2026**
+
+A creator should be able to describe an original animation in plain language, preview it in their own video and change one detail without rebuilding the rest of the edit. The first milestone is reliable cut detection. The end-to-end test is a seven-second product launch made from a reference and a brand kit.
+
+<details>
+<summary>Read the product requirements, milestones and evaluation plan</summary>
+
+### What creators should be able to do
+
+Cue can already match selected features of a finished edit. Today, the agent’s [custom drawing operation](server/assistantPlan.ts) needs a caption, and [video export](server/render.ts) needs a clip. A creator who wants an animated logo from scratch has no way to start. The proposal covers three entry points into the same editable timeline.
+
+| Starting point | Example request | Expected result |
+| --- | --- | --- |
+| A brief and brand assets | “Turn the bars in my logo into a waveform, then a skyline.” | A complete, editable animation that plays and exports without camera footage or a matching preset. |
+| An existing cut | “Draw a route across the map when I say Vancouver.” | An overlay attached to that moment. Moving the shot moves the route. With **Keep my cuts** on, shot order, timing, speed and camera audio stay intact. |
+| A finished reference | “Use this rhythm and motion with my product and colors.” | A new sequence using the creator’s assets. The creator can choose which timing, typography, movement and layout decisions to carry over. |
+
+Show the proposed shots beside the reference where available. Let the creator scrub, correct a boundary, lock a layer and request a revision by selecting it or naming it. Show what changed before applying the revision. Accepting a proposal makes one undoable edit. Cancelling leaves the saved cut intact.
+
+### Acceptance test with the Dusk launch film
+
+Give Cue the [Dusk reference](https://x.com/buildwithsid/status/2136469519929364884) from the [skill announcement](https://x.com/buildwithsid/status/2136831902099353830), the Cue mark, product screenshots, approved copy and brand colors. Start with an empty timeline and give one instruction.
+
+> Make a seven-second launch video for Cue in the style of this reference, using my brand kit.
+
+The following are proposed acceptance criteria. Keep them out of the generation prompt.
+
+1. **Pacing.** Export 210 frames at 30 fps. Match all eight opening cuts within one frame, with no extra cuts in the first second. Slow the cuts toward the end. Hold the complete, legible Cue name for at least half a second.
+2. **Art direction.** Keep the mark centered through the montage. Build at least three distinct scenes in which the mark plays a role in the product story, such as a playhead between two clips. Create fresh artwork and use approved copy from the kit. Exclude the reference’s pixels, audio, branding and text from the export.
+3. **Sound.** Place an original tick within one output frame of each opening cut. Let the ending settle. Keep the sounds individually editable.
+4. **Control.** Ask “Change only shot seven’s background to blue.” Check that the other shots, the logo, the timing and the audio are unchanged. Undo, redo, save and reopen. Compare preview and exported frames at every cut and on the final title for matching content, layout and timing.
+
+### Why start with detection
+
+At the [baseline revision](https://github.com/aaf1007/cue/tree/927879f3f0cc11efe70d504fd68a93a949f8cbae), the [analyzer](server/finishedReference.ts) samples at up to 30 fps. Its 150 ms spacing rule rounds to five frames at 30 fps, about 167 ms. Several opening shots last only three frames. The first second has nine shot starts on the 30 fps grid, counting frame zero.
+
+```text
+Reference     0   4   7  10  13  16  19  23  27
+Baseline      0              13      19      27
+```
+
+The baseline selected one reference still from that second. Reducing the spacing to 100 ms recovered all nine shots but counted a three-frame flash as two cuts. A local adaptive prototype recovered all nine and rejected the flash. It passed 28 reference tests and the controlled benchmark of 63 cuts and 18 transitions. These are experimental results on known examples. Performance on unseen footage remains unmeasured.
+
+### Milestones and exit criteria
+
+1. **Detect rapid cuts and start the evaluation suite.** Keep short shots when a large part of the picture changes abruptly and holds. Check whether the previous scene returns after a flash, whether successive frames align after a pan, or whether an intermediate frame blends its neighbors.
+   - Add a generated montage with the opening timings above, plus flash, pan and dissolve cases. Run `node --test scripts/finishedReference.test.ts` and `node scripts/benchmark-agent.ts --video`. Require all expected cuts, no extras and the existing transition tolerances.
+   - On separately annotated footage, pair detections with true cuts one-to-one within one frame at 30 fps. Target at least 95% precision and 95% recall. Report rapid montages, talking heads and screen recordings separately.
+2. **Describe each shot.** Build a local storyboard with time ranges, representative frames, subjects, layout, colors and type placement. Mark uncertain estimates and allow split, merge and correction. Every detected shot must be reviewable locally, even with sharing off. Reference stills remain opt-in with the current six-image limit per request.
+3. **Recover movement and timing.** Distinguish camera motion from object motion. Estimate position, scale, easing, transitions and sound onsets. Let creators choose what to match. On known animations, measure position error relative to frame size and timing error in frames. Verify that a fixed logo stays fixed as the background moves and that silent references work.
+4. **Generate editable scenes.** Let the agent write a custom animation when existing tools cannot express the request. Mix these scenes with footage, text, images and sound. Let scenes set the [timeline duration](shared/types.ts) even with no recordings. Pass all three creator workflows, including a novel animation and a targeted revision.
+5. **Inspect and refine.** Render the proposed edit, compare cut boundaries and key poses with the brief and reference, then revise only failing, unlocked elements. Stop on success, cancellation or a fixed retry budget. Show unresolved differences. Test with a deliberately misplaced logo and a locked neighboring shot.
+6. **Run the blind comparison.** Repeat the acceptance test and run the held-out briefs below. Report scores, failures and resource use together. A privacy violation, changed locked content or an edit that cannot reopen or export blocks release regardless of visual score.
+
+### Project and execution requirements
+
+- **Cue owns the project.** Store versioned scenes and layers with stable IDs, timing, source, editable parameters, asset references and random seeds. Preserve existing edits. The same saved scene must reproduce the same frame after seeking or reopening, without another generation request.
+- **Keep Remotion for preview and export.** Give both paths the same scene inputs through a rendering interface. Revisit a fork or replacement only when a reproducible rendering limitation blocks a requirement. A flattened reference cannot guarantee recovery of hidden layers, exact fonts or original animation code.
+- **Isolate generated code.** Run custom graphics outside the editor and host process with only approved assets and drawing APIs. Deny network, filesystem and host access. Enforce time and memory limits. Test blocked access, missing assets, hangs and cancellation. Preserve the last good edit and identify the affected scene on failure.
+- **Respect sharing choices.** Keep reference analysis local by default. Show exactly which measurements and stills will leave the device. Preserve source masks and existing approval rules through retries. Never send protected recordings or silently expand sharing. Keep source media, project files and renders out of Git.
+
+### Evaluation protocol
+
+Run the same Codex model in three separate environments. Pin the model, tool versions and settings for each evaluation.
+
+| Candidate | Setup |
+| --- | --- |
+| Original launch skill | Run the [pinned launch-video skill](https://github.com/SiddDevZ/launch-video-skill/tree/5c9de60baca51136548053dd3eb51c107647adef) directly in Codex, outside Cue. |
+| Remotion | Use a blank project with the [official Remotion skills](https://www.remotion.dev/docs/agents/skills), outside Cue. |
+| Cue | Use Cue’s agent, scene editor and export path with the same model. |
+
+Compare all three on logo launch films for Cue and a second brand. Compare Cue and Remotion on broader tasks such as an unfamiliar visual metaphor, recreating an original animation, revising one shot and adapting a landscape edit to portrait. Keep Dusk as a known regression example. Reserve separate briefs and references for the final evaluation.
+
+Use identical briefs, approved inputs, output settings, time limits and revision budgets. Record at least three independent runs per brief and candidate, including failures. Randomize playback order and conceal tool names. Have at least three reviewers score each dimension from 1 to 5. Show anonymized before-and-after results for the same revision request.
+
+| Dimension | Weight | Review question |
+| --- | ---: | --- |
+| Visual quality | 25% | Is the composition clear, legible and free of artifacts? |
+| Prompt adherence | 20% | Did the result follow the brief and preserve explicit constraints? |
+| Originality | 20% | Do the visual ideas feel specific to this product? |
+| Motion and timing | 15% | Do cuts, movement and sound feel intentional together? |
+| Brand or reference fidelity | 10% | Did the chosen style and brand details survive? |
+| Editability | 10% | Did the requested change work without disturbing other elements? |
+
+For each completed run, average the reviewers’ ratings per dimension, then apply the weights for a score out of five. Report scores by task alongside completion rate across **all** attempts. Track cut precision and recall, logo drift, sound alignment, unintended changes, time to first preview, export time, token use, cost and corrections. Inspect failures before attributing a difference to the renderer.
+
+**Open decisions.** Which hardware sets the preview and memory budgets? When does sampling at source frame rate improve timing enough to justify its cost? What improvement over each baseline would justify shipping generation beyond preview?
+
+</details>
