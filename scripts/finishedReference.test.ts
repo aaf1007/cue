@@ -74,6 +74,10 @@ const browserChrome = "drawbox=x=0:y=0:w=iw:h=20:c=0x434343:t=fill," +
 const windowGrid = 'color=0x22262c:s=240x240:r=30:d=2,drawgrid=w=30:h=20:t=2:c=0x646c75';
 const fields = (rows:number[]) => rows.map((y,i) =>
   "drawbox=x="+(10+i%4*55)+":y="+y+":w=38:h=7:c=0xdedede:t=fill:enable='gte(n,30)'").join(',');
+const palePages = (when = 'gte(n,30)') => 'color=0xf6f6f6:s=240x240:r=30:d=2,' +
+  Array.from({length:12},(_,i) =>
+    "drawbox=x="+(i%2 ? 10 : 140)+":y="+(i*20+2)+":w=30:h=5:c=0x888888:t=fill:enable='not("+when+")'," +
+    "drawbox=x="+(i%3 ? 96 : 24)+":y="+(i*20+12)+":w=120:h=5:c=0xbababa:t=fill:enable='"+when+"'").join(',');
 const tableCut = windowGrid + ',' + fields([3,25,45,65,85,105,125,145,165,185,205,228]);
 const menu = 'drawbox=x=0:y=0:w=iw:h=6:c=black:t=fill,' + Array.from({length:12},
   (_,i) => 'drawbox=x='+i*20+':y=0:w=10:h=6:c=white:t=fill').join(',');
@@ -92,6 +96,15 @@ for (const [label,filter,starts] of [
     pages+",crop=240:240:x='if(lt(n,30),0,160)':y=0", [0,30]],
   ['a jump directly to the next page still counts as a cut',
     pages+",crop=240:240:x='if(lt(n,30),0,240)':y=0,pad=320:240:40:0", [0,30]],
+  ['two light documents replace detail across the same size viewport', palePages(), [0,30]],
+  ['two dark documents replace detail across the same size viewport', palePages()+',negate', [0,30]],
+  ['a different document flashes for three frames', palePages('between(n,30,32)'), [0]],
+  ['a small pane replaces its contents', palePages()+',crop=120:120:60:60,pad=240:240:60:60:color=0xf6f6f6', [0]],
+  ['a full document changes below a fixed menu', palePages()+','+menu, [0]],
+  ['a scrollbar appears when the rows in the middle of a table change',
+    windowGrid+','+fields([30,45,65,85,105,125,145,165,185,201])+
+      ",drawbox=x=230:y=0:w=5:h=240:c=0xaaaaaa:t=fill:enable='gte(n,30)'" +
+      ",drawbox=x=235:y=0:w=5:h=240:c=0x777777:t=fill:enable='gte(n,30)'", [0]],
   ['a jump between dark tables changes the header, rows and footer', tableCut, [0,30]],
   ['a jump between light tables changes the header, rows and footer', tableCut+',negate', [0,30]],
   ['rows update below the same header and above the same footer',

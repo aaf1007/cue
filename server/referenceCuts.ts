@@ -4,7 +4,7 @@ import {distance, intermediateFrame} from './referenceTransitions.ts';
 export type Frame = {
   brightness:number; chroma:number; warmth:number;
   paletteShift:number; detail:number; distributed:boolean;
-  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; changedDetails:boolean; slide:number; regions:Uint8Array;
+  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; changedDetails:'shared'|'replaced'|undefined; slide:number; regions:Uint8Array;
 };
 
 // Weak jumps in an otherwise still view can be a menu opening on one side,
@@ -48,9 +48,10 @@ function screenUpdate(previous:Buffer, frame:Buffer):boolean {
 
 // Two recordings of the same application can share a textured backdrop
 // while text changes across the title, document and status area at once.
-function changedDetails(before:Buffer, after:Buffer):boolean {
+function changedDetails(before:Buffer, after:Buffer):Frame['changedDetails'] {
   const rows = new Uint8Array(side), columns = new Uint8Array(side);
   const fixed = [0,0,0,0], changed = [0,0,0,0];
+  const removed = [0,0], added = [0,0];
   let stationary = 0;
   const light = (image:Buffer, i:number) => (image[i]+image[i+1]+image[i+2])/3;
   for (let y=0;y<side;y++) {
@@ -71,19 +72,31 @@ function changedDetails(before:Buffer, after:Buffer):boolean {
         if (oldColumn && newColumn) menu++;
       } else if (oldEdge || newEdge) {
         changed[q]++;
-        rows[y]++;
+        const half = y<side/2 ? 0 : 1;
+        if (oldEdge && !newEdge) removed[half]++;
+        if (newEdge && !oldEdge) added[half]++;
+        // A vertical scrollbar can move beside a fixed title or footer.
+        if (x>=2 && x<side-2) rows[y]++;
         columns[x]++;
       }
     }
     // A fixed strip of icons at the screen edge suggests in-app navigation.
-    if ((y===0 || y===side-1) && !rows[y] && menu>=side/3) return false;
+    if ((y===0 || y===side-1) && !rows[y] && menu>=side/3) return;
   }
-  if (stationary<side*side/2 || Math.min(...fixed,...changed)<2) return false;
-  // Ignore isolated cursor motion and a single panel or line of text.
+  // Two pale documents may share almost no texture. Require both the
+  // disappearance and arrival of detail above and below the center. A
+  // newly loaded form or uniform dimming mostly changes edges one way.
   const occupied = (n:number) => n>=2;
+  const spansView = (axis:Uint8Array) => axis.findLastIndex(occupied)-axis.findIndex(occupied)>=side*.75;
+  const kept = fixed.reduce((sum,n) => sum+n,0);
+  if (Math.min(...changed)>=side/2 && Math.min(...removed,...added)>=side/4 &&
+      2*Math.min(removed[0]+removed[1],added[0]+added[1])>=3*kept &&
+      spansView(rows) && spansView(columns)) return 'replaced';
+  if (stationary<side*side/2 || Math.min(...fixed,...changed)<2) return;
+  // Ignore isolated cursor motion and a single panel or line of text.
   const margin = Math.ceil(side/10);
-  return rows.subarray(0,margin).some(occupied) && rows.subarray(-margin).some(occupied) &&
-    rows.filter(occupied).length>=side/3 && columns.filter(occupied).length>=side/2;
+  if (rows.subarray(0,margin).some(occupied) && rows.subarray(-margin).some(occupied) &&
+      rows.filter(occupied).length>=side/3 && columns.filter(occupied).length>=side/2) return 'shared';
 }
 
 // A page can travel one viewport in two sampled steps. Match the part
@@ -124,14 +137,20 @@ function pageOffset(before:Buffer, after:Buffer, change:number):number {
 export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:number, changedArea:number):
   Pick<Frame,'shifted'|'screenUpdate'|'changedDetails'|'slide'> {
   const large = change>=10 && changedArea>=.14;
-  if (!previous) return {shifted:false, screenUpdate:false, changedDetails:false, slide:0};
-  const details = change>=3 && change<17 && changedArea<.5 && changedDetails(previous,frame);
+  if (!previous) return {shifted:false, screenUpdate:false, changedDetails:undefined, slide:0};
+  const update = large && change<40 && screenUpdate(previous,frame);
+  const weak = change<17 || changedArea<.25 || update;
+  const details = weak && change>=3 && change<40 ? changedDetails(previous,frame) : undefined;
+  const overlay = (large || details==='replaced') &&
+    (persistentToolbar(previous,frame,change) || desktopOverlay(previous,frame,changedArea));
+  // Distributed replacement can look like a form loading on a pale
+  // background. A fixed toolbar or window surround still wins.
+  const eligible = details==='replaced' || (!update && change<17 && changedArea<.5);
   // Check scrolling even for a faint redraw. Only large shifts contribute
   // to the existing multi-frame pan test.
-  const shifted = (large || details) && shiftedFrame(previous,frame,change);
-  return {slide:pageOffset(previous,frame,change), shifted:large && shifted, changedDetails:details && !shifted, screenUpdate:large &&
-    (persistentToolbar(previous,frame,change) || (change<40 && screenUpdate(previous,frame)) ||
-      desktopOverlay(previous,frame,changedArea))};
+  const shifted = (large || !!details) && shiftedFrame(previous,frame,change);
+  return {slide:pageOffset(previous,frame,change), shifted:large && shifted,
+    changedDetails:eligible && !overlay && !shifted ? details : undefined, screenUpdate:large && (overlay || update)};
 }
 
 // A tab or dialog can replace most of the page. Look for a persistent row
@@ -357,8 +376,9 @@ export function boundaries(frames:Frame[], fps:number):Candidate[] {
     const {change,changedArea,shifted} = frames[i];
     // Require a quiet interval on both sides. A scroll or gradual redraw
     // can also change text in distant parts of a window.
-    const detailCut = frames[i].changedDetails && !frames[i].screenUpdate &&
-      frames.slice(Math.max(0,i-quiet),i+quiet+1).every(frame => frame===frames[i] || frame.change<1);
+    const details = frames[i].changedDetails;
+    const detailCut = details && frames.slice(Math.max(0,i-quiet),i+quiet+1).every(frame =>
+      frame===frames[i] || frame.change<(details==='replaced' ? change/3 : 1));
     if (!detailCut && (change < 10 || changedArea < .14)) continue;
     const adjacent = Math.max(frames[i-1].change,frames[i+1]?.change ?? 0);
     const movement = Math.max(adjacent,frames[i-2]?.change ?? 0, frames[i+2]?.change ?? 0);
