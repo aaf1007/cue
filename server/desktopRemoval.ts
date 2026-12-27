@@ -1,3 +1,4 @@
+import {validVisuals, type Visual} from '../shared/visuals.ts';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises';
 import type {Express, Request, Response} from 'express';
@@ -51,9 +52,10 @@ async function filesIn(id: string, folder: string): Promise<string[]> {
 function usesRecording(edit: unknown, src: string): boolean {
   const {clips} = (edit ?? {}) as {clips?: unknown};
   if (!Array.isArray(clips)) throw new Error('Not a cut.');
-  const sources = clips.map((clip: {src?: unknown} | null) => {
+  const sources = clips.flatMap((clip: {src?: unknown; visuals?:Visual[]} | null) => {
     if (typeof clip?.src !== 'string' || !/^raw\/[^/]+$/i.test(clip.src)) throw new Error('A shot has no recording.');
-    return foldSourceName(clip.src);
+    if (clip.visuals !== undefined && !validVisuals(clip.visuals)) throw new Error('Invalid visual layer.');
+    return [foldSourceName(clip.src), ...clip.visuals?.flatMap(item => item.kind === 'punch' ? [] : [foldSourceName(item.src)]) ?? []];
   });
   return sources.includes(foldSourceName(src));
 }

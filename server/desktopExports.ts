@@ -222,8 +222,8 @@ export const frozenExportMedia: RequestHandler = (req, res, next) => {
 // Keep only what sourcePrivacyProblem needs. Captions, notes and other private metadata stay in the edit.
 function coverage(edit: EditDoc): EditDoc {
   const {width, height, fps} = edit;
-  const clips = edit.clips.map(({id, src, in: start, out, speed, zoom, blur}) => ({
-    id, src, in: start, out, speed, zoom, blur: blur?.map(({x, y, w, h, from, to}) => ({x, y, w, h, from, to})),
+  const clips = edit.clips.map(({id, src, in: start, out, speed, zoom, blur, visuals}) => ({
+    id, src, in: start, out, speed, zoom, visuals, blur: blur?.map(({x, y, w, h, from, to}) => ({x, y, w, h, from, to})),
   }));
   return {version: 2, width, height, fps, clips, texts: []};
 }

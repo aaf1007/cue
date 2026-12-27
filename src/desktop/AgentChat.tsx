@@ -1,17 +1,18 @@
+import {recordingSources} from '../../shared/visuals.ts';
 import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore} from 'react';
 import {MODELS, targetFrame, type AgentTarget, type EditPolicy, type ModelId, type StudioModel} from '../../shared/assistant.ts';
 import {canon} from '../../shared/comparison.ts';
-import type {DesktopRequest} from '../../shared/desktopAgent.ts';
+import {sharesFrames, type DesktopRequest} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
 import type {EditDoc} from '../../shared/types.ts';
-import {api} from '../api.ts';
+import {api, onEvent} from '../api.ts';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import type {EditorHandle} from '../components/EditView.tsx';
 import {IconCheck, IconChevron, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconStop} from '../components/icons.tsx';
 import {
   ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, checkPreview, checkRestore, checkReview, checkWatch,
-  mayApplySmall, noSharing, sameCut, selectionAvailable, type ChatInput, type Turn,
+  matchVideoMessage, mayApplySmall, noSharing, sameCut, selectionAvailable, type ChatInput, type Turn,
 } from './agentChat.ts';
 import {ChatDialog, ComparisonDialog, RequestDialog, messageOf, policyNames, providerName, revoke, type Comparison, type Outgoing} from './AgentDialogs.tsx';
 import {desktopApi} from './api.ts';
@@ -19,6 +20,7 @@ import './agentChat.css';
 
 type Props = {
   video: DesktopVideo;
+  references?: Pick<DesktopVideo, 'id' | 'title'>[];
   hidden: boolean;
   getEditor: () => EditorHandle | null;
   onBusy: (busy: boolean) => void;
@@ -118,7 +120,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const [agents, setAgents] = useState<ProviderAvailability>();
   const [check, checkAgain] = useReducer(count => count + 1, 0);
   const [history, setHistory] = useState(false);
-  const [request, setRequest] = useState<ChatInput & {protections: string; firstCut: boolean; cut: string}>();
+  const [request, setRequest] = useState<ChatInput & {protections: string; firstCut: boolean; cut: string; usedSources: Set<string>}>();
   const [comparison, setComparison] = useState<Comparison & {protections: string}>();
   const [working, setWorking] = useState('');
   const [problems, setProblems] = useState<Record<string, Problem>>({});
@@ -169,6 +171,17 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     return () => lifetime.abort();
   }, [context, protectionsChanged]);
 
+  // The example may live outside the selected recordings, so a new mask on
+  // that file need not change the current editor's own rules.
+  useEffect(() => {
+    if (!comparison?.example) return;
+    return onEvent(event => {
+      if (event.type === 'resync' || (event.type === 'protection' && event.project === video.projectId)) {
+        setComparison(undefined);
+      }
+    });
+  },[comparison,video.projectId]);
+
   const cancel = (job: Dispatch): void => {
     job.controller.abort();
     revoke(job.id);
@@ -179,7 +192,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   useLayoutEffect(() => {
     for (const job of sending) {
       const {sharing} = job.request;
-      if (sharing.frames && !allowFrames || sharing.transcript && !allowTranscript) cancel(job);
+      if (sharesFrames(job.request) && !allowFrames || sharing.transcript && !allowTranscript) cancel(job);
     }
   }, [sending, allowFrames, allowTranscript]);
 
@@ -220,6 +233,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       const watching = action === 'focus' && item.status === 'applied';
       const proposal = item.plan && !watching ? await api.turn(item.project, item.turn) : undefined;
       signal.throwIfAborted();
+      const example = action === 'compare' && item.example ? (await desktopApi.media(video.projectId,signal)).find(row =>
+        row.id === item.example?.id && row.sourceRevision === item.example.sourceRevision &&
+        !row.protected && !row.missing && !row.unverified) : undefined;
       // Read the privacy rules last. A sibling can protect footage while the proposal loads.
       const disk = await api.project(item.project);
       signal.throwIfAborted();
@@ -265,7 +281,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       }
       if (action === 'compare') {
         live.assistant.pause();
-        setComparison({item, media:disk.media, before, after, protections:JSON.stringify(localRules)});
+        setComparison({item, example, media:disk.media, before, after, protections:JSON.stringify(localRules)});
         return;
       }
       if (!undo && (policy === 'Ask' || item.policy === 'Ask')) throw new ChatError('Advice only is on. Change edit approval to apply this suggestion.');
@@ -303,6 +319,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       if (book.forVideo(video).chats[0].draft !== chat.draft) return;
       const {edit, base} = live.current()!;
       setRequest({video, chat, model, policy, base, selection:target, range, guidance, firstCut:!edit.clips.length, cut:canon(edit),
+        usedSources:recordingSources(edit),
         allowFrames, allowTranscript, sharing:noSharing, protections:JSON.stringify(live.assistant.sourceRules())});
     } catch (error) {
       if (!signal.aborted) report(messageOf(error));
@@ -323,7 +340,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       if (status !== 'ready' || latest.draft !== input.message || model !== input.model || policy !== input.policy ||
         !sameCut(input, {project:live.project, conversation:latest.id, base, selection:live.assistant.selection(), range}) ||
         request?.cut !== canon(edit) || request.protections !== JSON.stringify(live.assistant.sourceRules()) ||
-        input.sharing.frames && !allowFrames || input.sharing.transcript && !allowTranscript) {
+        sharesFrames(input) && !allowFrames || input.sharing.transcript && !allowTranscript) {
         throw new ChatError('The request changed. Review it again before sending.');
       }
     } catch (error) {
@@ -336,7 +353,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     try {
       const reply = await desktopApi.send(job.id, job.controller.signal);
       if (job.controller.signal.aborted) return;
-      const item = book.receive(input, reply);
+      const item = book.receive(input, reply, preview.playback);
       if (!signal.aborted && mayApplySmall(input, reply)) await review(item, 'apply', {automatic:job});
     } catch (error) {
       if (job.controller.signal.aborted) return;
@@ -393,6 +410,8 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             <p>Choose what to share and review your message before sending it to {providerName(selected)}.</p>
             {!chat.draft && <button className="cue-pill" onClick={() => append(current?.edit.clips.length ?
               'Tighten the opening' : 'Suggest a first cut')}>{current?.edit.clips.length ? 'Tighten the opening' : 'Suggest a first cut'}</button>}
+            {!chat.draft && <button className="cue-pill" onClick={() =>
+              append(matchVideoMessage({firstCut:!current?.edit.clips.length}))}>Match a video</button>}
           </>}
         </div>}
         {chat.turns.map(item => {
@@ -403,7 +422,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
         })}
         {active && chat.turns.at(-1)?.turn !== active.request.turn && <><div className="cue-chat-user">{active.request.message}</div>
-          <div role="status">{providerName(selected)} is working…</div></>}
+          <div role="status">{active.request.reference && 'Reference checked · '}{providerName(selected)} is working…</div></>}
         {!active && status !== 'ready' && <Setup model={selected} status={status} onCheck={checkAgain} onManual={props.onManual}/>}
         {working && <div role="status">{working}</div>}
         {problem?.message && <div role="alert" className="cue-chat-error">{problem.message}
@@ -456,7 +475,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         </button>)}
       </div>
     </ChatDialog>}
-    {!protectionsChanged && request && <RequestDialog input={request} model={selected} onClose={() => setRequest(undefined)} onSend={data => void send(data)}/>}
+    {!protectionsChanged && request && <RequestDialog input={request} references={props.references} model={selected} onClose={() => setRequest(undefined)} onSend={data => void send(data)}/>}
     {!protectionsChanged && comparison && <ComparisonDialog comparison={comparison} busy={busy} onClose={() => setComparison(undefined)}
       onApply={policy === 'Ask' ? undefined : () => void review(comparison.item, 'apply', {viewed:comparison})}/>}
   </aside>;

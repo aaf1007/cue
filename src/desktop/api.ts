@@ -1,3 +1,4 @@
+import {type MatchSetup, type MatchPreview} from '../../shared/referenceMatch.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopRecovery, DesktopVideo, DraftOffer, DraftReviewRequest, NewVideoInput, RecoveryRequest} from '../../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../../shared/captions.ts';
 import type {DesktopReply, DesktopRequest, DesktopSharing, RequestPreview} from '../../shared/desktopAgent.ts';
@@ -43,6 +44,12 @@ async function withSharing<T>(dispatch: () => Promise<T>, signal?: AbortSignal):
 
 export const desktopApi = {
   setSharing,
+  coverFrames:(project:string,base:string,signal:AbortSignal):Promise<{frame:number; face:boolean}[]> =>
+    req('POST','/api/desktop/cover-frames',{project,base},{},{signal}),
+  match: (input:MatchSetup & {project:string; base:string}, signal:AbortSignal):Promise<MatchPreview> =>
+    req('POST','/api/desktop/match',input,{}, {signal}),
+  checkMatch: (input:MatchSetup & {project:string; base:string; check:string}, signal:AbortSignal):Promise<{ok:true}> =>
+    req('POST','/api/desktop/match',input,{}, {signal}),
   library: (): Promise<DesktopLibrary> => req('GET', '/api/desktop/library'),
   recovery: (id: string, signal?: AbortSignal): Promise<DesktopRecovery> =>
     req('GET', projectPath(id) + '/recovery', undefined, {}, {signal}),

@@ -3,7 +3,7 @@ import {backdropWords} from './backdrop.ts';
 import {effectWords} from './effects.ts';
 import {motionWords, movingFrame} from './motion.ts';
 import {soundName} from './sounds.ts';
-import {clipSpans, motionPlan, textName, textSpan} from './texts.ts';
+import {clipSpans, motionPlan, textName, textSpan, textWindow} from './texts.ts';
 import type {Span} from './timing.ts';
 import {transitionFrames, transitionName} from './transitions.ts';
 import {clipFadeIn, clipFadeOut, clipSpeed, clipVolume, type Clip, type EditDoc, type Sound, type TextItem} from './types.ts';
@@ -34,8 +34,13 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
 
 // The words a change to a text is told by, and the frame that shows it: halfway in or out when only that changed, since
 // both look the same at rest.
-function textChange(edit: EditDoc, from: TextItem, to: TextItem): {details: string[]; frame?: number} {
+function textChange(edit: EditDoc, from: TextItem, to: TextItem, span: Span | null): {details: string[]; frame?: number} {
   const details: string[] = [];
+  if (from.font !== to.font) details.push(to.font ?? 'default font');
+  if (from.color !== to.color) details.push(to.color ?? 'default color');
+  if (from.highlight !== to.highlight) details.push(to.highlight ? 'highlight ' + to.highlight : 'default highlight');
+  if (from.fill !== to.fill) details.push(to.fill ? 'fill ' + to.fill : 'default fill');
+  if (from.x !== to.x || from.y !== to.y || from.w !== to.w || from.align !== to.align) details.push('layout');
   if (from.scale !== to.scale) details.push(Math.round((to.scale ?? 1) * 100) + '%');
   const sides = (['enter', 'exit'] as const).filter((side) => from[side] !== to[side]);
   for (const side of sides) details.push(motionWords(side, to[side]));
@@ -44,7 +49,6 @@ function textChange(edit: EditDoc, from: TextItem, to: TextItem): {details: stri
   if (from.card !== to.card) details.push('another design');
   if ((from.turn ?? 0) !== (to.turn ?? 0)) details.push(to.turn ? 'turned ' + to.turn + '°' : 'upright');
   if (!!from.behind !== !!to.behind) details.push(to.behind ? 'behind the person' : 'in front of the person');
-  const span = textSpan(edit, to);
   if (!sides.length || !span || canon({...from, enter: to.enter, exit: to.exit, shake: to.shake}) !== canon(to)) return {details};
   return {details, frame: span.from + movingFrame(to[sides[0]] && to[sides[0]] !== 'none' ? to : from, sides[0], span.len, edit.fps)};
 }
@@ -74,15 +78,31 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     const from = original[i];
     const to = changed[i];
     if (canon(from?.clip) === canon(to?.clip)) continue;
+    if (to && canon(from?.clip.visuals) !== canon(to.clip.visuals)) {
+      for (const item of to.clip.visuals ?? []) if (item.from < to.len) {
+        const label = {punch:'Punch-in', screen:'Screen insert', broll:'Cutaway'}[item.kind];
+        moments.push({frame:to.from + item.from, label:label + ' · shot ' + (i + 1)});
+      }
+    }
     const label = shotLabel(i, from?.clip, to?.clip);
     // A transition that is new or different is seen halfway through it.
     const into = canon(from?.clip.transition) !== canon(to?.clip.transition) ? transitionFrames(after, i) || transitionFrames(before, i) : 0;
     moments.push({frame: (to?.from ?? from.from) + Math.floor(into / 2), label});
   }
-  const previous = motionPlan(before).drawings;
-  const proposed = motionPlan(after).drawings;
+  // A bulk style match can change every caption. Build each timeline index
+  // once instead of walking the entire cut again for every changed line.
+  const oldSpans = new Map(original.map(span => [span.clip.id, span]));
+  const newSpans = new Map(changed.map(span => [span.clip.id, span]));
+  const previous = motionPlan(before, oldSpans).drawings;
+  const proposed = motionPlan(after, newSpans).drawings;
+  if ((before.style ?? 'clean') !== (after.style ?? 'clean')) {
+    const item = after.texts.find(t => t.kind !== 'picture' && textWindow(after, t, newSpans));
+    const frame = item && settledTextFrame(after, item, textSpan(after, item, newSpans));
+    if (frame != null) moments.push({frame, label:'Text style · ' + (after.style ?? 'clean')});
+  }
   for (const {id, old, item: text} of changedItems(before.texts, after.texts)) {
-    const change = old && text ? textChange(after, old, text) : {details: []};
+    const span = text ? textSpan(after, text, newSpans) : null;
+    const change = old && text ? textChange(after, old, text, span) : {details: []};
     const was = old && previous.get(old);
     const drawing = text && proposed.get(text);
     const bindingChanged = canon(old?.originalMotion) !== canon(text?.originalMotion);
@@ -99,7 +119,8 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     }
     // A split can leave the binding on both captions but all the ink on just one.
     if (bindingChanged && old && text && canon({...old, originalMotion: text.originalMotion}) === canon(text)) continue;
-    const frame = change.frame ?? (text && settledTextFrame(after, text)) ?? (old && settledTextFrame(before, old));
+    const frame = change.frame ?? (text && settledTextFrame(after, text, span)) ??
+      (old && settledTextFrame(before, old, textSpan(before, old, oldSpans)));
     if (frame == null) continue;
     const label = [kind, ...change.details, name].join(' · ');
     moments.push({frame, label});

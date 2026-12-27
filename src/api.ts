@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
@@ -123,6 +124,7 @@ export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[],
     return desktop ? url + (url.includes('?') ? '&' : '?') + 'view=cut' : url;
   };
   return Object.fromEntries([
+    ...[...recordingSources(edit)].map(src => [src, mediaUrl(project, files.get(src) ?? src)]),
     ...clips.map(({src}) => [src, composition(files.get(src) ?? src)]),
     ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), composition(files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),

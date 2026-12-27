@@ -1,0 +1,174 @@
+import {macTool, type MacTool} from './macTool.ts';
+
+// Ask Vision for rectangles only. The helper never recognizes strings or saves
+// frames. The same caption band has to recur before it can guide another cut.
+export const CAPTION_LAYOUT: MacTool = {
+  name: 'caption-layout',
+  needs: 'macOS 14 or later',
+  source: process.env.CUE_PREBUILT_TOOLS === '1' ? '' : `
+import AVFoundation
+import Foundation
+import Vision
+
+struct Box: Encodable {
+  let y: Double
+  let height: Double
+  let width: Double
+  let count: Int
+  let ink: [Int]?
+  let partial: Bool
+}
+
+// Prefer a recurring foreground colour over the background visible just
+// above and below the letters. Omit it if the contrast is ambiguous.
+func ink(_ image: CGImage, _ box: CGRect) -> [Int]? {
+  let w = image.width, h = image.height
+  guard let c = CGContext(data:nil, width:w, height:h, bitsPerComponent:8, bytesPerRow:w*4,
+    space:CGColorSpace(name:CGColorSpace.sRGB)!, bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+  c.draw(image, in: CGRect(x:0, y:0, width:w, height:h))
+  let data = c.data!.assumingMemoryBound(to: UInt8.self)
+  let top = Int((1 - box.maxY) * Double(h)), bottom = Int((1 - box.minY) * Double(h))
+  let left = Int(box.minX * Double(w)), right = Int(box.maxX * Double(w))
+  let edge = max(2, (bottom - top) / 2)
+  guard top >= edge, bottom + edge <= h, left >= 0, right <= w, left < right, top < bottom else { return nil }
+  var bins = [Int:(count:Int, outer:Int, r:Int, g:Int, b:Int)]()
+  var red = 0, green = 0, blue = 0
+  for y in (top-edge)..<(bottom+edge) {
+    for x in left..<right {
+      let i = 4 * (y * w + x)
+      let r = Int(data[i]), g = Int(data[i+1]), b = Int(data[i+2])
+      let key = (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5)
+      var bin = bins[key, default:(0,0,0,0,0)]
+      if y < top || y >= bottom { bin.outer += 1; red += r; green += g; blue += b }
+      else { bin.count += 1; bin.r += r; bin.g += g; bin.b += b }
+      bins[key] = bin
+    }
+  }
+  let outside = 2 * edge * (right - left)
+  var best: [Int]?
+  var score = 0
+  for key in bins.keys.sorted() {
+    guard let bin = bins[key] else { continue }
+    let weight = bin.count - 2 * bin.outer
+    guard weight > (right - left) * (bottom - top) / 65 else { continue }
+    let r = bin.r / bin.count, g = bin.g / bin.count, b = bin.b / bin.count
+    let distance = abs(r - red / outside) + abs(g - green / outside) + abs(b - blue / outside)
+    let value = weight * distance * distance
+    if distance > 180 && value > score {
+      best = [r, g, b]
+      score = value
+    }
+  }
+  return best
+}
+
+@main struct Main {
+  static func main() throws {
+    let url = URL(fileURLWithPath:CommandLine.arguments[1])
+    let asset = AVURLAsset(url:url, options:[AVURLAssetReferenceRestrictionsKey:AVAssetReferenceRestrictions.forbidAll.rawValue])
+    let generator = AVAssetImageGenerator(asset:asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width:720, height:960)
+    generator.requestedTimeToleranceBefore = CMTime(value:1, timescale:30)
+    generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+    if CommandLine.arguments.contains("--faces") {
+      var scores = [Double]()
+      for time in CommandLine.arguments.dropFirst(2).compactMap(Double.init) {
+        let at = CMTime(seconds:time, preferredTimescale:600)
+        guard let image = try? generator.copyCGImage(at:at, actualTime:nil) else { scores.append(0); continue }
+        let request = VNDetectFaceCaptureQualityRequest()
+        try VNImageRequestHandler(cgImage:image, options:[:]).perform([request])
+        let ratings = (request.results ?? []).map { face -> Double in
+          let bounds = face.boundingBox
+          let weight = min(1.0, bounds.height * 4) * (1 - abs(bounds.midX - 0.5))
+          return Double(face.faceCaptureQuality ?? 0) * weight
+        }
+        scores.append(ratings.max() ?? 0)
+      }
+      FileHandle.standardOutput.write(try JSONEncoder().encode(scores))
+      return
+    }
+    var frames = [[Box]]()
+    for time in CommandLine.arguments.dropFirst(2).compactMap(Double.init) {
+      let at = CMTime(seconds:time, preferredTimescale:600)
+      guard let image = try? generator.copyCGImage(at:at, actualTime:nil) else { continue }
+      let request = VNDetectTextRectanglesRequest()
+      request.reportCharacterBoxes = true
+      try VNImageRequestHandler(cgImage:image, options:[:]).perform([request])
+      let rows = (request.results ?? []).compactMap { row -> Box? in
+        let b = row.boundingBox
+        guard (row.characterBoxes?.count ?? 0) >= 3, abs(b.midX - 0.5) <= 0.12,
+          (0.08...0.96).contains(b.width), (0.012...0.085).contains(b.height),
+          (0.08...0.84).contains(1 - b.maxY) else { return nil }
+        let partial = b.width < 0.15 || abs(b.midX - 0.5) > 0.065
+        return Box(y:1-b.maxY, height:b.height, width:b.width, count:row.characterBoxes?.count ?? 0, ink:partial ? nil : ink(image,b), partial:partial)
+      }
+      frames.append(rows)
+    }
+    FileHandle.standardOutput.write(try JSONEncoder().encode(frames))
+  }
+}
+`,
+};
+
+export type CaptionLayout = {y:number; height:number; color?:string};
+type Box = {y:number; height:number; width?:number; count?:number; ink?:number[]; partial?:boolean};
+
+const median = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const rounded = (value: number) => Number(value.toFixed(3));
+
+export function repeatedCaption(frames: Box[][]): CaptionLayout | undefined {
+  let best: Box[] = [];
+  for (const example of frames.flat()) {
+    if (example.partial) continue;
+    const rows = frames.flatMap(frame => {
+      const matches = frame.filter(box => Math.abs(box.y - example.y) < .018 &&
+        Math.abs(box.height - example.height) <= example.height * .35);
+      const match = matches.find(box => !box.partial) ?? matches[0];
+      return match ? [match] : [];
+    });
+    // On a busy background Vision sometimes finds only part of a word.
+    // Use these fragments for recurrence, never to infer layout or ink.
+    if (rows.length < Math.ceil(frames.length / 2)) continue;
+    const complete = rows.filter(row => !row.partial);
+    if (complete.length > best.length) best = complete;
+  }
+  if (best.length < 2) return;
+  const height = median(best.map(box => box.height));
+  const top = median(best.map(box => box.y));
+  if (!(height >= .012 && height <= .085 && top >= .08 && top <= .84)) return;
+  const result: CaptionLayout = {y:rounded(Math.min(.75, top - height * .13)), height:rounded(height)};
+  const samples = best.flatMap(({ink}) => ink?.length === 3 && ink.every(c => Number.isInteger(c) && c >= 0 && c <= 255) ? [ink] : []);
+  if (samples.length >= 2) {
+    const rgb = [0, 1, 2].map(i => median(samples.map(pixel => pixel[i])));
+    const consistent = samples.filter(pixel => pixel.every((c, i) => Math.abs(c - rgb[i]) < 30));
+    if (consistent.length > best.length / 2) result.color = '#' + rgb.map(c => c.toString(16).padStart(2, '0')).join('');
+  }
+  return result;
+}
+
+type ReferenceText = {title?:CaptionLayout; caption?:CaptionLayout; textUnavailable?:true};
+
+// Geometry stays local. A persistent upper line of the same width and glyph
+// count is a likely headline, even when the images behind it are changing.
+export function classifyText(frames: Box[][]): ReferenceText {
+  const same = (a:Box, b:Box) => a.count === b.count && a.width && b.width &&
+    Math.abs(a.width - b.width) < .014 && Math.abs(a.y - b.y) < .009 && Math.abs(a.height - b.height) < .008;
+  const fixed = frames.flat().filter(box => !box.partial && box.y < .42 && box.count &&
+    frames.filter(rows => rows.some(row => !row.partial && same(box, row))).length >= Math.max(3, Math.ceil(frames.length * .8)));
+  const headings = frames.map(rows => rows.filter(row => fixed.includes(row)));
+  const captions = frames.map(rows => rows.filter(row => row.y >= .2 && !fixed.some(title => Math.abs(row.y - title.y) < .02)));
+  return {title:repeatedCaption(headings), caption:repeatedCaption(captions)};
+}
+
+export async function referenceText(file: string, times: number[], signal: AbortSignal): Promise<ReferenceText> {
+  try {
+    const boxes = await macTool(CAPTION_LAYOUT, [file, ...times.map(String)], {signal, timeout:15000});
+    return classifyText(JSON.parse(boxes));
+  } catch {
+    // Some formats FFmpeg can read have no native decoder. Keep the measured
+    // shot timing and colour, and leave the destination captions alone.
+    signal.throwIfAborted();
+    return {textUnavailable:true};
+  }
+}

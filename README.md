@@ -19,6 +19,31 @@ Install and sign in to Claude Code or Codex separately. Choose **Settings → Ag
 
 Frame and transcript sharing start off. Enable either in **Settings → Agent → Footage sharing**, then choose what to include for each request. Review the message, context and stills before sending. The preview shows what Cue supplies to the command-line tool. The tool may include its own instructions. Stopping a request cannot recall information already sent.
 
+### Match a finished video
+
+In **New video**, add the main take first. Add any screen recordings and B-roll as extra footage. Use **Match a finished video…** for the example. On an existing video, open **Studio → Match**. Cue can build a preview on this Mac without signing in to a provider.
+
+- **Keep my cuts** starts on. It locks the order, timing, speed and camera audio of your shots. A new edit starts from the first recording in full. With the lock off, a local first cut uses all selected recordings in order. Cue can shorten shot ends where the attached captions, sounds and visuals allow it. The opening shot of a montage never sets the length of an entire talking take.
+- Pick color, camera moves, transitions, captions, titles or punch-ins. **Silent inserts** uses additional selected footage. Screen recordings with “screen” or “display” in the name appear as an inset. Other clips fill the frame. Review these choices in **Script**.
+- On a long talking take, **Punch-ins** repeat the timing of a shorter example and follow nearby caption starts. The take and its audio play once. Scrub the aligned tracks to compare the result with the muted example. **Apply match** makes one undoable edit. **Save style** stores your selected settings, per-shot timing, looks and text measurements locally so a future video can use them without the file.
+- **Studio → Script** opens existing timed captions. On supported Macs, transcribe locally to add captions to a take. Select a line to jump to it, mark it in the editor or place a visual over it. Review changes before applying.
+- **Studio → Cover** suggests four frames across the edit, favoring clear faces where Vision can detect them. You can select another frame, change the headline and layout, and check the crop in a sample profile grid. Cue hides the timeline’s titles and captions for the cover. Save separate 1080 × 1920 portrait and 1080 × 1350 feed PNGs. Cover edits leave the video unchanged.
+
+#### How visuals travel with a shot
+
+In `edit.json`, a clip can have a `visuals` array. Each entry has a `kind` of `punch`, `screen` or `broll`. Its `from` and `frames` are whole output frames relative to the clip. Keep these intervals sorted and non-overlapping. The end frame is exclusive. Screen and B-roll inserts also have `src` for a selected recording and `in` in source seconds. They play silently at normal speed. All visuals move with the host clip. Splits and trims adjust their windows and insert offsets. Only generated visuals have `auto: true`, so matching again can replace those while preserving manual edits. A recording protected by privacy masks cannot be used as an insert.
+
+#### Ask the agent for a match
+
+1. In an empty Agent chat, choose **Match a video**, or write what to match. For example, “Copy the pacing and caption placement. Keep my footage, words and colors.”
+2. Open **Review request** and check **Edit details**. For a first cut, check **Source aliases & durations**. Under **Style reference**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
+3. Check the estimated shots and median shot length. Cue also looks for colors, smooth camera moves, dissolves, dips to black or white and recurring centered captions. It measures these on your Mac. Turn on **Reference stills** to share up to six images, which can show faces and words. Leave it off to share just the measurements from the example.
+4. Review the proposed changes before applying them. Turn off **Keep my cuts** to ask for trims. With it on, Cue checks the complete proposed timeline for changes to your locked shots, including changes spread across several steps.
+
+Finished videos give approximate results. Similar scenes, fast edits, complex motion and unusual text layouts can be missed. Cue can estimate caption placement, size and ink, but cannot recover the original font or filter settings from a finished file. Stills can help the agent suggest a closer font.
+
+You can also pick a saved Cue edit for its shot effects, transitions, timing and text styling. To reuse styling inside the current cut, select a caption and ask “Copy this caption’s typography to the others. Keep their positions and animation.” No reference file is needed.
+
 ### Library, recovery and migration
 
 The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles.
@@ -65,6 +90,13 @@ node scripts/check-desktop-removal.mjs
 node scripts/check-desktop-speech.mjs
 node scripts/check-desktop-creation.mjs
 node scripts/check-desktop-agent.mjs --packaged --export-cuts
+# Measure local edit planning and review, then check known cuts and transitions in generated MP4s.
+node scripts/benchmark-agent.ts --video
+# Reimport a five-shot Cue export and check the recovered timing, motion, transitions and captions.
+npm run build:desktop
+node scripts/check-reference-roundtrip.mjs
+# Check local match, style saving, silent inserts, PNGs and the exported video and audio.
+node scripts/check-edit-studio.mjs
 node scripts/check-desktop-isolation.mjs --packaged
 node scripts/check-desktop-isolation.mjs --packaged --migrated
 node scripts/check-desktop-corrections.mjs --packaged

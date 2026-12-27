@@ -209,6 +209,26 @@ test('frame opt-in cannot authorize arbitrary URLs', () => {
   assert.throws(() => checkPreview({...request, sharing:{...noSharing, frames:true}},
     {...preview, frames:[{description:'Bad', url:'https://other.invalid/frame.jpg'}]}));
 });
+test('file and footage permissions stay independent and matching cannot use automatic apply', () => {
+  const local = new ChatBook(memory());
+  const chat = local.forVideo(video).chats[0];
+  const reference = {kind:'file', id:'ref', frames:true} as const;
+  const options = {...input, video, chat, reference, sharing:{...noSharing, details:true}};
+  const approved = chatRequest(options);
+  const footage = {description:'Take 1', url:'data:image/jpeg;base64,AAAA'};
+  const example = {...footage, reference:true as const};
+  checkPreview(approved, {...preview, frames:[example]});
+  assert.throws(() => checkPreview(approved, {...preview, frames:[footage]}));
+  const noImages = chatRequest({...options, allowFrames:false});
+  assert.deepEqual(noImages.reference, {...reference, frames:false});
+  assert.throws(() => checkPreview(noImages, {...preview, frames:[example]}));
+  const footageOnly = chatRequest({...options, sharing:{...noSharing, frames:true}});
+  assert.equal(footageOnly.reference, undefined);
+  assert.throws(() => checkPreview(footageOnly, {...preview, frames:[example]}));
+  assert.equal(mayApplySmall(approved, replyFor(approved)), false);
+  local.receive(approved, replyFor(approved));
+  assert.equal(chatRequest({...input, video, chat:local.forVideo(video).chats[0]}).reference, undefined);
+});
 for (const [name, change] of Object.entries({
   'other video':{project:sibling.id}, 'other turn':{turn:crypto.randomUUID()},
   'no selection':{selection:null}, 'different selection':{selection:{...selection,id:'else'}},

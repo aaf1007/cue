@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {createHash, randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -307,7 +308,7 @@ function recordingPath(owner: string, src: string): void {
 function claimsFor(id: string, edit: EditDoc, {historyFile, unverified}: {historyFile?: string; unverified?: boolean} = {}): Claim[] {
   const owner = mediaOwner(id);
   const rules = sourceRulesForEdit(edit);
-  for (const src of new Set(edit.clips.map(clip => clip.src))) recordingPath(owner, src);
+  for (const src of recordingSources(edit)) recordingPath(owner, src);
   if (!rules.length) return [];
   const unique = new Set(edit.clips.map(clip => clip.id)).size === edit.clips.length;
   return edit.clips.flatMap(clip => {
@@ -341,7 +342,7 @@ export async function publishWithSourcePrivacy<T>(
   return serialized(id, rules => {
     const problem = sourcePrivacyProblem(edit, rules, frame);
     if (problem) throw new SourcePrivacyError(problem);
-    for (const src of new Set(edit.clips.map(clip => clip.src))) recordingPath(mediaOwner(id), src);
+    for (const src of recordingSources(edit)) recordingPath(mediaOwner(id), src);
     return publish();
   });
 }

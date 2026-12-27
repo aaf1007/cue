@@ -25,6 +25,20 @@ export const RECIPES: readonly {name: string; effects: ClipEffects}[] = [
 
 export const amountOf = ({amount}: {amount?: number}): number => amount ?? 1;
 
+// The renderer and finished-video matching use the same framing at each
+// point in a smooth camera move. Translation is a fraction of the picture.
+export const SMOOTH_MOVES = ['push-in', 'pull-out', 'pan-left', 'pan-right', 'pan-up', 'pan-down'] as const;
+export function smoothMoveAt(type: typeof SMOOTH_MOVES[number], amount: number, progress: number) {
+  const travel = .16 * amount;
+  const pan = .97 * travel * (progress - .5);
+  return {
+    scale: 1 + travel * (type === 'push-in' ? progress : type === 'pull-out' ? 1 - progress : 1),
+    x: type === 'pan-left' ? pan : type === 'pan-right' ? -pan : 0,
+    y: type === 'pan-up' ? pan : type === 'pan-down' ? -pan : 0,
+    turn: 0,
+  };
+}
+
 // ---------- reading them ----------
 function readEffect<Type extends string>(value: unknown, types: readonly Type[]): Effect<Type> | undefined {
   const {type, amount} = (typeof value === 'string' ? {type: value} : value ?? {}) as {type?: unknown; amount?: unknown};

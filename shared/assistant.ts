@@ -1,11 +1,11 @@
 import {drawingProgress, strokeAt} from '../remotion/textMotion.ts';
-import type {EditDoc, TextItem} from './types.ts';
+import {clipSpeed, type EditDoc, type TextItem} from './types.ts';
 import {settledFrame} from './motion.ts';
 import {MAX_MOTION_SECONDS} from './motionDesign.ts';
 import type {ResolvedMotion} from './originalMotion.ts';
 import {findSound, soundSpan} from './sounds.ts';
-import {clipSpans, heldTexts, motionPlan, textSpan} from './texts.ts';
-import {clipsTotal, type Span} from './timing.ts';
+import {clipSpans, heldTexts, motionPlan, textSpan, textWindow} from './texts.ts';
+import {clipAtFrame, clipsTotal, type Span} from './timing.ts';
 import {transitionFrames} from './transitions.ts';
 
 // The first model is the default for a new browser.
@@ -74,6 +74,26 @@ export function targetFrame(edit: EditDoc, target: AgentTarget): number | undefi
   return text ? textSpan(edit, text)?.from : undefined;
 }
 
+export type ShotFocus = {id: string; at?: number};
+
+// Use the picture behind the selected item, even when it only appears for
+// part of a long take or a sound starts before its own shot.
+export function selectedShot(edit: EditDoc, target?: AgentTarget | null, range?: {from:number; to:number}): ShotFocus | undefined {
+  if (!target) return;
+  if (target.kind === 'clip') return {id:target.id};
+  const text = target.kind === 'text' && edit.texts.find(t => t.id === target.id);
+  const sound = target.kind === 'sound' && findSound(edit, target.id);
+  const span = text ? textWindow(edit, text) : sound ? soundSpan(edit, sound) : undefined;
+  if (!span) return;
+  const from = Math.max(range?.from ?? 0, span.from);
+  const to = Math.min(range?.to ?? clipsTotal(edit), span.from + span.len);
+  if (from >= to) return;
+  const drawing = text && text.originalMotion && focusFrame(edit, target);
+  const frame = typeof drawing === 'number' && drawing >= from && drawing < to ? drawing : Math.floor((from + to) / 2);
+  const shot = clipAtFrame(edit, frame);
+  if (shot) return {id:shot.clip.id, at:shot.clip.in + shot.offset * clipSpeed(shot.clip) / edit.fps};
+}
+
 export function drawingFocus(edit: EditDoc, text: TextItem, drawing: ResolvedMotion): {frame: number; range: Span} {
   // motionPlan has already checked that this fragment intersects the caption and cut.
   const span = textSpan(edit, text)!;
@@ -107,8 +127,7 @@ export function drawingFocus(edit: EditDoc, text: TextItem, drawing: ResolvedMot
   return {frame, range: {from, len}};
 }
 
-export function settledTextFrame(edit: EditDoc, text: TextItem): number | undefined {
-  const span = textSpan(edit, text);
+export function settledTextFrame(edit: EditDoc, text: TextItem, span = textSpan(edit, text)): number | undefined {
   if (!span) return undefined;
   return span.from + settledFrame(text, span.len, edit.fps);
 }

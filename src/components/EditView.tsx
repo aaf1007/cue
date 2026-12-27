@@ -85,6 +85,8 @@ const MaskCorrections = lazy(async () => ({default: (await import('../desktop/Ma
 export type EditorHandle = {
   assistant?: AssistantEditor;
   historyUses?: (src: string) => boolean;
+  seek?: (frame:number) => void;
+  frame?: () => number;
   snapshot?: () => EditorSnapshot | undefined;
   refreshMedia?: () => Promise<void>;
   project: string;
@@ -187,7 +189,9 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   mediaRef.current = media;
   const mediaRequest = useRef(0);
   const showMedia = useCallback((response: {media: MediaInfo[]; unreadable?: string[]; sourceRules?: SourceRule[]}) => {
-    setRules(response.sourceRules);
+    // Finishing a playback proxy can refresh the same rules during a reference
+    // import. Only new protections should invalidate a review on that refresh.
+    setRules(current => canon(current) === canon(response.sourceRules) ? current : response.sourceRules);
     setMedia(response.media);
     setUnreadable(response.unreadable ?? []);
   }, []);
@@ -893,12 +897,12 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   }), [pausePlayback, focusItem, applyReviewed, showLibrary]);
 
   useEffect(() => {
-    register({project, assistant, flush, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null),
+    register({project, assistant, flush, seek:seekTo, frame:() => frameRef.current, current: () => (editRef.current ? {edit: editRef.current, base: savedHash.current} : null),
       historyUses: src => stepsUseRecording({past:past.current, future:future.current}, src),
-      snapshot: () => editRef.current ? {project, edit:editRef.current, media:mediaRef.current} : undefined,
+      snapshot: () => editRef.current ? {project, edit:editRef.current, media:mediaRef.current, savedRules} : undefined,
       refreshMedia, restore, canLeave, catchUp});
     return () => register(null);
-  }, [register, project, assistant, flush, restore, canLeave, catchUp, refreshMedia]);
+  }, [register, project, assistant, flush, seekTo, savedRules, restore, canLeave, catchUp, refreshMedia]);
 
   // Leaving this project. Closing the editor (another project, Home): what's still waiting
   // for the autosave goes out after any save in flight, on the hash it returns; if it can't be saved

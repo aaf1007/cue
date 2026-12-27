@@ -42,6 +42,7 @@ function Cover({style}: {style:DesktopStyle}): React.ReactElement {
 
 type GalleryProps = {
   styles: DesktopStyle[];
+  videos?:import('../../shared/desktopLibrary.ts').DesktopVideo[];
   query: string;
   clear: () => void;
   customize: (style: DesktopStyle) => void;
@@ -49,7 +50,7 @@ type GalleryProps = {
   compare: (style: DesktopStyle) => void;
 };
 
-export function StyleGallery({styles, query, clear, customize, duplicate, compare}: GalleryProps): React.ReactElement {
+export function StyleGallery({styles, videos = [], query, clear, customize, duplicate, compare}: GalleryProps): React.ReactElement {
   const [selected, setSelected] = useState<DesktopStyle>();
   const dialog = useRef<HTMLDialogElement>(null);
   const filtered = styles.filter(s => [s.title, s.font, s.instructions].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
@@ -68,6 +69,9 @@ export function StyleGallery({styles, query, clear, customize, duplicate, compar
       <div className="style-grid">{items.map(style => <article key={style.id}>
         <button className="style-cover" aria-label={'Customize '+style.title} onClick={() => customize(style)}>
           <Cover style={style}/><span>{style.title}</span>
+          {style.pattern && <small title={videos.filter(v => v.styleId === style.id).map(v => v.title).join(', ')}>
+            {style.pattern.shots.length} shots · {videos.filter(v => v.styleId === style.id).length} videos created
+          </small>}
         </button>
         <button className="cue-icon" aria-label={'More options for '+style.title} onClick={() => {
           setSelected(style);

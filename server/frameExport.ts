@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 // One frame of the saved cut as a full-size PNG, drawn by the composition the MP4 uses. The picture goes
 // straight back to the editor: nothing is written to the project.
 import fs from 'node:fs/promises';
@@ -49,7 +50,7 @@ const drawFrame: DrawFrame = async (project, edit, frame, signal) => {
   // The files an MP4 reads: a fresh full-resolution mezzanine, else the original. Never the preview proxies.
   const origin = renderOrigin();
   const urls: Record<string, string> = await pictureUrls(project, edit, origin);
-  for (const {src} of edit.clips) {
+  for (const src of recordingSources(edit)) {
     if (Object.hasOwn(urls, src)) continue;
     urls[src] = mediaUrl(project, await renderSource(project, src), origin);
   }
@@ -92,7 +93,8 @@ export function registerFrameExport(app: Express, draw: DrawFrame = drawFrame): 
     }
     drawing = true;
     try {
-      const png = await draw(project, cut.edit, cut.frame, left.signal);
+      const picture = req.body?.withoutText === true ? {...cut.edit, texts: []} : cut.edit;
+      const png = await draw(project, picture, cut.frame, left.signal);
       await withProjectWrite(project, () => publishWithSourcePrivacy(project, cut.edit, () => {
         if (DESKTOP) requireDesktopVideo(project);
         checkMasks();

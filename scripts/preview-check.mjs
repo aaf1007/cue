@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 // Preview = render check. Renders frames of the parity-black, parity-extra (popups, clip titles, held
 // lines) and looks-black projects two ways and compares them:
 //   preview  the editor's player at 100% with the app's CSS (the /__test/preview page), screenshotted in Chrome
@@ -51,9 +52,9 @@ for (const p of projects) {
   if (!r.ok) throw new Error(`GET ${p}: ${r.status} (is Studio running on ${port}?)`);
   const {edit, media} = await r.json();
   const urls = {};
-  for (const c of edit.clips) {
-    const m = media.find((x) => x.src === c.src);
-    urls[c.src] = `${origin}/media/${encodeURIComponent(p)}/${(m?.proxy || c.src).split('/').map(encodeURIComponent).join('/')}`;
+  for (const src of recordingSources(edit)) {
+    const m = media.find((x) => x.src === src);
+    urls[src] = `${origin}/media/${encodeURIComponent(p)}/${(m?.proxy || src).split('/').map(encodeURIComponent).join('/')}`;
   }
   // The title's middle, every clip's middle (all pops settled), and the end card's middle. A clip's
   // middle where only the end card is drawn is left out: on its first frames the card is still fading
@@ -66,6 +67,7 @@ for (const p of projects) {
     const len = Math.max(1, Math.round(((c.out - c.in) / (c.speed > 0 ? c.speed : 1)) * edit.fps));
     const mid = start + Math.floor(len / 2);
     if (textsAt(edit, mid).some((t) => t.kind !== 'end')) frames.add(mid);
+    for (const item of c.visuals ?? []) if (item.from < len) frames.add(start + item.from);
     start += len;
   }
   frames.add(total - 22);

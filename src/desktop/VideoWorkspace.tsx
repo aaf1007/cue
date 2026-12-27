@@ -1,3 +1,6 @@
+import {type MatchSetup} from '../../shared/referenceMatch.ts';
+import {type DesktopStyle} from '../../shared/desktopStyle.ts';
+import {EditStudio, type StudioTab} from './EditStudio.tsx';
 import React, {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopVideo, DesktopProject, DesktopMedia} from '../../shared/desktopLibrary.ts';
 import {styleGuidance, styleNewItems} from '../../shared/desktopStyle.ts';
@@ -20,7 +23,8 @@ import {scopedSelection, selectedFootage, type FrameRange, type VideoRange} from
 import {VideoMedia} from './VideoMedia.tsx';
 import './workspace.css';
 
-export type EditorSnapshot = {project: string; edit: EditDoc; media: MediaInfo[]};
+export type EditorSnapshot = {project: string; edit: EditDoc; media: MediaInfo[];
+  savedRules?:readonly import('../../shared/sourcePrivacy.ts').SourceRule[]};
 export type DesktopControls = {
   projectId: string; active: boolean; agent: boolean; exportOptions: DesktopExportDefaults;
   range?: FrameRange; muted: boolean; rate: number;
@@ -31,15 +35,17 @@ export type DesktopControls = {
 };
 type Props = {
   video: DesktopVideo; project: DesktopProject; prefs: Preferences; active: boolean; agent: boolean;
+  setup?:MatchSetup; onSetup:()=>void; onSaveStyle:(style:DesktopStyle)=>void;
+  references?: Pick<DesktopVideo, 'id' | 'title'>[];
   editor: React.RefObject<EditorHandle | null>;
   configure: (change: Partial<Preferences>) => void;
   onMode: (view: 'agent'|'timeline') => void; onRefresh: () => Promise<void>; onIssue: (text: string) => void;
   onLibrary: () => void; onRename: () => void; onStyles: () => void;
 };
-type FootageAction = {kind: 'find' | 'media'; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
+type FootageAction = {kind: 'find' | 'media' | StudioTab; setup?:MatchSetup; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
 const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
 
-export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode,
+export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle,
   onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
   const ws = useWorkspaceState();
   const chat = useRef<ChatHandle>(null);
@@ -54,6 +60,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   const [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState(false);
   const [revision, bump] = useState(0);
+  const opening = useRef<MatchSetup | undefined>(undefined);
   const [range, mark] = useState<VideoRange>();
   const [footage, setFootage] = useState<FootageAction>();
   const request = useRef(0);
@@ -74,7 +81,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     if (event.type === 'resync' || (event.type === 'protection' && event.project === project.id)) closed();
   }), [closed, project.id]);
 
-  async function openFootage(kind: FootageAction['kind']): Promise<void> {
+  async function openFootage(kind: FootageAction['kind'], initial?:MatchSetup): Promise<void> {
     const handle = editor.current;
     if (!handle?.assistant || handle.project !== video.id) return;
     const token = ++request.current;
@@ -86,7 +93,8 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       const latest = library.videos.find(row => row.id === video.id && row.projectId === project.id);
       const current = handle.current();
       if (!current || !latest) throw new Error('Reopen this video to check the selected footage.');
-      setFootage({kind, edit:current.edit, video:latest, media:kind === 'find' ? selectedFootage(latest,rows) : rows});
+      if (initial) onSetup();
+      setFootage({kind, setup:initial, edit:current.edit, video:latest, media:kind === 'find' ? selectedFootage(latest,rows) : rows});
     } catch (error) {
       if (request.current === token) onIssue(error instanceof Error ? error.message : 'Couldn’t load the recordings.');
     }
@@ -105,6 +113,11 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     }
   }
   const edit = editor.current?.project === video.id ? editor.current.current()?.edit : undefined;
+  useEffect(() => {
+    if (!active || !edit || !setup || opening.current === setup) return;
+    opening.current = setup;
+    void openFootage('Match',setup);
+  },[active,edit,setup,onSetup]);
   useLayoutEffect(() => {
     // Undo can restore the exact same object. A picker invalidated by an edit must stay closed.
     if (footage?.kind === 'find' && footage.edit !== edit) closed();
@@ -134,6 +147,8 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       </div>
       <div className="topbar-status" ref={setStatus}/>
       <div className="topbar-tools" ref={setTools}/>
+      <button className="cue-pill studio-open" disabled={!edit || busy} onClick={() => void openFootage('Match',setup)}
+        title="Match a reference, edit the script or design a cover">Studio</button>
       <div className="topbar-slot" ref={setActions}>
         {agent && <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" onClick={switchView}>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
@@ -150,12 +165,16 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
           </EditorBoundary>
         </main>
       </TopbarSlots.Provider>
-      <AgentChat ref={chat} video={video} hidden={!active} getEditor={getEditor} onBusy={setBusy}
+      <AgentChat ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
         model={prefs.model} policy={prefs.policy} onModel={model => configure({model})} onPolicy={policy => configure({policy})}
         onManual={() => onMode('timeline')} onMedia={showMedia} onFind={find} onStyles={onStyles}
         range={selected} setRange={desktop.setRange} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
         allowTranscript={prefs.allowTranscript} revision={revision}/>
       {!agent && <SideResizer/>}
+      {footage && footage.kind !== 'media' && footage.kind !== 'find' && active && footage.video.id === video.id &&
+        <EditStudio key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
+          rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
+          setRange={desktop.setRange}/>}
       {keys && <KeyboardGuide onClose={() => setKeys(false)}/>}
       {footage?.kind === 'media' && <VideoMedia video={footage.video} edit={footage.edit} rows={footage.media}
         onClose={closed} onSaved={async () => {

@@ -1,3 +1,4 @@
+import {sliceVisuals} from './visuals.ts';
 // Texts on the timeline: when each one shows, reading old (version 1) docs, and the clip edits that
 // carry texts and sounds along. Shared by the composition, the editor, the server and the scripts.
 import {cleanSoundtrack} from './soundtrack.ts';
@@ -877,7 +878,8 @@ export function splitClip(edit: EditDoc, clipId: string, offset: number, newClip
   const clips = [...edit.clips];
   const {fadeOut: _fo, ...first} = c;
   const {fadeIn: _fi, ...second} = c;
-  clips.splice(i, 1, {...first, out: cut}, {...withoutTransition(second), id: newClipId, in: cut});
+  clips.splice(i, 1, sliceVisuals({...first, out: cut}, 0, offset, fps),
+    sliceVisuals({...withoutTransition(second), id: newClipId, in: cut}, offset, len, fps));
   const texts: TextItem[] = [];
   for (const t of edit.texts) {
     if (!isClipText(t) || t.clip !== clipId) {

@@ -4,14 +4,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
-import {FRAMES, type Effort, type StudioModel} from '../shared/assistant.ts';
+import {FRAMES, type Effort, type ShotFocus, type StudioModel} from '../shared/assistant.ts';
 import type {Clip, MediaInfo} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
 import {codexArgs, runCli} from './providers.ts';
 import {protectedSources} from './privacy.ts';
 
 const run = promisify(execFile);
-export type Sample = {description: string; jpeg: Buffer; alias?: string};
+export type Sample = {description: string; jpeg: Buffer; alias?: string; reference?: true};
 type Shot = {src: string; at: number; id: string};
 
 // With nothing on the timeline yet, a first cut's moments are picked by these stills alone. Every recording gets one,
@@ -27,24 +27,48 @@ function survey(media: MediaInfo[]): Shot[] {
 
 // Another use of the same recording may overlap a privacy mask. Don't send any
 // copy of that recording, even when the other clip has no masks of its own.
-export function frameCandidates(clips: Clip[], media: MediaInfo[]): Shot[] {
+export function frameCandidates(clips: Clip[], media: MediaInfo[], focus?: ShotFocus): Shot[] {
   if (!clips.length) return survey(media);
   const isProtected = protectedSources(clips, media);
-  return clips.filter(c => !isProtected(c.src)).map(c => ({src: c.src, at: (c.in + c.out) / 2, id: c.id}));
+  return clips.filter(c => !isProtected(c.src)).map(c => {
+    const at = focus?.id === c.id ? focus.at : undefined;
+    return {src:c.src, at:at !== undefined && at >= c.in && at < c.out ? at : (c.in + c.out) / 2, id:c.id};
+  });
 }
 
 // Frames are attached only to a message sent with "Send frames" on. A few small stills stand for each recording, so
 // the originals never leave this Mac.
-export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal, aliases?: ReadonlyMap<string, string>): Promise<Sample[]> {
-  const bySrc = new Map(media.map(m => [m.src, m]));
-  const candidates = frameCandidates(clips, media);
-  const count = Math.min(clips.length ? FRAMES.cut : FRAMES.clips, candidates.length);
+type FrameOptions = {aliases?: ReadonlyMap<string, string>; focus?: ShotFocus; limit?: number};
+export async function sampleFrames(project: string, clips: Clip[], media: MediaInfo[], signal: AbortSignal,
+  {aliases, focus, limit = clips.length ? FRAMES.cut : FRAMES.clips}: FrameOptions = {}): Promise<Sample[]> {
+  const candidates = frameCandidates(clips, media, focus);
+  const count = Math.min(limit, candidates.length);
   const shots = Array.from({length: count}, (_, i) => candidates[Math.round(i * (candidates.length - 1) / Math.max(1, count - 1))]);
+  // Trade the nearest interior sample for the selection, only after filtering
+  // protected recordings. Keep the first and last shots and the same budget.
+  if (focus && count > 2 && count < candidates.length) {
+    const index = candidates.findIndex(shot => shot.id === focus.id);
+    if (index >= 0 && !shots.includes(candidates[index])) {
+      const nearest = Math.round(index * (count - 1) / (candidates.length - 1));
+      shots[Math.max(1, Math.min(count - 2, nearest))] = candidates[index];
+    }
+  }
+  return readStills(project, shots, media, signal, {aliases});
+}
+
+export function referenceFrames(project: string, media: MediaInfo, times: number[], signal: AbortSignal): Promise<Sample[]> {
+  const shots = times.map(at => ({src:media.src, at, id:'Style reference'}));
+  return readStills(project, shots, [media], signal, {reference:true});
+}
+
+async function readStills(project: string, shots: Shot[], media: MediaInfo[], signal: AbortSignal,
+  {aliases, reference}: {aliases?: ReadonlyMap<string, string>; reference?: true}): Promise<Sample[]> {
+  const bySrc = new Map(media.map(m => [m.src, m]));
   const read = async (shot: Shot): Promise<Sample[]> => {
     // The desktop preview samples the verified originals, never a stale proxy.
     const label = aliases ? aliases.get(shot.src) : shot.id;
     if (aliases && (!label || !bySrc.has(shot.src))) return [];
-    const proxy = aliases ? undefined : bySrc.get(shot.src)?.proxy;
+    const proxy = aliases || reference ? undefined : bySrc.get(shot.src)?.proxy;
     const src = proxy ?? shot.src;
     // Recordings that share a stem have hashed proxies in by-source/. Only the media list can point there, not a clip.
     const hashedProxy = /^proxies\/by-source\/[0-9a-f]{40}\.mp4$/.test(proxy ?? '');
@@ -55,7 +79,8 @@ export async function sampleFrames(project: string, clips: Clip[], media: MediaI
         '-frames:v', '1', '-vf', 'scale=320:384:force_original_aspect_ratio=decrease', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
       ], {encoding: 'buffer', timeout: 15000, signal});
       if (stdout.length) return [{
-        description: label + ' at ' + shot.at.toFixed(2) + 's in source', jpeg: stdout,
+        description: label + ' at ' + shot.at.toFixed(2) + (reference ? 's' : 's in source'), jpeg: stdout,
+        ...(reference && {reference}),
         ...(aliases ? {alias: label} : {}),
       }];
     } catch {

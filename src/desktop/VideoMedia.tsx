@@ -1,3 +1,4 @@
+import {recordingSources} from '../../shared/visuals.ts';
 import React, {useRef, useState} from 'react';
 import {useDesktopDialog} from './useDesktopDialog.ts';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -21,7 +22,7 @@ export function VideoMedia({video, edit, rows, onClose, onSaved}: Props): React.
   const [selection, setSelection] = useState(video.mediaIds);
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
-  const used = new Set(edit.clips.map(clip => clip.src));
+  const used = recordingSources(edit);
   const dialog = useDesktopDialog({busy, onClose});
 
   async function add(files: File[]): Promise<void> {

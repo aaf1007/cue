@@ -4,6 +4,7 @@ import {AbsoluteFill, Html5Video, useCurrentFrame} from 'remotion';
 import {EffectLayer} from '../../remotion/effects.tsx';
 import {TextLayer} from '../../remotion/text.tsx';
 import {lookFor} from '../../remotion/styles.ts';
+import {punchScale} from '../../shared/visuals.ts';
 import {firstFrame} from '../../shared/blur.ts';
 import {clipSpeed, type EditDoc} from '../../shared/types.ts';
 import {IconPause, IconPlay} from '../components/icons.tsx';
@@ -42,10 +43,12 @@ function Frames({views, shot, url, onUnavailable}: Scene): React.ReactElement {
         background:'#222633', color:'white', lineHeight:'normal',
       }}>
         <EffectLayer effects={clip.effects} seed={clip.id} frame={frame} frames={shot?.len ?? 120} {...{width,height,fps}}>
-          {shot ? <canvas ref={node => {canvases.current[i] = node}} width={width} height={height}
-            style={zoom ? {transform:`scale(${zoom.scale})`, transformOrigin:`${zoom.x*100}% ${zoom.y*100}%`} : undefined}/>
-            : <AbsoluteFill style={{background:`radial-gradient(110% 48% at ${35+15*Math.cos(frame*Math.PI/60)}% 5%, #edcfac, transparent 82%),
+          <AbsoluteFill style={{transform:'scale(' + punchScale(clip,frame) + ')'}}>
+            {shot ? <canvas ref={node => {canvases.current[i] = node}} width={width} height={height}
+              style={zoom ? {transform:`scale(${zoom.scale})`, transformOrigin:`${zoom.x*100}% ${zoom.y*100}%`} : undefined}/>
+              : <AbsoluteFill style={{background:`radial-gradient(110% 48% at ${35+15*Math.cos(frame*Math.PI/60)}% 5%, #edcfac, transparent 82%),
               radial-gradient(110% 46% at 97% 88%, #516271, transparent), linear-gradient(155deg,#9dafbf,#3f4e61 48%,#181f2a)`}}/>}
+          </AbsoluteFill>
         </EffectLayer>
         <TextLayer edit={edit} look={lookFor(edit.style)} from={shot?.from ?? 0}/>
       </div>;

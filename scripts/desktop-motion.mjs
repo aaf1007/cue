@@ -178,6 +178,15 @@ export async function exportDesktopCut(page, endpoint, folder) {
   const old = await page.evaluate(read('render'));
   const prior = await page.evaluate(read('exports'));
   await page.press('[data-render]');
+  // A relaunch can restore the previous receipt. Wait for its file details
+  // to finish moving the controls, then use Export current cut.
+  const receipt = 'dialog[aria-label="Export complete"]';
+  const fileReady = `!!document.querySelector('${receipt} .cue-export-file')`;
+  const title = await page.waitFor('document.querySelector("dialog.cue-export[open]")?.ariaLabel');
+  if (title === 'Export complete') {
+    await page.waitFor(fileReady);
+    await page.press(receipt + ' .cue-export-actions button.cue-primary');
+  }
   await page.press('[data-confirm-export]');
   const result = await page.waitFor(`(async () => {
     const s = await ${read('render')};
@@ -188,7 +197,9 @@ export async function exportDesktopCut(page, endpoint, folder) {
   assert.ok(!prior.exports.some(entry => entry.file === result.out), 'motion export reused a previous MP4');
   const current = await page.evaluate(read('exports'));
   assert.ok(current.exports.some(entry => entry.file === result.out), 'motion MP4 missing from export list');
-  await page.press('dialog[aria-label="Export complete"] [aria-label="Close export"]');
+  await page.waitFor(fileReady);
+  await page.press(receipt + ' [aria-label="Close export"]');
+  await page.waitFor('!document.querySelector("dialog.cue-export[open]")');
   return path.join(folder, result.out);
 }
 

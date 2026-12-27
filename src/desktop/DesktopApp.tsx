@@ -1,3 +1,4 @@
+import {type MatchSetup} from '../../shared/referenceMatch.ts';
 import React, {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {STARTER_STYLES, type DesktopStyle} from '../../shared/desktopStyle.ts';
@@ -11,6 +12,7 @@ import {useTheme} from '../theme.ts';
 import {read, write} from '../workspace.ts';
 import {desktopApi} from './api.ts';
 import {Navigation} from './Navigation.tsx';
+import {navigationItems} from './navigation.ts';
 import {NewVideo, type NewVideoEntry} from './NewVideo.tsx';
 import {readPreferences, writePreferences, type Preferences} from './preferences.ts';
 import {ProjectDialog, type NameTarget} from './ProjectDialog.tsx';
@@ -58,6 +60,7 @@ export function DesktopApp(): React.ReactElement {
   const [prefs, setPrefs] = useState(readPreferences);
   const [sharingRevision, syncSharing] = React.useReducer((revision: number) => revision + 1, 0);
   const [sharingFailed, setSharingFailed] = useState(false);
+  const [pendingMatch,setPendingMatch] = useState<{video:string; setup:MatchSetup}>();
   const [book, setBook] = useState(readStyles);
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
@@ -65,6 +68,13 @@ export function DesktopApp(): React.ReactElement {
   const [recovery, setRecovery] = useState<DesktopProject>();
   const [management, setManagement] = useState<{project: DesktopProject; recording?: DesktopMedia}>();
   const [location, setLocation] = useState<Location>();
+  const references = useMemo(() => {
+    if (!available || !data || !location?.videoId) return [];
+    const saved = new Set(data.summaries.filter(item => item.clips > 0).map(item => item.name));
+    return navigationItems(available, data.summaries, location.videoId).videos
+      .filter(link => link.id !== location.videoId && saved.has(link.id))
+      .map(link => ({id:link.id, title:link.projectTitle + ' / ' + link.title + ' · ' + link.duration}));
+  }, [available, data, location?.videoId]);
   const [collapsed, setCollapsed] = useState(() => read('cue.collapsed') === 'true');
   const [nameTarget, setNameTarget] = useState<NameTarget>();
   const [importing, setImporting] = useState(false);
@@ -197,7 +207,8 @@ export function DesktopApp(): React.ReactElement {
     }
     navigate(mode, id);
   }
-  function created(item: DesktopVideo, manual: boolean): void {
+  function created(item: DesktopVideo, manual: boolean, setup?:MatchSetup): void {
+    if (setup) setPendingMatch({video:item.id,setup});
     setData(previous => previous && {...previous, library: {...previous.library,
       videos: [item, ...previous.library.videos.filter(row => row.id !== item.id)]}});
     // The creator can visit a sibling or request a new draft while footage is copying.
@@ -291,7 +302,9 @@ export function DesktopApp(): React.ReactElement {
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
       {video && project && <div className="cue-surface" hidden={!active}>
-        <VideoWorkspace {...{video, project, editor, prefs, active, configure}} agent={active ? view === 'agent' : lastEdit === 'agent'}
+        <VideoWorkspace {...{video, project, editor, prefs, active, configure, references}}
+          setup={pendingMatch?.video === video.id ? pendingMatch.setup : undefined} onSetup={() => setPendingMatch(undefined)}
+          onSaveStyle={style => setBook({styles:saveStyle(style)})} agent={active ? view === 'agent' : lastEdit === 'agent'}
           onLibrary={() => showLibrary(project.id)} onRename={() => rename('video', video.id)}
           onMode={mode => open(video.id,mode)} onStyles={showStyles} onIssue={setIssue} onRefresh={refresh}/>
       </div>}
@@ -302,7 +315,7 @@ export function DesktopApp(): React.ReactElement {
         onManage={(project, recording) => setManagement({project, recording})}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
         onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
-      {view === 'styles' && <Styles ref={styleNavigation} styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
+      {view === 'styles' && <Styles videos={library.videos} ref={styleNavigation} styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
         onBack={() => open(videoId,lastEdit)} onSave={style => setBook({styles: saveStyle(style)})}
         onNew={style => newVideo(project?.id, undefined, style)} onApply={applyStyle}/>}
       {recovery && <Recovery projectId={recovery.id} title={recovery.title} onClose={() => setRecovery(undefined)}

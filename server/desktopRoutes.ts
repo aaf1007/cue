@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import type {Express, Request, Response} from 'express';
 import type {SpokenWord} from '../shared/captions.ts';
 import type {DesktopMedia} from '../shared/desktopLibrary.ts';
@@ -30,7 +31,7 @@ async function filterMedia(id: string, media: DesktopMedia[]): Promise<DesktopMe
 export async function editorMedia(id: string, edit: EditDoc, unreadable: string[]): Promise<{media: MediaInfo[]; sourceRules?: SourceRule[]}> {
   const media = await videoMedia(id, src => unreadable.push(src), edit);
   if (!DESKTOP) return {media};
-  const paths = new Set([...media, ...edit.clips].map(item => item.src));
+  const paths = new Set([...media.map(item => item.src), ...recordingSources(edit)]);
   const rules = sourceRulesForMedia(await registerSourcePrivacy(id, edit), paths);
   return {media: withoutPosters(media, protectedSource(rules)), sourceRules: rules};
 }
@@ -39,7 +40,7 @@ export async function editorMedia(id: string, edit: EditDoc, unreadable: string[
 // pruned version proves nothing, and hides no proof in the others.
 async function usedInSavedCut(id: string, src: string): Promise<boolean> {
   const usesSource = async (saved: Promise<EditDoc>): Promise<boolean> =>
-    (await saved.catch(() => null))?.clips.some(clip => clip.src === src) ?? false;
+    recordingSources(await saved.catch(() => null)).has(src);
   for (const name of (await versionNames(id)).reverse()) {
     if (await usesSource(getVersion(id, name.slice('edit-'.length, -'.json'.length)))) return true;
   }
@@ -54,8 +55,8 @@ async function usedInSavedCut(id: string, src: string): Promise<boolean> {
 // Nor must a detached or missing one stop them restoring a cut that used it. That
 // allows only this save: reading the file still goes through requireDesktopSource.
 export async function validateRecordingChanges(id: string, edit: EditDoc, current: EditDoc | null): Promise<void> {
-  const original = new Set(current?.clips.map(clip => clip.src));
-  for (const src of new Set(edit.clips.map(clip => clip.src))) {
+  const original = recordingSources(current);
+  for (const src of recordingSources(edit)) {
     if (!/^raw\/[^/]+$/i.test(src)) throw new Error('Choose original footage from this video.');
     if (original.has(src)) continue;
     try {

@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, createWriteStream, lstatSync, renameSync, type BigIntStats} from 'node:fs';
 import fs from 'node:fs/promises';
@@ -344,8 +345,8 @@ async function selectedRecordings(manifest: Manifest, video: DesktopVideo, edit?
     if (text !== null) edit = normalizeEdit(JSON.parse(text)).edit;
   }
   const bySrc = new Map(manifest.media.map(row => [row.src, row.id]));
-  for (const clip of edit?.clips ?? []) {
-    const id = bySrc.get(clip.src);
+  for (const src of recordingSources(edit)) {
+    const id = bySrc.get(src);
     if (id) selected.add(id);
   }
   const byId = new Map(manifest.media.map(row => [row.id, row]));
@@ -359,7 +360,7 @@ export async function videoMedia(videoId: string, onUnreadable?: (src: string) =
   if (manifest.unverified?.length && onUnreadable) {
     const current = edit ?? normalizeEdit(JSON.parse(await fs.readFile(projectPath(videoId, 'edit.json'), 'utf8'))).edit;
     const missing = new Set(manifest.unverified.map(foldSourceName));
-    for (const src of new Set(current.clips.map(clip => clip.src))) if (missing.has(foldSourceName(src))) onUnreadable(src);
+    for (const src of recordingSources(current)) if (missing.has(foldSourceName(src))) onUnreadable(src);
   }
   const selected = await selectedRecordings(manifest, video, edit);
   if (!selected.length) return [];
@@ -432,7 +433,7 @@ async function legacySources(owner: string): Promise<string[]> {
     const saved = JSON.parse(text);
     const edit = rel.startsWith('.studio/kept/') ? saved?.edit : saved;
     requireValid(Array.isArray(edit?.clips), 'A saved cut needs repair before importing more footage.');
-    for (const clip of edit.clips) if (sourcePath(clip?.src)) names.add(clip.src);
+    for (const src of recordingSources(edit)) if (sourcePath(src)) names.add(src);
   }
   await read('edit.json');
   for (const [folder, pattern] of [['.studio/history', /^edit-\d{13}\.json$/], ['.studio/kept', /^cut-\d{13}\.json$/]] as const) {

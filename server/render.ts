@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {readFileSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -49,7 +50,7 @@ export async function startDesktopRender(
   const edit = exportEdit(saved, desktop.options);
   const snapshot = structuredClone(saved);
   try {
-    for (const {src} of edit.clips) desktop.pin(src);
+    for (const src of recordingSources(edit)) desktop.pin(src);
     for (const {sound} of playedSounds(edit)) if (!isStudioSound(sound.src)) desktop.pin(sound.src);
     if (edit.soundtrack) desktop.pin(edit.soundtrack.src);
     for (const src of Object.keys(await pictureUrls(video, edit, renderOrigin()))) {
@@ -57,7 +58,7 @@ export async function startDesktopRender(
       desktop.sources.set(src, src);
     }
     const mattes = new Set(personSources(edit));
-    for (const src of new Set(edit.clips.map(clip => clip.src))) {
+    for (const src of recordingSources(edit)) {
       await requireDesktopSource(video, src);
       const file = await renderSource(video, src);
       if (file !== src) await requireDesktopSource(video, file);
@@ -94,7 +95,7 @@ async function encode(project: string, edit: EditDoc, task: RenderTask, writer: 
     if (desktop) {
       for (const [src, rel] of desktop.sources) urls[src] = mediaUrl(project, rel, origin);
     } else {
-      for (const {src} of edit.clips) {
+      for (const src of recordingSources(edit)) {
         if (!Object.hasOwn(urls, src)) urls[src] = mediaUrl(project, await renderSource(project, src), origin);
       }
     }

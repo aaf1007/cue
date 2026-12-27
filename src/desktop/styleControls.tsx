@@ -1,6 +1,8 @@
 import React, {useState} from 'react';
 import {PACING, withCaptionDrawing, type DesktopStyle, type DrawingTarget} from '../../shared/desktopStyle.ts';
 import {FONT_NAMES, LOOK_TYPES, TEXT_MOTIONS, type EditDoc, type TextItem} from '../../shared/types.ts';
+import {defaultMatch} from '../../shared/referenceMatch.ts';
+import {MatchControls} from './MatchControls.tsx';
 import {drawingTarget, drawingTiming} from '../captionDrawing.ts';
 
 type Props = {
@@ -100,10 +102,23 @@ function DrawingControls({style, update, edit, target, choose, problem}: Props):
 export function StyleControls(props: Props): React.ReactElement {
   const {style, update, phrase, onPhrase} = props;
   const [editing, setEditing] = useState(false);
-  return <fieldset className="style-controls" disabled={props.disabled}>
-    <label className="style-field">Style name
-      <input aria-label="Style name" maxLength={64} value={style.title} onChange={e => update({...style,title:e.target.value})} placeholder="Name your style"/>
+  const name = <label className="style-field">Style name
+    <input aria-label="Style name" maxLength={64} value={style.title} onChange={e => update({...style,title:e.target.value})} placeholder="Name your style"/>
+  </label>;
+  const {pattern} = style;
+  if (pattern) return <fieldset className="style-controls" disabled={props.disabled}>
+    {name}
+    <strong>Finished video · {pattern.shots.length} shots</strong>
+    <p>Keep the measured timing and appearance. Choose which parts to reuse.</p>
+    <MatchControls firstCut requireValid value={pattern.choices ?? defaultMatch}
+      onChange={choices => update({...style,pattern:{...pattern,choices}})}/>
+    <p>Applying a style here preserves the current cut. Use Studio → Match to preview trims and silent inserts.</p>
+    <label className="style-field">Preview text
+      <input aria-label="Preview text" maxLength={90} value={phrase} onChange={e => onPhrase(e.target.value)}/>
     </label>
+  </fieldset>;
+  return <fieldset className="style-controls" disabled={props.disabled}>
+    {name}
     <div className="style-tabs">
       <button aria-pressed={!editing} onClick={() => setEditing(false)}>Captions</button>
       <button aria-pressed={editing} onClick={() => setEditing(true)}>Editing</button>

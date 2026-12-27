@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 import {constants} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -23,7 +24,7 @@ async function readable(project: string, rel: string): Promise<boolean> {
 // would read for each recording in the cut. Null when all of them can be read.
 export async function renderInputProblem(project: string, edit: EditDoc): Promise<string | null> {
   const unreadable: string[] = [];
-  for (const src of new Set(edit.clips.map(clip => clip.src))) {
+  for (const src of recordingSources(edit)) {
     const rel = await renderSource(project, src);
     if (await readable(project, rel)) continue;
     unreadable.push(path.isAbsolute(rel) ? path.basename(rel) : rel);

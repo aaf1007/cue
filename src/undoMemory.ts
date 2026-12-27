@@ -1,3 +1,4 @@
+import {recordingSources} from '../shared/visuals.ts';
 // The undo history of the cut on screen, kept in this tab as the page goes, so that Back, Forward or a reload doesn't
 // clear it. The next load of a project here takes it, if the cut it shows is the one that was left. Best effort:
 // storage can be off or full, and no choice waits on it.
@@ -38,7 +39,7 @@ const isCut = (value: unknown): boolean => {
 
 export function stepsUseRecording(steps: Steps, src: string): boolean {
   const source = foldSourceName(src);
-  const uses = (doc: EditDoc): boolean => doc.clips.some(clip => foldSourceName(clip.src) === source);
+  const uses = (doc: EditDoc): boolean => [...recordingSources(doc)].some(src => foldSourceName(src) === source);
   return steps.past.some(uses) || steps.future.some(uses);
 }
 
