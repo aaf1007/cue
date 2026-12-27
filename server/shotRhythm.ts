@@ -90,17 +90,20 @@ function wholeBeatLimits(beats:Beat[], capacities:number[], total:number) {
 // For a chronological story, place each change of recording on the closest
 // feasible beat. Reserve enough capacity for the rest of the story. If no
 // boundary fits the recording, split only the beat that crosses its end.
-function orderedPass(beats:Beat[], capacities:number[], total:number, available:number, goal:'coverage'|'proportional') {
+function orderedPass(beats:Beat[], capacities:number[], total:number, available:number, goal:'balanced'|'coverage'|'proportional') {
   const remaining = [...capacities];
   const pieces:Piece[] = [];
-  const limits = goal === 'coverage' ? wholeBeatLimits(beats,capacities,total) : undefined;
+  const limits = goal !== 'proportional' ? wholeBeatLimits(beats,capacities,total) : undefined;
   let sourceEnd = 0, used = 0, beat = 0, offset = 0, takes = 0;
   for (const [source,capacity] of capacities.entries()) {
     if (used === total) break;
     sourceEnd += capacity;
     const minimum = Math.max(used, limits?.[source] ?? total - (available - sourceEnd));
     const maximum = Math.min(total, used + capacity);
-    const target = total * sourceEnd / available;
+    // A long recording is often a single activity with more lead-in. Divide
+    // the remaining screen time among the remaining activities, letting
+    // short recordings hand unused time to the ones that follow.
+    const target = goal === 'balanced' ? used+(total-used)/(capacities.length-source) : total*sourceEnd/available;
     let end = used + beats[beat].len - offset;
     if (end > maximum) {
       // Skip a short take if the next can still hold the complete beat.
@@ -115,7 +118,7 @@ function orderedPass(beats:Beat[], capacities:number[], total:number, available:
           // Leave a beat for each remaining take. Prefer the boundary
           // that lets the next take play, then the closer timing.
           let stop = Math.abs(target-end) <= Math.abs(target-later);
-          if (goal === 'coverage' && source+1 < capacities.length) {
+          if (goal !== 'proportional' && source+1 < capacities.length) {
             if (beats.length-next <= capacities.length-source-1) break;
             const fits = beats[next].len <= capacities[source+1];
             const fitsLater = beats[next+1].len <= capacities[source+1];
@@ -143,17 +146,16 @@ function orderedPass(beats:Beat[], capacities:number[], total:number, available:
 }
 
 function inOrder(beats:Beat[], capacities:number[], total:number, available:number) {
-  const coverage = orderedPass(beats,capacities,total,available,'coverage');
-  if (coverage.pieces.length === beats.length && coverage.takes === Math.min(beats.length,capacities.length)) {
-    return coverage;
+  let best = orderedPass(beats,capacities,total,available,'balanced');
+  // Prefer fewer extra cuts, then more distinct recordings. Keep the most
+  // balanced arrangement when these are tied.
+  for (const goal of ['coverage','proportional'] as const) {
+    if (best.pieces.length === beats.length && best.takes === Math.min(beats.length,capacities.length)) break;
+    const candidate = orderedPass(beats,capacities,total,available,goal);
+    if (candidate.pieces.length < best.pieces.length ||
+        (candidate.pieces.length === best.pieces.length && candidate.takes > best.takes)) best = candidate;
   }
-  // When a later beat cannot fit, reserving shots for short takes can add
-  // unwanted cuts. Compare one proportional pass before accepting a split.
-  const proportional = orderedPass(beats,capacities,total,available,'proportional');
-  if (coverage.pieces.length !== proportional.pieces.length) {
-    return coverage.pieces.length < proportional.pieces.length ? coverage : proportional;
-  }
-  return coverage.takes >= proportional.takes ? coverage : proportional;
+  return best;
 }
 
 export function shotRhythm({fps,media,reference,preserveOrder}:Input) {

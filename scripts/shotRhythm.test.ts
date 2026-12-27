@@ -238,6 +238,13 @@ test('a split inside a long reference beat adds no extra tick',()=>{
   assert.equal(localMatch(options).after.sounds?.length??0,0);
 });
 
+test('a long middle recording does not crowd out the rest of a chronological story',()=>{
+  const data = input([8,80,8],Array(12).fill(30));
+  const plan = shotRhythm({...data,preserveOrder:true});
+  assert.equal(plan.splits,0);
+  assert.deepEqual(data.media.map(item=>plan.windows.filter(w=>w.src===item.src).length),[4,4,4]);
+});
+
 for (const {takes,beats,sources} of [
   {takes:[2,3,3],beats:[1,1,3,1],sources:[0,0,1,2]},
   {takes:[10,2,2],beats:[1,1,1],sources:[0,1,2]},
