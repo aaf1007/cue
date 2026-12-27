@@ -118,3 +118,19 @@ test('a comparison names it and shows it halfway', () => {
   assert.deepEqual(details(plain, moved), ['transition from none to whip left, 0.4 s']);
   assert.deepEqual(details(moved, setTransition(moved, {type: 'dip-black', dur: 1})), ['transition from whip left, 0.4 s to dip to black, 1 s']);
 });
+
+test('Spin covers the corners of ultrawide and tall shots while preserving the standard transition', () => {
+  for (let i = 0; i <= 100; i++) {
+    const at = i / 100;
+    const original = transitionLook('spin', at);
+    for (const ratio of [9/16, 1, 4/3, 16/9]) assert.deepEqual(transitionLook('spin', at, ratio), original);
+    for (const ratio of [21/9, 4, 1/4, 9/21]) {
+      const {before, after} = transitionLook('spin', at, ratio);
+      for (const layer of [before, after]) {
+        const angle = Math.abs(layer.turn!) * Math.PI / 180;
+        const corner = Math.cos(angle) + Math.max(ratio, 1/ratio) * Math.sin(angle);
+        assert.ok(layer.scale! >= corner, 'no exposed corner at ' + at + ' and ratio ' + ratio);
+      }
+    }
+  }
+});

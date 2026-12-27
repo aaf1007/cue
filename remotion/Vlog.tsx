@@ -113,7 +113,7 @@ const Shot: React.FC<{urls: VlogProps['urls']; clip: Clip; url?: string; fps: nu
   const held = frame >= len;
   const punch = punchScale(clip, Math.min(frame, len - 1));
   const move = held ? leave : enter && frame < enter.frames ? enter : null;
-  const look = move && transitionLook(move.type, transitionAt(held ? frame - len : frame, move.frames));
+  const look = move && transitionLook(move.type, transitionAt(held ? frame - len : frame, move.frames), width / height);
   return (
     <>
       <TransitionLayer layer={look && (held ? look.before : look.after)} width={width}>

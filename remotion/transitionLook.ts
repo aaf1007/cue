@@ -39,7 +39,7 @@ function sideBySide([across, down]: readonly [number, number], gone: number, ove
   return {before: {x: across * gone, y: down * gone}, after: {x: -across * left, y: -down * left}};
 }
 
-export function transitionLook(type: TransitionType, p: number): TransitionLook {
+export function transitionLook(type: TransitionType, p: number, aspect = 1): TransitionLook {
   const to = type.split('-')[1];
   const way = WAYS[to] ?? [0, 0];
   switch (type) {
@@ -105,9 +105,15 @@ export function transitionLook(type: TransitionType, p: number): TransitionLook 
     case 'spin': {
       const out = between(p, 0, 0.55) ** 2;
       const back = 1 - settle(between(p, 0.4, 1));
+      // On long canvases the far corners swing out of the picture. Keep the
+      // original zoom and bound their travel by the extra 1.5 short sides.
+      const ratio = Math.max(aspect, 1 / aspect);
+      const long = ratio > 16 / 9;
+      const turn = long ? (1.5 / ratio) * 180 / Math.PI : 50;
+      const soft = long ? 0.02 / Math.max(1, aspect) : 0.02;
       return {
-        before: {turn: 50 * out, scale: 1 + 1.5 * out, soft: 0.02 * out},
-        after: {turn: -50 * back, scale: 1 + 1.5 * back, soft: 0.02 * back, opacity: smooth(between(p, 0.4, 0.58))},
+        before: {turn: turn * out, scale: 1 + 1.5 * out, soft: soft * out},
+        after: {turn: -turn * back, scale: 1 + 1.5 * back, soft: soft * back, opacity: smooth(between(p, 0.4, 0.58))},
       };
     }
   }
