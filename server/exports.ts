@@ -13,7 +13,7 @@ export async function exportFiles(folder: string): Promise<ExportFile[]> {
   let names: string[];
   try {
     if (!(await fs.lstat(folder)).isDirectory()) return [];
-    names = (await fs.readdir(folder)).filter(name => isExportName(name) && (DESKTOP || name.endsWith('.mp4')));
+    names = (await fs.readdir(folder)).filter(isExportName);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw new Error('The exports folder could not be read.', {cause: error});

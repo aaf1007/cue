@@ -5,6 +5,7 @@ import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {makeCancelSignal, renderMedia, selectComposition} from '@remotion/renderer';
 import {hasContent, isRendering, type EditDoc, type RenderStatus} from '../shared/types.ts';
+import {isExportFormat, type ExportFormat} from '../shared/exports.ts';
 import {DesktopExportError, desktopExportOptions, exportEdit} from '../shared/desktopExports.ts';
 import {normalizeEdit} from '../shared/texts.ts';
 import {isStudioSound, playedSounds} from '../shared/sounds.ts';
@@ -20,7 +21,7 @@ import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
 import {mediaUrl, projectPath, renderOrigin} from './paths.ts';
 import {explainRenderFailure} from './renderFailure.ts';
-import {renderStatus, runRender, untilAborted, type RenderTask} from './renderJobs.ts';
+import {renderStatus, runRender, untilAborted, type RenderTarget, type RenderTask} from './renderJobs.ts';
 import {withStartupRetry, type RenderAttempt} from './renderRecovery.ts';
 import {assertSourcePrivacy, publishWithSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 
@@ -30,9 +31,11 @@ export type MovieWriter = (input: {
   edit: EditDoc; urls: Record<string, string>; outputLocation: string; attempt: RenderAttempt; crf?: number; muted?: boolean;
 }) => Promise<void>;
 
-export function startRender(project: string, edit: EditDoc, notify: Notify): Started {
+export function startRender(project: string, edit: EditDoc, notify: Notify, format: ExportFormat = 'mp4'): Started {
+  if (!isExportFormat(format)) throw new Error('Choose MP4 or MOV for the export.');
   if (!isRendering(renderStatus(project)) && !hasContent(edit)) throw new Error('Add a clip or a graphic before exporting.');
-  return runRender(project, task => encode(project, edit, task, writeMovie), notify);
+  const target = {format};
+  return runRender(project, task => encode(project, edit, task, writeMovie, target), notify, target);
 }
 
 export async function startDesktopRender(
@@ -76,7 +79,8 @@ export async function startDesktopRender(
       if (editHash(raw) !== revision || !isDeepStrictEqual(normalizeEdit(JSON.parse(raw)).edit, snapshot)) {
         throw new DesktopExportError('The cut changed. Check the current edit before exporting again.');
       }
-      return runRender(video, task => encode(video, edit, task, writer, desktop), notify, desktop);
+      const target = {desktop};
+      return runRender(video, task => encode(video, edit, task, writer, target), notify, target);
     });
   } catch (error) {
     if (error instanceof DesktopExportError || error instanceof SourcePrivacyError) throw error;
@@ -84,7 +88,8 @@ export async function startDesktopRender(
   }
 }
 
-async function encode(project: string, edit: EditDoc, task: RenderTask, writer: MovieWriter, desktop?: DesktopExport): Promise<string> {
+async function encode(project: string, edit: EditDoc, task: RenderTask, writer: MovieWriter, target: RenderTarget): Promise<string> {
+  const {desktop} = target;
   const {signal} = task;
   try {
     await assertSourcePrivacy(project, edit);
@@ -103,7 +108,7 @@ async function encode(project: string, edit: EditDoc, task: RenderTask, writer: 
     if (music) urls[music.src] = mediaUrl(project, music.src, origin);
     for (const src of sounds) urls[src] = soundUrl(project, src, origin);
     await desktop?.freeze(urls, signal);
-    return await withStartupRetry(task, attempt => renderVideo(project, edit, urls, attempt, writer, desktop));
+    return await withStartupRetry(task, attempt => renderVideo(project, edit, urls, attempt, writer, target));
   } catch (error) {
     if (signal.aborted) throw error;
     if (desktop && (error instanceof SourcePrivacyError || error instanceof DesktopExportError)) throw error;
@@ -135,7 +140,8 @@ export async function writeMovie({edit, urls, outputLocation, attempt, crf, mute
 }
 
 async function renderVideo(
-  project: string, edit: EditDoc, urls: Record<string, string>, attempt: RenderAttempt, writer: MovieWriter, desktop?: DesktopExport,
+  project: string, edit: EditDoc, urls: Record<string, string>, attempt: RenderAttempt, writer: MovieWriter,
+  {desktop, format = 'mp4'}: RenderTarget,
 ): Promise<string> {
   if (desktop) {
     const {quality, includeAudio} = desktop.options;
@@ -152,11 +158,11 @@ async function renderVideo(
     }));
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
-  const output = projectPath(project, `out/${project}-${stamp}.mp4`);
+  const output = projectPath(project, `out/${project}-${stamp}.${format}`);
   await fs.mkdir(path.dirname(output), {recursive: true});
-  // Keep incomplete files out of the picker. A failed or cancelled render leaves the last good MP4 available.
+  // Keep incomplete files out of the picker. A failed or cancelled render leaves the last good movie available.
   const temp = await fs.mkdtemp(projectPath(project, 'out/.render-'));
-  const outputLocation = path.join(temp, 'video.mp4');
+  const outputLocation = path.join(temp, 'video.' + format);
   try {
     await writer({edit, urls, outputLocation, attempt});
     await publishWithSourcePrivacy(project, edit, () => {

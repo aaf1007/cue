@@ -12,7 +12,8 @@ import {RenderInternals, stitchFramesToVideo} from '@remotion/renderer';
 import express from 'express';
 import type {MovieWriter} from '../server/render.ts';
 import type {EditDoc, RenderStatus} from '../shared/types.ts';
-import {desktopExportFilename, desktopExportOptions, exportEdit, type ExportFormat} from '../shared/desktopExports.ts';
+import {desktopExportFilename, desktopExportOptions, exportEdit} from '../shared/desktopExports.ts';
+import type {ExportFormat} from '../shared/exports.ts';
 
 const cut: EditDoc = {
   version: 2, width: 1080, height: 1920, fps: 30, texts: [],

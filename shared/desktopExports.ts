@@ -1,7 +1,6 @@
 import {exportedSoundtrack} from './soundtrack.ts';
 import type {EditDoc, RenderStatus} from './types.ts';
-
-export type ExportFormat = 'mp4' | 'mov';
+import {isExportFormat, type ExportFormat} from './exports.ts';
 
 export type DesktopExportOptions = {
   format?: ExportFormat; // MP4 stays implicit in requests and saved receipts.
@@ -21,7 +20,7 @@ export type DesktopExportJob = {
 export class DesktopExportError extends Error {}
 
 function checkFormat(format: ExportFormat): void {
-  if (format !== 'mp4' && format !== 'mov') throw new DesktopExportError('Choose MP4 or MOV for the export.');
+  if (!isExportFormat(format)) throw new DesktopExportError('Choose MP4 or MOV for the export.');
 }
 
 export function desktopExportFilename(input: string, format: ExportFormat = 'mp4'): string {

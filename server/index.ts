@@ -20,7 +20,7 @@ import {removedRecordingFile} from './desktopRemoval.ts';
 import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
-import type {ExportFile} from '../shared/exports.ts';
+import {isExportFormat, type ExportFile} from '../shared/exports.ts';
 import {timelineFrames, emptyEdit} from '../shared/types.ts';
 import type {ProjectSummary, RenderStatus} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
@@ -517,6 +517,10 @@ if (DESKTOP) app.get('/api/project/:name/render/history', wrap(async (req, res) 
 
 app.post('/api/project/:name/render', wrap(async (req, res) => {
   const project = String(req.params.name);
+  const format = req.body?.format;
+  if (!DESKTOP && format !== undefined && !isExportFormat(format)) {
+    return res.status(400).json({error: 'Choose MP4 or MOV for the export.'});
+  }
   // Render exactly the cut the editor just saved, even if another tab edits it a moment later.
   const raw = await fs.readFile(projectPath(project, 'edit.json'), 'utf8');
   const base = req.get('X-Base-Hash');
@@ -541,7 +545,7 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   };
   res.json(DESKTOP
     ? await startDesktopRender(project, edit, notify, {revision: hash(raw), options: req.body})
-    : startRender(project, edit, notify));
+    : startRender(project, edit, notify, format));
 }));
 
 app.post('/api/project/:name/render/:id/cancel', (req, res) => {

@@ -4,7 +4,7 @@
 import type {MotionScene} from './scene.ts';
 import type {CaptionMotion} from './motionDesign.ts';
 import type {DesktopStyle} from './desktopStyle.ts';
-import type {ExportFormat} from './desktopExports.ts';
+import type {ExportFormat} from './exports.ts';
 
 // Text look for the whole video. Fonts and positions live in remotion/styles.ts.
 export const STYLE_NAMES = ['bold', 'clean', 'serif', 'typewriter', 'pixel', 'handwritten'] as const;

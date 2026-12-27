@@ -1,4 +1,5 @@
-import {desktopExportFilename, DesktopExportError, type DesktopExportOptions, type ExportFormat} from '../../shared/desktopExports.ts';
+import {desktopExportFilename, DesktopExportError, type DesktopExportOptions} from '../../shared/desktopExports.ts';
+import type {ExportFormat} from '../../shared/exports.ts';
 
 export type DesktopExportDefaults = {
   title: string;

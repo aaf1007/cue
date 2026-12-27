@@ -1,6 +1,6 @@
 import {MODELS, type EditPolicy, type ModelId} from '../../shared/assistant.ts';
 import {read} from '../workspace.ts';
-import type {ExportFormat} from '../../shared/desktopExports.ts';
+import type {ExportFormat} from '../../shared/exports.ts';
 import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 
 export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;

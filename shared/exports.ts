@@ -1,3 +1,7 @@
+export type ExportFormat = 'mp4' | 'mov';
+export const isExportFormat = (format: unknown): format is ExportFormat => format === 'mp4' || format === 'mov';
+export const movieMime = (file: string): string => file.endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
+
 // A finished movie at the top of a project's out/ folder.
 export type ExportFile = {
   file: string; // "out/x.mp4", as mediaUrl takes it

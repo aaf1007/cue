@@ -3,11 +3,13 @@
 // place, so no retry overlaps it) until its work has stopped and cleaned up.
 import {randomUUID} from 'node:crypto';
 import {canCancelRender, isRendering, type RenderStatus} from '../shared/types.ts';
+import type {ExportFormat} from '../shared/exports.ts';
 import {desktopExportJobs, type DesktopExport} from './desktopExports.ts';
 
 type Notify = (status: RenderStatus) => void;
 // cancel reaches the renderer through its listeners, so it is dropped when the work ends. Only the status stays.
 type Job = {status: RenderStatus; cancel: (() => void) | null};
+export type RenderTarget = {desktop: DesktopExport; format?: never} | {desktop?: never; format?: ExportFormat};
 export type RenderTask = {
   signal: AbortSignal; // aborted when a cancel is accepted
   report: (progress: number) => void;
@@ -19,16 +21,18 @@ const latest = new Map<string, Job>();
 export const renderStatus = (project: string): RenderStatus | null =>
   latest.get(project)?.status ?? desktopExportJobs(project)[0]?.status ?? null;
 
-export function runRender(project: string, work: (task: RenderTask) => Promise<string>, notify: Notify, desktop?: DesktopExport): {
+export function runRender(project: string, work: (task: RenderTask) => Promise<string>, notify: Notify, target: RenderTarget = {}): {
   started: boolean; status: RenderStatus;
 } {
+  const {desktop} = target;
   const current = renderStatus(project);
   if (current && isRendering(current)) {
     desktop?.assertRepeats(current);
     return {started: false, status: current};
   }
   const id = randomUUID();
-  const jobInfo = desktop?.options.format === 'mov' ? {id, format: desktop.options.format} : {id};
+  const format = desktop?.options.format ?? target.format;
+  const jobInfo = format === 'mov' ? {id, format} : {id};
   const abort = new AbortController();
   const job: Job = {
     status: {...jobInfo, progress: 0, stage: 'bundling'},
