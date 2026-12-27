@@ -89,9 +89,12 @@ test('a marker cannot opt a live profile, library or symlinked alias into tests'
   assert.throws(() => desktopStorage({...defaults, testRoot: loop}), {code: 'ELOOP'});
 });
 
-test('only a finished Cue MP4 can open in a player window', () => {
+test('only a finished Cue movie can open in a player window', () => {
   assert.ok(isExportURL('cue://app/media/demo/out/Hello%20there.mp4'));
+  assert.ok(isExportURL('cue://app/media/demo/out/Hello%20there.mov'));
   for (const url of ['file:///tmp/demo.mp4', 'https://app/media/demo/out/cut.mp4', 'cue://app.evil/media/demo/out/cut.mp4',
+    'cue://app/media/demo/out/test.webm', 'cue://app/media/demo/raw/cut.mov', 'cue://app/media/demo/out/..%2fscript.mov',
+    'cue://app/media/demo/out/%2ehidden.mov', 'cue://app/media/demo/out/cut.tmp.mov', 'cue://app/media/demo/out/%20.mov',
     'cue://app/media/demo/out/test.html', 'cue://app/media/demo/raw/cut.mp4', 'cue://app/media/demo/out/..%2fscript.mp4',
     'cue://app/media/demo/out/x%5Cscript.mp4', 'cue://app/media/demo/out/.hidden.mp4', 'cue://app/media/demo/out/%ZZ.mp4']) {
     assert.equal(isExportURL(url), false, url);
@@ -114,7 +117,7 @@ test('the editor can copy text, show fullscreen previews and request only microp
   }
 });
 
-test('the MP4 player uses a script-free document and refuses non-export targets', async () => {
+test('the movie player uses a script-free document and refuses non-export targets', async () => {
   const watch = (url: string) => proxyRequest(new Request(editorURL + 'play?src=' + encodeURIComponent(url)),
     {port: 0, token: 'unused'});
   const page = await watch('cue://app/media/demo/out/clip%22%20one.mp4');
@@ -123,6 +126,9 @@ test('the MP4 player uses a script-free document and refuses non-export targets'
   const html = await page.text();
   assert.match(html, /<video[^>]+src="\/media\/demo\/out\/clip%22%20one.mp4"/);
   assert.doesNotMatch(html, /<script/);
+  const mov = await watch('cue://app/media/demo/out/My%20cut.mov');
+  assert.equal(mov.status, 200);
+  assert.match(await mov.text(), /<video[^>]+src="\/media\/demo\/out\/My%20cut\.mov"/);
   assert.equal((await watch('cue://app/api/projects')).status, 403);
   assert.equal((await watch('https://example.org/out/remote.mp4')).status, 403);
 });
@@ -263,6 +269,20 @@ test('desktop server and protocol agree on a private, temporary loopback listene
   const media = 'media/demo/raw/shot%20one.mp4';
   await symlink(path.join(root, 'ui/index.html'), path.join(dir, 'link.mp4'));
   await symlink('../edit.json', path.join(dir, 'document.mp4'));
+
+  await t.test('QuickTime exports support range requests and ignore temporary or linked movies', async () => {
+    const out = path.join(dir, '../out');
+    await mkdir(out, {recursive: true});
+    await writeFile(path.join(out, 'My cut.mov'), '0123456789');
+    await writeFile(path.join(out, 'draft.part.mov'), 'partial');
+    await symlink('My cut.mov', path.join(out, 'link.mov'));
+    const response = await ask('media/demo/out/My%20cut.mov', {headers: {Range: 'bytes=2-5'}});
+    assert.equal(response.status, 206);
+    assert.equal(response.headers.get('content-type'), 'video/quicktime');
+    assert.equal(await response.text(), '2345');
+    assert.equal((await ask('media/demo/out/draft.part.mov')).status, 403);
+    assert.equal((await ask('media/demo/out/link.mov')).status, 403);
+  });
 
   await t.test('the editor and headless renderer can seek and read media independently', async () => {
     for (const response of [await ask(media + '?v=3', {headers: {Range: 'bytes=2-5'}}),

@@ -28,11 +28,12 @@ export function runRender(project: string, work: (task: RenderTask) => Promise<s
     return {started: false, status: current};
   }
   const id = randomUUID();
+  const jobInfo = desktop?.options.format === 'mov' ? {id, format: desktop.options.format} : {id};
   const abort = new AbortController();
   const job: Job = {
-    status: {id, progress: 0, stage: 'bundling'},
+    status: {...jobInfo, progress: 0, stage: 'bundling'},
     cancel: () => {
-      publish({id, progress: job.status.progress, stage: 'cancelling'});
+      publish({...jobInfo, progress: job.status.progress, stage: 'cancelling'});
       abort.abort();
     },
   };
@@ -48,18 +49,18 @@ export function runRender(project: string, work: (task: RenderTask) => Promise<s
     signal: abort.signal,
     report: progress => {
       // Frames in flight can report progress after a cancel, an error or even a retry.
-      if (canCancelRender(job.status)) publish({id, progress, stage: 'rendering'});
+      if (canCancelRender(job.status)) publish({...jobInfo, progress, stage: 'rendering'});
     },
     claimOutput: () => {
       abort.signal.throwIfAborted();
-      publish({id, progress: 1, stage: 'finishing'});
+      publish({...jobInfo, progress: 1, stage: 'finishing'});
     },
   }).then(
-    (out): RenderStatus => ({id, progress: 1, stage: 'done', out}),
-    (error: unknown): RenderStatus => ({id, progress: 0, stage: 'error', error: error instanceof Error ? error.message : String(error)}),
+    (out): RenderStatus => ({...jobInfo, progress: 1, stage: 'done', out}),
+    (error: unknown): RenderStatus => ({...jobInfo, progress: 0, stage: 'error', error: error instanceof Error ? error.message : String(error)}),
   ).then(result => {
     job.cancel = null;
-    publish(abort.signal.aborted ? {id, progress: 0, stage: 'cancelled'} : result);
+    publish(abort.signal.aborted ? {...jobInfo, progress: 0, stage: 'cancelled'} : result);
   });
   return {started: true, status: job.status};
 }

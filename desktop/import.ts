@@ -35,9 +35,10 @@ export async function chooseBrowserProject(
 
 export function saveCopyOptions(filename: string): SaveDialogOptions | undefined {
   const extension = path.extname(filename).slice(1).toLowerCase();
-  if (extension !== 'mp4' && extension !== 'png') return;
+  if (extension !== 'mp4' && extension !== 'mov' && extension !== 'png') return;
+  const name = {mp4:'MP4 video', mov:'QuickTime movie', png:'PNG image'}[extension];
   return {
     title:'Save a Copy', buttonLabel:'Save',
-    filters:[{name:extension === 'mp4' ? 'MP4 video' : 'PNG image', extensions:[extension]}],
+    filters:[{name, extensions:[extension]}],
   };
 }

@@ -4,6 +4,7 @@
 import type {MotionScene} from './scene.ts';
 import type {CaptionMotion} from './motionDesign.ts';
 import type {DesktopStyle} from './desktopStyle.ts';
+import type {ExportFormat} from './desktopExports.ts';
 
 // Text look for the whole video. Fonts and positions live in remotion/styles.ts.
 export const STYLE_NAMES = ['bold', 'clean', 'serif', 'typewriter', 'pixel', 'handwritten'] as const;
@@ -245,9 +246,9 @@ export type MediaInfo = {
 export type VersionSummary = {stamp: number; clips: number; texts: number; scenes?: number; seconds: number; summary: string; frame: number};
 export type VersionList = {versions: VersionSummary[]; skipped: number};
 
-// starting: the tab's own stage until the server gives the job an id. finishing: too late to cancel, the MP4
+// starting: the tab's own stage until the server gives the job an id. finishing: too late to cancel, the movie
 // is moving into out/. cancelling: accepted, the work is still stopping.
-export type RenderStatus = {id: string; progress: number} & (
+export type RenderStatus = {id: string; progress: number; format?: ExportFormat} & (
   | {stage: 'starting' | 'bundling' | 'rendering' | 'finishing' | 'cancelling'}
   | {stage: 'done'; out: string}
   | {stage: 'error'; error: string}

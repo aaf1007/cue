@@ -14,12 +14,14 @@ import {guardMaskCorrections} from './sourcePrivacy.ts';
 const directory = '.studio/exports';
 const journalName = /^[a-f0-9-]{36}\.json$/;
 const inputName = /^input-\d+\.(?:mp4|mov|m4v|mkv|webm|wav|mp3|m4a|flac|png|jpe?g)$/i;
+// Remotion's fast-start pass writes a UUID sibling until FFmpeg has finished.
+const stagedMovie = /^video\.(mp4|mov)(?:\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.remotion-in-progress)?$/;
 const active = new Map<string, DesktopExportJob>();
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex');
 const interrupted = 'Export interrupted. Check the saved cut and retry.';
 const changed = 'Export media changed or went missing. Check the recordings and retry.';
 
-// Saved before the MP4 gets its name in out/, so a restart can tell a finished export from a partial one.
+// Saved before the movie gets its name in out/, so a restart can tell a finished export from a partial one.
 type Publication = {out: string; stamp: string; sha256: string};
 
 type Receipt = DesktopExportJob & {
@@ -48,7 +50,7 @@ function stampOf(file: string): string | undefined {
   return info?.isFile() ? digest([info.ino, info.birthtimeNs, info.mtimeNs, info.size].join(':')) : undefined;
 }
 
-// Playing an MP4 checks it on every range request, so read each version of a file only once.
+// Playback checks every range request, so read each version of a file only once.
 const hashes = new Map<string, Promise<string>>();
 function contentHash(video: string, rel: string): Promise<string> {
   const before = identity(video, rel);
@@ -126,7 +128,7 @@ function cleanup(receipt: Receipt): void {
   const {current, earlier} = scratchIdentities(folder);
   if (receipt.scratchIdentity !== current && receipt.scratchIdentity !== earlier) return;
   for (const name of fs.readdirSync(folder)) {
-    if (name !== 'video.mp4' && !inputName.test(name)) continue;
+    if (stagedMovie.exec(name)?.[1] !== (receipt.options.format ?? 'mp4') && !inputName.test(name)) continue;
     const file = path.join(folder, name);
     if (fs.lstatSync(file).isFile()) fs.unlinkSync(file);
   }
@@ -136,15 +138,14 @@ function cleanup(receipt: Receipt): void {
 // What became of a job that is no longer running. Never publishes: that needs a new privacy check.
 function settledStatus({video, status, publication}: Receipt): RenderStatus {
   if (!isRendering(status)) return status;
-  const {id} = status;
   try {
     if (publication && stampOf(projectPath(video, publication.out)) === publication.stamp) {
-      return {id, stage: 'done', progress: 1, out: publication.out};
+      return {...status, stage: 'done', progress: 1, out: publication.out};
     }
   } catch {
-    // A linked or unreadable MP4 can't be verified as this job's.
+    // A linked or unreadable movie can't be verified as this job's.
   }
-  return {id, stage: 'error', progress: 0, error: interrupted};
+  return {...status, stage: 'error', progress: 0, error: interrupted};
 }
 
 export function recoverDesktopExports(video: string): void {
@@ -160,7 +161,7 @@ export function recoverDesktopExports(video: string): void {
     const {id} = receipt.status;
     if (active.has(id)) continue;
     try {
-      cleanup(receipt); // First, as a published MP4 may still share its data with the temporary name.
+      cleanup(receipt); // First, as a published movie may still share its data with the temporary name.
       if (isRendering(receipt.status)) save({...receipt, status: settledStatus(receipt)});
     } catch {
       // A full or read-only disk must not prevent opening the library. Retry cleanup on next launch.
@@ -178,7 +179,7 @@ export function desktopExportJobs(video: string): DesktopExportJob[] {
   });
 }
 
-// The cut behind each of these MP4s, for those that still hold the bytes Cue published.
+// The cut behind each of these movies, for those that still hold the bytes Cue published.
 export async function publishedCoverage(video: string, files: string[]): Promise<Map<string, EditDoc>> {
   const byName = new Map<string, Receipt>();
   for (const record of receipts(video).reverse()) {
@@ -260,7 +261,7 @@ export class DesktopExport {
     }
   }
 
-  // Only a repeat of the running request may share its job. Any other would silently get the wrong MP4.
+  // Only a repeat of the running request may share its job. Any other would silently get the wrong movie.
   assertRepeats(running: RenderStatus): void {
     if (running.stage === 'cancelling') {
       throw new DesktopExportConflict('The previous export is still stopping. Try again in a moment.');
@@ -311,10 +312,11 @@ export class DesktopExport {
   }
 
   private get movie(): string {
-    return [directory, this.receipt.status.id, 'video.mp4'].join('/');
+    // Remotion selects the FFmpeg fast-start muxer from the staging extension.
+    return [directory, this.receipt.status.id, 'video.' + (this.options.format ?? 'mp4')].join('/');
   }
 
-  // Flush and hash the potentially large MP4 outside the privacy lock and while cancellation is still available.
+  // Flush and hash the movie outside the privacy lock and while cancellation is still available.
   async finishMovie(): Promise<void> {
     const completed = identity(this.video, this.movie);
     const file = await open(this.outputLocation, 'r');
@@ -370,7 +372,7 @@ export class DesktopExport {
     if (!completed || !stamp || identity(this.video, this.movie) !== completed.identity) throw new DesktopExportError(changed);
     claimOutput();
     for (let i = 1; i <= 1000; i++) {
-      const name = stem + (i === 1 ? '' : ' (' + i + ')') + '.mp4';
+      const name = stem + (i === 1 ? '' : ' (' + i + ')') + '.' + (this.options.format ?? 'mp4');
       const file = path.join(folder, name);
       if (fs.lstatSync(file, {throwIfNoEntry: false})) continue;
       const out = 'out/' + name;
@@ -385,7 +387,7 @@ export class DesktopExport {
       try {
         syncFile(folder);
         fs.unlinkSync(temp);
-        save({...receipt, outputIdentity: identity(this.video, out), status: {id: receipt.status.id, stage: 'done', progress: 1, out}});
+        save({...receipt, outputIdentity: identity(this.video, out), status: {...receipt.status, stage: 'done', progress: 1, out}});
       } catch (error) {
         // Only roll back the file just linked. A replacement is no longer ours to remove.
         if (stampOf(file) === stamp) fs.unlinkSync(file);

@@ -1,23 +1,19 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type {ExportFile} from '../shared/exports.ts';
+import {isExportName, type ExportFile} from '../shared/exports.ts';
 import {sourcePrivacyProblem} from '../shared/sourcePrivacy.ts';
 import {DESKTOP, mediaOwner, projectPath} from './paths.ts';
 import {onDesktopRestriction, requireDesktopVideo} from './desktopLibrary.ts';
 import {publishedCoverage} from './desktopExports.ts';
 import {sourcePrivacyRules} from './sourcePrivacy.ts';
 
-// Leaves out dot files, partial copies, blank names and characters a media URL shouldn't carry.
-const isExportName = (name: string): boolean => name.endsWith('.mp4') && !!name.slice(0, -4).trim()
-  && !/^\.|[\\/\x00-\x1f\x7f]|\.(?:tmp|temp|part|partial)\.mp4$/i.test(name);
-
-// The regular, non-empty MP4s directly inside an out/ folder, newest first. Symlinks (the folder
+// The regular, non-empty movies directly inside an out/ folder, newest first. Symlinks (the folder
 // itself included) are never followed, and a file deleted meanwhile is left out.
 export async function exportFiles(folder: string): Promise<ExportFile[]> {
   let names: string[];
   try {
     if (!(await fs.lstat(folder)).isDirectory()) return [];
-    names = (await fs.readdir(folder)).filter(isExportName);
+    names = (await fs.readdir(folder)).filter(name => isExportName(name) && (DESKTOP || name.endsWith('.mp4')));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw new Error('The exports folder could not be read.', {cause: error});

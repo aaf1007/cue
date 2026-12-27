@@ -293,7 +293,7 @@ app.get('/api/projects', wrap(async (_req, res) => {
   res.json(out.filter(Boolean));
 }));
 
-// Every finished MP4 in the project's out/ folder. Playing and downloading one goes through /media.
+// Every finished movie in the project's out/ folder. Playing and downloading one goes through /media.
 app.get('/api/project/:name/exports', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json({exports: await listExports(String(req.params.name))});
 }));

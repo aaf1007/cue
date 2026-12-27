@@ -43,11 +43,13 @@ test('lost editor, stale window or dialog failure never sends a path', async () 
 });
 
 test('Save a Copy offers native format filters without forcing a directory', () => {
-  for (const extension of ['png', 'mp4']) {
+  for (const extension of ['png', 'mp4', 'mov']) {
     const options = saveCopyOptions('My cut.' + extension);
     assert.equal(options?.title, 'Save a Copy');
     assert.deepEqual(options?.filters?.[0].extensions, [extension]);
     assert.equal(options?.defaultPath, undefined);
   }
   assert.equal(saveCopyOptions('captions.vtt'), undefined);
+  assert.equal(saveCopyOptions('clip.webm'), undefined);
+  assert.equal(saveCopyOptions('My cut.MOV')?.filters?.[0].name, 'QuickTime movie');
 });

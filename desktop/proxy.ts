@@ -2,21 +2,22 @@ import http from 'node:http';
 import {Readable} from 'node:stream';
 import type {ReadableStream} from 'node:stream/web';
 import {pipeline} from 'node:stream/promises';
+import {isExportName} from '../shared/exports.ts';
 
 export const editorURL = 'cue://app/';
 export type Backend = {port: number; token: string};
 
 export function isExportURL(url: string): boolean {
-  const match = /^cue:\/\/app\/media\/[a-zA-Z0-9][\w.-]*\/out\/([^/?#]+\.mp4)$/.exec(url);
+  const match = /^cue:\/\/app\/media\/[a-zA-Z0-9][\w.-]*\/out\/([^/?#]+)$/.exec(url);
   if (!match) return false;
   try {
-    return !/^\.|[\\/\x00-\x1f\x7f]/.test(decodeURIComponent(match[1]));
+    return isExportName(decodeURIComponent(match[1]));
   } catch {
     return false;
   }
 }
 
-// Chromium can stream cue: video in a media element but can't navigate directly to the MP4.
+// Chromium can stream cue: video in a media element but can't navigate directly to the movie.
 function player(source: string): Response {
   if (!isExportURL(source)) return new Response(null, {status: 403});
   const src = new URL(source).pathname.replaceAll('&', '&amp;');
