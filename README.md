@@ -4,7 +4,13 @@ Cue is a local video editor for short, vertical videos. The Mac app and browser 
 
 ## Cue Desktop for Apple silicon
 
-**The Mac download is on hold for Developer ID signing and Apple notarization.** If you downloaded the earlier 0.1.0 preview, wait for the signed replacement before installing it. Cue Desktop requires an Apple silicon Mac running macOS 26 or later.
+[**Download Cue 0.1.0 for Mac**](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-arm64-notarized.dmg) · 261 MB · Apple silicon · macOS 26 or later
+
+Open the disk image, drag **Cue** into **Applications**, then open Cue from there. This preview is signed with Developer ID and notarized by Apple. If you downloaded the earlier 0.1.0 preview, replace it with this copy.
+
+[Release notes](https://github.com/aaf1007/cue/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.1.0/SHA256SUMS-notarized.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz)
+
+The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). Reference matching, Script and Cover are available in newer source builds.
 
 Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
@@ -113,7 +119,7 @@ The last check restricts the packaged server and its helpers to loopback traffic
 
 The disk image uses standalone FFmpeg 9.0.2 tools built from source for imports and preview generation. Remotion uses a separate patched FFmpeg n7.1 for export. Both builds are GPL v2 or later. The local `package:desktop` build uses the pinned @seankit tools until the release step replaces them in a separate copy.
 
-To test the packaging steps, start with `npm run package:desktop` above. The media source archive will be available with the signed release. Extract it beside the checkout. Use pkg-config, Meson, Ninja and dmgbuild 2.0.0. The commands below create fresh directories. The local rehearsal requires no signing identity and is for testing only.
+To test the packaging steps, start with `npm run package:desktop` above. Download the [media source archive](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz) for this version. Extract it beside the checkout. Use pkg-config, Meson, Ninja and dmgbuild 2.0.0. The commands below create fresh directories. The local rehearsal requires no signing identity and is for testing only.
 
 ```sh
 sources=../Cue-0.1.0-media-sources
