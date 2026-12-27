@@ -4,6 +4,13 @@ Cue is a local video editor for short, vertical videos. The Mac app and browser 
 
 ## Cue Desktop for Apple silicon
 
+[**Download Cue 0.1.0 for Mac**](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-arm64.dmg) (249 MiB) · [Release notes and checksums](https://github.com/aaf1007/cue/releases/tag/v0.1.0)
+
+This preview requires an **Apple silicon Mac running macOS 26 or later**. Open the disk image, drag **Cue** into **Applications**, then eject the disk image. No developer tools or account are needed for manual editing and MP4 export.
+
+> [!IMPORTANT]
+> This preview has a local ad hoc signature and hasn’t been notarized by Apple. macOS blocks it by default on first launch. Read [Apple’s guidance on unverified apps](https://support.apple.com/en-us/102445) before deciding whether to open it.
+
 Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
 - **One recording, several videos.** Select footage in **Library** and choose **New video** for each story. Each video gets its own timeline, versions, conversations and exports. **Edit timeline** and **Back to Agent** keep the same cut and undo history.
