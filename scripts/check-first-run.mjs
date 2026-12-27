@@ -255,8 +255,10 @@ try {
   await page.send('Page.setDownloadBehavior', {behavior: 'allow', downloadPath: output});
   await click('button[aria-label="Download SRT"]');
   const downloaded = path.join(output, id + '.srt');
-  for (let i = 0; !fs.existsSync(downloaded) && i < 150; i++) await sleep(100);
-  const text = fs.existsSync(downloaded) ? fs.readFileSync(downloaded, 'utf8') : '';
+  // Chromium can create the destination before it writes the first byte.
+  const bytes = fs.statSync(srt).size;
+  for (let i = 0; (fs.statSync(downloaded, {throwIfNoEntry:false})?.size ?? 0) < bytes && i < 150; i++) await sleep(100);
+  const text = fs.readFileSync(downloaded, 'utf8');
   assert.equal((text.match(/-->/g) || []).length, 2, 'the SRT download should hold the two added captions');
   assert.ok(text.includes('00:00:00,500 --> 00:00:01,500\nHello there'), 'first caption timing: ' + text);
   assert.ok(text.includes('00:00:02,000 --> 00:00:02,600\nSecond line'), 'second caption timing: ' + text);

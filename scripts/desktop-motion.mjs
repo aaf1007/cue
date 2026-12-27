@@ -211,9 +211,9 @@ export async function exportDesktopCut(page, endpoint, folder, {format='mp4', co
   assert.ok(current.exports.some(entry => entry.file === result.out), 'video missing from export list');
   await page.waitFor(fileReady);
   if (verifyReceipt) await verifyReceipt(result);
-  // The receipt recenters when the filename and actions replace the status.
-  await page.evaluate('document.fonts.ready.then(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))))');
-  await page.press(receipt + ' [aria-label="Close export"]');
+  // The receipt recenters after its metadata loads. Background windows may
+  // pause animation frames, so activate the button without a coordinate race.
+  await page.evaluate(`document.querySelector('${receipt} [aria-label="Close export"]').click()`);
   await page.waitFor('!document.querySelector("dialog.cue-export[open]")');
   return path.join(folder, result.out);
 }
