@@ -1,7 +1,7 @@
 import type {SpokenWord} from './captions.ts';
 import {isPictureSrc} from './cards.ts';
 import {allLayers,sceneSpans} from './motionTimeline.ts';
-import {SceneError} from './scene.ts';
+import {SceneError, type MotionScene, type SceneLayer} from './scene.ts';
 import {clipSpans} from './timing.ts';
 import {clipSpeed, type EditDoc} from './types.ts';
 import type {MotionTargets} from './motionReview.ts';
@@ -106,8 +106,8 @@ export function readMotionBrief(input:unknown):MotionBrief {
       value.starts.some((frame,i,starts)=>i>0 && frame<=starts[i-1]))) ||
     (value.referenceRevision !== undefined && !plain(value.referenceRevision,256)) ||
     (value.word !== undefined && !plain(value.word,100)) ||
-    (value.target !== undefined && (!value.target || !plain(value.target.scene,96) ||
-      (value.target.layer !== undefined && !plain(value.target.layer,96)) ||
+    (value.target !== undefined && (!value.target || !plain(value.target.scene,96) || !value.target.scene.trim() ||
+      (value.target.layer !== undefined && (!plain(value.target.layer,96) || !value.target.layer.trim())) ||
       Object.keys(value.target).some(key=>key!=='scene' && key!=='layer')))) {
     throw new SceneError('Check the motion brief, duration, selection and brand assets.');
   }
@@ -120,7 +120,7 @@ function normalizedWords(value:string):string {
 
 export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
   if (!/\b(?:background|backdrop)\b/i.test(message)) return 'none';
-  if (/\b(?:keep|preserve|leave|without changing|do not (?:change|touch)|don['’]t (?:change|touch))\s+(?:(?:the|its|current|original)\s+)*(?:background|backdrop)\b|\b(?:background|backdrop)\s+(?:unchanged|untouched|as is)\b/i.test(message)) return 'keep';
+  if (/\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|do not (?:change|touch)|don['’]t (?:change|touch))\s+(?:(?:the|its|current|original)\s+)*(?:background|backdrop)\b|\b(?:background|backdrop)\s+(?:unchanged|untouched|intact|as is)\b/i.test(message)) return 'keep';
   if (/\bonly\b|\b(?:and|but)\s+(?:keep|preserve|leave|don['’]t|do not)\b/i.test(message)) return 'only';
   return /\b(?:and|also|then|plus)\b|[,.;]\s*(?:change|move|set|make|recolor|resize|rotate)\b/i.test(message) ? 'mixed' : 'only';
 }
@@ -153,27 +153,49 @@ export function namedShot(edit:EditDoc,message:string):string|undefined {
   return requestedShot(edit,message) ?? undefined;
 }
 
-export function resolveTarget(edit:EditDoc, message:string, selected?:MotionTarget):MotionTarget|undefined {
+// A layer in "keep the logo unchanged" is not permission to edit it.
+// "The disc of the sun" names the child, with its group supplying context.
+function requestedLayers(scene:MotionScene, message:string):SceneLayer[] {
+  const active = message.split(/[;,!?]|\.(?=\s|$)|\b(?:and|but|then|while)\s+(?=(?:change|move|make|set|recolou?r|rotate|resize|turn)\b)/i)
+    .map(part=>part.replace(/\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|(?:do not|don['’]t) (?:change|touch))\b.*/i,''))
+    .join(' ');
+  const words = normalizedWords(active);
+  const matches = allLayers(scene.layers).filter(item=>[item.name,item.id].some(value=>value && value.length>1 &&
+    words.includes(normalizedWords(value))));
+  return matches.filter(item=>item.type!=='group' || !allLayers(item.layers).some(child=>matches.includes(child)));
+}
+
+type MotionSelection = {scene:MotionScene; layer?:SceneLayer; requested:SceneLayer[]};
+
+export function motionSelection(edit:EditDoc, message:string, selected?:MotionTarget):MotionSelection|undefined {
   const scenes = edit.scenes ?? [];
   const named = requestedShot(edit,message);
   if (named===null) throw new SceneError('Choose a unique shot that exists in the timeline.');
   if (selected && named && selected.scene!==named) throw new SceneError('The named shot differs from the selection. Select that shot and try again.');
   const scene = scenes.find(item=>item.id===(named??selected?.scene)) ?? (!selected && scenes.length===1 ? scenes[0] : undefined);
+  if (!scene && selected) throw new SceneError('Choose a shot in the timeline.');
   if (!scene) return;
-  const layers = allLayers(scene.layers);
-  const words = normalizedWords(message);
-  const matches = layers.filter(item=>[item.name,item.id].some(value=>value && value.length>1 &&
-    words.includes(normalizedWords(value))));
   const background = backgroundRequest(message);
-  if (selected?.layer && (background==='only' || background==='mixed')) {
-    throw new SceneError('Select the whole shot to change its background.');
-  }
-  if (selected?.layer && matches.length===1 && matches[0].id!==selected.layer) {
+  const requested = background==='only' ? [] : requestedLayers(scene,message);
+  if (selected?.layer !== undefined) {
+    if (background==='only' || background==='mixed') throw new SceneError('Select the whole shot to change its background.');
+    const layer = allLayers(scene.layers).find(item=>item.id===selected.layer);
+    if (!layer) throw new SceneError('Choose a layer in this shot.');
+    if (!requested.length) return {scene,layer,requested};
+    if (requested.length===1 && allLayers([layer]).includes(requested[0])) return {scene,layer:requested[0],requested};
+    if (requested.includes(layer) && layer.name && requested.every(item=>item.name===layer.name)) return {scene,layer,requested};
     throw new SceneError('The named layer differs from the selection. Select that layer and try again.');
   }
-  const layer = selected?.layer ?? (matches.length===1 && (background==='none' || background==='keep') ? matches[0].id : undefined);
-  if (layer && !layers.some(item=>item.id===layer)) throw new SceneError('Choose a layer in this shot.');
-  return {scene:scene.id,...(layer && {layer})};
+  if (requested.length>1 && new Set(requested.map(item=>normalizedWords(item.name??item.id))).size!==requested.length) {
+    throw new SceneError('More than one layer has this name. Select the layer to change.');
+  }
+  const layer = requested.length===1 && background!=='mixed' ? requested[0] : undefined;
+  return {scene,layer,requested};
+}
+
+export function resolveTarget(edit:EditDoc, message:string, selected?:MotionTarget):MotionTarget|undefined {
+  const result = motionSelection(edit,message,selected);
+  if (result) return {scene:result.scene.id,...(result.layer && {layer:result.layer.id})};
 }
 
 // Only local word timing is used. The agent receives the resulting frame and never the transcript.

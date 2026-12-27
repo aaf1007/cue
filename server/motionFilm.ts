@@ -324,6 +324,16 @@ export function replaceScene(edit:EditDoc, scene:MotionScene, changes:string[]):
   return {after,changes,warnings:[],targets:{frames:timelineFrames(edit)}};
 }
 
+// SVG group paint is only inherited by children without their own paint.
+// Apply a requested color to the actual shapes, leaving pictures intact.
+export function paintLayer(layer:SceneLayer, color:string, channel?:'fill'|'stroke'):SceneLayer {
+  if (layer.type==='group') return {...layer,layers:layer.layers.map(child=>paintLayer(child,color,channel))};
+  if (layer.type==='image') return layer;
+  const outlined = layer.stroke && !['none','transparent'].includes(layer.stroke) &&
+    (!layer.fill || ['none','transparent'].includes(layer.fill));
+  return {...layer,[channel ?? (outlined ? 'stroke' : 'fill')]:color};
+}
+
 export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {
   const {message} = brief;
   const background = backgroundRequest(message);
@@ -345,14 +355,16 @@ export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {
   }
   if (!target.layer) return;
   const layer = allLayers(scene.layers).find(item=>item.id===target.layer)!;
-  if (layer.locked) return locked();
-  if (layer.type==='image') throw new SceneError('A picture needs a new image to change its color.');
-  const outlined = layer.stroke && !['none','transparent'].includes(layer.stroke) &&
-    (!layer.fill || ['none','transparent'].includes(layer.fill));
-  const stroke = /\b(?:stroke|outline)\b/i.test(message) || (outlined && !/\bfill\b/i.test(message));
-  const channel = stroke ? 'stroke' : 'fill';
-  const layers = updateLayer(scene.layers,layer.id,item=>({...item,[channel]:color}));
-  return replaceScene(edit,{...scene,layers},[(layer.name??layer.id)+' · '+channel+' → '+color]);
+  const descendants = allLayers([layer]);
+  if (descendants.some(item=>item.locked)) return locked();
+  if (!descendants.some(item=>item.type!=='group' && item.type!=='image')) {
+    throw new SceneError('A picture needs a new image to change its color.');
+  }
+  const channel = /\b(?:stroke|outline)\b/i.test(message) ? 'stroke' : /\bfill\b/i.test(message) ? 'fill' : undefined;
+  const painted = paintLayer(layer,color,channel);
+  const label = channel ?? (layer.type==='group' ? 'color' : painted.stroke!==layer.stroke ? 'stroke' : 'fill');
+  const layers = updateLayer(scene.layers,layer.id,()=>painted);
+  return replaceScene(edit,{...scene,layers},[(layer.name??layer.id)+' · '+label+' → '+color]);
 }
 
 export function localFilm(input:FilmInput):MotionProposal {

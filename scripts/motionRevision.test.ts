@@ -4,7 +4,7 @@ import {changeParameters, compileFilm, motionPrompt} from '../server/motionDirec
 import {localFilm, type FilmInput} from '../server/motionFilm.ts';
 import {validate} from '../server/validate.ts';
 import {defaultMotion, motionSize, namedShot, readMotionBrief, resolveTarget, type MotionBrief} from '../shared/motionBrief.ts';
-import {scenePose} from '../shared/scene.ts';
+import {SceneError, scenePose, type SceneLayer} from '../shared/scene.ts';
 import {toStoryboard} from '../shared/storyboard.ts';
 import {emptyEdit, timelineFrames, type EditDoc} from '../shared/types.ts';
 
@@ -213,4 +213,96 @@ test('an explicit ending or preserving every preceding shot can identify the fin
   assert.equal(namedShot(edit,'Enlarge the last kite. Preserve the first two scenes.'),'s2');
   assert.equal(namedShot(edit,'Enlarge the last kite. Preserve the first 3 scenes.'),undefined);
   assert.equal(namedShot(edit,'Move the last keyframe. Preserve the first two scenes.'),undefined);
+});
+
+test('a saved background or sibling named in an instruction is never the color target',async()=>{
+  const edit = await artwork();
+  for (const message of [
+    'Make only the wing blue, leaving the background intact.',
+    'Make the wing blue without touching the background.',
+    'Make only the wing blue. Keep the petal unchanged.',
+    'Keep the petal unchanged and make the wing blue.',
+  ]) {
+    const input = revision(edit,message);
+    const expected = structuredClone(edit);
+    expected.scenes![0].layers[0].fill='#2563eb';
+    assert.deepEqual(localFilm(input).after,expected);
+    assert.equal(context(input).selection.layer.id,'wing');
+    await assert.rejects(compileFilm(input,{layers:[{id:'new',type:'circle',r:5}]},signal),SceneError);
+    assert.throws(()=>localFilm(revision(edit,message,'petal')),SceneError);
+  }
+});
+
+test('compound patches must name exactly the requested layers once and include a real change',async()=>{
+  const edit = await artwork();
+  const input = revision(edit,'Make the background cream and the wing blue.');
+  const wing = {id:'wing',set:{fill:'#2563eb'}};
+  const other = {id:'petal',set:{hidden:true}};
+  const original = structuredClone(edit);
+  assert.deepEqual(context(input).selection.layers.map((layer:SceneLayer)=>layer.id),['wing']);
+  for (const patches of [[other],[wing,other],[wing,wing],[{id:'wing',set:{}}],[{id:'wing',set:{fill:'#ffe299'}}],
+    [{id:'wing',set:{fill:[null]}}]]) {
+    await assert.rejects(compileFilm(input,{background:'#f7edd4',patches},signal),SceneError);
+    assert.deepEqual(edit,original);
+  }
+  const mixed = revision(edit,'Make the wing blue and hide the petal.');
+  await assert.rejects(compileFilm(mixed,{patches:[wing]},signal),SceneError);
+  const {after} = await compileFilm(mixed,{patches:[wing,other]},signal);
+  assert.equal(after.scenes![0].layers[0].fill,wing.set.fill);
+  assert.equal(after.scenes![0].layers[1].hidden,true);
+  assert.deepEqual(after.scenes![0].layers[2],edit.scenes![0].layers[2]);
+});
+
+test('a blank or ambiguous layer selection cannot expand to a whole-shot redraw',async()=>{
+  const edit = await artwork();
+  const [wing,petal] = edit.scenes![0].layers;
+  wing.name=petal.name='Flourish';
+  const message = 'Make the flourish blue.';
+  for (const layer of ['', ' ', 'missing', undefined]) {
+    const input = revision(edit,message,layer);
+    assert.throws(()=>motionPrompt(input),SceneError);
+    await assert.rejects(compileFilm(input,{layers:[{id:'new',type:'circle',r:5}]},signal),SceneError);
+  }
+  assert.throws(()=>readMotionBrief(revision(edit,message,'').brief),SceneError);
+  assert.equal(context(revision(edit,message,'wing')).selection.layer.id,'wing');
+});
+
+test('a named child narrows its selected group and group paint reaches the editable shapes',async()=>{
+  const edit = await artwork();
+  const scene = edit.scenes![0];
+  const [wing,petal,badge] = scene.layers;
+  scene.layers = [{id:'bird',type:'group',layers:[{id:'flock',type:'group',layers:[wing,badge]}]},petal];
+  const input = revision(edit,'Recolor the bird blue.','bird');
+  const expected = structuredClone(edit);
+  expected.scenes![0].layers = [{id:'bird',type:'group',layers:[
+    {id:'flock',type:'group',layers:[{...wing,fill:'#2563eb'},badge]},
+  ]},petal];
+  const color = {layer:{fill:'#2563eb'}};
+  assert.deepEqual(localFilm(input).after,expected);
+  assert.deepEqual((await compileFilm(input,color,signal)).after,expected);
+  const child = revision(edit,'Change only the wing of the bird to blue.','bird');
+  assert.equal(context(child).selection.layer.id,'wing');
+  assert.deepEqual((await compileFilm(child,color,signal)).after,expected);
+  await assert.rejects(compileFilm(child,{layer:{layers:[{id:'flock',hidden:true}]}},signal),SceneError);
+  wing.locked=true;
+  assert.throws(()=>localFilm(input),/lock/i);
+  await assert.rejects(compileFilm(input,color,signal),/lock/i);
+});
+
+for (const edge of ['first','final'] as const) test(edge+' keyframe edits preserve the other samples and key values',async()=>{
+  const edit = await artwork();
+  const input = revision(edit,'Move the wing on the '+edge+' keyframe.','wing');
+  const at = edge==='first' ? 0 : 1;
+  const expected = structuredClone(edit);
+  const wing = expected.scenes![0].layers[0];
+  wing.samples!.x![at*(wing.samples!.x!.length-1)]=600;
+  wing.keys![at*(wing.keys!.length-1)].rotate=60;
+  for (const layer of [{keys:[{at,x:600,rotate:60}]},{x:600,rotate:60}]) {
+    const {after} = await compileFilm(input,{layer},signal);
+    assert.deepEqual(after,expected);
+    validate(JSON.parse(JSON.stringify(after)));
+  }
+  for (const layer of [{keys:[{at:1-at,x:600}]},{keys:[{at:0,x:600},{at:1,x:650}]},{x:600,hidden:true}]) {
+    await assert.rejects(compileFilm(input,{layer},signal),SceneError);
+  }
 });
