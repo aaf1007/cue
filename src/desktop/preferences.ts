@@ -1,4 +1,4 @@
-import {MODELS, type EditPolicy, type ModelId} from '../../shared/assistant.ts';
+import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import {read} from '../workspace.ts';
 
 export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
@@ -11,7 +11,6 @@ export type Preferences = {
   reduceMotion: boolean;
   accent: typeof ACCENTS[number];
   model: ModelId;
-  policy: EditPolicy;
   // These only make the per-message options available. Consent lives on the request.
   allowFrames: boolean;
   allowTranscript: boolean;
@@ -25,7 +24,7 @@ export type Preferences = {
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   startup: 'last', view: 'agent', showRecents: true, reduceMotion: false, accent: 'blue',
-  model: MODELS[0].id, policy: 'Review', allowFrames: false, allowTranscript: false,
+  model: MODELS[0].id, allowFrames: false, allowTranscript: false,
   defaultStyleId: null, playbackRate: 1, muted: false, quality: 'standard', music: true, notifications: false,
 });
 
@@ -36,7 +35,7 @@ function validated(value: unknown): Preferences {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {...defaults};
   const data = value as Record<string, unknown>;
   const flag = (item: unknown, fallback: boolean): boolean => typeof item === 'boolean' ? item : fallback;
-  const {startup, view, policy, quality, defaultStyleId} = data;
+  const {startup, view, quality, defaultStyleId} = data;
   return {
     startup: startup === 'new' || startup === 'last' || startup === 'library' ? startup : defaults.startup,
     view: view === 'agent' || view === 'timeline' ? view : defaults.view,
@@ -44,7 +43,6 @@ function validated(value: unknown): Preferences {
     reduceMotion: flag(data.reduceMotion, defaults.reduceMotion),
     accent: ACCENTS.find(color => color === data.accent) ?? defaults.accent,
     model: MODELS.find(model => model.id === data.model)?.id ?? defaults.model,
-    policy: policy === 'Review' || policy === 'Hybrid' || policy === 'Ask' ? policy : defaults.policy,
     allowFrames: flag(data.allowFrames, defaults.allowFrames),
     allowTranscript: flag(data.allowTranscript, defaults.allowTranscript),
     defaultStyleId: typeof defaultStyleId === 'string' && /^[\w-][\w.:_-]{0,127}$/.test(defaultStyleId) ? defaultStyleId : null,

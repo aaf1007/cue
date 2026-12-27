@@ -44,10 +44,7 @@ export async function makeProject(typed: string): Promise<string> {
   return (await api.createProject(freeName(wanted, (await api.projects()).map((p) => p.name)))).name;
 }
 
-// Chat's first message. It says that this is a first cut: "make it cosy" alone doesn't, on an empty timeline.
-export const firstCutRequest = (words: string): string =>
-  'Make a first cut of this vertical reel from the recordings I just added. '
-  + (words.trim() || 'Start with a strong hook, keep the camera sound and attach any labels to their shots.');
+export {firstCutRequest} from '../shared/editRequest.ts';
 
 // Nothing answered at all, so the next recording won't fare better.
 export class NoAnswer extends Error {

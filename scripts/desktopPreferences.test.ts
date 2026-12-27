@@ -19,17 +19,25 @@ function storage(t: TestContext, raw: string | null = null) {
   return store;
 }
 
-test('first launch asks before editing and grants no sharing or notifications', t => {
+test('first launch has a single editing flow and grants no sharing or notifications', t => {
   storage(t);
   const prefs = readPreferences();
   assert.deepEqual(prefs, {
     startup: 'last', view: 'agent', showRecents: true, reduceMotion: false, accent: 'blue',
-    policy: 'Review', allowFrames: false, allowTranscript: false, model: MODELS[0].id,
+    allowFrames: false, allowTranscript: false, model: MODELS[0].id,
     defaultStyleId: null, playbackRate: 1, muted: false, quality: 'standard', music: true, notifications: false,
   });
-  prefs.policy = 'Hybrid';
-  assert.equal(readPreferences().policy, 'Review');
 });
+
+for (const policy of ['Ask', 'Hybrid', 'Review']) {
+  test('old ' + policy + ' preferences cannot block editing or change sharing', t => {
+    const store = storage(t, JSON.stringify({policy, model:'claude-opus-5-6', allowTranscript:true}));
+    const prefs = readPreferences();
+    assert.deepEqual(prefs, {...DEFAULT_PREFERENCES, model:'claude-opus-5-6', allowTranscript:true});
+    writePreferences(prefs);
+    assert.equal('policy' in JSON.parse(store.raw!), false);
+  });
+}
 
 for (const raw of ['{', '42', 'null', '[]', '"text"', 'false']) {
   test('opening malformed preferences leaves the original data intact: ' + raw, t => {
@@ -61,15 +69,15 @@ for (const model of MODELS) {
     const store = storage(t);
     const prefs: Preferences = {
       startup: 'new', view: 'timeline', showRecents: false, reduceMotion: true, accent: 'purple',
-      model: model.id, policy: 'Ask', allowFrames: true, allowTranscript: true, defaultStyleId: 'custom:style-1.2',
+      model: model.id, allowFrames: true, allowTranscript: true, defaultStyleId: 'custom:style-1.2',
       playbackRate: 1.5, muted: true, quality: 'high', music: false, notifications: true,
     };
     const withExtraData = {...prefs, sharing: {frames: true}, transcript: 'private'};
     writePreferences(withExtraData);
     assert.deepEqual(JSON.parse(store.raw!), prefs);
     assert.deepEqual(readPreferences(), prefs);
-    writePreferences({...prefs, policy: 'Hybrid', allowFrames: false});
-    assert.deepEqual(readPreferences(), {...prefs, policy: 'Hybrid', allowFrames: false});
+    writePreferences({...prefs, allowFrames: false});
+    assert.deepEqual(readPreferences(), {...prefs, allowFrames: false});
   });
 }
 
@@ -81,8 +89,8 @@ test('inaccessible storage is safe to read and actionable on write', t => {
 });
 
 test('quota failure keeps the last saved choices', t => {
-  const store = storage(t, '{"policy":"Ask"}');
+  const store = storage(t, '{"allowFrames":false}');
   store.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
-  assert.throws(() => writePreferences({...DEFAULT_PREFERENCES, policy: 'Hybrid'}), /space.*try again/i);
-  assert.equal(readPreferences().policy, 'Ask');
+  assert.throws(() => writePreferences({...DEFAULT_PREFERENCES, allowFrames:true}), /space.*try again/i);
+  assert.equal(readPreferences().allowFrames, false);
 });

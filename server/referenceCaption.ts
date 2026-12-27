@@ -71,6 +71,19 @@ func ink(_ image: CGImage, _ box: CGRect) -> [Int]? {
     generator.maximumSize = CGSize(width:720, height:960)
     generator.requestedTimeToleranceBefore = CMTime(value:1, timescale:30)
     generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+    if #available(macOS 15, *), CommandLine.arguments.contains("--quality") {
+      generator.maximumSize = CGSize(width:480, height:480)
+      var scores = [Float?]()
+      for time in CommandLine.arguments.dropFirst(2).compactMap(Double.init) {
+        let at = CMTime(seconds:time, preferredTimescale:600)
+        guard let image = try? generator.copyCGImage(at:at, actualTime:nil) else { scores.append(nil); continue }
+        let request = VNCalculateImageAestheticsScoresRequest()
+        try VNImageRequestHandler(cgImage:image, options:[:]).perform([request])
+        scores.append(request.results?.first?.overallScore)
+      }
+      FileHandle.standardOutput.write(try JSONEncoder().encode(scores))
+      return
+    }
     if CommandLine.arguments.contains("--faces") {
       var scores = [Double]()
       for time in CommandLine.arguments.dropFirst(2).compactMap(Double.init) {

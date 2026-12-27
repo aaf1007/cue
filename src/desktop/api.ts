@@ -38,7 +38,7 @@ async function withSharing<T>(dispatch: () => Promise<T>, signal?: AbortSignal):
   if (!current) throw new SharingError('Wait for Cue to confirm your sharing settings.');
   await current;
   signal?.throwIfAborted();
-  if (current !== sharingUpdate) throw new SharingError('Your sharing settings changed. Review the request again.');
+  if (current !== sharingUpdate) throw new SharingError('Your sharing settings changed. Send your message again.');
   return dispatch();
 }
 

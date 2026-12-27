@@ -136,17 +136,15 @@ try {
   assert.equal(await evaluate('document.activeElement.tagName'), 'MAIN');
   assert.equal(await evaluate('findUI("Model").value'), MODELS[0].id);
   assert.ok(await evaluate(`['Allow frame sharing','Allow transcript sharing'].every(label =>
-    document.getElementById(findUI(label).getAttribute('aria-describedby'))?.textContent.includes('Every request starts with both off'))`));
+    document.getElementById(findUI(label).getAttribute('aria-describedby'))?.textContent.includes('Each message starts with both off'))`));
   await shot('agent');
   await click('Codex');
   await set('Model', codex.id);
-  await click('Apply small edits');
-  await waitFor('saved().policy === "Hybrid"');
-  await click('Advice only');
+  assert.equal(await evaluate('!!findUI("Advice only") || document.body.innerText.includes("Edit permissions")'), false);
   await click('Allow frame sharing');
   await evaluate('findUI("Allow transcript sharing").focus()');
   await key(' ');
-  await waitFor('saved().policy === "Ask" && saved().allowFrames && saved().allowTranscript');
+  await waitFor('!("policy" in saved()) && saved().allowFrames && saved().allowTranscript');
   await evaluate('providers = {Claude:"ready",Codex:"signed-out"}');
   await click('Check again');
   await waitFor('document.body.innerText.includes("codex login")');
@@ -206,7 +204,7 @@ try {
     assert.equal(await evaluate('document.querySelector("h1").textContent'), section);
     if (section === 'Agent') {
       assert.equal(await evaluate('findUI("Model").value'), codex.id);
-      assert.equal(await evaluate('findUI("Advice only").ariaPressed'), 'true');
+      assert.equal(await evaluate('!!findUI("Advice only")'), false);
     }
   }
   await click('General');

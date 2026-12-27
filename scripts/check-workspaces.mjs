@@ -230,7 +230,7 @@ try {
   await click('.msg.turn button');
   await wait('document.querySelector(".msg.turn").textContent.includes("undone")');
   assert.deepEqual(await saved(), doc);
-  report('Hybrid applies one selected edit, Undo this turn restores the file');
+  report('Chat applies one selected edit, Undo this turn restores the file');
 
   // A reviewed literal replacement changes only the text it matched; one Undo restores the original cut.
   await click('.find-open');
@@ -251,7 +251,7 @@ try {
   report('Find and replace applies a reviewed literal replacement, one Undo restores the cut');
 
   await choose('Model', 'gpt-6-luna');
-  await send('Put rain first');
+  await send('Preview the rain shot first');
   await finish();
   await seen('[data-proposal]');
   assert.deepEqual(await saved(), doc);
@@ -314,17 +314,16 @@ try {
   report('A focused guides switch toggles on Enter and Space, ? opens the keyboard guide and Escape closes it, the cut stays');
 
   await chat();
-  await select('Edit approval', 'Review');
+  assert.equal(await evaluate('!!document.querySelector(".policy-picker")'), false);
   await focus('caption');
-  await send('Make this caption bigger');
+  await send('Preview a bigger caption');
   await finish();
   await seen('[data-proposal]');
   assert.deepEqual(read(), doc);
   await click('[aria-label="Dismiss suggestion"]');
   assert.equal(await evaluate('document.querySelectorAll("[data-proposal]").length'), 0);
   assert.deepEqual(read(), doc);
-  await select('Edit approval', 'Ask');
-  await send('Change my opening');
+  await send('What would improve my opening?');
   await finish();
   assert.equal(await evaluate('document.querySelectorAll("[data-proposal]").length'), 0);
   await choose('Agent role', 'Team review');
@@ -340,10 +339,9 @@ try {
   assert.equal(await evaluate('__studio.selection.id'), 'caption');
   await shot('03-team');
   assert.deepEqual(await saved(), doc);
-  report('Review and Ask stay non-destructive, two agent replies produce navigable, hideable pins');
+  report('Previews and questions leave the timeline alone, two agent replies produce navigable, hideable pins');
 
   await choose('Agent role', 'Director');
-  await select('Edit approval', 'Hybrid');
   await send('Stop this request (slow)');
   await click('.chat-stop');
   await finish();

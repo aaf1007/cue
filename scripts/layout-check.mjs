@@ -165,7 +165,7 @@ try {
     const narrow = w < 900;
     for (const selector of ['.tb-logo','.pp-trigger','.tb-frame','[aria-label="Undo"]','.version-trigger','[data-render]','.export-more','.share-btn','.tb-settings',
       strip('Chat'),'.find-open',strip('Video'),...(narrow ? ['.ws-tab-chat','.ws-tab-props','.ws-tab-media'] : ['.strip-hide','.bin-import']),
-      '.chat-recent','.chat-new','.chat-target',prompt,'.chat-add','.chat-send','.policy-picker','.chat-model',
+      '.chat-recent','.chat-new','.chat-target',prompt,'.chat-add','.chat-send','.chat-model',
       '.tp-play','.tp-input','[aria-label="Split"]','[aria-label="Delete"]','.tl-snap','.tp-mute','.tp-full','.tl-size','.tl-scroll']) await checkInside(selector,w,h);
     assert.equal(await p.evaluate('document.documentElement.scrollWidth<=innerWidth&&document.body.scrollWidth<=innerWidth'),true,'horizontal overflow at ' + w);
     const apart = (s, t) => s.right <= t.left+1 || t.right <= s.left+1 || s.bottom <= t.top+1 || t.bottom <= s.top+1;
