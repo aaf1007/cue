@@ -1,4 +1,6 @@
-import {isMotionRequest} from '../../shared/motionBrief.ts';
+import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
+import {aspect, validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
+import {isMotionRequest, isLaunch, outputFormat} from '../../shared/motionBrief.ts';
 import {defaultMatch, validMatch, type MatchSetup} from '../../shared/referenceMatch.ts';
 import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
@@ -28,6 +30,7 @@ type Props = {
   library: DesktopLibrary;
   entry: NewVideoEntry;
   defaultStyleId?: string | null;
+  defaultFormat?: VideoFormat;
   styles: VideoStyle[];
   model: ModelId;
   onModel: (model: ModelId) => void;
@@ -229,7 +232,8 @@ function Attachments({footage, change, busy}: {
   </ol>;
 }
 
-function Options({styles, style, choice, setChoice, model, onModel, busy}: Pick<Props, 'styles' | 'model' | 'onModel'> & {
+function Options({styles, style, choice, setChoice, model, onModel, busy, format, setFormat}: Pick<Props, 'styles' | 'model' | 'onModel'> & {
+  format: VideoFormat; setFormat: (value:VideoFormat) => void;
   style?: VideoStyle; choice?: string | null; setChoice: (id?: string | null) => void; busy: boolean;
 }): React.ReactElement {
   const [availability, setAvailability] = useState<ProviderAvailability>();
@@ -237,10 +241,12 @@ function Options({styles, style, choice, setChoice, model, onModel, busy}: Pick<
   const checkAgents = (): void => {
     desktopApi.agents().then(setAvailability).catch(() => setAvailability(undefined));
   };
+  const size = videoSize(format);
   return <div className="nv-options">
-    <label title="Portrait · 1080 × 1920 · 30 fps">
-      <SymbolIcon name="portrait" />9:16<IconChevron />
-      <select aria-label="Format" disabled={busy}><option>9:16 · Portrait · 1080 × 1920 · 30 fps</option></select>
+    <label title={size.width+' × '+size.height+' · 30 fps'}>
+      <i className="format-outline" style={{aspectRatio:size.width+' / '+size.height}}/>
+      <span>{aspect(size)}{typeof format==='string' && format.endsWith('4k') && ' 4K'}</span><IconChevron />
+      <FormatSelect label="Format" value={format} disabled={busy} onChange={setFormat}/>
     </label>
     <label title="Style">
       <SymbolIcon name="brush" /><span>{style?.title ?? 'No style'}</span><IconChevron />
@@ -265,7 +271,7 @@ function Options({styles, style, choice, setChoice, model, onModel, busy}: Pick<
   </div>;
 }
 
-export function NewVideo({library, entry, defaultStyleId,
+export function NewVideo({library, entry, defaultStyleId, defaultFormat,
   styles, model, onModel, onCreated, onRefresh}: Props): React.ReactElement {
   const firstId = entry.projectId ?? entry.media?.[0]?.projectId ?? library.projects[0]?.id;
   const [selection, setSelection] = useState<VideoSelection>(() => ({
@@ -275,6 +281,7 @@ export function NewVideo({library, entry, defaultStyleId,
   const [choice, setChoice] = useState(entry.styleId);
   const [title, setTitle] = useState<string>();
   const [brief, setBrief] = useState('');
+  const [choiceFormat, setFormat] = useState<VideoFormat>();
   const [picker, setPicker] = useState<'project' | 'media'>();
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState('');
@@ -287,6 +294,8 @@ export function NewVideo({library, entry, defaultStyleId,
   const [customMatch,setMatch] = useState<MatchSetup['match']>();
   const lastEntry = useRef(entry);
   const {footage} = selection;
+  const format = choiceFormat ?? outputFormat(brief) ?? defaultFormat ??
+    (!footage.length && isLaunch(brief) ? 'landscape' : 'portrait');
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
   const style = resolvedStyle(styles, {choice, projectDefault: project?.defaultStyleId, appDefault: defaultStyleId});
   const suggested = suggestedTitle(brief, footage);
@@ -336,7 +345,7 @@ export function NewVideo({library, entry, defaultStyleId,
   const match = customMatch ?? (!example && style && 'pattern' in style ? style.pattern?.choices : undefined) ?? defaultMatch;
 
   async function start(editManually: boolean, motion = false): Promise<void> {
-    if (busy) return;
+    if (busy || !validFormat(format)) return;
     manual.current = editManually;
     setBusy(true);
     setError('');
@@ -354,7 +363,7 @@ export function NewVideo({library, entry, defaultStyleId,
         }
         setup = {match};
       }
-      video = await createDraft({project, footage, brief, title: title ?? '', style}, desktopApi, setSelection,
+      video = await createDraft({project, footage, brief, format, title: title ?? '', style}, desktopApi, setSelection,
         async (projectId, selected) => {
           if (!example || !setup) return;
           const id = example.id && example.project === projectId ? example.id :
@@ -389,7 +398,7 @@ export function NewVideo({library, entry, defaultStyleId,
           onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
         <SymbolIcon name="pencil" />
       </label>
-      <button className="cue-pill nv-manual" disabled={busy} onClick={() => start(true)} aria-label="Edit manually">
+      <button className="cue-pill nv-manual" disabled={busy || !validFormat(format)} onClick={() => start(true)} aria-label="Edit manually">
         <SymbolIcon name="timeline" /><span>Edit manually</span>
       </button>
     </header>
@@ -427,11 +436,12 @@ export function NewVideo({library, entry, defaultStyleId,
             <button className="cue-pill nv-add" disabled={busy} onClick={pickFiles}><IconPlus size={18} />Add footage</button>
             <button className="cue-pill" disabled={busy} aria-haspopup="dialog"
               onClick={() => setPicker(project ? 'media' : 'project')}><SymbolIcon name="folder" />Project media</button>
-            <button className="cue-pill cue-primary nv-create" disabled={busy} aria-label="Create video"
+            <button className="cue-pill cue-primary nv-create" disabled={busy || !validFormat(format)} aria-label="Create video"
               title="Create video (⌘↵)" onClick={() => start(false)}><IconSend size={22} /></button>
           </div>
         </div>
-        <Options {...{styles, style, choice, model, onModel, busy}} setChoice={id => {setChoice(id);setMatch(undefined);}} />
+        <Options {...{styles, style, choice, model, onModel, busy, format, setFormat}} setChoice={id => {setChoice(id);setMatch(undefined);}} />
+        {typeof format==='object' && <PixelFields size={format} onChange={setFormat} disabled={busy}/>}
         <div className="nv-example">
           <input type="file" hidden ref={reference} accept={ACCEPT} onChange={e => {
             const file = e.target.files?.[0];
@@ -444,7 +454,7 @@ export function NewVideo({library, entry, defaultStyleId,
           {example ? <><span>{example.file.name}</span><button aria-label="Remove reference" className="cue-icon"
             disabled={busy} onClick={() => setExample(undefined)}><IconClose/></button></> :
             <span>Optional · stays off the timeline</span>}
-          {!footage.length && <button className="cue-pill nv-motion" disabled={busy} onClick={() => void start(false,true)}>Motion graphics</button>}
+          {!footage.length && <button className="cue-pill nv-motion" disabled={busy || !validFormat(format)} onClick={() => void start(false,true)}>Motion graphics</button>}
         </div>
         {footage.length > 0 && (example || (style && 'pattern' in style && style.pattern)) &&
           <MatchControls firstCut allowMontage value={match} disabled={busy} onChange={setMatch}/>}

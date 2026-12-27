@@ -73,6 +73,15 @@ for (const model of MODELS) {
   });
 }
 
+test('the default format persists and invalid dimensions are discarded independently', t => {
+  storage(t);
+  const prefs = {...DEFAULT_PREFERENCES,defaultFormat:{width:1400,height:800}};
+  writePreferences(prefs);
+  assert.deepEqual(readPreferences(),prefs);
+  writePreferences({...prefs,defaultFormat:{width:800,height:801}});
+  assert.deepEqual(readPreferences(),DEFAULT_PREFERENCES);
+});
+
 test('inaccessible storage is safe to read and actionable on write', t => {
   storage(t);
   Object.defineProperty(globalThis, 'localStorage', {get() { throw new DOMException('Blocked', 'SecurityError'); }});

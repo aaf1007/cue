@@ -5,6 +5,7 @@ import {SceneError, type MotionScene, type SceneLayer} from './scene.ts';
 import {clipSpans} from './timing.ts';
 import {clipSpeed, type EditDoc} from './types.ts';
 import type {MotionTargets} from './motionReview.ts';
+import {validFormat, videoSize, type VideoFormat} from './videoFormat.ts';
 
 export const motionParts = ['timing','movement','layout','typography','palette','sound'] as const;
 export type MotionPart = typeof motionParts[number];
@@ -12,7 +13,7 @@ export type MotionTarget = {scene:string; layer?:string};
 export type MotionBrief = {
   message:string;
   mode:'compose'|'overlay'|'revise';
-  format:'project'|'landscape'|'portrait'|'square';
+  format:'project'|VideoFormat;
   seconds:number;
   at:number;
   brand:string;
@@ -50,10 +51,23 @@ const quantity = String.raw`(\d+(?:\.\d+)?|${numbers.slice(1).join('|')})`;
 const durationPattern = new RegExp(String.raw`\b${quantity}[-\s]?(?:s|seconds?)\b`,'i');
 const sequencePattern = new RegExp(String.raw`\b${quantity}\s+${durationPattern.source}\s+(?:(?:animated|silent|separate)\s+)?(?:scenes|shots|clips)\b`,'i');
 
-function outputFormat(message:string):MotionBrief['format']|undefined {
+export function outputFormat(message:string):VideoFormat|undefined {
   // The last explicit aspect is the destination in “adapt 16:9 to 9:16”.
-  const ratio = [...message.matchAll(/\b(?:9\s*:\s*16|1\s*:\s*1|16\s*:\s*9)\b/g)].at(-1)?.[0].replace(/\s/g,'');
-  if (ratio) return ratio==='9:16' ? 'portrait' : ratio==='1:1' ? 'square' : 'landscape';
+  const ratio = [...message.matchAll(/\b(?:9\s*:\s*16|1\s*:\s*1|16\s*:\s*9|4\s*:\s*5|4\s*:\s*3|21\s*:\s*9)\b/g)].at(-1);
+  const pixels = [...message.matchAll(/\b(\d{2,5})\s*(?:x|×|by)\s*(\d{2,5})(?:\s*px)?\b/gi)].at(-1);
+  if (pixels && (!ratio || pixels.index > ratio.index)) {
+    const size = {width:Number(pixels[1]), height:Number(pixels[2])};
+    if (validFormat(size)) return size;
+  }
+  const fourK = /\b4k\b/i.test(message);
+  switch (ratio?.[0].replace(/\s/g,'')) {
+    case '9:16': return fourK ? 'portrait4k' : 'portrait';
+    case '16:9': return fourK ? 'landscape4k' : 'landscape';
+    case '1:1': return 'square';
+    case '4:5': return 'feed';
+    case '4:3': return 'classic';
+    case '21:9': return 'wide';
+  }
   // Shape, subject and camera descriptions often contain the same words.
   const names = [...message.matchAll(/\b(portrait|vertical|square|landscape|horizontal)\b/gi)];
   const format = names.findLast(match=>{
@@ -63,7 +77,10 @@ function outputFormat(message:string):MotionBrief['format']|undefined {
       (/(?:^|\b(?:in|to|for|it|format|output|deliver|render|export|use|canvas|orientation))\s*[:=]?\s*$/i.test(before) &&
        /^(?:$|[.!?,;]|\s+(?:for|with|and|using|at|without)\b)/i.test(after));
   })?.[0].toLowerCase();
-  if (format) return format==='portrait' || format==='vertical' ? 'portrait' : format==='square' ? 'square' : 'landscape';
+  if (format==='portrait' || format==='vertical') return fourK ? 'portrait4k' : 'portrait';
+  if (format==='square') return 'square';
+  if (fourK) return 'landscape4k';
+  if (format) return 'landscape';
 }
 
 export function motionPreferences(message:string):Partial<Pick<MotionBrief,'format'|'seconds'>> {
@@ -95,7 +112,7 @@ export function readMotionBrief(input:unknown):MotionBrief {
   if (!value || typeof value !== 'object' || Object.keys(value).some(key =>
     !['message','mode','format','seconds','at','brand','copy','brandNotes','accent','logo','pictures','parts','starts','referenceRevision','stills','target','word'].includes(key)) ||
     typeof value.message !== 'string' || !value.message.trim() || value.message.length > 8000 || value.message.includes('\0') ||
-    !['compose','overlay','revise'].includes(value.mode) || !['project','portrait','landscape','square'].includes(value.format) ||
+    !['compose','overlay','revise'].includes(value.mode) || (value.format!=='project' && !validFormat(value.format)) ||
     !Number.isFinite(value.seconds) || value.seconds < .1 || value.seconds > 60 || !Number.isSafeInteger(value.at) || value.at < 0 ||
     !plain(value.brand,64) || !value.brand.trim() || !plain(value.copy,120) || !plain(value.accent,7) || !/^#[a-f0-9]{6}$/i.test(value.accent) ||
     (value.brandNotes !== undefined && (typeof value.brandNotes!=='string' || value.brandNotes.length>2000 || value.brandNotes.includes('\0'))) ||
@@ -212,8 +229,10 @@ export function speechFrame(edit:EditDoc, speech:Record<string,SpokenWord[]>, ph
 
 export function motionSize(edit:EditDoc, brief:MotionBrief):Pick<EditDoc,'width'|'height'> {
   if (edit.clips.length || edit.scenes?.length || brief.format === 'project') return {width:edit.width,height:edit.height};
-  const width = brief.format==='landscape' ? 1920 : 1080;
-  const height = brief.format==='portrait' ? 1920 : 1080;
-  if (edit.width*height===edit.height*width) return {width:edit.width,height:edit.height};
+  const {width,height} = videoSize(brief.format);
+  // A ratio alone preserves an existing resolution. Explicit pixels and 4K override it.
+  if (typeof brief.format==='string' && !brief.format.endsWith('4k') && edit.width*height===edit.height*width) {
+    return {width:edit.width,height:edit.height};
+  }
   return {width,height};
 }

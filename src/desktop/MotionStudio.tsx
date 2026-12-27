@@ -4,7 +4,9 @@ import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import {pictureName} from '../../shared/cards.ts';
 import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
-import {defaultMotion, isLaunch, motionPreferences, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
+import {validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
+import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
+import {defaultMotion, motionPreferences, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
 import {scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import type {MotionReview} from '../../shared/motionReview.ts';
 import type {MotionScene} from '../../shared/scene.ts';
@@ -41,7 +43,7 @@ function startingBrief({initial,video,edit,start}:Props):MotionBrief {
   const mode = edit.scenes?.length ? 'revise' : edit.clips.length ? 'overlay' : 'compose';
   const word = message.match(/\b(?:say|says|saying)\s+["“]?([^".,!?“”\n]{1,80})/i)?.[1]?.trim();
   return {...brief,at:Math.min(start,Math.max(0,timelineFrames(edit)-1)),mode,
-    ...(mode==='overlay' && word && {word}),format:mode==='compose' && brief.format==='project' && isLaunch(message) ? 'landscape':brief.format};
+    ...(mode==='overlay' && word && {word}),format:initial?.message ? brief.format : 'project'};
 }
 
 function initialTarget(props:Props):MotionTarget|undefined {
@@ -97,9 +99,11 @@ export function MotionStudio(props:Props):React.ReactElement {
   const busy = !!progress || applying;
   const blocked = busy || measuring || !!proposal || !!outgoing;
   const ready = !blocked && !!brief.message.trim() && (!reference || !!board) &&
+    (brief.format==='project' || validFormat(brief.format)) &&
     (brief.mode!=='revise' || !!target) && (!brief.stills.length || allowFrames);
   const patch = (changes:Partial<MotionBrief>)=>setBrief(previous=>({...previous,...changes}));
   const overrides = useRef({seconds:false,format:false});
+  const setFormat = (format:VideoFormat|'project') => { overrides.current.format=true; patch({format}); };
   const describe = (message:string) => {
     const defaults = motionPreferences(message);
     if (overrides.current.seconds || brief.mode==='revise') delete defaults.seconds;
@@ -306,12 +310,13 @@ export function MotionStudio(props:Props):React.ReactElement {
             {brief.mode!=='revise' && <div className="motion-fields">
               <label>Seconds<input aria-label="Duration in seconds" type="number" min=".1" max="60" step=".1" value={brief.seconds || ''}
                 onChange={e=>{overrides.current.seconds=true; patch({seconds:Number(e.target.value)});}}/></label>
-              {!hasContent(edit) && <label>Format<select value={brief.format} onChange={e=>{overrides.current.format=true; patch({format:e.target.value as MotionBrief['format']});}}>
-                <option value="project">Project</option><option value="landscape">16:9</option><option value="portrait">9:16</option><option value="square">1:1</option>
-              </select></label>}
+              {!hasContent(edit) && <label>Format<FormatSelect label="Motion format" onChange={setFormat}
+                value={brief.format==='project' ? videoSize(edit) : brief.format}
+                project={{size:edit, selected:brief.format==='project', onSelect:()=>setFormat('project')}}/></label>}
               {brief.mode==='overlay' && <label>Start frame<input type="number" min={0} max={timelineFrames(edit)-1} value={brief.at}
                 onChange={e=>patch({at:Number(e.target.value)})}/></label>}
             </div>}
+            {!hasContent(edit) && typeof brief.format==='object' && <PixelFields size={brief.format} onChange={setFormat}/>}
             {brief.mode==='overlay' && <><label>Anchor to spoken words<input value={brief.word??''} maxLength={100}
               placeholder="Optional · from Script" onChange={e=>patch({word:e.target.value})}/></label>
               <small>Keep my cuts is on. Clip order, timing, masks and camera audio stay intact.</small></>}

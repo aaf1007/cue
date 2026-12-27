@@ -100,12 +100,26 @@ test('titles are labels, concurrent writes keep every video, and a reopen recove
   for (const item of siblings) assert.equal(mediaOwner(item.id), a.id);
 });
 
-test('IDs, ownership, creation times, format and other untrusted fields cannot be supplied or patched', async () => {
+test('a new project saves the selected canvas size across a restart', async () => {
+  const p = await project();
+  for (const [format,width,height] of [
+    ['square',1080,1080],['landscape',1920,1080],['feed',1080,1350],['landscape4k',3840,2160],
+    [{width:1280,height:546},1280,546],
+  ] as const) {
+    const v = await api<DesktopVideo>('videos',{projectId:p.id,title:'New size',mediaIds:[],format});
+    await initializeDesktopLibrary();
+    const edit = JSON.parse(await fs.readFile(projectPath(v.id,'edit.json'),'utf8'));
+    assert.deepEqual(edit,{...blank,width,height});
+  }
+});
+
+test('IDs, ownership, creation times, invalid formats and other untrusted fields cannot be supplied or patched', async () => {
   const p = await project();
   const v = await video(p.id);
   const before = await desktopLibrary();
   for (const changes of [
-    {id: v.id}, {createdAt: 0}, {format: 'square'}, {style: 'invalid'}, {title: '   '}, {brief: 1},
+    {id: v.id}, {createdAt: 0}, {format: 'panorama'}, {style: 'invalid'}, {title: '   '}, {brief: 1},
+    {format:{width:101,height:80}}, {format:{width:720,height:720,src:'raw/file'}}, {format:null},
     {styleId: '../outside'}, {mediaIds: ['unknown']}, {mediaIds: '[]'}, {projectId: '../outside'}, {projectId: v.id},
   ]) {
     assert.equal((await request('videos', {projectId: p.id, title: 'draft', mediaIds: [], ...changes})).status, 400);

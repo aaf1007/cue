@@ -297,7 +297,7 @@ export function DesktopApp(): React.ReactElement {
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
     {draft && <div className="cue-surface" hidden={view !== 'new'}>
-      <NewVideo key={draftVersion} library={available} entry={draft} styles={styles} defaultStyleId={prefs.defaultStyleId}
+      <NewVideo key={draftVersion} library={available} entry={draft} styles={styles} defaultStyleId={prefs.defaultStyleId} defaultFormat={prefs.defaultFormat}
         model={prefs.model} onModel={model => configure({model})} onCreated={created} onRefresh={refresh}/>
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>

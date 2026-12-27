@@ -78,8 +78,8 @@ const scenes = {
 async function createVideo(page) {
   assert.deepEqual(await page.evaluate('fetch("/api/projects").then(r=>r.json())'), []);
   assert.equal(await page.evaluate('fetch("/api/desktop/storage").then(r=>r.json()).then(s=>s.location)'), root);
-  const formats = await page.evaluate('[...document.querySelectorAll("select[aria-label=Format] option")].map(o=>o.textContent)');
-  assert.deepEqual(formats, ['9:16 · Portrait · 1080 × 1920 · 30 fps'], 'Extend fidelity coverage for new formats');
+  const formats = await page.evaluate('[...document.querySelectorAll("select[aria-label=Format] option")].map(o=>o.value)');
+  assert.deepEqual(formats, ['portrait','landscape','square','feed','classic','wide','landscape4k','portrait4k','custom']);
   await page.choose('.nv-add', makeSource());
   await page.waitFor('document.querySelector(".nv-page").innerText.includes("Matrix.mp4")');
   await page.press('.nv-manual');

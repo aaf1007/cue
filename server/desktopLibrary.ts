@@ -1,4 +1,5 @@
 import {recordingSources} from '../shared/visuals.ts';
+import {sizeHint, validFormat, videoSize} from '../shared/videoFormat.ts';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, createWriteStream, lstatSync, renameSync, type BigIntStats} from 'node:fs';
 import fs from 'node:fs/promises';
@@ -819,7 +820,8 @@ async function createProject(input: unknown): Promise<DesktopProject> {
 async function createVideo(input: unknown): Promise<DesktopVideo> {
   fields(input, ['projectId', 'title', 'mediaIds', 'brief', 'styleId', 'style', 'format', 'preset']);
   const {manifest} = storedProject(input.projectId);
-  requireValid(input.format === undefined || input.format === 'portrait', 'Choose portrait format.');
+  const format = input.format === undefined ? 'portrait' : input.format;
+  requireValid(validFormat(format), sizeHint);
   const video: DesktopVideo = {
     projectId: manifest.project.id, id: 'v-' + randomUUID(), title: title(input.title), createdAt: Date.now(),
     mediaIds: await availableSelection(manifest, input.mediaIds),
@@ -829,7 +831,7 @@ async function createVideo(input: unknown): Promise<DesktopVideo> {
   if (chosen !== undefined) video.styleId = styleId(chosen);
   const style = STYLE_NAMES.find(name => name === (input.style ?? chosen));
   requireValid(input.style === undefined || input.style === style, 'Unknown text style.');
-  let edit: EditDoc = {version: 2, width: 1080, height: 1920, fps: 30, clips: [], texts: [], style};
+  let edit: EditDoc = {version: 2, ...videoSize(format), fps: 30, clips: [], texts: [], style};
   if ('preset' in input) {
     try {
       validateDesktopStyle(input.preset);

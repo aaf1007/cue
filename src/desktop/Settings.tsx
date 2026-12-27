@@ -1,6 +1,8 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type EditPolicy} from '../../shared/assistant.ts';
 import {readableSize} from '../../shared/exports.ts';
+import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
+import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
 import type {Provider, ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
 import {req} from '../api.ts';
 import {IconCheck, IconClose, IconExport, IconKeyboard, IconSearch} from '../components/icons.tsx';
@@ -132,6 +134,27 @@ function Caption({label, note}: CaptionProps): React.ReactElement {
 
 function Row({label, note, children}: CaptionProps & {children: React.ReactNode}): React.ReactElement {
   return <div className="cue-setting"><Caption label={label} note={note} />{children}</div>;
+}
+
+function DefaultFormat({value, change}: {value?: VideoFormat; change: (format?: VideoFormat) => void}) {
+  const [draft, setDraft] = useState<VideoFormat>();
+  const format = draft ?? value ?? 'portrait';
+  const select = (next: VideoFormat) => {
+    setDraft(validFormat(next) ? undefined : next);
+    if (validFormat(next)) change(next);
+  };
+  return <Group title="Video format">
+    <Row label="Default canvas" note="30 fps · You can change this per video.">
+      <span className="pref-choice">
+        <FormatSelect label="Default canvas" value={format} onChange={select}/>
+        <LineIcon path="m7 9 5-5 5 5M7 15l5 5 5-5" />
+      </span>
+    </Row>
+    {typeof format === 'object' && <div className="cue-setting"><PixelFields size={format} onChange={select}/></div>}
+    {(value || draft) && <Row label="Automatic sizing" note="Use portrait for footage and landscape for launches.">
+      <button className="cue-pill" onClick={() => {setDraft(undefined);change();}}>Reset</button>
+    </Row>}
+  </Group>;
 }
 
 function Toggle({label, note, checked, change, describedBy}: CaptionProps & {
@@ -463,9 +486,7 @@ function Content({page, props}: {page: Page; props: SettingsProps}): React.React
       const choices = [{id: '', label: 'No style'}, ...styles.map(({id, title}) => ({id, label: title}))];
       const missing = prefs.defaultStyleId && !styles.some(item => item.id === prefs.defaultStyleId);
       return <>
-        <Group title="Video format">
-          <Row label="Portrait" note="9:16 · 30 fps"><span>1080 × 1920 px</span></Row>
-        </Group>
+        <DefaultFormat value={prefs.defaultFormat} change={defaultFormat => onChange({defaultFormat})}/>
         <Group title="Starting style">
           <Choice label="Style" options={choices} value={missing ? '' : prefs.defaultStyleId ?? ''}
             note="Applies when neither you nor the project has chosen a style."

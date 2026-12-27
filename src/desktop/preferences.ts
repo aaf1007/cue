@@ -1,5 +1,6 @@
 import {MODELS, type EditPolicy, type ModelId} from '../../shared/assistant.ts';
 import {read} from '../workspace.ts';
+import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 
 export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
 export const ACCENTS = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green', 'gray'] as const;
@@ -16,6 +17,7 @@ export type Preferences = {
   allowFrames: boolean;
   allowTranscript: boolean;
   defaultStyleId: string | null;
+  defaultFormat?: VideoFormat;
   playbackRate: number;
   muted: boolean;
   quality: 'standard' | 'high';
@@ -47,6 +49,7 @@ function validated(value: unknown): Preferences {
     policy: policy === 'Review' || policy === 'Hybrid' || policy === 'Ask' ? policy : defaults.policy,
     allowFrames: flag(data.allowFrames, defaults.allowFrames),
     allowTranscript: flag(data.allowTranscript, defaults.allowTranscript),
+    ...(validFormat(data.defaultFormat) && {defaultFormat: data.defaultFormat}),
     defaultStyleId: typeof defaultStyleId === 'string' && /^[\w-][\w.:_-]{0,127}$/.test(defaultStyleId) ? defaultStyleId : null,
     playbackRate: PLAYBACK_RATES.find(rate => rate === data.playbackRate) ?? defaults.playbackRate,
     muted: flag(data.muted, defaults.muted),

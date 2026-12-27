@@ -1,5 +1,6 @@
 import type {EditDoc, MediaInfo, StyleName} from './types.ts';
 import type {DesktopStyle} from './desktopStyle.ts';
+import type {VideoFormat} from './videoFormat.ts';
 
 // Files Cue could not verify when it opened them. Nothing is repaired without an explicit request.
 export type DesktopDamage = {message: string};
@@ -83,6 +84,6 @@ export type DesktopMedia = MediaInfo & {
 
 export type NewVideoInput = Pick<DesktopVideo, 'projectId' | 'title' | 'mediaIds' | 'brief' | 'styleId'> & {
   style?: StyleName;
-  format?: 'portrait';
+  format?: VideoFormat;
   preset?: DesktopStyle;
 };
