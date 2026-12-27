@@ -1273,6 +1273,20 @@ test('a saved reference changing during dispatch also invalidates the answer and
   await assertStale(request, await whileWaiting(request, () => fs.appendFile(other.file,' ')));
 });
 
+test('a renamed example stays out of a montage and a duplicate take keeps its first selected name',async () => {
+  const {owner,body,source} = await finishedExample();
+  const copy = await importDesktopMedia(owner.id,'example-copy.mp4',Readable.from([otherSample]));
+  const take = await importDesktopMedia(owner.id,'take-copy.mp4',Readable.from([sample]));
+  const first = await video(owner.id,[copy.mediaId,take.mediaId,source.mediaId]);
+  const match = {keepCuts:false,montage:true,preserveOrder:true,parts:['shots']};
+  const input = {project:first.id,base:(await draft(first.id)).base,reference:body.reference,match};
+  const result = await api<import('../shared/referenceMatch.ts').MatchPreview>('match',input);
+  assert.deepEqual(result.after.clips.map(c => c.src),[take.src]);
+  const reference = {kind:'file',id:take.mediaId,frames:false};
+  assert.equal((await post('match',{project:body.project,base:body.base,reference,
+    match:{keepCuts:true,parts:['shots']}})).status,409);
+});
+
 test('a local montage approval is bound to the video, order, effects and chosen inputs',async () => {
   const {owner,body,source} = await finishedExample();
   const first = await video(owner.id,[source.mediaId]);

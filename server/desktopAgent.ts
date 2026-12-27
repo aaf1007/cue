@@ -23,7 +23,7 @@ import {frameCandidates, referenceFrames, runProvider, sampleFrames, type Sample
 import {validMatch, type MatchChoices} from '../shared/referenceMatch.ts';
 import {presetDetails, referenceSummary, shotDetails, styleReference, textStyle, type StyleReference} from './assistantStyle.ts';
 import {adviceInstructions, editHash, editorInstructions, firstCutInstructions, parseReply, proposalReply, turnFile, withoutTimeline} from './chat.ts';
-import {desktopLibrary, mediaById, requireDesktopVideo, videoMedia} from './desktopLibrary.ts';
+import {desktopLibrary, desktopSourceAliases, mediaById, requireDesktopVideo, videoMedia} from './desktopLibrary.ts';
 import {analyzeReferenceStoryboard, describeReference, sampleTimes, type FinishedReference} from './finishedReference.ts';
 import {motionInstruction} from './motionInstruction.ts';
 import {DESKTOP, STATE, mediaOwner, projectPath} from './paths.ts';
@@ -174,12 +174,13 @@ function referenceIdentity(id: string): string {
   return JSON.stringify([id, fileIdentity(projectPath(id, 'edit.json')), protectionGeneration(id)]);
 }
 
-async function referenceMedia(owner: string, id: string, edit: EditDoc, hidden: Snapshot['protected']): Promise<DesktopMedia> {
+async function referenceMedia(owner: string, id: string, edit: EditDoc, hidden: Snapshot['protected'],
+    recording: (src: string) => string): Promise<DesktopMedia> {
   const media = await mediaById(owner, id).catch(() => undefined);
   if (!media || media.missing || media.unverified || hidden(media.src) || (media.proxy && hidden(media.proxy))) {
     throw new RequestError(409, 'Choose an available, unprotected reference file from this project.');
   }
-  if (recordingSources(edit).has(media.src)) {
+  if ([...recordingSources(edit)].some(src => recording(src) === recording(media.src))) {
     throw new RequestError(409, 'Choose a reference file that isn’t already on the timeline.');
   }
   return media;
@@ -256,8 +257,18 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   let reference = cut ? await readReference(cut) : undefined;
   let referenceFile: DesktopMedia | undefined;
   let referenceKey = cutKey;
+  // Re-importing the same bytes under a new name must not turn the example
+  // into footage or grant a second copy of a recording to the shot planner.
+  const montage = !edit.clips.length && req.match?.montage;
+  const originals = new Map<string, string>();
+  if (montage || req.reference?.kind === 'file') {
+    for (const {sources} of await desktopSourceAliases(video.projectId)) {
+      for (const src of sources) originals.set(src, sources[0]);
+    }
+  }
+  const recording = (src: string): string => originals.get(src) ?? src;
   if (req.reference?.kind === 'file') {
-    referenceFile = await referenceMedia(video.projectId, req.reference.id, edit, hidden);
+    referenceFile = await referenceMedia(video.projectId, req.reference.id, edit, hidden, recording);
     const file = projectPath(video.projectId, referenceFile.src);
     const stamp = fileIdentity(file);
     if (!stamp) throw new RequestError(409, changed);
@@ -273,11 +284,21 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   requireDesktopVideo(project);
   // Even when already selected in the media bin, the reference never becomes
   // an addClip alias, a first-cut candidate or a source of transcript words.
-  const media = referenceFile ? available.filter(item => item.src !== referenceFile.src) : available;
+  const example = referenceFile && recording(referenceFile.src);
+  let media = example ? available.filter(item => recording(item.src) !== example) : available;
   if (!edit.clips.length && req.match) {
     const takes = req.match.keepCuts ? media.slice(0,1) : media;
     if (!takes.length || takes.some(item => hidden(item.src) || (item.proxy && hidden(item.proxy)))) {
       throw new RequestError(409,'Choose available, unprotected main footage in Media first.');
+    }
+    if (montage && originals.size) {
+      const used = new Set<string>();
+      media = media.filter(({src}) => {
+        const original = recording(src);
+        if (used.has(original)) return false;
+        used.add(original);
+        return true;
+      });
     }
   }
   // Desktop stills come from the original. Finishing a proxy changes playback,
