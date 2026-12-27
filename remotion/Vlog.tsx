@@ -42,7 +42,7 @@ const ClipVideo: React.FC<{inset?:boolean; clip: Clip; url: string; fps: number;
   const frameStyle: React.CSSProperties = {
     width: '100%',
     height: '100%',
-    objectFit: inset ? 'contain' : 'cover',
+    objectFit: inset || clip.fit === 'fit' ? 'contain' : 'cover',
     ...(z && z.scale > 1 ? {transform: `scale(${z.scale})`, transformOrigin: `${z.x * 100}% ${z.y * 100}%`} : {}),
   };
   const rendering = getRemotionEnvironment().isRendering;
@@ -70,7 +70,8 @@ const ClipVideo: React.FC<{inset?:boolean; clip: Clip; url: string; fps: number;
     ? <PersonLayers room={room} backdrop={clip.backdrop} person={url} matte={matte} video={moment} style={frameStyle}>{behind}</PersonLayers>
     : room;
   return (
-    <AbsoluteFill ref={videos} style={{overflow: 'hidden'}}>
+    // A fitted shot must cover the previous hold or underlying footage in the bars.
+    <AbsoluteFill ref={videos} style={{overflow: 'hidden', backgroundColor: !inset && clip.fit === 'fit' ? 'black' : undefined}}>
       {withPerson(recording)}
       {(clip.blur ?? []).map((b, i) => {
         // A blurred copy of the frame, clipped to the box. In the editor, timed boxes stay mounted (hidden)
@@ -126,7 +127,7 @@ const Shot: React.FC<{urls: VlogProps['urls']; clip: Clip; url?: string; fps: nu
                 if (item.kind === 'punch' || item.from >= len) return null;
                 const duration = Math.min(item.frames, len - item.from);
                 const inset = item.kind === 'screen';
-                const insert: Clip = {id:clip.id, src:item.src, in:item.in, out:item.in + duration / fps, muted:true};
+                const insert: Clip = {id:clip.id, src:item.src, in:item.in, out:item.in + duration / fps, muted:true, fit:clip.fit};
                 return <Sequence key={clip.id + ':' + item.from} from={item.from} durationInFrames={duration} name={item.kind}>
                   <AbsoluteFill style={inset ? {top:'8%', left:'5%', width:'90%', height:'31%', overflow:'hidden',
                     borderRadius:width * .025, boxShadow:'0 10px 38px #0006', background:'#111'} : undefined}>

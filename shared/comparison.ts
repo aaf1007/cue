@@ -32,6 +32,8 @@ export function movedIds(now: {id: string}[], next: {id: string}[]): Set<string>
   return new Set(shared.filter(id => !still.has(id)));
 }
 
+const shotKey = (clip?: Clip): string => canon(clip && {...clip, fit: clip.fit ?? 'fill'});
+
 function shotLabel(index: number, from?: Clip, to?: Clip): string {
   const name = (clip?: Clip) => clip?.src.split('/').at(-1) || '—';
   if (!from || !to || from.src !== to.src) return name(from) + ' → ' + name(to);
@@ -45,6 +47,7 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (canon(from.transition) !== canon(to.transition)) details.push(to.transition ? transitionName(to.transition.type).toLowerCase() + ' transition' : 'plain cut');
   if (canon(from.backdrop) !== canon(to.backdrop)) details.push(backdropWords(to.backdrop));
   if (canon(from.effects) !== canon(to.effects)) details.push(effectWords(to.effects).toLowerCase() || 'no effects');
+  if ((from.fit ?? 'fill') !== (to.fit ?? 'fill')) details.push(to.fit === 'fit' ? 'Fit to canvas' : 'Fill canvas');
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
   return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
@@ -232,7 +235,7 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
   for (let i = 0; i < Math.max(original.length, changed.length); i++) {
     const from = original[i];
     const to = changed[i];
-    if (canon(from?.clip) === canon(to?.clip)) continue;
+    if (shotKey(from?.clip) === shotKey(to?.clip)) continue;
     if (to && canon(from?.clip.visuals) !== canon(to.clip.visuals)) {
       for (const item of to.clip.visuals ?? []) if (item.from < to.len) {
         const label = {punch:'Punch-in', screen:'Screen insert', broll:'Cutaway'}[item.kind];

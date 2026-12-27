@@ -8,7 +8,7 @@ import {readSound} from '../shared/sounds.ts';
 import {readComment} from '../shared/comments.ts';
 import {isPictureSrc, isRatio} from '../shared/cards.ts';
 import {requireMotionSupport} from '../shared/texts.ts';
-import {TEXT_KINDS} from '../shared/types.ts';
+import {isClipFit, TEXT_KINDS} from '../shared/types.ts';
 import type {EditDoc} from '../shared/types.ts';
 
 export function validate(e: EditDoc) {
@@ -17,6 +17,7 @@ export function validate(e: EditDoc) {
   if (!e || e.version !== 2 || !Array.isArray(e.clips) || !Array.isArray(e.texts)) throw new Error('not an edit doc (version 2 with clips[] and texts[])');
   if ('title' in e || 'endCard' in e) throw new Error('old-style title/endCard fields: reload the page');
   for (const c of e.clips) {
+    if (c.fit !== undefined && !isClipFit(c.fit)) throw new Error('Invalid clip framing. Choose Fill or Fit.');
     if (c.visuals !== undefined && !validVisuals(c.visuals)) throw new Error('Invalid visual layer.');
     // Ids are strings (a doc read from disk has numbered ids turned into strings already).
     if (typeof c.id !== 'string' || !c.id || !c.src || !(c.out > c.in) || c.in < 0) throw new Error(`bad clip ${c.id == null || c.id === '' ? '?' : String(c.id)}: needs a string id, src and 0 <= in < out`);

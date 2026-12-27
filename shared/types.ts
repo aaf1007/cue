@@ -44,6 +44,10 @@ export const BACKDROP_TYPES = ['blur', 'grey', 'dark', 'color'] as const;
 export type BackdropType = (typeof BACKDROP_TYPES)[number];
 export type Backdrop = {type: BackdropType; amount?: number; color?: string}; // amount: how strong, 0 to 1 (1 when left out)
 
+export const CLIP_FITS = ['fill', 'fit'] as const;
+export type ClipFit = (typeof CLIP_FITS)[number];
+export const isClipFit = (value: unknown): value is ClipFit => value === 'fill' || value === 'fit';
+
 export type Clip = {
   visuals?: import('./visuals.ts').Visual[]; // Sorted clip-relative intervals. See README → How visuals travel with a shot.
   id: string; // stable id, e.g. "c7"
@@ -51,6 +55,7 @@ export type Clip = {
   in: number; // seconds into the source
   out: number; // seconds into the source (> in)
   speed?: number; // playback rate, 1 = normal, 2 = twice as fast (output length = (out - in) / speed)
+  fit?: ClipFit; // Fill crops to the canvas by default. Fit contains the full recording before zoom.
   zoom?: {scale: number; x: number; y: number} | null; // reframe: scale >= 1 around focus point x,y (0..1)
   blur?: Box[]; // boxes to blur, in output-frame fractions (hide screens, logos, badges)
   backdrop?: Backdrop; // behind the person, who Studio finds in the recording

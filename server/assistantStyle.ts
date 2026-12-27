@@ -39,6 +39,7 @@ export function shotDetails(clip: Clip) {
   const {zoom, backdrop} = clip;
   return {
     ...shotStyle(clip),
+    ...(clip.fit === 'fit' && {fit: clip.fit}),
     zoom: zoom ? {x:finite(zoom.x), y:finite(zoom.y), scale:finite(zoom.scale)} : undefined,
     backdrop: backdrop && {type:backdrop.type, amount:finite(backdrop.amount), color:paint(backdrop.color)},
     fadeIn: finite(clip.fadeIn), fadeOut: finite(clip.fadeOut),

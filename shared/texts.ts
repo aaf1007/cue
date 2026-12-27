@@ -14,7 +14,7 @@ import {splitCaption} from './captionTiming.ts';
 import {afterMotionSplit, MotionLinkError, motionOrigin, resolveMotion, type ResolvedMotion} from './originalMotion.ts';
 import {clipAtFrame, clipSpans, secondsFor, spanMap, type ClipSpan, type Span} from './timing.ts';
 import {readTransition, withoutTransition} from './transitions.ts';
-import {timelineFrames, CARD_NAMES, FONT_NAMES, PICTURE_EDGES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
+import {isClipFit, timelineFrames, CARD_NAMES, FONT_NAMES, PICTURE_EDGES, POPUP_WORDS, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, VOLUME_MAX, clipFrames, clipSpeed, type Clip, type ClipV1, type EditDoc, type EditDocV1, type TextItem, type TextKind} from './types.ts';
 import type {Box} from './types.ts';
 
 export const TITLE_SECONDS = 2; // a title without dur
@@ -691,6 +691,8 @@ function clipNumbers(doc: Record<string, unknown>, warnings: string[]): Record<s
           warnings.push(`${name}: "${k}" was ${show(raw[k])}; ${fixed === v ? 'read as' : 'set to'} ${fixed}`);
         }
       }
+      // A guessed crop could put protected footage outside its saved mask.
+      if (raw.fit !== undefined && !isClipFit(raw.fit)) throw new Error('Invalid clip framing. Choose Fill or Fit.');
       const blur = cleanMasks(raw.blur, name, warnings);
       if (blur !== raw.blur) c = {...c, blur};
       for (const [key, readIt] of [['backdrop', readBackdrop], ['effects', readEffects]] as const) {

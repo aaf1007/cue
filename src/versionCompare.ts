@@ -45,7 +45,7 @@ const NOUNS: Noun[] = ['shot', 'scene', 'layer', 'text', 'sound', 'comment', 'pr
 
 // Unset means the same as these, so a switch turned on and off again is no change.
 const DEFAULTS: Record<string, unknown> = {
-  style: 'clean', speed: 1, muted: false, done: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
+  style: 'clean', fit: 'fill', speed: 1, muted: false, done: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
   hidden: false, behind: false, shake: false, turn: 0, edge: 'plain', start: 0, in: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
 };
 
@@ -84,6 +84,7 @@ const SHOTS: Lane<Clip> = {
     {name: 'transition', keys: ['transition'], show: ({transition}) => transition ? transitionName(transition.type).toLowerCase() + ', ' + seconds(transitionSeconds(transition)) : 'none'},
     {name: 'background', keys: ['backdrop'], show: clip => backdropWords(clip.backdrop).replace(/ background$/, '')},
     {name: 'effects', keys: ['effects'], show: clip => effectWords(clip.effects).toLowerCase() || 'none'},
+    {name: 'canvas fit', keys: ['fit'], show: clip => clip.fit === 'fit' ? 'Fit' : 'Fill'},
     {name: 'framing', keys: ['zoom'], show: clip => (clip.zoom?.scale ?? 1) + '× zoom'},
     {name: 'blur', keys: ['blur'], show: clip => clip.blur?.length ? count(clip.blur.length, 'area') : 'none'},
   ],

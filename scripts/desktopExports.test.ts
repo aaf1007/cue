@@ -79,7 +79,7 @@ await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
 for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
   'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged',
-  'correcting', 'still']) {
+  'correcting', 'still', 'fitted']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
@@ -611,4 +611,17 @@ test('the renderer cannot rewrite the original coverage used at publication', as
   });
   assert.equal((await job.finished).stage, 'error');
   assert.deepEqual(await listExports(id), []);
+});
+
+test('a fitted export keeps its partial mask coverage until another crop needs protection', async () => {
+  const id = 'fitted';
+  const clip = {...cut.clips[0], blur: [{x: .3, y: .2, w: .4, h: .3}]};
+  const fitted: EditDoc = {...cut, clips: [{...clip, fit: 'fit'}]};
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(fitted));
+  await registerSourcePrivacy(id, fitted);
+  const result = await (await begin(id, write, {filename: 'fit'}, fitted)).finished;
+  assert.equal(result.stage, 'done');
+  await assertShareableExport(id, result.out);
+  await registerSourcePrivacy(id, {...cut, clips: [clip]});
+  await assert.rejects(assertShareableExport(id, result.out), /review/i);
 });

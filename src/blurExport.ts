@@ -1,7 +1,7 @@
 // The question before an MP4 or a frame leaves the editor when something meant to be hidden would show: a saved blur
 // box that hides nothing (the Inspector refuses to make one now, but an older edit.json can still hold it), or a shot
 // that shows, with no box on, footage another shot of the cut blurs.
-import {blurAreaProblem, blursAnyFrame, boxOn, firstFrame, framesAround, hidesFrame, markedFrames, showSeconds, shownSeconds} from '../shared/blur.ts';
+import {blurAreaProblem, blursAnyFrame, boxOn, coversFrame, firstFrame, framesAround, hidesFrame, markedFrames, showSeconds, shownSeconds} from '../shared/blur.ts';
 import {clipAtFrame} from '../shared/texts.ts';
 import {transitionFrames} from '../shared/transitions.ts';
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from '../shared/types.ts';
@@ -108,7 +108,11 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number, times?: FrameTimes)
   if (!(count <= MOST_FRAMES)) return found;
   const others = edit.clips.flatMap((other, shot) => {
     if (other === clip || fileOf(other) !== fileOf(clip)) return [];
-    const boxes = workingBoxes(edit, other).map((box) => reframed(box, other, clip)).filter((box) => !blurAreaProblem(edit, box));
+    // No source dimensions here to map a box between crops. Only full coverage
+    // is sufficient when one shot contains the picture and the other crops it.
+    const differentFit = (clip.fit ?? 'fill') !== (other.fit ?? 'fill');
+    const saved = workingBoxes(edit, other);
+    const boxes = differentFit ? saved : saved.map((box) => reframed(box, other, clip)).filter((box) => !blurAreaProblem(edit, box));
     if (!boxes.length) return [];
     const [first, end] = shownSeconds(other, edit.fps).map((seconds) => Math.round(seconds * edit.fps));
     // Its own times say what a box hides. An open side only goes as far as the shot that carries it.
@@ -123,7 +127,7 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number, times?: FrameTimes)
       return picture >= pictureAt(starts, box.from == null ? first / edit.fps : from / edit.fps)
         && (picture <= pictureAt(starts, box.to == null ? lastShown : to / edit.fps) || (box.to != null && frame <= to));
     };
-    return [{shot, boxes, hides}];
+    return [{shot, boxes, hides, differentFit}];
   });
   if (!others.length) return found;
   const own = workingBoxes(edit, clip);
@@ -133,7 +137,8 @@ function bareFootage(edit: EditDoc, clip: Clip, at?: number, times?: FrameTimes)
     const [before, after] = framesAround(clip, edit.fps, offset);
     const on = own.filter((box) => boxOn(clip, edit.fps, box, offset));
     const nowOn = on.map((box) => own.indexOf(box)).join();
-    if (nowOn !== lastOn) uncovered = new Set(others.flatMap(({boxes}) => boxes.filter((box) => !coverHalf(on, box))));
+    if (nowOn !== lastOn) uncovered = new Set(others.flatMap(({boxes, differentFit}) =>
+      differentFit ? (on.some(coversFrame) ? [] : boxes) : boxes.filter((box) => !coverHalf(on, box))));
     lastOn = nowOn;
     // An instant between two frames shows one of them, and the first may be the last one a box hides.
     const by = others.find(({boxes, hides}) => boxes.some((box) => uncovered.has(box) && hides(box, before, offset)));

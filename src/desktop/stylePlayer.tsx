@@ -18,20 +18,27 @@ const gap = 66;
 function Frames({views, shot, url, onUnavailable}: Scene): React.ReactElement {
   const frame = useCurrentFrame();
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
+  const fit = shot?.clip.fit === 'fit';
   const paint = useCallback((source: CanvasImageSource) => {
     if (!(source instanceof HTMLVideoElement) || source.readyState < 2) return;
     const [first, second] = canvases.current;
     if (!first) return;
-    const scale = Math.max(first.width / source.videoWidth, first.height / source.videoHeight);
+    const context = first.getContext('2d');
+    if (!context) return;
+    if (fit) {
+      context.fillStyle = 'black';
+      context.fillRect(0, 0, first.width, first.height);
+    }
+    const scale = (fit ? Math.min : Math.max)(first.width / source.videoWidth, first.height / source.videoHeight);
     const w = source.videoWidth * scale;
     const h = source.videoHeight * scale;
-    first.getContext('2d')?.drawImage(source, (first.width - w) / 2, (first.height - h) / 2, w, h);
+    context.drawImage(source, (first.width - w) / 2, (first.height - h) / 2, w, h);
     // Rasterize the source just once, including its crop and color conversion.
     second?.getContext('2d')?.drawImage(first, 0, 0);
-  }, []);
+  }, [fit]);
   const zoom = shot?.clip.zoom;
   return <>
-    {shot && url && <Html5Video src={url} muted trimBefore={firstFrame(shot.clip, views[0].fps) + .0003}
+    {shot && url && <Html5Video key={fit ? 'fit' : 'fill'} src={url} muted trimBefore={firstFrame(shot.clip, views[0].fps) + .0003}
       playbackRate={clipSpeed(shot.clip)} onError={onUnavailable} onVideoFrame={paint} pauseWhenBuffering
       onLoadedData={event => paint(event.currentTarget)} onSeeked={event => paint(event.currentTarget)}
       style={{position:'absolute', left:64, top:64, width:2, height:2}}/>}
