@@ -98,6 +98,12 @@ const click = async label => {
 const set = async (label, value) => {
   await evaluate(`${ui(label)}.value=${JSON.stringify(value)}; ${ui(label)}.dispatchEvent(new Event('change',{bubbles:true}))`);
 };
+const enterPixels = async (label, digits) => {
+  await click(label + ' in pixels');
+  await key('a', 4, ['selectAll']);
+  // Type one digit at a time so a valid prefix can precede an invalid value.
+  for (const digit of digits) await page.type(digit);
+};
 const noOverflow = async () => assert.deepEqual(await evaluate(`[...document.querySelectorAll('main,nav,.cue-bar,.cue-settings-scroll,.cue-setting')]
   .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)`), []);
 const deletionCount = () => evaluate('calls.filter(call => call.method === "DELETE").length');
@@ -156,6 +162,32 @@ try {
   await waitFor('calls.filter(call => call.url === "/api/agents").length === 3');
   await click('New videos');
   await waitFor('events.includes("aborted")');
+  await set('Default canvas', 'custom');
+  await enterPixels('Width', '1280');
+  await enterPixels('Height', '720');
+  await click('Playback');
+  const size = {width: 1280, height: 720};
+  assert.deepEqual(await evaluate('saved().defaultFormat'), size);
+  await click('New videos');
+  for (const exit of ['Escape', 'Done', 'Playback']) {
+    await enterPixels('Width', '854');
+    await enterPixels('Height', '8194');
+    assert.ok(await evaluate('!!document.querySelector(".frame-pixels [role=alert]")'));
+    assert.deepEqual(await evaluate('saved().defaultFormat'), size);
+    if (exit === 'Escape') {
+      await key('Escape');
+      assert.deepEqual(await evaluate('[findUI("Width in pixels").value, findUI("Height in pixels").value]'), ['1280', '720']);
+    } else await click(exit);
+    assert.deepEqual(await evaluate('saved().defaultFormat'), size);
+    if (exit === 'Playback') await click('New videos');
+  }
+  await enterPixels('Width', '1920');
+  await key('Enter');
+  assert.deepEqual(await evaluate('saved().defaultFormat'), {width: 1920, height: 720});
+  await enterPixels('Width', '854');
+  await enterPixels('Height', '480');
+  await click('Done');
+  assert.deepEqual(await evaluate('saved().defaultFormat'), {width: 854, height: 480});
   await set('Style','s-1');
   await click('Playback');
   await set('Playback speed','1.5');

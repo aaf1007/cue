@@ -1,7 +1,7 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type EditPolicy} from '../../shared/assistant.ts';
 import {readableSize} from '../../shared/exports.ts';
-import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
+import {validFormat, type VideoFormat, type VideoSize} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
 import type {Provider, ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
 import {req} from '../api.ts';
@@ -137,11 +137,18 @@ function Row({label, note, children}: CaptionProps & {children: React.ReactNode}
 }
 
 function DefaultFormat({value, change}: {value?: VideoFormat; change: (format?: VideoFormat) => void}) {
-  const [draft, setDraft] = useState<VideoFormat>();
+  const [draft, setDraft] = useState<VideoSize>();
   const format = draft ?? value ?? 'portrait';
   const select = (next: VideoFormat) => {
-    setDraft(validFormat(next) ? undefined : next);
-    if (validFormat(next)) change(next);
+    if (typeof next === 'object') return setDraft(next);
+    setDraft(undefined);
+    change(next);
+  };
+  // Save the pair when editing ends. A valid prefix like 128 can become an invalid 1281.
+  const commit = () => {
+    if (!draft || !validFormat(draft)) return;
+    setDraft(undefined);
+    change(draft);
   };
   return <Group title="Video format">
     <Row label="Default canvas" note="30 fps · You can change this per video.">
@@ -150,7 +157,14 @@ function DefaultFormat({value, change}: {value?: VideoFormat; change: (format?: 
         <LineIcon path="m7 9 5-5 5 5M7 15l5 5 5-5" />
       </span>
     </Row>
-    {typeof format === 'object' && <div className="cue-setting"><PixelFields size={format} onChange={select}/></div>}
+    {typeof format === 'object' && <div className="cue-setting"
+      onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) commit();}}
+      onKeyDown={event => {
+        if (event.key === 'Escape') setDraft(undefined);
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) commit();
+      }}>
+      <PixelFields size={format} onChange={setDraft}/>
+    </div>}
     {(value || draft) && <Row label="Automatic sizing" note="Use portrait for footage and landscape for launches.">
       <button className="cue-pill" onClick={() => {setDraft(undefined);change();}}>Reset</button>
     </Row>}
