@@ -173,7 +173,7 @@ export async function checkDesktopMotion({page, root, project, folder, src}) {
   assert.deepEqual(await saved(), good);
 }
 
-export async function exportDesktopCut(page, endpoint, folder) {
+export async function exportDesktopCut(page, endpoint, folder, {format='mp4', configure, verifyReceipt} = {}) {
   const read = route => `fetch('${endpoint}/${route}').then(r => r.json())`;
   const old = await page.evaluate(read('render'));
   const prior = await page.evaluate(read('exports'));
@@ -185,19 +185,32 @@ export async function exportDesktopCut(page, endpoint, folder) {
   const title = await page.waitFor('document.querySelector("dialog.cue-export[open]")?.ariaLabel');
   if (title === 'Export complete') {
     await page.waitFor(fileReady);
-    await page.press(receipt + ' .cue-export-actions button.cue-primary');
+    await page.press(receipt + ' .cue-export-files > .cue-export-actions button.cue-primary');
   }
+  await page.waitFor('!!document.querySelector("[data-confirm-export]")');
+  if (configure) await configure();
+  else if (format === 'mov') {
+    await page.evaluate(`(() => {
+      const input = document.querySelector('dialog.cue-export select[aria-label="File format"]');
+      input.value = 'mov';
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+  }
+  await page.waitFor('document.querySelector("[data-confirm-export]")?.innerText.includes("'+format.toUpperCase()+'")');
   await page.press('[data-confirm-export]');
   const result = await page.waitFor(`(async () => {
     const s = await ${read('render')};
     return s?.id && s.id !== ${JSON.stringify(old?.id)} && ['done','error','cancelled'].includes(s.stage) && s;
-  })()`, {timeout: 240000, interval: 350, what: 'the new motion MP4 to finish'});
+  })()`, {timeout: 240000, interval: 350, what: 'the new '+format+' export to finish'});
   assert.equal(result.stage, 'done', JSON.stringify(result));
-  assert.match(result.out, /^out\/[^/]+\.mp4$/);
-  assert.ok(!prior.exports.some(entry => entry.file === result.out), 'motion export reused a previous MP4');
+  assert.match(result.out, /^out\/[^/]+\.(mp4|mov)$/);
+  assert.equal(path.extname(result.out), '.'+format);
+  assert.equal(result.format ?? 'mp4',format);
+  assert.ok(!prior.exports.some(entry => entry.file === result.out), 'export reused a previous file');
   const current = await page.evaluate(read('exports'));
-  assert.ok(current.exports.some(entry => entry.file === result.out), 'motion MP4 missing from export list');
+  assert.ok(current.exports.some(entry => entry.file === result.out), 'video missing from export list');
   await page.waitFor(fileReady);
+  if (verifyReceipt) await verifyReceipt(result);
   // The receipt recenters when the filename and actions replace the status.
   await page.evaluate('document.fonts.ready.then(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))))');
   await page.press(receipt + ' [aria-label="Close export"]');
