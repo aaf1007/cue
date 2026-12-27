@@ -334,9 +334,12 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       // typing during a save, keep the newer draft and wait for another review.
       if (book.forVideo(video).chats[0].draft !== chat.draft) return;
       const {edit, base} = live.current()!;
-      setRequest({video, chat, model, policy, base, selection:target, range, guidance, firstCut:!edit.clips.length, cut:canon(edit),
+      const firstCut = !edit.clips.length;
+      // Stage the clip list for a blank cut. Existing timeline items still require an explicit choice.
+      const details = firstCut && !edit.texts.length && !edit.sounds?.length;
+      setRequest({video, chat, model, policy, base, selection:target, range, guidance, firstCut, cut:canon(edit),
         usedSources:recordingSources(edit),
-        allowFrames, allowTranscript, sharing:noSharing, protections:JSON.stringify(live.assistant.sourceRules())});
+        allowFrames, allowTranscript, sharing:{...noSharing, details}, protections:JSON.stringify(live.assistant.sourceRules())});
     } catch (error) {
       if (!signal.aborted) report(messageOf(error));
     } finally {

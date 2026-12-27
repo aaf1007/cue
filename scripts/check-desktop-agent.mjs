@@ -154,11 +154,18 @@ async function preview({text, provider = 'Codex', approval = 'Ask first', detail
   assert.ok(await page.evaluate(has('.cue-request-model', provider + ' · ')));
   assert.equal(await page.evaluate(q('.cue-request-model span') + '.innerText'), approval);
   assert.equal(await page.evaluate(q('.cue-request-message') + '.textContent'), text);
-  assert.equal(await page.evaluate('document.querySelectorAll(".cue-choices input:checked").length'), 0);
+  const firstCut = await page.evaluate('__studio.edit.clips.length === 0');
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll(".cue-choices input:checked")].map(el => el.ariaLabel)'),
+    firstCut ? ['Source aliases & durations'] : []);
   const outgoing = () => page.evaluate(q(prompt) + '.textContent');
   const context = content => JSON.parse(content.trimEnd().split('\n').at(-1));
-  assert.deepEqual(context(await outgoing()), {request:text});
-  for (const choice of [details, frames && 'Still frames'].filter(Boolean)) {
+  if (firstCut) {
+    assert.deepEqual(context(await outgoing()).edit.sources, [{src:'source1',duration:17}]);
+    assert.ok(await page.evaluate(has('.cue-request-content', '1 clip included')));
+    if (approval === 'Advice only') assert.ok(await page.evaluate(has('.cue-request-content', 'Ask first')));
+  } else assert.deepEqual(context(await outgoing()), {request:text});
+  const toggleDetails = firstCut ? !details && 'Source aliases & durations' : details;
+  for (const choice of [toggleDetails, frames && 'Still frames'].filter(Boolean)) {
     const previous = await outgoing();
     await page.press('.cue-choices [aria-label="' + choice + '"]');
     await page.waitFor('!!' + q(prompt) + ' && ' + q(prompt) + '.textContent !== ' + JSON.stringify(previous),
@@ -166,6 +173,10 @@ async function preview({text, provider = 'Codex', approval = 'Ask first', detail
   }
   const input = await outgoing();
   const data = context(input);
+  if (firstCut && !details) {
+    assert.match(input, /do not assume.*import/i);
+    assert.ok(await page.evaluate(has('.cue-request-content', 'Clip list off')));
+  }
   assert.ok(!input.includes(root));
   const images = await page.evaluate('[...document.querySelectorAll(".cue-request-frames img")].map(i => i.src)');
   assert.equal(images.length, frames ? 1 : 0);

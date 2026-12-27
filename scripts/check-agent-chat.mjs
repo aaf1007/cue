@@ -429,7 +429,7 @@ try {
   await click('Review request');
   await text('Choose a style reference');
   assert.ok(await evaluate(cannotSend));
-  await evaluate(label('Source aliases & durations') + '.click()');
+  assert.ok(await evaluate(label('Source aliases & durations') + '.checked'));
   await wait('!' + reference + '.disabled');
   assert.equal(await evaluate('requests.length'), beforeMatch);
   await importReference('Reference.mp4');
@@ -442,6 +442,9 @@ try {
   await click('New chat');
   await click('Suggest a first cut');
   await review();
+  assert.deepEqual(await evaluate('requests.at(-1).sharing'),{details:true,transcript:false,frames:false,notes:false,history:false});
+  await check('Source aliases & durations');
+  await wait('!requests.at(-1).sharing.details');
   assert.ok(await evaluate(reference + '?.disabled'));
   assert.equal(await evaluate('requests.at(-1).reference'), undefined);
   await check('Source aliases & durations');

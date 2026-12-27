@@ -484,6 +484,34 @@ for (const policy of ['Review', 'Hybrid', 'Ask'] as const) {
   });
 }
 
+test('first-cut advice distinguishes attached recordings from the empty timeline and respects opting out', async () => {
+  const {owner, source, protect} = await footage();
+  const second = await importDesktopMedia(owner.id, 'OtherSecret.mp4', Readable.from([otherSample]));
+  await importDesktopMedia(owner.id, 'SiblingSecret.mp4', Readable.from([sample]));
+  const cut = await video(owner.id, [source.mediaId, second.mediaId]);
+  const body: DesktopRequest = {...await draft(cut.id), policy:'Ask', model:'claude-opus-5-6', message:'Make a day-in-my-life video.'};
+  const privateRequest = await preview(body);
+  assert.deepEqual(contextOf(privateRequest), {request:body.message});
+  assert.equal(privateRequest.sourceCount, undefined);
+  assert.match(privateRequest.prompt, /do not assume.*import/i);
+  assert.doesNotMatch(privateRequest.prompt, /Secret|source1/);
+
+  const request = {...body, sharing:{...none, details:true}};
+  const shared = await preview(request);
+  assert.equal(shared.sourceCount, 2);
+  assert.deepEqual(contextOf(shared).edit.clips, []);
+  assert.deepEqual(contextOf(shared).edit.sources, [{src:'source1', duration:2}, {src:'source2', duration:2}]);
+  assert.match(shared.prompt, /2 recordings.*empty timeline/i);
+  assert.match(shared.prompt, /Ask first/);
+  assert.deepEqual(shared.frames, []);
+  assert.doesNotMatch(shared.prompt, /Secret|source3|"op":/);
+  await protect();
+  const restricted = await preview(request);
+  assert.equal(restricted.sourceCount, 1);
+  assert.equal(contextOf(restricted).edit.sources.length, 1);
+  assert.doesNotMatch(restricted.prompt, /Secret|source2/);
+});
+
 test('plain first cut can use the selected recording only and must remain under review', async () => {
   const {owner, source} = await footage();
   await importDesktopMedia(owner.id, 'SiblingOnly.mp4', Readable.from([sample]));
@@ -1182,6 +1210,7 @@ test('a finished import supplies measurements, never an editable source, name, t
   const first = await video(owner.id, [imported.mediaId, source.mediaId]);
   await api('sharing', disabled);
   const firstCut = await preview({...await draft(first.id), sharing:body.sharing, reference:body.reference});
+  assert.equal(firstCut.sourceCount, 1);
   assert.equal(contextOf(firstCut).edit.sources.length, 1);
   const result = await preview(body);
   assert.deepEqual(result.frames, []);

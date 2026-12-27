@@ -12,7 +12,7 @@ import {transitionName} from '../../shared/transitions.ts';
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {CutPlayer} from '../components/CutPlayer.tsx';
 import {IconClose} from '../components/icons.tsx';
-import {allowedSharing, chatRequest, checkPreview, initialReviewMoment, matchVideoMessage, noSharing, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
+import {allowedSharing, chatRequest, checkPreview, initialReviewMoment, matchVideoMessage, reviewLoop, type ChatInput, type Sharing, type Turn} from './agentChat.ts';
 import {desktopApi} from './api.ts';
 import {StyleReferencePicker} from './StyleReferencePicker.tsx';
 import {useDesktopDialog} from './useDesktopDialog.ts';
@@ -48,7 +48,7 @@ type RequestProps = {
 };
 
 export function RequestDialog({input, references = [], model, onClose, onSend}: RequestProps): React.ReactElement {
-  const [sharing, setSharing] = useState(noSharing);
+  const [sharing, setSharing] = useState(input.sharing);
   const [match, setMatch] = useState(defaultMatch);
   const [reference, setReference] = useState<DesktopReference>();
   const [importing, setImporting] = useState(false);
@@ -122,6 +122,7 @@ export function RequestDialog({input, references = [], model, onClose, onSend}: 
     setSharing(allowedSharing(input, {...sharing, [key]:checked}));
   };
   const analysis = ready?.preview.analysis;
+  const sourceCount = ready?.preview.sourceCount;
   return <ChatDialog title="Review request" busy={importing} onClose={onClose}>
     <div className="cue-request-content">
       <div className="cue-request-model"><b>{provider} · {model.label}</b><span>{policyNames[input.policy]}</span></div>
@@ -131,6 +132,13 @@ export function RequestDialog({input, references = [], model, onClose, onSend}: 
         <div className="cue-choices">{choices.map(([key, label, disabled]) =>
           <label key={key}><input type="checkbox" checked={sharing[key]} aria-label={label}
             disabled={disabled || importing} onChange={event => change(key, event.target.checked)}/>{label}</label>)}</div>
+        {input.firstCut && <p className="cue-chat-caption" role="status">
+          {!sharing.details ? <><b>Clip list off.</b> Select Source aliases &amp; durations to include your recordings in the plan.</> :
+            sourceCount === 0 ? <><b>No clips included.</b> Check for missing, protected or reference-only media.</> :
+            <>{sourceCount !== undefined && <b>{sourceCount} {sourceCount === 1 ? 'clip' : 'clips'} included. </b>}
+              {provider} gets numbered aliases, durations and style settings. Filenames stay private.</>}
+          {input.policy === 'Ask' && <> Advice only gives suggestions. Go back and choose <b>Ask first</b> to review a proposed cut.</>}
+        </p>}
         <StyleReferencePicker project={input.video.projectId} usedSources={input.usedSources} cuts={references}
           enabled={sharing.details} allowFrames={input.allowFrames} value={reference} importing={importing}
           needsReference={needsReference}
@@ -158,7 +166,7 @@ export function RequestDialog({input, references = [], model, onClose, onSend}: 
       </fieldset>
       <p className="cue-chat-caption">
         {input.firstCut
-          ? 'For a first cut, share source aliases, durations and style settings. Stills and transcripts are optional.'
+          ? 'Include still frames to help pick shots by what they show.'
           : 'Edit details include source aliases, selection, timing and style settings.'}
         {reference?.kind === 'cut' && ' The reference shares timing, text styling, shot effects and transitions only. Its words, media and notes stay private.'}
         {!sharing.details ? ' Select ' + choices[0][1] + ' to choose a reference.' :

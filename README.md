@@ -31,6 +31,8 @@ Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Au
 
 Install and sign in to Claude Code or Codex separately. Choose **Settings → Agent** and **Check again**. Usage goes through the account for the selected provider. **Ask first** lets you review changes before applying them. **Advice only** leaves the cut alone. **Apply small edits** is limited to eligible edits on the selection. Structural edits and new drawings still require review.
 
+For a first cut on a blank timeline, **Review request** starts with **Source aliases & durations** checked. The preview shows how many clips are included. Cue lists the selected recordings by number and length, along with the style settings. Uncheck the option to leave out the list. Protected recordings and the chosen style reference are excluded from the clip list.
+
 Frame and transcript sharing start off. Enable either in **Settings → Agent → Footage sharing**, then choose what to include for each request. Review the message, context and stills before sending. The preview shows what Cue supplies to the command-line tool. The tool may include its own instructions. Stopping a request cannot recall information already sent.
 
 ### Match a finished video
@@ -50,7 +52,7 @@ In `edit.json`, a clip can have a `visuals` array. Each entry has a `kind` of `p
 #### Ask the agent for a match
 
 1. In an empty Agent chat, choose **Match a video**, or write what to match. For example, “Copy the pacing and caption placement. Keep my footage, words and colors.”
-2. Open **Review request** and check **Edit details**. For a first cut, check **Source aliases & durations**. Under **Style reference**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
+2. Open **Review request** and check **Edit details**. For a first cut, leave **Source aliases & durations** checked. Under **Style reference**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
 3. Check the estimated shots and median shot length. Cue also looks for colors, smooth camera moves, dissolves, dips to black or white and recurring centered captions. It measures these on your Mac. Turn on **Reference stills** to share up to six images, which can show faces and words. Leave it off to share just the measurements from the example.
 4. Review the proposed changes before applying them. Turn off **Keep my cuts** to ask for trims. With it on, Cue checks the complete proposed timeline for changes to your locked shots, including changes spread across several steps.
 
