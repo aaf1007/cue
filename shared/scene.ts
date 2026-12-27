@@ -36,12 +36,19 @@ export type SceneKey = Partial<ScenePose> & {
   easing?: 'linear' | 'in' | 'out' | 'inOut'; // toward the next key
 };
 
+export type SceneGradient = {
+  type: 'linear' | 'radial';
+  colors: string[];
+  angle?: number; // clockwise degrees from left to right, for linear fills
+};
+
 export type SceneLayer = Partial<ScenePose> & {
   id: string;
   name?: string;
   hidden?: boolean;
   locked?: boolean;
   fill?: string;
+  gradient?: SceneGradient;
   stroke?: string;
   strokeWidth?: number;
   mask?: string; // SVG clipping path in the layer's local coordinates
@@ -59,6 +66,7 @@ export type SceneLayer = Partial<ScenePose> & {
 
 export const sceneProgramGuide = `Draw layers back to front. Each needs type and a unique id (letters, digits, dash, colon, underscore or dot, starting with a letter or digit). Optional name, fill, stroke (hex or none), strokeWidth and mask (local SVG clipping path).
 Layer types and properties: circle r, rect width height rx?, path d, text text size font? weight? spacing?, image src width height (listed project picture only), logo size (Cue glyph), group layers.
+Shapes, text and logos can use "gradient":{"type":"linear","colors":["#ffba61","#a42e77"],"angle":90} with 2 to 8 evenly spaced hex colors. Measure the angle clockwise. Zero runs left to right and 90 runs top to bottom. Use type "radial" for center-to-edge shading. Keep fill as the solid fallback. Use one gradient for smooth shading instead of stacking thin shapes.
 Motion fields: x y scale scaleX scaleY rotate (degrees) opacity draw (fraction of stroke revealed). Set keys:[{"at":0,"scale":0.5,"easing":"out"},{"at":1,"scale":1}]. Times run 0..1. Easing toward the next key is linear, in, out or inOut.
 Keep scale between 0 and 64, scaleX and scaleY between -64 and 64. Size shapes in design pixels before applying small scale changes.
 Use repeat:1..128 and formulas in numeric fields with i (copy index from 0), n (count), w,h, pi, named numeric params, + - * / %, sin cos sqrt abs min max clamp(x,lo,hi) lerp(a,b,u) rand(i) seeded by the scene. Use {formula} in SVG coordinates. In motion fields, t animates from 0 to 1 in place of keys. Limit total timed values to 32768 per scene.
@@ -112,6 +120,23 @@ function color(value: unknown): void {
   if (typeof value !== 'string' || !/^(?:none|transparent|#(?:[a-f\d]{3,4}|[a-f\d]{6}|[a-f\d]{8}))$/i.test(value)) {
     reject('Use a hex color, transparent or none.');
   }
+}
+
+export function validateGradient(value: unknown): SceneGradient {
+  fields(value, ['type', 'colors', 'angle']);
+  if (value.type !== 'linear' && value.type !== 'radial') reject('Choose a linear or radial gradient.');
+  list(value.colors, 2, 8);
+  for (const stop of value.colors) {
+    if (typeof stop !== 'string' || !stop.startsWith('#')) reject('Use hex colors for gradient stops.');
+    color(stop);
+  }
+  if ('angle' in value) number(value.angle, 'Gradient angle', -36000, 36000);
+  return value as SceneGradient;
+}
+
+export function solidFill(layer: SceneLayer, fill: string): SceneLayer {
+  const {gradient, ...rest} = layer;
+  return {...rest, fill};
 }
 
 // Parse path data rather than admitting arbitrary SVG or URLs. Check complete
@@ -191,7 +216,7 @@ function layers(value: unknown, budget: Budget, depth = 1): void {
   for (const layer of value) {
     const type = (layer as SceneLayer | null)?.type;
     if (!type || typeof type !== 'string' || !Object.hasOwn(shapeFields, type)) reject('Unknown layer type.');
-    fields(layer, ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'stroke', 'strokeWidth', 'mask', 'keys', 'samples',
+    fields(layer, ['id', 'type', 'name', 'hidden', 'locked', 'fill', 'gradient', 'stroke', 'strokeWidth', 'mask', 'keys', 'samples',
       ...channels, ...shapeFields[type]]);
     identifier(layer.id);
     if (budget.ids.has(layer.id)) reject(`Duplicate layer "${layer.id}".`);
@@ -200,6 +225,10 @@ function layers(value: unknown, budget: Budget, depth = 1): void {
     if ('name' in layer) label(layer.name, 'Layer name');
     for (const flag of ['hidden', 'locked']) if (flag in layer && typeof layer[flag] !== 'boolean') reject(`Invalid ${flag}.`);
     for (const paint of ['fill', 'stroke']) if (paint in layer) color(layer[paint]);
+    if ('gradient' in layer) {
+      if (type === 'image' || type === 'group') reject('Choose a shape, text or logo layer for a gradient.');
+      validateGradient(layer.gradient);
+    }
     if ('strokeWidth' in layer) number(layer.strokeWidth, 'Stroke width', 0, 2048);
     if ('mask' in layer) budget.paths += path(layer.mask);
     animation(layer, budget);

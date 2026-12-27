@@ -1,6 +1,6 @@
 import {backgroundRequest, isLaunchFilm, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, requireLocks, sceneSpans, updateLayer, validateTimeline} from '../shared/motionTimeline.ts';
-import {SceneError, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
+import {SceneError, solidFill, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
 import type {Storyboard, StoryboardShot} from '../shared/storyboard.ts';
 import {clipAtFrame, secondsFor} from '../shared/timing.ts';
 import {timelineFrames, type EditDoc, type Sound} from '../shared/types.ts';
@@ -329,9 +329,9 @@ export function replaceScene(edit:EditDoc, scene:MotionScene, changes:string[]):
 export function paintLayer(layer:SceneLayer, color:string, channel?:'fill'|'stroke'):SceneLayer {
   if (layer.type==='group') return {...layer,layers:layer.layers.map(child=>paintLayer(child,color,channel))};
   if (layer.type==='image') return layer;
-  const outlined = layer.stroke && !['none','transparent'].includes(layer.stroke) &&
+  const outlined = !layer.gradient && layer.stroke && !['none','transparent'].includes(layer.stroke) &&
     (!layer.fill || ['none','transparent'].includes(layer.fill));
-  return {...layer,[channel ?? (outlined ? 'stroke' : 'fill')]:color};
+  return channel === 'stroke' || (!channel && outlined) ? {...layer,stroke:color} : solidFill(layer,color);
 }
 
 export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {

@@ -98,6 +98,42 @@ async function artwork():Promise<EditDoc> {
   return after;
 }
 
+test('gradient patches keep other channels, survive parameter edits and clear when a solid is chosen',async()=>{
+  const edit = await artwork();
+  const input = revision(edit,'Shade the wing.','wing');
+  const gradient = {type:'radial',colors:['#fff4bd','#f34718']};
+  assert.match(motionPrompt(input),/linear.*radial/);
+  const proposal = await compileFilm(input,{layer:{gradient}},signal);
+  assert.match(proposal.changes.join(' '),/radial gradient/);
+  const shaded = proposal.after;
+  assert.deepEqual(shaded.scenes![0].layers[0],{...edit.scenes![0].layers[0],gradient});
+  const next = revision(shaded,'Make the wing blue.','wing');
+  assert.deepEqual(context(next).selection.layer.gradient,gradient);
+  assert.deepEqual((await changeParameters(shaded.scenes![0],{radius:40},signal)).layers[0].gradient,gradient);
+  const outline = await compileFilm(next,{layer:{stroke:'#0af'}},signal);
+  assert.deepEqual(outline.after.scenes![0].layers[0].gradient,gradient);
+  const solid = await compileFilm(next,{layer:{fill:'#2563eb'}},signal);
+  assert.deepEqual(solid.after,localFilm(next).after);
+  assert.deepEqual(solid.after.scenes![0].layers[0],{...edit.scenes![0].layers[0],fill:'#2563eb'});
+  await assert.rejects(compileFilm(next,{layer:{gradient:{...gradient,colors:['#fff','url(#paint)']}}},signal),SceneError);
+  assert.deepEqual(shaded.scenes![0].layers[0].gradient,gradient);
+});
+
+test('a group revision can restore the exact solid fallback or keep a gradient while replacing its fallback',async()=>{
+  const edit = await artwork();
+  const scene = edit.scenes![0];
+  const [wing,petal] = scene.layers;
+  const gradient = {type:'linear' as const,angle:45,colors:['#abc','#def']};
+  scene.layers = [{type:'group',id:'bird',layers:[{...wing,gradient},petal]}];
+  const input = revision(edit,'Edit the bird.','bird');
+  for (const paint of [{fill:wing.fill},{fill:'#333',gradient}]) {
+    const {after} = await compileFilm(input,{layer:{layers:[{id:'wing',...paint}]}},signal);
+    const group = after.scenes![0].layers[0];
+    assert.ok(group.type==='group');
+    assert.deepEqual(group.layers,[{...wing,...paint},petal]);
+  }
+});
+
 test('the prompt exposes bounded motion, current artwork and only approved aliases',async()=>{
   const edit = await artwork();
   const input = revision(edit,'Adjust the artwork.');

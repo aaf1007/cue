@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {backgroundRequest, isLaunchFilm, motionSize, motionSelection, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, updateLayer} from '../shared/motionTimeline.ts';
-import {moveLayer, SceneError, scenePose, sceneProgramGuide, type ScenePose, type SceneKey, type MotionScene, type SceneLayer} from '../shared/scene.ts';
+import {moveLayer, SceneError, scenePose, sceneProgramGuide, validateGradient, type ScenePose, type SceneKey, type MotionScene, type SceneLayer} from '../shared/scene.ts';
 import {FONT_NAMES} from '../shared/types.ts';
 import {assembleFilm, filmShots, localFilm, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
 import {compileScene} from './sceneCompiler.ts';
@@ -39,6 +39,7 @@ function layerInfo(layer:SceneLayer, aliases:Map<string,string>):Row {
   const samplePoses = samples && Object.fromEntries(Object.entries(samples).map(([channel,values])=>
     [channel,[values[0],values[Math.floor(values.length/2)],values.at(-1)]]));
   return {id,type,name,x,y,scale,scaleX,scaleY,draw,rotate,fill,stroke,strokeWidth,mask,opacity,locked,hidden,keys,samplePoses,
+    ...(layer.gradient && {gradient:validateGradient(layer.gradient)}),
     ...('size' in layer && {size:layer.size}),...('width' in layer && {width:layer.width,height:layer.height}),
     ...(type==='text' && {text:layer.text,font:layer.font,weight:layer.weight,spacing:layer.spacing}),
     ...(type==='image' && {src:aliases.get(layer.src)}),...(type==='circle' && {r:layer.r}),
@@ -84,6 +85,7 @@ export function motionPrompt(input:FilmInput):string {
   ];
   if (revision) {
     direction.push('samplePoses lists first, middle and last values for formula-driven channels. Use concrete numbers for patches.');
+    direction.push('Set gradient to a complete linear or radial fill on a shape, text or logo. Setting fill alone removes its gradient.');
     direction.push(keyframeEdge(brief.message)
       ? 'Return only changed motion values as numbers. Cue updates the requested endpoint and preserves the rest of each curve.'
       : 'A numeric motion field sets its first value and shifts the entire curve. Supply keys only for channels whose curves you are replacing.');
@@ -182,7 +184,7 @@ async function compileShot(input:FilmInput,shot:FilmShot,row:Row,signal:AbortSig
     {signal,assets:[...assets.values()]});
 }
 
-const patchKeys = ['x','y','rotate','scale','scaleX','scaleY','opacity','draw','fill','stroke','strokeWidth','keys','hidden','text','size','font','weight','spacing','d','mask','r','width','height','rx'];
+const patchKeys = ['x','y','rotate','scale','scaleX','scaleY','opacity','draw','fill','gradient','stroke','strokeWidth','keys','hidden','text','size','font','weight','spacing','d','mask','r','width','height','rx'];
 // Key times can be shared by multiple channels. Replacing a fade must not
 // drop rotation keys, and a new x path must stop the old x formula only.
 function replaceChannels(layer:SceneLayer, keys:SceneKey[], channels:(keyof ScenePose)[]):SceneLayer {
@@ -266,13 +268,11 @@ function patch(layers:SceneLayer[],id:unknown,change:unknown,edge?:KeyEdge):Scen
     }
     const patch = {...set};
     let next = layer;
-    if (layer.type==='group') {
-      for (const channel of ['fill','stroke'] as const) {
-        const color = patch[channel];
-        if (typeof color!=='string') continue;
-        next = paintLayer(next,color,channel);
-        delete patch[channel];
-      }
+    for (const channel of ['fill','stroke'] as const) {
+      const color = patch[channel];
+      if (typeof color!=='string') continue;
+      next = paintLayer(next,color,channel);
+      delete patch[channel];
     }
     const channels = Object.keys(scenePose(layer,0)) as (keyof ScenePose)[];
     for (const channel of channels) {
@@ -292,6 +292,10 @@ function patch(layers:SceneLayer[],id:unknown,change:unknown,edge?:KeyEdge):Scen
 
 function changedFields(value:unknown):string {
   return Object.entries(fields(value,patchKeys)).map(([key,change])=>{
+    if (key==='gradient') {
+      const paint = validateGradient(change);
+      return paint.type+' gradient · '+paint.colors.join(' → ')+(paint.type==='linear' ? ' · '+(paint.angle??0)+'°' : '');
+    }
     if (key==='keys' && Array.isArray(change)) {
       const channels = new Set(change.flatMap(item=>Object.keys(item).filter(key=>key!=='at' && key!=='easing')));
       return [...channels].join('/')+' · '+change.length+' keyframes';
@@ -318,6 +322,10 @@ function patchGroup(scene:MotionScene, group:Extract<SceneLayer,{type:'group'}>,
     children.delete(child.id);
     const changed = Object.fromEntries(Object.entries(properties).filter(([key,value]) =>
       JSON.stringify((child as Row)[key]) !== JSON.stringify(value)));
+    if ('fill' in properties && child.gradient) {
+      if (!('gradient' in properties)) changed.fill = properties.fill;
+      else if ('fill' in changed) changed.gradient = properties.gradient;
+    }
     if (!Object.keys(changed).length) continue;
     layers = patch(layers,child.id,changed,edge);
     summary.push(scene.name+' · '+(child.name ?? child.id)+' · '+changedFields(changed));

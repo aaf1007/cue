@@ -77,6 +77,19 @@ test('the inspector handles keyboard changes, nested locks, key timing, cancella
     assert.equal(await evaluate('scene.layers[0].layers[0].text'), 'Cue');
     await edit('Text', 'Studio');
     await edit('Fill', '#b04817');
+    await choose('Fill style', 'linear');
+    await edit('Angle °', '90');
+    await edit('Stop 2', '#fecb3080');
+    await tap('Add stop');
+    assert.deepEqual(await evaluate('scene.layers[0].layers[0].gradient'),
+      {type:'linear',angle:90,colors:['#b04817','#fecb3080','#b04817']});
+    await tap('Remove last');
+    await choose('Fill style', 'radial');
+    assert.deepEqual(await evaluate('scene.layers[0].layers[0].gradient'),
+      {type:'radial',colors:['#b04817','#fecb3080']});
+    assert.equal(await evaluate('button("Remove last").disabled && host.scrollWidth <= 320'), true);
+    await choose('Fill style', 'solid');
+    assert.equal(await evaluate('"gradient" in scene.layers[0].layers[0]'), false);
     await edit('Font size', '66');
     await tap('Hide layer');
     assert.equal(await evaluate('scene.layers[0].layers[0].hidden'), true);

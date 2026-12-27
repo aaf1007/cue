@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {allLayers, hasLocks, updateLayer} from '../../shared/motionTimeline.ts';
-import {moveLayer, scenePose, validateScene, type MotionScene, type SceneKey, type SceneLayer, type ScenePose} from '../../shared/scene.ts';
+import {moveLayer, scenePose, solidFill, validateScene, type MotionScene, type SceneKey, type SceneLayer, type ScenePose} from '../../shared/scene.ts';
 import {FONT_NAMES} from '../../shared/types.ts';
 import './motionInspector.css';
 
@@ -64,8 +64,9 @@ function Numeric({label, value, set, disabled, integer}: NumberProps) {
 function Paint({label, value, onValue}: FieldProps) {
   const color = value.startsWith('#') ? value.slice(1) : '';
   const rgb = color.length < 5 ? color.slice(0, 3).replace(/./g, '$&$&') : color.slice(0, 6);
+  const alpha = color.length === 4 ? color[3].repeat(2) : color.slice(6);
   return <div className="mi-paint">
-    <input type="color" aria-label={label + ' color'} value={rgb ? '#' + rgb : '#ffffff'} onChange={event => onValue(event.target.value)} />
+    <input type="color" aria-label={label + ' color'} value={rgb ? '#' + rgb : '#ffffff'} onChange={event => onValue(event.target.value + alpha)} />
     <Field label={label} value={value} onValue={value => onValue(value.trim() || 'none')} />
   </div>;
 }
@@ -76,6 +77,37 @@ const channels: [keyof ScenePose, string][] = [
 ];
 
 type LayerProps = {layer: SceneLayer; change: (layer: SceneLayer) => void};
+
+function FillControls({layer, change}: LayerProps) {
+  const {gradient} = layer;
+  const fill = layer.fill ?? (layer.stroke ? 'none' : '#ffffff');
+  const base = fill.startsWith('#') ? fill : '#ffffff';
+  const colors = gradient?.colors ?? [base, /^#f+$/i.test(base) ? '#2563eb' : '#ffffff'];
+  const setColors = (colors: string[]) => gradient && change({...layer, gradient: {...gradient, colors}});
+  return <>
+    {layer.type !== 'group' && <label>Fill style<select value={gradient?.type ?? 'solid'} onChange={event => {
+      const type = event.target.value;
+      if (type === 'linear' || type === 'radial') {
+        change({...layer, gradient: {type, colors, ...(type === 'linear' && {angle: gradient?.angle ?? 0})}});
+      } else change(solidFill(layer, layer.fill ?? colors[0]));
+    }}>
+      <option value="solid">Solid</option>
+      <option value="linear">Linear gradient</option>
+      <option value="radial">Radial gradient</option>
+    </select></label>}
+    {!gradient ? <Paint label="Fill" value={fill} onValue={value => change(solidFill(layer, value))}/> : <>
+      {gradient.type === 'linear' && <Numeric label="Angle °" value={gradient.angle ?? 0}
+        set={angle => change({...layer, gradient: {...gradient, angle}})}/>}
+      <div className="mi-full mi-grid">
+        {colors.map((color, i) => <Paint key={i} label={'Stop ' + (i+1)} value={color}
+          onValue={value => setColors(colors.with(i, value))}/>)}
+        <button type="button" disabled={colors.length === 8} onClick={() => setColors([...colors, colors[0]])}>Add stop</button>
+        <button type="button" disabled={colors.length === 2} onClick={() => setColors(colors.slice(0, -1))}>Remove last</button>
+      </div>
+    </>}
+  </>;
+}
+
 function Keyframes({layer, change, frames}: LayerProps & {frames: number}) {
   const [selected, setSelected] = useState(0);
   const keys = layer.keys ?? [];
@@ -169,8 +201,7 @@ function LayerEditor({layer, change, frames}: LayerProps & {frames: number}) {
     <Field label="Layer name" value={layer.name ?? layer.id} onValue={name => change({...layer, name})}/>
     <div className="mi-grid">
       <Geometry layer={layer} change={change}/>
-      {layer.type !== 'image' && <Paint label="Fill" value={layer.fill ?? (layer.stroke ? 'none' : '#ffffff')}
-        onValue={fill => change({...layer, fill})}/>}
+      {layer.type !== 'image' && <FillControls layer={layer} change={change}/>}
       {channels.slice(0, 5).map(([name, label]) =>
         <Numeric key={name} label={label} value={initial[name]} set={value => change(moveLayer(layer, name, value))}/>)}
     </div>

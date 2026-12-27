@@ -180,6 +180,10 @@ function compile(input: unknown): Row {
         delete layer.repeat;
         delete layer.copies;
         if (layer.type === 'group') layer.layers = expand(layer.layers, local, index, depth + 1);
+        if ('gradient' in layer) {
+          const gradient = row(layer.gradient);
+          if ('angle' in gradient) layer.gradient = {...gradient, angle: constant(gradient.angle, local)};
+        }
         const samples: Record<string, number[]> = {};
         function sample(read:Term):number[] {
           const size = Math.min(frames,900);

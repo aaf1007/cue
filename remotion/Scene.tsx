@@ -1,7 +1,7 @@
 import React, {useId, useMemo, useState} from 'react';
 import {getRemotionEnvironment, Img, useCurrentFrame} from 'remotion';
 import {cueMark} from '../shared/cueMark.ts';
-import {SceneError, scenePose, validateScene, type MotionScene, type SceneLayer} from '../shared/scene.ts';
+import {SceneError, scenePose, validateScene, type MotionScene, type SceneGradient, type SceneLayer} from '../shared/scene.ts';
 import type {FontName} from '../shared/types.ts';
 import {withFont} from './styles.ts';
 
@@ -24,9 +24,24 @@ function ScenePicture({layer, url, scene, composition}: {layer: Picture; url?: s
   </foreignObject>;
 }
 
+function Gradient({id, paint}: {id: string; paint: SceneGradient}) {
+  const stops = paint.colors.map((color, index) =>
+    <stop key={index} offset={index / (paint.colors.length - 1)} stopColor={color} />);
+  if (paint.type === 'radial') return <radialGradient id={id}>{stops}</radialGradient>;
+  const angle = (paint.angle ?? 0) * Math.PI / 180;
+  const x = Math.cos(angle), y = Math.sin(angle);
+  // Project the entire unit box onto the gradient axis, including corners.
+  const half = (Math.abs(x) + Math.abs(y)) / 2;
+  return <linearGradient id={id} x1={.5 - half*x} y1={.5 - half*y} x2={.5 + half*x} y2={.5 + half*y}>
+    {stops}
+  </linearGradient>;
+}
+
 export function SceneFrame({scene, urls, frame, composition = false}: Props & {frame: number; composition?: boolean}) {
   const {width = 1920, height = 1080, background, frames, layers} = useMemo(() => validateScene(scene), [scene]);
-  const namespace = useId().replace(/[^a-z0-9_-]/gi, '');
+  // A thumbnail, the player and a comparison can mount the same scene at once.
+  // Encode the full React ID so punctuation in root prefixes stays distinct.
+  const namespace = Array.from(useId(), char => char.codePointAt(0)!.toString(16)).join('_');
   const progress = frame / Math.max(1, frames - 1);
 
   function shape(layer: SceneLayer): React.ReactNode {
@@ -51,11 +66,17 @@ export function SceneFrame({scene, urls, frame, composition = false}: Props & {f
     const pose = scenePose(layer, progress);
     const transform = `translate(${pose.x} ${pose.y}) rotate(${pose.rotate}) scale(${pose.scale * pose.scaleX} ${pose.scale * pose.scaleY})`;
     const mask = `mask-${namespace}-${layer.id}`;
+    const gradient = `gradient-${namespace}-${layer.id}`;
+    const fill = layer.gradient ? `url(#${gradient}) ${layer.fill ?? layer.gradient.colors[0]}` :
+      layer.fill ?? (layer.stroke ? 'none' : undefined);
     return <g key={layer.id} data-motion-layer={layer.id} transform={transform} opacity={pose.opacity}
-      fill={layer.fill ?? (layer.stroke ? 'none' : undefined)} stroke={pose.draw === 0 ? 'none' : layer.stroke}
+      fill={fill} stroke={pose.draw === 0 ? 'none' : layer.stroke}
       strokeWidth={layer.strokeWidth} strokeDasharray={pose.draw < 1 ? `${pose.draw} 1` : undefined}
       clipPath={layer.mask ? `url(#${mask})` : undefined}>
-      {layer.mask && <defs><clipPath id={mask}><path d={layer.mask} /></clipPath></defs>}
+      {(layer.mask || layer.gradient) && <defs>
+        {layer.mask && <clipPath id={mask}><path d={layer.mask} /></clipPath>}
+        {layer.gradient && <Gradient id={gradient} paint={layer.gradient} />}
+      </defs>}
       {shape(layer)}
     </g>;
   }

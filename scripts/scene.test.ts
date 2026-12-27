@@ -8,6 +8,36 @@ const circle = {id: 'orbit', type: 'circle', r: 15};
 const scene = {version: 1, id: 'logo', name: 'Orbit', frames: 21, from: 12, layers: [circle]};
 const withLayer = (values: Record<string, unknown>) => ({...scene, layers: [{...circle, ...values}]});
 
+test('gradients keep alpha, repeat-local angles and their solid fallback across saves and recompiles', async () => {
+  const colors = ['#fff', '#abcd', '#fe8c66', '#fb060600'];
+  const program = withLayer({repeat: 3, x: 'i * 30', fill: '#ffcb33',
+    gradient: {type: 'linear', colors, angle: 'i * 90'}});
+  const compiled = await compileScene(program);
+  assert.deepEqual(compiled.layers.map(layer => layer.gradient?.angle), [0, 90, 180]);
+  assert.deepEqual(compiled.layers[2].gradient?.colors, colors);
+  assert.equal(compiled.layers[0].fill, '#ffcb33');
+  assert.deepEqual(validateScene(JSON.parse(JSON.stringify(compiled))), compiled);
+  assert.deepEqual(await compileScene(compiled.source), compiled);
+  assert.deepEqual(sceneAssets(compiled), []);
+  validateScene(withLayer({gradient: {type: 'radial', colors: Array(8).fill('#000')}}));
+});
+
+test('only bounded, declarative gradient fills can reach playback', async () => {
+  const paint = {type: 'linear', colors: ['#000', '#fff']};
+  for (const gradient of [null, '#000', {}, {...paint,type:'pattern'}, {...paint,href:'#other'},
+    {...paint,angle:Infinity}, {...paint,angle:-36001}, {...paint,colors:['#fff']}, {...paint,colors:Array(9).fill('#fff')},
+    ...[null,{},'red','none','transparent','#ffgg00','url(#other)','<stop/>','https://example.org/'].map(color =>
+      ({...paint, colors: ['#fff', color]}))]) {
+    assert.throws(() => validateScene(withLayer({gradient})), SceneError);
+  }
+  for (const layer of [{type:'group',layers:[circle]}, {type:'image',src:picture,width:8,height:8}]) {
+    assert.throws(() => validateScene({...scene,layers:[{id:'art',...layer,gradient:paint}]}), /shape, text or logo/);
+  }
+  for (const angle of ['t*90', 'process.exit()', '1/0']) {
+    await assert.rejects(compileScene(withLayer({gradient:{...paint,angle}})), SceneError);
+  }
+});
+
 test('standalone and clip-relative examples keep their editable layers and asset references', () => {
   const film = createOrbitScene();
   const overlay = createOrbitScene({width: 1080, height: 1920, src: picture, clip: 'shot', from: 4});
