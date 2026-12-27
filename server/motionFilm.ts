@@ -1,4 +1,4 @@
-import {isLaunch, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
+import {backgroundRequest, isLaunchFilm, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, requireLocks, sceneSpans, updateLayer, validateTimeline} from '../shared/motionTimeline.ts';
 import {SceneError, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
 import type {Storyboard, StoryboardShot} from '../shared/storyboard.ts';
@@ -33,11 +33,20 @@ function launchStarts(length:number):number[] {
   return starts;
 }
 
+export function shotIds(edit:EditDoc):()=>string {
+  const used = new Set(edit.scenes?.map(scene=>scene.id));
+  let serial = 1;
+  return ()=>{
+    while (used.has('shot-'+serial)) serial++;
+    return 'shot-'+serial++;
+  };
+}
+
 // The shot schedule belongs to Cue. The model designs within the approved duration.
 export function filmShots({edit,brief,storyboard}:FilmInput):FilmShot[] {
   const {fps} = edit;
   const {width,height} = motionSize(edit,brief);
-  const launch = isLaunch(brief.message) && brief.mode === 'compose';
+  const launch = isLaunchFilm(brief);
   const end = timelineFrames(edit);
   const overlay = brief.mode === 'overlay';
   const anchor = overlay && clipAtFrame(edit,brief.at);
@@ -55,12 +64,10 @@ export function filmShots({edit,brief,storyboard}:FilmInput):FilmShot[] {
   } else if (launch) offsets = launchStarts(frames);
   if (launch) offsets = offsets.filter(at=>at===0 || at<=frames-Math.ceil(fps*.6));
   if (offsets.length > 128) throw new SceneError('Use a shorter section of the reference or merge a few shots.');
-  const ids = new Set(edit.scenes?.map(item=>item.id));
-  let serial = 1;
+  const nextId = shotIds(edit);
   return offsets.map((at,index)=>{
-    while (ids.has('shot-'+serial)) serial++;
     const reference = storyboard?.shots[match ? index : Math.floor(index*storyboard.shots.length/offsets.length)];
-    return {id:'shot-'+serial++,width,height,index,reference,start:start+at,from:(anchor ? anchor.offset : start)+at,
+    return {id:nextId(),width,height,index,reference,start:start+at,from:(anchor ? anchor.offset : start)+at,
       frames:(offsets[index+1] ?? frames)-at,...(anchor && {clip:anchor.clip.id})};
   });
 }
@@ -252,7 +259,7 @@ function reframe(input:FilmInput,shot:FilmShot):MotionScene {
 function tickTrack(input:FilmInput, schedule:FilmShot[]):Sound[] {
   const {brief,edit,storyboard} = input;
   if (!brief.parts.includes('sound') || /\b(silent|no (?:sound|audio)|mute)\b/i.test(brief.message)) return [];
-  const launch = isLaunch(brief.message) && brief.mode==='compose';
+  const launch = isLaunchFilm(brief);
   const attacks = storyboard?.onsets ?? [];
   if (storyboard?.audio === 'silent' && !/\bticks?\b/i.test(brief.message)) return [];
   const first = schedule[0];
@@ -285,11 +292,11 @@ export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionSce
     if (!scenes.includes(scene)) continue;
     const shot = shots[scenes.indexOf(scene)];
     const layer = scene.layers.find(item=>item.id==='mark');
-    if (layer && isLaunch(brief.message) && scene !== scenes.at(-1) && brief.mode === 'compose') {
+    if (layer && isLaunchFilm(brief) && scene !== scenes.at(-1)) {
       for (const frame of new Set([from,from+Math.floor(len/2),from+len-1])) {
         poses.push({scene:scene.id,layer:'mark',frame,x:.5,y:.5});
       }
-    } else if (layer && brief.parts.includes('movement') && brief.parts.includes('layout') && !isLaunch(brief.message)) {
+    } else if (layer && brief.parts.includes('movement') && brief.parts.includes('layout') && !isLaunchFilm(brief)) {
       const subject = shot?.reference?.subjects[0];
       if (subject?.track && subject.track.confidence >= .6 && shot.reference) {
         for (const pose of subject.track.poses) {
@@ -319,21 +326,33 @@ export function replaceScene(edit:EditDoc, scene:MotionScene, changes:string[]):
 
 export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {
   const {message} = brief;
-  const color = message.match(/#[0-9a-f]{6}\b/i)?.[0] ?? colors[message.toLowerCase().split(/[^a-z]+/).findLast(word=>Object.hasOwn(colors,word)) ?? ''];
+  const background = backgroundRequest(message);
+  if (background==='mixed') throw new SceneError('Use the agent to change the background and layers together.');
+  if (background==='keep' && !/\b(?:set|paint|recolou?r|make|turn|change)\b/i.test(message)) return;
+  const paint = message.toLowerCase().match(/#[0-9a-f]{6}\b|\b[a-z]+\b/g) ?? [];
+  const choices = paint.filter(word=>word.startsWith('#') || Object.hasOwn(colors,word));
+  if (choices.length>1) throw new SceneError('Use the agent to work with more than one color.');
+  const [choice] = choices;
+  const color = choice ? colors[choice] ?? choice : /\baccent\b/i.test(message) ? brief.accent : undefined;
   if (!color) return;
   const target = resolveTarget(edit,message,brief.target);
   const scene = edit.scenes?.find(item=>item.id===target?.scene);
   if (!scene || !target) throw new SceneError('Choose the shot you want to revise.');
   if (scene.locked) return locked();
-  if (/background|backdrop/i.test(message)) {
-    if (target.layer) throw new SceneError('Select the whole shot to change its background.');
+  if (background==='only') {
+    if (scene.clip) throw new SceneError('An overlay must stay transparent.');
     return replaceScene(edit,{...scene,background:color},[scene.name+' background → '+color]);
   }
   if (!target.layer) return;
   const layer = allLayers(scene.layers).find(item=>item.id===target.layer)!;
   if (layer.locked) return locked();
-  const layers = updateLayer(scene.layers,layer.id,item=>({...item,[item.stroke&&!item.fill?'stroke':'fill']:color}));
-  return replaceScene(edit,{...scene,layers},[(layer.name??layer.id)+' → '+color]);
+  if (layer.type==='image') throw new SceneError('A picture needs a new image to change its color.');
+  const outlined = layer.stroke && !['none','transparent'].includes(layer.stroke) &&
+    (!layer.fill || ['none','transparent'].includes(layer.fill));
+  const stroke = /\b(?:stroke|outline)\b/i.test(message) || (outlined && !/\bfill\b/i.test(message));
+  const channel = stroke ? 'stroke' : 'fill';
+  const layers = updateLayer(scene.layers,layer.id,item=>({...item,[channel]:color}));
+  return replaceScene(edit,{...scene,layers},[(layer.name??layer.id)+' · '+channel+' → '+color]);
 }
 
 export function localFilm(input:FilmInput):MotionProposal {
@@ -344,7 +363,7 @@ export function localFilm(input:FilmInput):MotionProposal {
     throw new SceneError('Choose a color, edit a layer directly or use the agent for this revision.');
   }
   const schedule = filmShots(input);
-  const launch = isLaunch(brief.message) && brief.mode==='compose';
+  const launch = isLaunchFilm(brief);
   const scenes = schedule.map((shot,i)=>{
     if (launch) return i===schedule.length-1?wordmark(input,shot):launchShot(input,shot);
     if (/\b(?:skyline|waveform|sound ?wave)\b/i.test(brief.message)) return waveform(input,shot);

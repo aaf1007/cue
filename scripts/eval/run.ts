@@ -97,7 +97,7 @@ async function start(dir: string, study: Study, demo: boolean): Promise<Manifest
   return frozen;
 }
 
-async function copyInputs(dir: string, manifest: Manifest, brief: Brief, workDir: string): Promise<EvalRequest> {
+export async function copyInputs(dir: string, manifest: Manifest, brief: Brief, workDir: string): Promise<EvalRequest> {
   const {model,effort,timeoutMs} = manifest.study;
   const {width,height,fps,duration,prompt} = brief;
   const assetsDir = path.join(workDir,'assets');

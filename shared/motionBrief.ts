@@ -50,13 +50,27 @@ const quantity = String.raw`(\d+(?:\.\d+)?|${numbers.slice(1).join('|')})`;
 const durationPattern = new RegExp(String.raw`\b${quantity}[-\s]?(?:s|seconds?)\b`,'i');
 const sequencePattern = new RegExp(String.raw`\b${quantity}\s+${durationPattern.source}\s+(?:(?:animated|silent|separate)\s+)?(?:scenes|shots|clips)\b`,'i');
 
+function outputFormat(message:string):MotionBrief['format']|undefined {
+  // The last explicit aspect is the destination in “adapt 16:9 to 9:16”.
+  const ratio = [...message.matchAll(/\b(?:9\s*:\s*16|1\s*:\s*1|16\s*:\s*9)\b/g)].at(-1)?.[0].replace(/\s/g,'');
+  if (ratio) return ratio==='9:16' ? 'portrait' : ratio==='1:1' ? 'square' : 'landscape';
+  // Shape, subject and camera descriptions often contain the same words.
+  const names = [...message.matchAll(/\b(portrait|vertical|square|landscape|horizontal)\b/gi)];
+  const format = names.findLast(match=>{
+    const before = message.slice(0,match.index);
+    const after = message.slice(before.length+match[0].length).trimEnd();
+    return /^[-\s]+(?:video|animation|format|orientation|canvas|output|version|aspect|film|clip|launch|trailer)\b/i.test(after) ||
+      (/(?:^|\b(?:in|to|for|it|format|output|deliver|render|export|use|canvas|orientation))\s*[:=]?\s*$/i.test(before) &&
+       /^(?:$|[.!?,;]|\s+(?:for|with|and|using|at|without)\b)/i.test(after));
+  })?.[0].toLowerCase();
+  if (format) return format==='portrait' || format==='vertical' ? 'portrait' : format==='square' ? 'square' : 'landscape';
+}
+
 export function motionPreferences(message:string):Partial<Pick<MotionBrief,'format'|'seconds'>> {
   const sequence = message.match(sequencePattern);
   const length = message.match(durationPattern);
   const duration = sequence ? parseNumber(sequence[1])*parseNumber(sequence[2]) : length && parseNumber(length[1]);
-  const format = /\b(?:portrait|vertical|9:16)\b/i.test(message) ? 'portrait'
-    : /\b(?:square|1:1)\b/i.test(message) ? 'square'
-    : /\b(?:landscape|horizontal|16:9)\b/i.test(message) ? 'landscape' : undefined;
+  const format = outputFormat(message);
   return {...(duration && {seconds:Math.min(60,Math.max(.1,duration))}), ...(format && {format})};
 }
 
@@ -65,7 +79,11 @@ export function defaultMotion(message:string):MotionBrief {
     at:0,brand:'Cue',copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
 }
 
-export const isLaunch = (message:string):boolean => /\b(?:launch|montage|trailer|brand reveal|logo reveal)\b/i.test(message);
+export const isLaunch = (message:string):boolean =>
+  !/\b(?:one|single)\s+(?:(?:continuous|unbroken|uncut)\s+)?(?:shot|scene|take)\b/i.test(message) &&
+  /\b(?:launch(?!\s+(?:a|an|the)\b)|montage|trailer|brand reveal|logo reveal)\b/i.test(message);
+
+export const isLaunchFilm = (brief:MotionBrief):boolean => brief.mode==='compose' && isLaunch(brief.message);
 export const isMotionRequest = (text:string):boolean => isLaunch(text) ||
   /\b(?:animat(?:e|ed|ion)|motion graphics?|kinetic|logo|waveform|skyline|storyboard|route across|shot .{1,12}background)\b/i.test(text);
 
@@ -84,7 +102,8 @@ export function readMotionBrief(input:unknown):MotionBrief {
     (value.logo !== undefined && !isPictureSrc(value.logo)) || !Array.isArray(value.pictures) || value.pictures.length > 6 ||
     !value.pictures.every(isPictureSrc) || !Array.isArray(value.parts) || !value.parts.every(part=>motionParts.includes(part)) ||
     new Set(value.parts).size !== value.parts.length || !frames(value.stills,6) ||
-    (value.starts !== undefined && (!frames(value.starts,4096) || value.starts[0] !== 0)) ||
+    (value.starts !== undefined && (!frames(value.starts,4096) || value.starts[0] !== 0 ||
+      value.starts.some((frame,i,starts)=>i>0 && frame<=starts[i-1]))) ||
     (value.referenceRevision !== undefined && !plain(value.referenceRevision,256)) ||
     (value.word !== undefined && !plain(value.word,100)) ||
     (value.target !== undefined && (!value.target || !plain(value.target.scene,96) ||
@@ -93,6 +112,17 @@ export function readMotionBrief(input:unknown):MotionBrief {
     throw new SceneError('Check the motion brief, duration, selection and brand assets.');
   }
   return value;
+}
+
+function normalizedWords(value:string):string {
+  return ' '+value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+}
+
+export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
+  if (!/\b(?:background|backdrop)\b/i.test(message)) return 'none';
+  if (/\b(?:keep|preserve|leave|without changing|do not (?:change|touch)|don['’]t (?:change|touch))\s+(?:(?:the|its|current|original)\s+)*(?:background|backdrop)\b|\b(?:background|backdrop)\s+(?:unchanged|untouched|as is)\b/i.test(message)) return 'keep';
+  if (/\bonly\b|\b(?:and|but)\s+(?:keep|preserve|leave|don['’]t|do not)\b/i.test(message)) return 'only';
+  return /\b(?:and|also|then|plus)\b|[,.;]\s*(?:change|move|set|make|recolor|resize|rotate)\b/i.test(message) ? 'mixed' : 'only';
 }
 
 // Match the visible strip. Array order is the stacking order and can change
@@ -107,8 +137,15 @@ function requestedShot(edit:EditDoc,message:string):string|null|undefined {
     return scenes[index]?.id ?? null;
   }
   if (/\bmiddle (?:shot|scene)\b/i.test(message)) return scenes.length%2===1 ? scenes[Math.floor(scenes.length/2)].id : null;
-  if (/\b(?:last|final|ending)\b/i.test(message)) return scenes.at(-1)?.id;
-  const named = scenes.filter(item=>message.toLowerCase().includes(item.name.toLowerCase()));
+  // This also runs on each keystroke. "Final" alone can become "final keyframe".
+  if (/\b(?:last|final)\s+(?:shot|scene|mark|logo|title|card)\b|\bthe ending\b|\bending\s*[.!?]?$/i.test(message)) return scenes.at(-1)?.id;
+  // The subject can have a different name in each shot. An instruction to
+  // preserve every earlier shot identifies the final instance unambiguously.
+  const preserve = message.match(/\b(?:keep|preserve|leave)\s+(?:the\s+)?first\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:shots|scenes)\b/i);
+  if (preserve && parseNumber(preserve[1]) === scenes.length - 1 &&
+      /\b(?:last|final)\s+(?!keyframes?\b|frames?\b)\w+/i.test(message)) return scenes.at(-1)?.id;
+  const words = normalizedWords(message);
+  const named = scenes.filter(item=>words.includes(normalizedWords(item.name)));
   return named.length===1 ? named[0].id : undefined;
 }
 
@@ -124,10 +161,17 @@ export function resolveTarget(edit:EditDoc, message:string, selected?:MotionTarg
   const scene = scenes.find(item=>item.id===(named??selected?.scene)) ?? (!selected && scenes.length===1 ? scenes[0] : undefined);
   if (!scene) return;
   const layers = allLayers(scene.layers);
-  const words = ' '+message.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+  const words = normalizedWords(message);
   const matches = layers.filter(item=>[item.name,item.id].some(value=>value && value.length>1 &&
-    words.includes(' '+value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ')+' ')));
-  const layer = selected?.layer ?? (matches.length===1 && !/background|backdrop/i.test(message) ? matches[0].id : undefined);
+    words.includes(normalizedWords(value))));
+  const background = backgroundRequest(message);
+  if (selected?.layer && (background==='only' || background==='mixed')) {
+    throw new SceneError('Select the whole shot to change its background.');
+  }
+  if (selected?.layer && matches.length===1 && matches[0].id!==selected.layer) {
+    throw new SceneError('The named layer differs from the selection. Select that layer and try again.');
+  }
+  const layer = selected?.layer ?? (matches.length===1 && (background==='none' || background==='keep') ? matches[0].id : undefined);
   if (layer && !layers.some(item=>item.id===layer)) throw new SceneError('Choose a layer in this shot.');
   return {scene:scene.id,...(layer && {layer})};
 }
@@ -146,5 +190,8 @@ export function speechFrame(edit:EditDoc, speech:Record<string,SpokenWord[]>, ph
 
 export function motionSize(edit:EditDoc, brief:MotionBrief):Pick<EditDoc,'width'|'height'> {
   if (edit.clips.length || edit.scenes?.length || brief.format === 'project') return {width:edit.width,height:edit.height};
-  return {width:brief.format === 'landscape' ? 1920 : 1080, height:brief.format === 'portrait' ? 1920 : 1080};
+  const width = brief.format==='landscape' ? 1920 : 1080;
+  const height = brief.format==='portrait' ? 1920 : 1080;
+  if (edit.width*height===edit.height*width) return {width:edit.width,height:edit.height};
+  return {width,height};
 }

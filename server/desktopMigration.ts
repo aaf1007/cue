@@ -296,8 +296,12 @@ const formats: Record<string, string> = {
 // The duration (0 for a picture), or null when the file itself can't be played.
 async function probe(file: string, relative: string, name: string): Promise<number | null> {
   const audio = /^(music|sounds)\//.test(relative);
+  const format = formats[path.extname(file).toLowerCase()];
   const output = await run('ffprobe', [
-    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', formats[path.extname(file).toLowerCase()],
+    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', format,
+    // Autodetection can choose the image sequence demuxer for a large JPEG.
+    // Read exactly one file and keep sequence expansion disabled.
+    ...(format === 'jpeg_pipe' ? ['-f', format] : []),
     '-select_streams', audio ? 'a:0' : 'v:0', '-show_entries', 'format=duration:stream=duration,width,height,channels',
     '-of', 'json', file,
   ], {timeout: 20000}).catch((error: {code?: unknown; killed?: boolean}) => {

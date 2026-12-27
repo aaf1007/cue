@@ -135,3 +135,31 @@ test('pre-cancelled, running and queued jobs reject without mutating the last go
   assert.deepEqual(scene, snapshot);
   assert.equal((await compileScene(scene)).id, scene.id);
 });
+
+test('small stretched shapes keep their footprint across keyframes and sampled expressions', async () => {
+  const compiled = await compileScene({...scene, layers: [
+    {type: 'circle', id: 'shadow', r: 1, keys: [
+      {at: 0, scaleX: 312, scaleY: 7}, {at: 1, scaleX: 510, scaleY: 4},
+    ]},
+    {type: 'rect', id: 'wave', width: 11, height: 2, rx: 1, scaleY: '285-385*t'},
+  ]});
+  const [shadow, bar] = compiled.layers;
+  assert.ok(shadow.type === 'circle' && bar.type === 'rect');
+  for (const t of [0, .25, .5, 1]) {
+    const a = scenePose(shadow, t);
+    const b = scenePose(bar, t);
+    assert.equal(shadow.r * a.scaleX, 312 + 198 * t);
+    assert.equal(shadow.r * a.scaleY, 7 - 3 * t);
+    assert.equal(bar.width * b.scaleX, 11);
+    assert.equal(bar.height * b.scaleY, 570 - 770 * t);
+    assert.equal(bar.rx! * b.scaleX, 1);
+  }
+  assert.deepEqual(compiled, await compileScene(compiled.source));
+});
+
+test('stretching does not bypass bounds on large, masked or unbounded artwork', async () => {
+  for (const layer of [{r: 3200, scaleX: 150}, {r: 1, scaleY: 513}, {r: 1, scaleX: 240, mask: 'M0 0L30 30Z'}]) {
+    await assert.rejects(compileScene(withLayer(layer)), /scale[XY]/);
+  }
+  assert.throws(() => validateScene(withLayer({r: 1, scaleX: 510})), /scaleX/);
+});

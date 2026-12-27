@@ -650,3 +650,19 @@ for (const fault of ['private file', 'modified document', 'replaced stage']) {
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8')), blank);
   });
 }
+
+test('a standalone JPEG imports as one picture and a renamed PNG cannot pass as a JPEG', async () => {
+  const dir = await fs.mkdtemp(path.join(root, 'poster-'));
+  const file = 'pictures/poster-3152abcd.jpg';
+  const image = path.join(dir, file);
+  await write(dir, 'edit.json', graphicsOnly(file));
+  await fs.mkdir(path.dirname(image));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240', '-frames:v', '1', '-q:v', '2', image]);
+  const imported = await imports(dir);
+  assert.deepEqual(imported.warnings, []);
+  assert.deepEqual(await fs.readFile(projectPath(imported.videoId, file)), await fs.readFile(image));
+  await fs.copyFile(path.join(source, picture), image);
+  await unchanged(dir, file, /current cut needs it/);
+  await fs.writeFile(image, Buffer.from([255, 216, 255]));
+  await unchanged(dir, file, /current cut needs it/);
+});

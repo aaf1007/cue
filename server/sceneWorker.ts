@@ -115,6 +115,31 @@ function constant(value: unknown, vars: Variables): number {
 }
 
 const motion = ['x', 'y', 'rotate', 'scale', 'scaleX', 'scaleY', 'opacity', 'draw'];
+
+// A one-pixel bar stretched into a waveform can exceed the transform limit
+// even when it fits on the canvas. Enlarge the primitive uniformly and use
+// reciprocal axis scales so its outline and interpolation stay identical.
+function fitPrimitive(layer: Row, samples: Record<string, number[]>): void {
+  if ((layer.type !== 'rect' && layer.type !== 'circle') || layer.mask || layer.stroke || layer.strokeWidth) return;
+  const geometry = layer.type === 'rect' ? ['width', 'height'] : ['r'];
+  const keys = (layer.keys as Row[] | undefined) ?? [];
+  const axes = ['scaleX', 'scaleY'];
+  let peak = 1;
+  for (const axis of axes) {
+    for (const pose of [layer, ...keys]) if (axis in pose) peak = Math.max(peak, Math.abs(finite(pose[axis])));
+    for (const sample of samples[axis] ?? []) peak = Math.max(peak, Math.abs(sample));
+  }
+  // Leave oversized or malformed input to normal validation.
+  if (peak <= 64 || peak > 512 || geometry.some(field => finite(layer[field]) < .01 || finite(layer[field]) > 64)) return;
+  const factor = 2 ** Math.ceil(Math.log2(peak / 64));
+  if (layer.type === 'rect' && 'rx' in layer) geometry.push('rx');
+  for (const field of geometry) layer[field] = finite(layer[field]) * factor;
+  for (const axis of axes) {
+    layer[axis] = (axis in layer ? finite(layer[axis]) : 1) / factor;
+    for (const key of keys) if (axis in key) key[axis] = finite(key[axis]) / factor;
+    if (samples[axis]) samples[axis] = samples[axis].map(value => value / factor);
+  }
+}
 const geometry = ['width', 'height', 'r', 'rx', 'size', 'weight', 'spacing', 'strokeWidth'];
 
 function compile(input: unknown): Row {
@@ -234,6 +259,7 @@ function compile(input: unknown): Row {
           samples[key] = sample(read);
           delete layer[key];
         }
+        fitPrimitive(layer, samples);
         if (Object.keys(samples).length) layer.samples = samples;
         result.push(layer);
       }

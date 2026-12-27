@@ -60,6 +60,7 @@ export type SceneLayer = Partial<ScenePose> & {
 export const sceneProgramGuide = `Draw layers back to front. Each needs type and a unique id (letters, digits, dash, colon, underscore or dot, starting with a letter or digit). Optional name, fill, stroke (hex or none), strokeWidth and mask (local SVG clipping path).
 Layer types and properties: circle r, rect width height rx?, path d, text text size font? weight? spacing?, image src width height (listed project picture only), logo size (Cue glyph), group layers.
 Motion fields: x y scale scaleX scaleY rotate (degrees) opacity draw (fraction of stroke revealed). Set keys:[{"at":0,"scale":0.5,"easing":"out"},{"at":1,"scale":1}]. Times run 0..1. Easing toward the next key is linear, in, out or inOut.
+Keep scale between 0 and 64, scaleX and scaleY between -64 and 64. Size shapes in design pixels before applying small scale changes.
 Use repeat:1..128 and formulas in numeric fields with i (copy index from 0), n (count), w,h, pi, named numeric params, + - * / %, sin cos sqrt abs min max clamp(x,lo,hi) lerp(a,b,u) rand(i) seeded by the scene. Use {formula} in SVG coordinates. In motion fields, t animates from 0 to 1 in place of keys. Limit total timed values to 32768 per scene.
 Example layer: {"id":"spark","type":"circle","r":8,"fill":"#ff7744","repeat":12,"x":"w/2+230*cos(2*pi*(i/n+t))","y":"h/2+130*sin(2*pi*(i/n+t))"}.`;
 

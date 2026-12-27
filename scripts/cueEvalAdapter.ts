@@ -18,7 +18,8 @@ import {studyBrowser} from './motionStudyRender.ts';
 type Kit = {brief:MotionBrief; pictures:Record<string,string>; ratios:Record<string,number>};
 
 export async function readKit(req: EvalRequest, project: string): Promise<Kit> {
-  const brief = {...defaultMotion(req.prompt),seconds:req.duration};
+  // The study supplies the exact canvas. Orientation words can also describe the subject.
+  const brief: MotionBrief = {...defaultMotion(req.prompt), seconds: req.duration, format: 'project'};
   const pictures:Record<string,string> = {};
   const ratios:Record<string,number> = {};
   await mkdir(path.join(project,'pictures'), {recursive:true});
@@ -78,7 +79,12 @@ async function reopen(file:string):Promise<EditDoc> {
   return edit;
 }
 
-export async function runCandidate(req:EvalRequest):Promise<EvalTelemetry> {
+type Replay = {answer:unknown; design?:Pick<EditDoc,'width'|'height'>};
+
+// Offline regression runs reuse a captured answer. Retain its original design
+// grid when the output resolution changes without changing the aspect ratio.
+// The live CLI below accepts requests only, never a substitute answer.
+export async function runCandidate(req:EvalRequest, replay?:Replay):Promise<EvalTelemetry> {
   const started = performance.now();
   const elapsed = () => Math.round(performance.now()-started);
   const signal = AbortSignal.timeout(req.timeoutMs);
@@ -88,25 +94,39 @@ export async function runCandidate(req:EvalRequest):Promise<EvalTelemetry> {
   if ((req.stills?.length ?? 0)>6 || (!req.reference && req.stills?.length)) throw new StudyError('Check the shared reference stills.');
   const project = path.join(req.workDir,'cue');
   const browserExecutable = studyBrowser();
-  const {runProvider} = await import('../server/assistantProvider.ts');
   const {compileFilm,motionPrompt} = await import('../server/motionDirector.ts');
-  const {parseReply} = await import('../server/chat.ts');
   const {validate} = await import('../server/validate.ts');
   const kit = await readKit(req,project);
   const input = await filmInput(req,kit,project,signal);
-  const samples = await Promise.all((req.stills??[]).map(async (file,i)=>({
-    description:'Approved reference still '+(i+1),reference:true as const,jpeg:await readFile(file),
-  })));
   const stats:EvalTelemetry = {};
-  const prompt = motionPrompt(input);
-  const output = await runProvider({model,effort,prompt,samples,signal,timeoutMs:req.timeoutMs,onUsage:usage=>{
-    Object.assign(stats,usage,{tokens:usage.inputTokens+usage.outputTokens});
-  }});
-  stats.authoringMs = elapsed();
-  const answer = parseReply(output,{requireJson:true});
+  let answer:unknown;
+  if (replay) {
+    answer = replay.answer;
+    if (replay.design) {
+      const {width,height} = replay.design;
+      if (req.phase !== 'initial' || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+          width <= 0 || height <= 0 || width * req.height !== req.width * height) {
+        throw new StudyError('Replay needs the original aspect ratio.');
+      }
+      input.edit = {...input.edit,width,height};
+    }
+  } else {
+    const {runProvider} = await import('../server/assistantProvider.ts');
+    const {parseReply} = await import('../server/chat.ts');
+    const samples = await Promise.all((req.stills??[]).map(async (file,i)=>({
+      description:'Approved reference still '+(i+1),reference:true as const,jpeg:await readFile(file),
+    })));
+    const prompt = motionPrompt(input);
+    const output = await runProvider({model,effort,prompt,samples,signal,timeoutMs:req.timeoutMs,onUsage:usage=>{
+      Object.assign(stats,usage,{tokens:usage.inputTokens+usage.outputTokens});
+    }});
+    stats.authoringMs = elapsed();
+    answer = parseReply(output,{requireJson:true});
+  }
   const archive = (kind:string, data:unknown) => writeFile(path.join(req.workDir,req.phase+'-'+kind+'.json'),JSON.stringify(data,null,2));
   await archive('response',{answer,stats});
   const proposal = await compileFilm(input,answer,signal);
+  if (replay?.design) proposal.after = {...proposal.after,width:req.width,height:req.height};
   validate(proposal.after);
   const {reviewCueEval} = await import('./cueEvalReview.ts');
   const review = await reviewCueEval({edit:proposal.after,targets:proposal.targets,pictures:kit.pictures,signal,browserExecutable});
