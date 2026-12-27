@@ -71,7 +71,20 @@ test('a doubled or tripled intermediate frame in a 10 fps dissolve is not a flas
 const browserChrome = "drawbox=x=0:y=0:w=iw:h=20:c=0x434343:t=fill," +
   "drawbox=x=0:y=7:w=iw:h=8:c=0xe1e1e1:t=fill," +
   [30,62,128,178,248,270].map(x => 'drawbox=x='+x+':y=3:w=12:h=14:c=0x121212:t=fill').join(',');
+const textured = 'nullsrc=s=192x192:r=30:d=2,' +
+  "geq=lum='75+40*mod(floor(X/12)+floor(Y/12),2)+2*mod(N,2)':cb=128:cr=128";
 for (const [label,filter,starts] of [
+  ['a subject changes pose in a fixed room', 'nullsrc=s=192x192:r=30:d=2,' +
+    "geq=lum='52+36*mod(floor(X/12)+floor(Y/12),2)+6*mod(N,2)':cb=128:cr=128," +
+    "drawbox=x=52:y=52:w=88:h=88:c=0xfdfdfd:t=fill:enable='gte(n,30)'",[0,30]],
+  ['a cut during continuous fast movement', 'nullsrc=s=192x192:r=30:d=2,' +
+    "geq=lum='36+60*gte(N,30)+60*mod(floor((X+N*6)/12)+floor(Y/12),2)':cb=128:cr=128",[0,30]],
+  ['a dark frame between two textured views', textured +
+    ",drawbox=c=black:t=fill:enable='eq(n,29)',negate=enable='gte(n,30)'",[0,30]],
+  ['a dark frame followed by the original view', textured +
+    ",drawbox=c=black:t=fill:enable='eq(n,29)'",[0]],
+  ['two trailing black frames at the end of the file', textured +
+    ",drawbox=c=black:t=fill:enable='gte(n,58)'",[0]],
   ['moving a highlight between adjacent controls on a padded bar','color=black:s=320x180:r=30:d=2,' +
     'drawbox=x=0:y=45:w=320:h=90:c=0xececec:t=fill,' +
     "drawbox=x=112:y=45:w=108:h=90:c=0xd8d8d8:t=fill:enable='lt(n,28)'," +

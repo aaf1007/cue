@@ -3,6 +3,7 @@ import {distance, intermediateFrame} from './referenceTransitions.ts';
 
 export type Frame = {
   brightness:number; chroma:number; warmth:number;
+  paletteShift:number; detail:number; distributed:boolean;
   change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; regions:Uint8Array;
 };
 
@@ -47,7 +48,7 @@ function screenUpdate(previous:Buffer, frame:Buffer):boolean {
 
 export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:number, changedArea:number):
   Pick<Frame,'shifted'|'screenUpdate'> {
-  if (!previous || change < 17 || changedArea < .25) return {shifted:false,screenUpdate:false};
+  if (!previous || change < 10 || changedArea < .14) return {shifted:false,screenUpdate:false};
   return {shifted:shiftedFrame(previous,frame,change),screenUpdate:
     persistentToolbar(previous,frame,change) || (change < 40 && screenUpdate(previous,frame)) || desktopOverlay(previous,frame,changedArea)};
 }
@@ -228,23 +229,61 @@ function stagedReveal(frames:Frame[], broad:boolean[], i:number):boolean {
     distance(frames[i-1].regions,frames[i+2].regions) >= 35;
 }
 
+// A change can be visible during fast camera motion or occupy just the
+// subject of a fixed-camera shot. In both cases require a new palette and
+// spatial evidence on both sides, away from the candidate boundary.
+function sustainedChange(frames:Frame[], i:number, adjacent:number, movement:number):boolean {
+  if (i < 3 || !frames[i+2] || frames[i].shifted) return false;
+  const {change,changedArea,paletteShift,distributed,detail} = frames[i];
+  const start = frames[i-3], before = frames[i-1], end = frames[i+2];
+  const held = distance(start.regions,end.regions);
+  const nearby = Math.max(before.paletteShift,frames[i+1].paletteShift);
+  if (paletteShift < 2*nearby) return false;
+  if (change >= 40 && changedArea >= .5 && paletteShift >= .35) {
+    return Math.min(before.change,frames[i+1].change) >= 2 &&
+      change >= 1.5*adjacent && change >= 1.35*movement && held >= .45*change;
+  }
+  // A jump cut can keep the same room and framing. Require a pose change
+  // across the center with some motion both before and after it. A paused
+  // desktop with a new dialog usually lacks that motion.
+  if (!distributed || detail < 7 || paletteShift < .07 || change < 5*adjacent ||
+      Math.min(before.change,frames[i+1].change) < .04 || adjacent < .4) return false;
+  const jump = distance(before.regions,frames[i].regions);
+  const drift = Math.max(distance(start.regions,before.regions),distance(frames[i].regions,end.regions));
+  return jump >= 4 && jump >= 2*drift && held >= .6*jump;
+}
+
+// A hand or an object can cover the lens for a single frame in a match
+// cut. Count the reveal once only if the original view does not return.
+function coveredLens(frames:Frame[], i:number):boolean {
+  if (i < 3 || !frames[i+2]) return false;
+  const cover = frames[i-1];
+  if (cover.detail > 3 || cover.brightness > 60 ||
+      ![cover,frames[i]].every(frame => frame.changedArea > .85 && frame.paletteShift > .7)) return false;
+  return frames[i-2].detail > 5 && frames[i].detail > 5 &&
+    distance(frames[i-3].regions,frames[i+2].regions) > 28;
+}
+
 export function boundaries(frames:Frame[], fps:number):Candidate[] {
   const gap = Math.max(1,Math.round(.15*fps));
   const hold = Math.min(2,gap);
   const cuts:Candidate[] = [];
-  const broad = frames.map(({change,changedArea,regions},i) => i > 0 && change >= 40 &&
-    changedArea >= .5 && distance(frames[i-1].regions,regions) >= 30);
+  const broad = frames.map(({change,changedArea,regions,paletteShift},i) => i > 0 && change >= 40 &&
+    changedArea >= .5 && (distance(frames[i-1].regions,regions) >= 30 ||
+      (changedArea >= .85 && paletteShift >= .6 && distance(frames[i-1].regions,regions) >= 20)));
   for (let i = 1; i < frames.length; i++) {
     const {change,changedArea,shifted} = frames[i];
-    if (change < 17 || changedArea < .25) continue;
+    if (change < 10 || changedArea < .14) continue;
     const adjacent = Math.max(frames[i-1].change,frames[i+1]?.change ?? 0);
-    if (frames[i].screenUpdate && adjacent < 2) continue;
+    const movement = Math.max(adjacent,frames[i-2]?.change ?? 0, frames[i+2]?.change ?? 0);
+    const sustained = sustainedChange(frames,i,adjacent,movement);
+    if ((change < 17 || changedArea < .25 || (frames[i].screenUpdate && adjacent < 2)) && !sustained) continue;
+    if (frames.length-i < gap && frames[i].brightness < 5 && frames.slice(i).every(f=>f.brightness < 5)) continue;
     // A second large spike two samples away may be a second rapid cut.
     // Smaller spikes have to stand out from movement across both samples.
     const strong = broad[i] && change >= 4*adjacent &&
       [i-2,i+2].every(j => !frames[j] || broad[j] || change >= 2.25*frames[j].change);
-    const movement = Math.max(adjacent,frames[i-2]?.change ?? 0, frames[i+2]?.change ?? 0);
-    if (!strong && change < 2.25*movement && !stagedReveal(frames,broad,i)) continue;
+    if (!strong && change < 2.25*movement && !stagedReveal(frames,broad,i) && !sustained && !coveredLens(frames,i)) continue;
     if (blendStep(frames,broad,i,gap)) continue;
     if (shifted && frames.slice(Math.max(0,i-gap+1),i+gap).some(f => f !== frames[i] && f.shifted)) continue;
 

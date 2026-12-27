@@ -17,8 +17,21 @@ type FileDetails = {kind:'file'; caption?:CaptionLayout; title?:CaptionLayout; t
 export type FinishedReference = FileDetails & MeasuredReference;
 export type AnalyzedReference = FileDetails & Storyboard;
 
+// A pan can move many pixels while conserving almost all of the colors.
+// Compare 8 bins per channel without retaining the source histograms.
+const bin = (rgb: Buffer, i: number): number =>
+  ((rgb[i] >> 5) << 6) | ((rgb[i + 1] >> 5) << 3) | (rgb[i + 2] >> 5);
+
+function contrast(rgb: Buffer, i: number, j: number): number {
+  return Math.abs(.2126 * (rgb[i] - rgb[j]) + .7152 * (rgb[i + 1] - rgb[j + 1]) +
+    .0722 * (rgb[i + 2] - rgb[j + 2]));
+}
+
 function measure(rgb: Buffer, previous?: Buffer, luma?: Uint8Array): Frame {
   let brightness = 0, chroma = 0, warmth = 0, change = 0, changedArea = 0;
+  const histogram = new Int16Array(512);
+  const quadrants = [0, 0, 0, 0];
+  let stationary = 0, detail = 0;
   for (let i = 0; i < stride; i += 3) {
     const r = rgb[i], g = rgb[i + 1], b = rgb[i + 2];
     const pixel = .2126 * r + .7152 * g + .0722 * b;
@@ -26,14 +39,23 @@ function measure(rgb: Buffer, previous?: Buffer, luma?: Uint8Array): Frame {
     if (luma) luma[i / 3] = Math.round(pixel);
     chroma += Math.max(r, g, b) - Math.min(r, g, b);
     warmth += r - b;
+    if (i % (side * 3)) detail += contrast(rgb, i, i - 3);
+    if (i >= side * 3) detail += contrast(rgb, i, i - side * 3);
     if (previous) {
+      histogram[bin(rgb, i)]++;
+      histogram[bin(previous, i)]--;
       const delta = Math.abs(r - previous[i]) + Math.abs(g - previous[i + 1]) + Math.abs(b - previous[i + 2]);
       change += delta / 3;
       if (delta > 36) changedArea++;
+      if (delta <= 3) stationary++;
+      if (delta > 96) quadrants[(i >= stride / 2 ? 2 : 0) + (i / 3 % side >= side / 2 ? 1 : 0)]++;
     }
   }
   const pixels = side * side;
+  const paletteShift = histogram.reduce((sum, count) => sum + Math.abs(count), 0) / (2 * pixels);
   return {brightness:brightness / pixels, chroma:chroma / pixels, warmth:warmth / pixels,
+    paletteShift, detail: detail / (2 * side * (side - 1)),
+    distributed: stationary < .4 * pixels && Math.min(...quadrants) >= 2,
     change:change / pixels, changedArea:changedArea / pixels, regions:regions(rgb),
     ...spatialChange(previous,rgb,change / pixels,changedArea / pixels)};
 }
