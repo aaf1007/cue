@@ -4,7 +4,13 @@ Cue is a local video editor for short, vertical videos. The Mac app and browser 
 
 ## Cue Desktop for Apple silicon
 
-**The Mac download is on hold for Developer ID signing and Apple notarization.** If you downloaded the earlier 0.1.0 preview, wait for the signed replacement before installing it. Cue Desktop requires an Apple silicon Mac running macOS 26 or later.
+[**Download Cue 0.1.0 for Mac**](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-arm64-notarized.dmg) · 261 MB · Apple silicon · macOS 26 or later
+
+Open the disk image, drag **Cue** into **Applications**, then open Cue from there. This preview is signed with Developer ID and notarized by Apple. If you downloaded the earlier 0.1.0 preview, replace it with this copy.
+
+[Release notes](https://github.com/aaf1007/cue/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.1.0/SHA256SUMS-notarized.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz)
+
+The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). Reference matching, Script and Cover are available in newer source builds.
 
 Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
@@ -12,6 +18,14 @@ Open **Cue.app** and choose **New video**. Choose a project, add footage, then c
 - **Find a moment.** Search available words, audition a passage and adjust the range before inserting it. English speech recognition requires Apple silicon and macOS 26 or later. The first transcription may download an Apple language model. You can always set times by hand. Optional text to speech uses [uv](https://docs.astral.sh/uv/) and separate voice downloads.
 - **Reuse a look.** Customize a starter in **Styles** and save a personal copy. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
 - **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older MP4s separately. A new mask cannot change an existing file.
+
+### Mac updates
+
+Cue 0.1.0 needs one manual upgrade. When the first update-enabled release is available, quit Cue and drag the new app into Applications to replace your copy.
+
+After that, Cue checks GitHub 30 seconds after launch and every six hours while open. It downloads eligible updates in the background. Quit normally to install an update, then reopen Cue. Your library stays in place. Checks send no filenames, footage or chat content.
+
+Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Automatically Download Updates** to stop future background checks and downloads. Preview builds also receive prereleases. Local development builds skip updates.
 
 ### Optional chat
 
@@ -123,7 +137,7 @@ The last check restricts the packaged server and its helpers to loopback traffic
 
 The disk image uses standalone FFmpeg 9.0.2 tools built from source for imports and preview generation. Remotion uses a separate patched FFmpeg n7.1 for export. Both builds are GPL v2 or later. The local `package:desktop` build uses the pinned @seankit tools until the release step replaces them in a separate copy.
 
-To test the packaging steps, start with `npm run package:desktop` above. The media source archive will be available with the signed release. Extract it beside the checkout. Use pkg-config, Meson, Ninja and dmgbuild 2.0.0. The commands below create fresh directories. The local rehearsal requires no signing identity and is for testing only.
+To test the packaging steps, start with `npm run package:desktop` above. Download the [media source archive](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz) for this version. Extract it beside the checkout. Use pkg-config, Meson, Ninja and dmgbuild 2.0.0. The commands below create fresh directories. The local rehearsal requires no signing identity and is for testing only.
 
 ```sh
 sources=../Cue-0.1.0-media-sources
@@ -136,7 +150,13 @@ node scripts/make-mac-dmg.mjs dist/preview/Cue.app dist/preview --local
 
 Local test images end in `-local.dmg`. Keep these off GitHub. For distribution, use a fresh output directory and pass the Developer ID Application identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image.
 
-Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. Run it again on a fresh download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg --update-zip`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. It then archives the app from the disk image and checks the unpacked copy against the runtime’s signing requirement. Run the check without `--update-zip` on a fresh installer download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+
+#### Publish an update
+
+1. Before building, increase the package version using three numbers, for example `0.1.1`. Keep the bundle ID and Developer ID team unchanged. For a GitHub prerelease, append `--preview` to the signed `prepare-mac-release.mjs` command. Stable builds only accept stable releases.
+2. Create a draft GitHub release with the matching tag, for example `v0.1.1`. Upload the verified `Cue-0.1.1-arm64.zip` alongside the DMG, media sources and checksums. Include the ZIP in the checksums. Keep its exact name. Select **Set as a pre-release** for preview builds.
+3. Publish when all assets are present. Cue reads the public GitHub release list and passes the ZIP URL, size and SHA-256 digest to the Mac updater. Check the upgrade from a previous update-enabled installation, including the version after reopening. A push or merge alone leaves installed copies unchanged.
 
 The app includes notices under `Contents/Resources/app/licenses` and `Contents/Resources/app/browser`. Before redistributing, review [Remotion eligibility](https://www.remotion.dev/docs/license/faq), [terms for video creation tools](https://www.remotion.dev/docs/license/pricing), [FFmpeg distribution guidance](https://ffmpeg.org/legal.html), codec rights and the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security). Keep the corresponding media sources and checksums available with the download.
 

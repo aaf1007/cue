@@ -13,7 +13,7 @@
   padding: 0;
   background: transparent;
   color: inherit;
-  font: 445 15px var(--ui-font);
+  font: 445 1.025em var(--ui-font);
   border: none;
   -webkit-app-region: no-drag;
 }
@@ -34,12 +34,13 @@
   border: 0;
   border-radius: 4px;
   text-overflow: ellipsis;
-  font: 550 15px var(--ui-font);
+  font: 550 1em var(--ui-font);
   color: inherit;
   user-select: text;
 }
 .cue-desktop .nv-title input:focus { outline: 2px solid var(--accent-line); outline-offset: 3px; }
-.cue-desktop .nv-title svg { width: 14px; flex: none; opacity: .55; }
+.cue-desktop .nv-title svg { width: 1em; flex: none; opacity: 0; }
+.cue-desktop .nv-title:hover svg { opacity: .75; }
 .cue-desktop .nv-title:focus-within svg { opacity: 0; }
 .cue-desktop .nv-manual { margin-left: auto; }
 @container nv-header (max-width: 395px) {
@@ -67,10 +68,9 @@ html[data-theme="dark"] .cue-desktop .nv-page {
   flex: none;
   flex-direction: column;
   align-items: center;
-  width: min(76%, 690px);
+  width: min(76%, 46em);
   margin: auto;
-  padding: 2.3em 0 5.4em;
-  font-size: 15px;
+  padding: 2.3em 0;
 }
 .cue-desktop .nv-art {
   display: block;
@@ -170,7 +170,7 @@ html[data-theme="dark"] .cue-desktop .nv-actions .cue-pill.nv-add {
   align-items: center;
   position: relative;
   min-width: 0;
-  height: 32px;
+  height: 2.2em;
   padding: 0 .63em;
   gap: .45em;
   background: transparent;
@@ -266,7 +266,7 @@ html[data-theme="dark"] .cue-desktop .nv-actions .cue-pill.nv-add {
   .cue-desktop .nv-art { width: 12em; }
 }
 @container nv-area (max-width: 600px) {
-  .cue-desktop .nv-inner { font-size: 14px; width: 90%; }
+  .cue-desktop .nv-inner { width: 90%; }
   .cue-desktop .nv-options { padding: 0; gap: 0; }
   .cue-desktop .nv-options label { padding: 0 .4em; gap: .3em; }
 }

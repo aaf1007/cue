@@ -4,6 +4,7 @@ import {app, BrowserWindow, dialog, protocol, session, utilityProcess, type Util
 import {allowPermission, desktopStorage, serverEnvironment} from './host.ts';
 import {chooseBrowserProject, isChooserRequest, saveCopyOptions} from './import.ts';
 import {editorURL, isExportURL, proxyRequest, type Backend} from './proxy.ts';
+import {installMacUpdates} from './updates.ts';
 
 function selectStorage(): ReturnType<typeof desktopStorage> {
   try {
@@ -60,7 +61,10 @@ function openWindow(url: string): BrowserWindow {
   const editing = url === editorURL;
   const window = new BrowserWindow({
     title: 'Cue', width: editing ? 1440 : 720, height: 920, show: false,
-    ...(editing && process.platform === 'darwin' ? {titleBarStyle: 'hiddenInset'} : {}),
+    // Center the native 14-point controls in the editor's 56-point header (shell.css).
+    ...(editing && process.platform === 'darwin' ? {
+      titleBarStyle: 'hiddenInset', trafficLightPosition: {x: 16, y: 21},
+    } : {}),
     webPreferences: {
       sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, webviewTag: false,
     },
@@ -186,6 +190,7 @@ function launch(): void {
     if (stopping) return;
     backend = {port:ready.port, token:ready.token};
     showEditor();
+    installMacUpdates();
   });
   child.once('exit', () => {
     clearTimeout(timeout);

@@ -106,7 +106,7 @@ const codex = MODELS.filter(m => m.provider === 'Codex').at(-1);
 try {
   await mount();
   const panel = await evaluate('document.querySelector("main").getBoundingClientRect().toJSON()');
-  assert.deepEqual([panel.x,panel.y,panel.right,panel.bottom],[288,64,1428,843]);
+  assert.deepEqual([panel.x,panel.y,panel.right,panel.bottom],[288,56,1428,843]);
   await noOverflow();
   await shot('general');
   await click('Purple');
@@ -147,7 +147,7 @@ try {
   await waitFor('!("policy" in saved()) && saved().allowFrames && saved().allowTranscript');
   await evaluate('providers = {Claude:"ready",Codex:"signed-out"}');
   await click('Check again');
-  await waitFor('document.body.innerText.includes("codex login")');
+  await waitFor('findUI("Codex").innerText.includes("Sign in with “codex login”") && !findUI("Check again").disabled');
   assert.equal(await evaluate('saved().model'), codex.id);
   await evaluate('window.pauseCheck = true');
   await click('Check again');

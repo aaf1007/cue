@@ -216,6 +216,22 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   useLayoutEffect(() => {
     if (list.current && !hidden) list.current.scrollTop = list.current.scrollHeight;
   }, [chat.id, chat.turns, hidden, busy, problem, status]);
+  useLayoutEffect(() => {
+    const pane = list.current;
+    if (hidden || !pane) return;
+    // Keep the last reply in view when the timeline opens, unless the user scrolled back to read.
+    let atEnd = true;
+    const remember = (): void => { atEnd = pane.scrollHeight - pane.clientHeight - pane.scrollTop < 2; };
+    const resize = new ResizeObserver(() => {
+      if (atEnd) pane.scrollTop = pane.scrollHeight;
+    });
+    pane.addEventListener('scroll', remember);
+    resize.observe(pane);
+    return () => {
+      pane.removeEventListener('scroll', remember);
+      resize.disconnect();
+    };
+  }, [hidden]);
 
   const append = (message: string): void => {
     resetContext();

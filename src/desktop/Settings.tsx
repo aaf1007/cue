@@ -6,7 +6,7 @@ import {req} from '../api.ts';
 import {IconCheck, IconClose, IconExport, IconKeyboard, IconSearch} from '../components/icons.tsx';
 import {shortcutGroups} from '../keyboard.ts';
 import type {Theme} from '../theme.ts';
-import {Brand} from './Navigation.tsx';
+import {Brand, SidebarResizer} from './Navigation.tsx';
 import {desktopApi} from './api.ts';
 import type {VideoStyle} from './newVideo.ts';
 import {ACCENTS, PLAYBACK_RATES, type Preferences} from './preferences.ts';
@@ -537,7 +537,7 @@ export function Settings(props: SettingsProps): React.ReactElement {
     {narrow ? <dialog className="cue-drawer" ref={drawer} closedby="any" aria-label="Settings sections">
       <Brand collapsed={false} onToggle={() => drawer.current?.close()} />
       {nav}
-    </dialog> : !collapsed && nav}
+    </dialog> : !collapsed && <>{nav}<SidebarResizer /></>}
     <header className="cue-bar cue-settings-bar">
       <span>Settings</span><span aria-hidden="true">/</span><h1>{page}</h1>
       <button className="cue-pill cue-primary" onClick={onBack}>Done</button>

@@ -31,16 +31,16 @@ html[data-theme="dark"] .cue-desktop[data-accent] {
 }
 
 .cue-desktop .cue-settings-bar {
-  gap: 11px;
-  padding-inline: 17px 2px;
-  font-size: 16.7px;
+  gap: .67em;
+  padding-inline: 1em 2px;
+  font-size: 1.115em;
   font-weight: 500;
   letter-spacing: -.034em;
   color: var(--muted);
 }
 .cue-desktop .cue-settings-bar span + span { opacity: .5; font-weight: 360; }
 .cue-desktop .cue-settings-bar h1 {
-  font-size: 17px;
+  font-size: 1.01em;
   font-weight: 605;
   margin: 0;
   overflow: hidden;
@@ -48,14 +48,14 @@ html[data-theme="dark"] .cue-desktop[data-accent] {
   white-space: nowrap;
   color: var(--text);
 }
-.cue-desktop .cue-settings-bar .cue-pill { margin-left: auto; min-width: 80px; }
+.cue-desktop .cue-settings-bar .cue-pill { margin-left: auto; min-width: 5.68em; }
 
 .cue-desktop .cue-settings-nav { padding-block: 4px 2px; }
 .cue-desktop .pref-search {
   display: flex;
   flex: none;
   align-items: center;
-  height: 38px;
+  height: 2.54em;
   gap: 8px;
   margin: 0 3px 4px;
   padding: 0 6px 0 12px;
@@ -72,21 +72,21 @@ html[data-theme="dark"] .cue-desktop[data-accent] {
   border: none;
   background: transparent;
   color: var(--text);
-  font: 420 14.5px/1.5 var(--ui-font);
+  font: 420 .966em/1.5 var(--ui-font);
   letter-spacing: -.018em;
   user-select: text;
 }
 .cue-desktop .pref-search input::placeholder { color: var(--muted); opacity: .9; }
 .cue-desktop .pref-search input::-webkit-search-cancel-button { display: none; }
 .cue-desktop .pref-search:focus-within { outline: 2px solid var(--accent-line); }
-.cue-desktop .cue-settings-nav h2 { margin: 22px 0 8px; height: 20px; }
-.cue-desktop .cue-settings-nav h2:not(:first-child) { margin-top: 26px; }
+.cue-desktop .cue-settings-nav h2 { margin: 1.65em 0 .64em; height: 1.4em; }
+.cue-desktop .cue-settings-nav h2:not(:first-child) { margin-top: 2em; }
 .cue-desktop .cue-settings-nav .cue-nav-link {
-  height: 46px;
-  border-radius: 12px;
-  gap: 12px;
-  padding-inline: 11px;
-  font-size: 15.2px;
+  height: 3.03em;
+  border-radius: .79em;
+  gap: .8em;
+  padding-inline: .72em;
+  font-size: 1.015em;
   letter-spacing: -.022em;
   font-weight: 465;
 }
@@ -94,13 +94,14 @@ html[data-theme="dark"] .cue-desktop[data-accent] {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 1.72em;
+  height: 1.72em;
+  border-radius: .45em;
   color: white;
   background: linear-gradient(#88919f, #5d6676);
   box-shadow: inset 0 0 0 .7px #00000010, 0 1px 3px #17294b12;
 }
+.cue-desktop .pref-glyph .icon { width: 1.16em; height: 1.16em; }
 .cue-desktop .pref-glyph[data-icon="Agent"] { background: linear-gradient(#b289ff,#7852db); }
 .cue-desktop .pref-glyph[data-icon="Notifications"] { background: linear-gradient(#ff7773,#f03b4a); }
 .cue-desktop .pref-glyph[data-icon="Shortcuts"] { background: linear-gradient(#788a9f,#526176); }
@@ -136,36 +137,36 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
 }
 .cue-desktop .pref-content {
   flex: none;
-  width: min(888px, 100% - 64px);
+  width: min(59.2em, 100% - 64px);
   margin: 0 auto;
-  padding: clamp(30px, 5.5dvh - 4px, 45px) 0 32px;
+  padding: clamp(1.55em, 5dvh, 3em) 0 2.1em;
 }
-.cue-desktop .pref-section + .pref-section { margin-top: 36.5px; }
+.cue-desktop .pref-section + .pref-section { margin-top: clamp(1.93em, 4.2dvh, 2.54em); }
 .cue-desktop .pref-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 19px;
+  margin-bottom: 1.15em;
 }
 .cue-desktop .pref-content h2 {
-  font: 610 19.8px/1.25 var(--ui-font);
+  font: 610 1.32em/1.25 var(--ui-font);
   margin: 0;
   letter-spacing: -.04em;
 }
 .cue-desktop .pref-group, .cue-desktop .pref-providers button {
-  border-radius: 15px;
+  border-radius: 1em;
   border: 1px solid var(--pref-line);
-  padding: 0 19px;
+  padding: 0 1.28em;
   background: var(--pref-surface);
   box-shadow: var(--pref-shadow);
 }
 .cue-desktop .cue-setting {
   display: flex;
   align-items: center;
-  gap: 18px;
-  min-height: 65px;
-  padding: 15px 0;
+  gap: 1.22em;
+  min-height: 4.09em;
+  padding: .96em 0;
   overflow-wrap: anywhere;
 }
 .cue-desktop .cue-setting + .cue-setting { border-top: 1px solid var(--line); }
@@ -174,12 +175,12 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font: 485 15.8px/1.37 var(--ui-font);
+  gap: .25em;
+  font: 485 1.055em/1.37 var(--ui-font);
   letter-spacing: -.024em;
 }
 .cue-desktop .pref-label small, .cue-desktop .pref-note {
-  font: 415 13.9px/1.39 var(--ui-font);
+  font: 415 max(12px, calc(var(--cue-size) * .93))/1.39 var(--ui-font);
   color: var(--muted);
   letter-spacing: -.012em;
   white-space: normal;
@@ -195,21 +196,21 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
 .cue-desktop .pref-themes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0,1fr));
-  gap: 21px;
-  margin: 0 4px 25px;
+  gap: 1.4em;
+  margin: 0 .24em 1.6em;
 }
 .cue-desktop .pref-themes button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 1em;
   min-width: 0;
   padding: 0;
   border: none;
   border-radius: 14px;
   background: transparent;
   color: var(--muted);
-  font: 480 15px/18px var(--ui-font);
+  font: 480 1em/1.2 var(--ui-font);
   letter-spacing: -.023em;
 }
 .cue-desktop .pref-art-frame {
@@ -232,12 +233,12 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
 .cue-desktop .pref-themes button:focus-visible { outline-offset: 7px; }
 .cue-desktop .pref-check {
   position: absolute;
-  right: 11px;
-  bottom: 11px;
+  right: .73em;
+  bottom: .73em;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 1.6em;
+  height: 1.6em;
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
@@ -245,12 +246,13 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
 }
 .cue-desktop :is(.pref-check, .pref-swatches) .icon { stroke-width: 2.1; }
 
-.cue-desktop .pref-swatches { display: flex; gap: 15px; padding-right: 4px; }
+.cue-desktop .pref-swatches { display: flex; gap: 1em; padding-right: 4px; }
 .cue-desktop .pref-swatches button {
+  font-size: inherit;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 1.6em;
+  height: 1.6em;
   padding: 0;
   min-height: 0;
   border: none;
@@ -265,23 +267,24 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
 .cue-desktop .pref-swatches button:focus-visible { outline-offset: 6px; }
 .cue-desktop .pref-swatches button:hover { filter: brightness(.92); }
 .cue-desktop .cue-setting input.switch {
-  width: 43px;
-  height: 25.5px;
+  font-size: inherit;
+  width: 2.87em;
+  height: 1.7em;
   background: var(--pref-track);
   border-radius: 20px;
   box-shadow: inset 0 0 0 .65px #0c22330d;
 }
 .cue-desktop .cue-setting input.switch:checked { background: var(--accent); }
 .cue-desktop .cue-setting input.switch::before {
-  width: 20px;
-  height: 20px;
-  top: 2.75px;
-  left: 3px;
+  width: 1.34em;
+  height: 1.34em;
+  top: .18em;
+  left: .18em;
   background: white;
   box-shadow: 0 1px 2px #0002;
   transition: left .14s;
 }
-.cue-desktop .cue-setting input.switch:checked::before { left: 20px; background: white; }
+.cue-desktop .cue-setting input.switch:checked::before { left: 1.35em; background: white; }
 .cue-desktop .pref-choice {
   position: relative;
   display: flex;
@@ -292,7 +295,7 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
   box-shadow: inset 0 0 0 1px var(--pref-line), 0 1px 3px #1323430c;
 }
 .cue-desktop .pref-choice select {
-  height: 37px;
+  height: 2.47em;
   max-width: 100%;
   min-width: 0;
   margin: 0;
@@ -300,16 +303,17 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
   border-radius: inherit;
   background: transparent;
   color: var(--text);
-  font: 460 15px var(--ui-font);
+  font: 460 1em var(--ui-font);
   letter-spacing: -.02em;
-  padding: 0 35px 0 14px;
+  padding: 0 2.33em 0 .93em;
   cursor: default;
 }
 .cue-desktop .pref-choice svg {
   position: absolute;
-  top: 10px;
-  right: 11px;
-  width: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  right: .73em;
+  width: 1.07em;
   color: var(--muted);
   pointer-events: none;
 }
@@ -327,13 +331,13 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
   justify-content: center;
   align-items: center;
   gap: 7px;
-  height: 31px;
+  min-height: 2.1em;
   border-radius: 9px;
   border: none;
-  padding: 0 15px;
+  padding: 0 1em;
   background: transparent;
   color: var(--muted);
-  font: 465 14.5px var(--ui-font);
+  font: 465 .97em var(--ui-font);
   letter-spacing: inherit;
 }
 .cue-desktop .pref-segments button[aria-pressed="true"] {
@@ -353,7 +357,8 @@ html[data-theme="dark"] .cue-desktop .cue-settings-scroll {
 .cue-desktop .pref-providers button, .cue-desktop button.cue-setting {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 1em;
+  font-size: inherit;
   text-align: left;
   white-space: normal;
 }

@@ -209,6 +209,7 @@ export async function connectPage({page, proc, discard, width, height}) {
     Enter: {code: 'Enter', keyCode: 13, text: '\r'}, Escape: {code: 'Escape', keyCode: 27}, Backspace: {code: 'Backspace', keyCode: 8},
     Delete: {code: 'Delete', keyCode: 46}, ' ': {code: 'Space', keyCode: 32, text: ' '}, ArrowLeft: {code: 'ArrowLeft', keyCode: 37},
     ArrowRight: {code: 'ArrowRight', keyCode: 39}, ArrowUp: {code: 'ArrowUp', keyCode: 38}, ArrowDown: {code: 'ArrowDown', keyCode: 40},
+    Home: {code: 'Home', keyCode: 36}, End: {code: 'End', keyCode: 35},
     Tab: {code: 'Tab', keyCode: 9}, Shift: {code: 'ShiftLeft', keyCode: 16}, Alt: {code: 'AltLeft', keyCode: 18}, Meta: {code: 'MetaLeft', keyCode: 91},
     '.': {code: 'Period', keyCode: 190, text: '.'}, '-': {code: 'Minus', keyCode: 189, text: '-'},
   };

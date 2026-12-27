@@ -24,15 +24,11 @@ export const TimelineSplitter: React.FC<{target: React.RefObject<HTMLElement | n
     e.preventDefault();
     const y0 = e.clientY;
     const h0 = el.getBoundingClientRect().height;
-    // The same limits as the .edit grid row in styles.css: at least 220 px, and at least 340 px left above.
-    const grid = el.parentElement;
-    const pad = grid ? parseFloat(getComputedStyle(grid).paddingTop) + parseFloat(getComputedStyle(grid).paddingBottom) : 0;
-    const max = (grid ? grid.clientHeight - pad : window.innerHeight) - 340;
     setActive(true);
     let moved = false;
     const follow = (ev: PointerEvent) => {
       moved = true;
-      setHeight(Math.max(220, Math.min(max, h0 + y0 - ev.clientY)));
+      setHeight(h0 + y0 - ev.clientY);
     };
     const finish = () => {
       window.removeEventListener('pointermove', follow);
@@ -40,9 +36,10 @@ export const TimelineSplitter: React.FC<{target: React.RefObject<HTMLElement | n
       window.removeEventListener('pointercancel', finish);
       setActive(false);
       if (!moved) return; // a click: nothing to keep
-      try {
-        localStorage.setItem(KEY, String(Math.round(el.getBoundingClientRect().height)));
-      } catch {}
+      // The grid clamps the height for the current layout. Keep the visible size even after a window resize.
+      const height = Math.round(el.getBoundingClientRect().height);
+      setHeight(height);
+      try { localStorage.setItem(KEY, String(height)); } catch {}
     };
     window.addEventListener('pointermove', follow);
     window.addEventListener('pointerup', finish);

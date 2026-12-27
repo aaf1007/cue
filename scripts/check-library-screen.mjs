@@ -87,8 +87,10 @@ try {
     stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, outfile: path.join(dir, 'fixture.js'),
     bundle: true, jsx: 'automatic', loader: {'.woff2': 'file'}, define: {'process.env.NODE_ENV': '"production"'},
     plugins: [{name: 'synthetic-library', setup(builder) {
+      // This fixture displays source thumbnails and never mounts the export composition.
+      builder.onLoad({filter: /\/remotion\/fonts\.ts$/}, () => ({contents: 'export const bundledFont = () => ({})'}));
       builder.onResolve({filter: /^\.\.\/api\.ts$/}, args => {
-        if (args.importer.endsWith('/Library.tsx')) return {path: 'fixture', namespace: 'footage'};
+        if (args.importer.endsWith('/libraryUrl.ts')) return {path: 'fixture', namespace: 'footage'};
       });
       builder.onLoad({filter: /.*/, namespace: 'footage'}, () => ({contents: `
         export const mediaUrl = (id, source, version) => {

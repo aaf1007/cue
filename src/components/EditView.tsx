@@ -6,7 +6,7 @@ import {commentFrame, findComment, openComments} from '../../shared/comments.ts'
 import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
 import {exportAudio, exportedSoundtrack} from '../../shared/soundtrack.ts';
 import {styleNewItems} from '../../shared/desktopStyle.ts';
-import {AgentTransport, CutHeader} from '../desktop/AgentTransport.tsx';
+import {AgentTransport, CutHeader, PreviewSpeed} from '../desktop/AgentTransport.tsx';
 import {editorPrivacy} from '../desktop/editorPrivacy.ts';
 import type {DesktopControls, EditorSnapshot} from '../desktop/VideoWorkspace.tsx';
 import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.ts';
@@ -40,7 +40,8 @@ import {opensGuide, pressesControl} from '../keyboard.ts';
 import {CanvasUIContext, type CanvasUI, type TextPart, type Typing} from './canvasUI.ts';
 import {Timeline} from './Timeline.tsx';
 import type {PlayUnder} from './VoiceRecorder.tsx';
-import {refreshTimelineMedia} from './TimelineMedia.tsx';
+import {refreshTimelineMedia, usePlayerMuted} from './TimelineMedia.tsx';
+import {PlayTime, PreviewControls} from './Transport.tsx';
 import {adjacentEdit} from '../navigation.ts';
 import {canon, editChanges, newId} from '../util.ts';
 import {maskExportQuestion, sharedFootage} from '../blurExport.ts';
@@ -270,6 +271,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     ac.resume().then(go, go);
   }, [pausePlayback, stopWaiting]);
   const [playerObj, setPlayerObj] = useState<PlayerRef | null>(null); // for effects that need the mounted Player
+  const playerMuted = usePlayerMuted(playerObj);
   useLayoutEffect(() => {
     if (!playerObj || !desktopProject) return;
     if (desktop?.muted) playerObj.mute();
@@ -1424,15 +1426,21 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const status = saveFailure && saveStatus !== 'Saving…'
     ? <span className="save-state failed"><span>Save failed</span></span>
     : <span className={`save-state ${saveStatus === 'Unsaved' ? 'unsaved' : ''}`} title={saveStatus}><IconSaved /><span>{saveStatus}</span></span>;
+  const historyTools = (
+    <div className="tb-group">
+      <button type="button" className="tb-btn" onClick={undo} disabled={!past.current.length} title="Undo (⌘Z)" aria-label="Undo"><IconUndo /></button>
+      <button type="button" className="tb-btn" onClick={redo} disabled={!future.current.length} title="Redo (⇧⌘Z)" aria-label="Redo"><IconRedo /></button>
+    </div>
+  );
+  const playTime = <PlayTime player={playerObj} playing={playing || waiting} onToggle={togglePlay}
+    frame={frame} duration={duration} fps={edit.fps} onSeek={jumpTo}/>;
+  const previewControls = <PreviewControls player={playerObj} muted={playerMuted}
+    onToggleMute={desktop ? () => desktop.onPreview({muted: !playerMuted}) : undefined}/>;
   const tools = (
     <>
       <FrameMenu edit={edit} guides={guides} onGuides={() => setGuides((g) => !g)} />
       <CanvasZoom zoom={zoom} onZoom={setZoom} />
-      <div className="tb-group">
-        {/* Every change to the undo steps comes with a new edit, so these re-render. */}
-        <button type="button" className="tb-btn" onClick={undo} disabled={!past.current.length} title="Undo (⌘Z)" aria-label="Undo"><IconUndo /></button>
-        <button type="button" className="tb-btn" onClick={redo} disabled={!future.current.length} title="Redo (⇧⌘Z)" aria-label="Redo"><IconRedo /></button>
-      </div>
+      {(!inDesktop || agent) && historyTools}
     </>
   );
   const reviewMasks = desktop && !!savedRules?.length ? (): void => {
@@ -1582,6 +1590,11 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
             </div>
           )}
         </div>
+        {desktop && !agent && <div className="cue-stage-playback">
+          {playTime}
+          <PreviewSpeed rate={desktop.rate} onPreview={desktop.onPreview}/>
+          {previewControls}
+        </div>}
         {desktop?.agent ? <AgentTransport frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps}
           muted={desktop.muted} rate={desktop.rate} playing={playing || waiting} enabled={!!playerObj && !privacy?.problem}
           range={desktop.range} setRange={desktop.setRange} toggle={togglePlay} jump={jumpTo} onPreview={desktop.onPreview}
@@ -1624,8 +1637,12 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         }}/> : null}
 
       {!agent && <Timeline
+        fitOnOpen={inDesktop}
+        leadingTools={inDesktop ? historyTools : playTime}
+        trailingTools={inDesktop ? null : previewControls}
+        onAddCaption={inDesktop ? addCaptionAtPlayhead : undefined}
         onAudio={showAudio}
-        player={playerObj}
+        playerMuted={playerMuted}
         edit={edit}
         mediaBySrc={mediaBySrc}
         project={project}
@@ -1638,8 +1655,6 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
           seekTo(clipSpans(edit).find((s) => s.clip.id === id)?.from ?? 0);
         }}
         frame={frame}
-        playing={playing || waiting}
-        onPlay={togglePlay}
         onJump={jumpTo}
         onSelect={(s) => {
           pick(s);
