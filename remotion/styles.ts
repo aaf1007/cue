@@ -180,9 +180,17 @@ export function scaled(style: React.CSSProperties, k: number | undefined): React
 
 const pct = (v: unknown, size: number) => (typeof v === 'string' && v.endsWith('%') ? parseFloat(v) / 100 : typeof v === 'number' ? v / size : 0);
 
+// The text, card and popup designs use 1080 units on the short side.
+// Keep the canvas aspect and all authored positions in the same coordinates.
+export function textCanvas(width = 1080, height = 1920) {
+  const scale = Math.min(width, height) / 1080;
+  return {width: width / scale, height: height / scale, scale};
+}
+
 // Where a kind sits by default, as fractions of the frame: x is the anchor (left edge, centre or right
 // edge per align), y the top edge, w the wrap width.
-export function defaultPlacement({kind, card}: {kind: TextKind; card?: CardName}, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
+export function defaultPlacement({kind, card, ratio}: {kind: TextKind; card?: CardName; ratio?: number}, look: Look, frameWidth = 1080, frameHeight = 1920): {x: number; y: number; w: number; align: TextAlign} {
+  const {width, height} = textCanvas(frameWidth, frameHeight);
   switch (kind) {
     case 'label':
       return {x: 0.5, y: pct(look.labelTop, height), w: SAFE_W / width, align: 'center'};
@@ -197,7 +205,8 @@ export function defaultPlacement({kind, card}: {kind: TextKind; card?: CardName}
     case 'card':
       return {x: 0.5, y: cardOf({card}).y, w: cardOf({card}).w / width, align: 'center'};
     case 'picture':
-      return {x: 0.5, y: PICTURE.y, w: PICTURE.w, align: 'center'};
+      // Center a new picture within half the width and half the height. An explicit width still wins.
+      return {x: 0.5, y: PICTURE.y, w: PICTURE.w * Math.min(1, (ratio ?? 1) * height / width), align: 'center'};
     case 'title': {
       const x = pct(look.titleBox.left, width);
       return {x, y: pct(look.titleBox.top, height), w: 1 - x, align: 'left'};
@@ -215,7 +224,7 @@ export const ANCHOR: Record<TextAlign, number> = {left: 0, center: 0.5, right: 1
 // One drawn as a whole, at one width, and scaled from there: its words don't wrap sooner as it grows.
 export const isWhole = ({kind}: {kind: TextKind}): boolean => kind === 'popup' || kind === 'card';
 
-export function placementOf(t: {kind: TextKind; card?: CardName; x?: number; y?: number; w?: number; align?: TextAlign; scale?: number}, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
+export function placementOf(t: {kind: TextKind; card?: CardName; ratio?: number; x?: number; y?: number; w?: number; align?: TextAlign; scale?: number}, look: Look, width = 1080, height = 1920): {x: number; y: number; w: number; align: TextAlign} {
   const base = defaultPlacement(t, look, width, height);
   // A popup's window or a card is scaled as a whole, so its width on screen is its own width times its size (w,
   // when set, is that width on screen, as a label's w is its wrap width on screen).

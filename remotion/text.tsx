@@ -8,7 +8,7 @@ import {MotionError} from '../shared/motionDesign.ts';
 import type {ResolvedMotion} from '../shared/originalMotion.ts';
 import {clipSpans, heldPairs, motionPlan, textName, textWindow} from '../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
-import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, withFont, type Look} from './styles.ts';
+import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, textCanvas, withFont, type Look} from './styles.ts';
 import {CardLook, PictureLook} from './cards.tsx';
 import {DrawnCaption} from './captionMotion.tsx';
 import {MOVES, drawingProgress, motionAt, moving, type Motion, type Place} from './textMotion.ts';
@@ -41,7 +41,16 @@ type LookProps = {
 const ALIGN_ITEMS: Record<TextAlign, React.CSSProperties['alignItems']> = {left: 'flex-start', center: 'center', right: 'flex-end'};
 const HIDDEN_INK: React.CSSProperties = {color: 'transparent', textShadow: 'none'};
 
-export const TextLook: React.FC<LookProps> = ({item, look, anim, editing, width = 1080, height = 1920, urls}) => {
+export const TextLook: React.FC<LookProps> = props => {
+  const {width, height, scale} = textCanvas(props.width, props.height);
+  const content = <TextContent {...props} width={width} height={height} />;
+  if (scale === 1) return content;
+  return <div style={{position: 'absolute', top: 0, left: 0, width, height, transformOrigin: '0 0', transform: `scale(${scale})`}}>
+    {content}
+  </div>;
+};
+
+const TextContent: React.FC<LookProps & {width: number; height: number}> = ({item, look, anim, editing, width, height, urls}) => {
   const k = item.scale && item.scale > 0 ? item.scale : 1;
   const placed = item.x != null || item.y != null || item.w != null || item.align != null;
   const pl = placementOf(item, look, width, height);
