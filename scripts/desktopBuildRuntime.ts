@@ -39,6 +39,19 @@ const browserFiles = ['chrome-headless-shell', 'LICENSE.headless_shell', 'ABOUT'
 
 const licenseFile = /^(?:licen[cs]e|notice|third_party_licenses)(?:\.(?:md|txt))?$/i;
 
+// Remotion 4.0.548 probes a:0 but drops -map when the track index is zero. FFmpeg then
+// prefers a phone's spatial audio track. Fix only the staged mixer so the original
+// camera file, timestamps and rotation pass through unchanged. Recheck on upgrades.
+function mapCameraAudio(stage: string): void {
+  const file = checkBuildInput(stage, 'node_modules/@remotion/renderer/dist/esm/index.mjs');
+  const source = fs.readFileSync(file, 'utf8');
+  const mapping = 'audioStreamIndex ? ["-map", `0:a:${audioStreamIndex}`] : []';
+  if (source.split(mapping).length !== 2) {
+    throw new DesktopBuildError('Renderer audio selection changed. Check the first audio track with verify:desktop -- --camera.');
+  }
+  fs.writeFileSync(file, source.replace(mapping, '["-map", `0:a:${audioStreamIndex ?? 0}`]'));
+}
+
 export async function stageRenderer(root: string, stage: string): Promise<Set<string>> {
   // Trace the renderer's ESM entry without rewriting its import.meta.url or native lookups.
   const {metafile} = await build({
@@ -57,6 +70,7 @@ export async function stageRenderer(root: string, stage: string): Promise<Set<st
     copy(root, stage, file);
   }
 
+  mapCameraAudio(stage);
   // Loaded via fs / createRequire, invisible to esbuild's import graph.
   copy(root, stage, 'node_modules/source-map/lib/mappings.wasm');
   const native = 'node_modules/' + compositor;

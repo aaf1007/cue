@@ -30,6 +30,7 @@ export function sharesFrames({sharing, reference}: Pick<DesktopRequest, 'sharing
 export type RequestPreview = {
   id: string;
   prompt: string;
+  sourceCount?: number; // Aliases in the reviewed clip list, after privacy and reference filtering.
   frames: {description: string; url: string; reference?: true}[];
   analysis?: MatchSummary;
   playback?: {sourceRevision:string; lengths:number[]; referenceFps?:number};

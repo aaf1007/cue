@@ -38,7 +38,11 @@ export function cameraSample(root) {
   run('ffmpeg', ['-nostdin', '-filter_threads', '2', '-i', input, '-vf', filters.join(','),
     '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'pools=2:frame-threads=1:log-level=error',
     '-tag:v', 'hvc1', '-crf', '20', '-g', '30', '-fps_mode', 'passthrough', '-enc_time_base', 'demux', '-c:a', 'copy', rotated]);
-  run('ffmpeg', ['-nostdin', '-display_rotation:v:0', '90', '-i', rotated, '-c', 'copy', source]);
+  // Phone recordings can mark a spatial track as preferred. Only the first track has
+  // the timing tones checked by verifyCut, so automatic stream selection fails the test.
+  run('ffmpeg', ['-nostdin', '-display_rotation:v:0', '90', '-i', rotated,
+    '-f', 'lavfi', '-i', 'anullsrc=cl=5.1:r=48000:d=17', '-map', '0:v:0', '-map', '0:a:0', '-map', '1:a:0',
+    '-c', 'copy', '-c:a:1', 'aac', '-disposition:a:0', '0', '-disposition:a:1', 'default', source]);
   const info = videoInfo(source);
   assert.deepEqual([info.codec_name, info.width, info.height], ['hevc', 3840, 2160]);
   assert.ok(info.side_data_list?.some(entry => entry.rotation === 90));
