@@ -172,6 +172,12 @@ test('a short blind study retains failures, freezes the first edit and counts ea
   const file = path.join(dir,'review','media',completed[0].id + '-initial.mp4');
   assert.equal(readFileSync(file).includes('Private fixture'),false);
   assert.equal(readFileSync(file).includes('Private encoder'),false);
+  assert.equal(readFileSync(file).includes('x264 - core'),false);
+  assert.equal(readFileSync(file).includes('Lavc'),false);
+  const source = await measureExport(path.join(dir,'original.mp4'),brief);
+  const blind = await measureExport(file,brief);
+  assert.deepEqual(blind.decoded.video,source.decoded.video);
+  assert.equal(blind.decoded.audio,source.decoded.audio);
   const {tickets,ids} = readJson<{tickets:string[];ids:string[]}>(path.join(dir,'review','panel.json'));
   const files = tickets.map((ticket,i) => {
     const name = path.join(dir,i + '.json');

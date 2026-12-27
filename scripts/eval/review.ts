@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync, writeSync} from 'node:fs';
 import path from 'node:path';
 import {StudyError} from './protocol.ts';
 import {attemptFor, manifestFor, type Attempt, type Manifest} from './run.ts';
@@ -113,6 +113,35 @@ export function attempts(dir: string, manifest: Manifest): Attempt[] {
   return manifest.trials.flatMap(t => attemptFor(dir,t) ?? []);
 }
 
+// These study exports use H.264 with burned-in graphics. x264 records its
+// encoder and quality settings in SEI, outside the usual MP4 metadata.
+export function writeReviewMovie(file: string, output: string): void {
+  const input = ['-v','error','-protocol_whitelist','file,pipe','-f','mov','-i'];
+  execFileSync('ffmpeg',['-nostdin','-n','-xerror',...input,file,
+    '-map','0:v:0','-map','0:a:0?','-map_metadata','-1','-map_metadata:s','-1','-map_chapters','-1','-c','copy',
+    '-bsf:v','filter_units=remove_types=6','-fflags','+bitexact','-movflags','+faststart',output],{timeout:60_000});
+
+  // FFmpeg also writes its version in a leading AAC fill element every
+  // 256 packets. Blank only this exact padding layout at a packet boundary.
+  const probe = execFileSync('ffprobe',[...input,output,'-select_streams','a:0','-show_entries',
+    'stream=codec_name:packet=pos,size','-of','json'],{timeout:60_000,encoding:'utf8'});
+  const {streams,packets}: {streams:{codec_name:string}[]; packets:{pos:string;size:string}[]} = JSON.parse(probe);
+  if (streams[0]?.codec_name !== 'aac') return;
+  const fd = openSync(output,'r+');
+  const head = Buffer.alloc(17);
+  try {
+    for (const packet of packets) {
+      const at = Number(packet.pos);
+      if (!Number.isSafeInteger(at) || at < 0 || Number(packet.size) < head.length) continue;
+      if (readSync(fd,head,0,head.length,at) !== head.length ||
+          !/^\xde\x02\0Lavc\d{2}\.\d{2}\.\d{3}\0$/.test(head.toString('latin1'))) continue;
+      if (writeSync(fd,Buffer.alloc(13),0,13,at+3) !== 13) throw new StudyError('Could not clear the AAC encoder label.');
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function makeReview(dir: string): string[] {
   const manifest = manifestFor(dir);
   const all = attempts(dir,manifest);
@@ -130,11 +159,8 @@ export function makeReview(dir: string): string[] {
     const pairs: Pair[] = ready.map(a => {
       const {prompt,revision} = manifest.study.briefs.find(b => b.id === a.brief)!;
       for (const phase of ['initial','revision']) {
-        // Keep original pixels and audio. Exclude metadata, alternate tracks and chapters.
         const file = path.join(dir,'runs',a.id,phase + '.mp4');
-        execFileSync('ffmpeg',['-nostdin','-v','error','-protocol_whitelist','file,pipe','-f','mov','-i',file,
-          '-map','0:v:0','-map','0:a:0?','-map_metadata','-1','-map_metadata:s','-1','-map_chapters','-1','-c','copy',
-          '-fflags','+bitexact','-movflags','+faststart',path.join(media,a.id + '-' + phase + '.mp4')],{timeout:60_000});
+        writeReviewMovie(file,path.join(media,a.id + '-' + phase + '.mp4'));
       }
       return {id:a.id,prompt,revision};
     });
