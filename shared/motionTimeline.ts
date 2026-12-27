@@ -17,8 +17,8 @@ export function sceneSpans(edit:EditDoc):ScheduledScene[] {
   });
 }
 
-export function scenePictures(edit:EditDoc):string[] {
-  return [...new Set(sceneSpans(edit).flatMap(({scene}) => sceneAssets(scene)))];
+export function scenePictures(edit:EditDoc, options?:{visibleOnly?:boolean}):string[] {
+  return [...new Set(sceneSpans(edit).flatMap(({scene}) => sceneAssets(scene,options)))];
 }
 
 export function allLayers(layers:SceneLayer[]):SceneLayer[] {

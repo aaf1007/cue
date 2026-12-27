@@ -1,4 +1,4 @@
-import {listPictures} from './pictures.ts';
+import {listPictures, readablePicture} from './pictures.ts';
 import {cachedSpeech} from './speech.ts';
 import {referenceFrames, type Sample} from './assistantProvider.ts';
 import {mediaOwner} from './paths.ts';
@@ -15,7 +15,7 @@ import {speechFrame} from '../shared/motionBrief.ts';
 
 type Sources = {edit:EditDoc; protected:(src:string)=>boolean; reference?:FinishedReference; referenceFile?:DesktopMedia};
 
-export async function filmInput(req:DesktopRequest, snapshot:Sources):Promise<FilmInput> {
+export async function filmInput(req:Pick<DesktopRequest,'project'|'motion'>, snapshot:Sources, signal?:AbortSignal):Promise<FilmInput> {
   const {project,motion} = req;
   if (!motion) throw new SceneError('Choose a motion brief.');
   const {edit,reference} = snapshot;
@@ -23,9 +23,11 @@ export async function filmInput(req:DesktopRequest, snapshot:Sources):Promise<Fi
   const ratios:Record<string,number> = {};
   if (pictures.length) {
     const known = await listPictures(project);
-    for (const src of pictures) {
+    for (const src of new Set(pictures)) {
       const file = known.find(picture=>picture.src===src);
-      if (!file) throw new SceneError('A selected brand image is missing. Choose it again.');
+      if (!file || !await readablePicture(project,src,signal)) {
+        throw new SceneError('A selected brand image is missing or unreadable. Choose it again.');
+      }
       ratios[src]=file.ratio ?? 1;
     }
   }
@@ -45,7 +47,7 @@ export async function filmInput(req:DesktopRequest, snapshot:Sources):Promise<Fi
 
 export async function prepareArtwork(req:DesktopRequest, snapshot:Sources, signal:AbortSignal):
   Promise<{prompt:string; samples:Sample[]; film:FilmInput}> {
-  const film = await filmInput(req,snapshot);
+  const film = await filmInput(req,snapshot,signal);
   const {brief,storyboard} = film;
   const prompt = motionPrompt(film);
   const samples:Sample[] = [];

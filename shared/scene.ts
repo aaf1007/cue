@@ -274,10 +274,11 @@ export function validateScene(value: unknown): MotionScene {
   }
 }
 
-export function sceneAssets(scene: MotionScene): string[] {
+export function sceneAssets(scene: MotionScene, options?: {visibleOnly?: boolean}): string[] {
   const assets = new Set<string>();
   function visit(layers: SceneLayer[]): void {
     for (const layer of layers) {
+      if (options?.visibleOnly && layer.hidden) continue;
       if (layer.type === 'group') visit(layer.layers);
       if (layer.type === 'image') assets.add(layer.src);
     }

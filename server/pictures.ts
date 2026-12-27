@@ -2,12 +2,14 @@ import {scenePictures} from '../shared/motionTimeline.ts';
 // The project's pictures: files the creator adds, and the same ones with their background cut away. Each is read by the Mac
 // itself, which knows a phone's formats, and written again upright, at a size a video can use and without what a camera adds
 // (the place it was taken). They go in pictures/, each with a small .json of what is known about it.
+import {execFile} from 'node:child_process';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {createWriteStream} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {promisify} from 'node:util';
 import {isPictureSrc, isRatio, pictureName, picturesOf, type PictureFile} from '../shared/cards.ts';
 import {textWindow} from '../shared/texts.ts';
 import {totalFrames, type EditDoc} from '../shared/types.ts';
@@ -170,21 +172,48 @@ export function cutOut(project: string, src: string): Promise<PictureFile & {box
   return making;
 }
 
-const STARTS = {'.png': '89504e47', '.jpg': 'ffd8ff'} as const;
+const run = promisify(execFile);
+
+// Imported pictures are single, locally encoded PNGs or JPEGs. A matching
+// filename or signature alone cannot tell whether the frame still decodes.
+export async function readablePicture(project: string, src: string, signal?: AbortSignal): Promise<boolean> {
+  signal?.throwIfAborted();
+  if (!isPictureSrc(src)) return false;
+  const root = await fs.realpath(projectPath(project));
+  const file = await fs.realpath(projectPath(project, src)).catch(() => '');
+  if (file !== path.join(root, src)) return false;
+  const info = await fs.stat(file).catch(() => null);
+  if (!info?.isFile() || !info.size || info.size > MOST) return false;
+  const data = await fs.readFile(file, {signal}).catch(() => Buffer.alloc(0));
+  signal?.throwIfAborted();
+  // Some decoders accept a truncated last scan and supply the end marker.
+  const png = src.endsWith('.png');
+  const trailer = png ? '0000000049454e44ae426082' : 'ffd9';
+  if (data.subarray(-trailer.length / 2).toString('hex') !== trailer) return false;
+
+  const decoding = run('ffmpeg', [
+    '-nostdin', '-v', 'error', '-xerror', '-abort_on', 'empty_output', '-err_detect', 'crccheck+explode',
+    '-protocol_whitelist', 'pipe', '-max_pixels', String(8192 ** 2), '-f', png ? 'png_pipe' : 'jpeg_pipe', '-i', 'pipe:0',
+    '-frames:v', '1', '-f', 'null', '-',
+  ], {timeout: 10000, signal});
+  decoding.child.stdin?.on('error', () => decoding.child.kill());
+  decoding.child.stdin?.end(data);
+  const decoded = await decoding.then(({stderr}) => !stderr.trim(), () => false);
+  signal?.throwIfAborted();
+  return decoded;
+}
+
 // Where to find each picture the video shows. One that is gone stops an export rather than leave a hole in it.
 export async function pictureUrls(project: string, edit: EditDoc, origin: string): Promise<Record<string, string>> {
   const total = totalFrames(edit);
   const urls: Record<string, string> = {};
-  const sources = new Set(scenePictures(edit));
+  const sources = new Set(scenePictures(edit, {visibleOnly: true}));
   for (const text of picturesOf(edit.texts)) {
     const at = textWindow(edit, text);
     if (at && at.from < total) sources.add(text.src);
   }
   for (const src of sources) {
-    const root = await fs.realpath(projectPath(project));
-    const file = await fs.realpath(path.join(root, src)).catch(() => '');
-    const start = file.startsWith(root + path.sep) ? (await fs.readFile(file).catch(() => Buffer.alloc(0))).subarray(0, 4).toString('hex') : '';
-    if (!start.startsWith(STARTS[path.extname(src) as keyof typeof STARTS])) {
+    if (!await readablePicture(project, src)) {
       throw new Error(`The picture “${pictureName(src)}” is missing or can’t be read. Take it off the timeline or choose another one, then export.`);
     }
     urls[src] = mediaUrl(project, src, origin);
