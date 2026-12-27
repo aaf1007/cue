@@ -34,7 +34,9 @@ export const FRAMES = {cut: 18, clips: 40};
 export const ROLES = ['Director', 'Pacing', 'Type', 'Sound', 'Team review'] as const;
 export type AgentRole = (typeof ROLES)[number];
 export type AgentTarget = {kind: 'clip' | 'text' | 'sound'; id: string};
-export type EditPolicy = 'Hybrid' | 'Review' | 'Ask';
+// Current clients send Edit. Keep accepting the narrower permissions on older
+// requests and saved turns without upgrading them to automatic edits.
+export type EditPolicy = 'Edit' | 'Hybrid' | 'Review' | 'Ask';
 export type ChatOptions = {
   model: ModelId;
   effort?: Effort;

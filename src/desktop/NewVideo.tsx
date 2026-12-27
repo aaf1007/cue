@@ -30,7 +30,8 @@ type Props = {
   styles: VideoStyle[];
   model: ModelId;
   onModel: (model: ModelId) => void;
-  onCreated: (video: DesktopVideo, manual: boolean, setup?:MatchSetup) => void;
+  sendBrief?: boolean;
+  onCreated: (video: DesktopVideo, manual: boolean, setup?:MatchSetup, sendTo?:ModelId) => void;
   onRefresh: () => Promise<void>;
 };
 
@@ -265,7 +266,7 @@ function Options({styles, style, choice, setChoice, model, onModel, busy}: Pick<
 }
 
 export function NewVideo({library, entry, defaultStyleId,
-  styles, model, onModel, onCreated, onRefresh}: Props): React.ReactElement {
+  styles, model, onModel, onCreated, onRefresh, sendBrief}: Props): React.ReactElement {
   const firstId = entry.projectId ?? entry.media?.[0]?.projectId ?? library.projects[0]?.id;
   const [selection, setSelection] = useState<VideoSelection>(() => ({
     project: library.projects.find(project => project.id === firstId),
@@ -289,6 +290,10 @@ export function NewVideo({library, entry, defaultStyleId,
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
   const style = resolvedStyle(styles, {choice, projectDefault: project?.defaultStyleId, appDefault: defaultStyleId});
   const suggested = suggestedTitle(brief, footage);
+  const sending = sendBrief && !!footage.length && !!brief.trim() && brief.length <= 16000 &&
+    !example && !(style && 'pattern' in style && style.pattern);
+  const recipient = MODELS.find(m => m.id === model)?.provider === 'Claude' ? 'Claude Code' : 'Codex';
+  const action = sending ? 'Create video and send to ' + recipient : 'Create video';
   const pending = footage.find(item => !recording(item));
 
   // Entry identity distinguishes two explicit choices of the same project or style.
@@ -368,7 +373,7 @@ export function NewVideo({library, entry, defaultStyleId,
       return;
     }
     // A failed refresh after a committed video must never offer to create the same video again.
-    onCreated(video, editManually, setup);
+    onCreated(video, editManually, setup, sending && !editManually ? model : undefined);
   }
 
   const pickFiles = (): void => files.current?.click();
@@ -425,10 +430,11 @@ export function NewVideo({library, entry, defaultStyleId,
             <button className="cue-pill nv-add" disabled={busy} onClick={pickFiles}><IconPlus size={18} />Add footage</button>
             <button className="cue-pill" disabled={busy} aria-haspopup="dialog"
               onClick={() => setPicker(project ? 'media' : 'project')}><SymbolIcon name="folder" />Project media</button>
-            <button className="cue-pill cue-primary nv-create" disabled={busy} aria-label="Create video"
-              title="Create video (⌘↵)" onClick={() => start(false)}><IconSend size={22} /></button>
+            <button className="cue-pill cue-primary nv-create" disabled={busy} aria-label={action}
+              title={action + ' (⌘↵)'} onClick={() => start(false)}><IconSend size={22} /></button>
           </div>
         </div>
+        {sending && <p className="nv-note">Sends your message, clip timing and style settings to {recipient}. Footage stays on your Mac.</p>}
         <Options {...{styles, style, choice, model, onModel, busy}} setChoice={id => {setChoice(id);setMatch(undefined);}} />
         <div className="nv-example">
           <input type="file" hidden ref={reference} accept={ACCEPT} onChange={e => {

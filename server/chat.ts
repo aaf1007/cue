@@ -18,6 +18,8 @@ import {runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {listMedia} from './media.ts';
 import {listPictures} from './pictures.ts';
 import {suggestionPosters} from './privacy.ts';
+import {plainFirstCut, requestPolicy} from '../shared/editRequest.ts';
+import {roughCut} from './roughCut.ts';
 
 export const CHAT_STUB = process.env.STUDIO_CHAT_STUB === '1';
 if (CHAT_STUB) checkStub();
@@ -30,15 +32,17 @@ export function turnFile(project: string, turn: string, after = false): string {
 }
 
 type Request = Partial<ChatOptions> & {message: string; context: string; project?: string; turn?: string};
-type Snapshot = {edit: EditDoc; media: MediaInfo[]; pictures: PictureFile[]; reference?: StyleReference; match?: MatchChoices};
+type Snapshot = {edit: EditDoc; media: MediaInfo[]; pictures: PictureFile[]; moments?: ReadonlyMap<string, number>; reference?: StyleReference; match?: MatchChoices};
 
-export const adviceInstructions = `Advice only. Return JSON {"text":"short answer","operations":[]}. Give a specific observation and an actionable suggestion. Optionally include "focus":{"kind":"clip","id":"existing id"} for a clip, text or sound. Refer only to supplied evidence. Never claim to have seen frames, read words or heard audio that were not provided.`;
+export const adviceInstructions = `Answer the question briefly in plain text, without technical IDs, markdown or instructions to change editing modes. Return JSON {"text":"short answer","operations":[]}. Optionally include "focus":{"kind":"clip","id":"existing id"} for a clip, text or sound. Refer only to supplied evidence. Never claim to have seen frames, read words or heard audio that were not provided.`;
 
-const replyFormat = `Use JSON only. Return {"text":"short reply","title":"short change","focus":{"kind":"clip","id":"existing id"},"operations":[]}. Omit focus or use an existing clip, text or sound. Questions get an empty operations array. For edits describe the result in at most three short sentences. The app controls review and saving. Never claim to have applied or rendered a change.`;
+const replyFormat = `Use JSON only. Return {"text":"short reply","title":"short change","focus":{"kind":"clip","id":"existing id"},"operations":[]}. Omit focus or use an existing clip, text or sound.
+For an edit request, return the actual operations in this turn. Polite questions like "can you make me a video?" are edit requests. Use reasonable defaults for unspecified length, order and style. Only ask for clarification if the edit is genuinely blocked. For a question seeking information, a critique, or a request to leave the video untouched, answer with empty operations.
+Write the reply as plain text without markdown, technical IDs or editing tutorials. Describe the result in at most three short sentences. Cue controls applying, undo and saving. Never claim to have applied or rendered a change.`;
 
 // With no aliases, a full editing schema invites guesses about the timeline.
 export const withoutTimeline = `${replyFormat}
-No timeline or footage was shared. Answer from the message alone. For a change that needs the existing cut or footage, ask for Edit details or Source aliases & durations in Review request. Suggest Still frames for visual choices and Transcript for spoken phrases. Never invent observations or IDs.
+No timeline or footage was shared. Answer from the message alone. For a change that needs the existing cut or footage, ask for Timeline or Clip list in Message context. Suggest Still frames for visual choices and Transcript for spoken phrases. Never invent observations or IDs.
 For an explicit standalone request you can set the text theme {"op":"style","style":"clean"} (${STYLE_NAMES.join(', ')}) or add a free item with a new ID and absolute start in seconds. Examples include {"op":"addText","id":"opening","set":{"kind":"title","text":"...","start":0,"dur":2}}, {"op":"addComment","id":"note1","set":{"text":"...","start":1}}, {"op":"addSound","id":"hit","set":{"src":"whoosh","start":0}}. Keep the creator's words. Never change unrelated settings.`;
 
 type EditingOptions = {desktop?:boolean; canOrder?:boolean; bulk?:boolean};
@@ -75,9 +79,9 @@ Avoid changing unrelated items. Use precise existing ids, never paths as ids. Wi
 }
 
 // A new project's title and end card are the ones every project starts with (emptyEdit).
-export const firstCutInstructions = `Nothing is on the timeline yet. When asked for a first cut:
+export const firstCutInstructions = `The timeline is empty. A request to make, cut or edit a video from these recordings calls for a playable first cut now. Return a nonempty operations array starting with addClip steps. A DIML is a day-in-my-life video. For a vlog use the supplied order as the story unless the evidence suggests a better sequence. Never invent events, clock times or dialogue.
 Use the supplied brief as context for the latest request. When matching a finished reference, plan one destination shot per reference shot where the footage allows. Use the measured rhythm, never its source times or words.
-Choose moments supported by the available frames or transcript. Open with the strongest moment, vary what follows, and leave a clear ending. Use mostly 1–3 second shots unless the pacing or brief suggests otherwise. Keep camera sound. Attach each label to its shot. Without frames, say you haven't seen the recordings. Use distinct new ids, addClip with source seconds inside each duration, then addText or other edits using the new ids. New shots and captions inherit preset grade and typography unless overridden.`;
+Choose moments supported by the available frames or transcript. Open with the strongest moment, vary what follows, and leave a clear ending. Use mostly 1–3 second shots unless the pacing or brief suggests otherwise. Keep camera sound. Attach each label to its shot. Without stills or speech, assemble a rough cut from the supplied order and durations, skipping setup and stop time on longer recordings. Say the cut is based on timing. Do not ask the creator to describe each recording. Use distinct new ids, addClip with source seconds inside each duration, then addText or other edits using the new ids. New shots and captions inherit preset grade and typography unless overridden.`;
 
 const roles: Record<AgentRole, string> = {
   Director: 'Help with the story, shots, rhythm, sound and on-screen text.',
@@ -190,7 +194,7 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
 }
 
 export async function proposalReply({req, role, data, answer, signal, validateProposal}: {
-  req: Pick<Request, 'project' | 'turn' | 'policy' | 'selection' | 'role'>;
+  req: Pick<Request, 'project' | 'turn' | 'policy' | 'selection' | 'role' | 'message'>;
   role: AgentRole;
   data: Snapshot;
   answer: Record<string, unknown>;
@@ -202,9 +206,21 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
     target: asTarget(answer.focus, data.edit),
   };
   if (req.policy === 'Ask' || req.role === 'Team review') return reply;
+  let {operations, title} = answer;
+  if (req.policy === 'Edit' && !data.edit.clips.length && !data.reference && !req.selection &&
+      (operations == null || Array.isArray(operations) && !operations.length) && plainFirstCut(req.message)) {
+    const clips = roughCut(data);
+    if (clips.length) {
+      operations = clips;
+      title = 'Rough cut';
+      reply.text = data.moments?.size
+        ? 'This rough cut keeps your recording order and uses moments picked on your Mac.'
+        : 'This rough cut uses your recording order and clip lengths.';
+    }
+  }
   const plan = planEdit({
-    before: data.edit, operations: answer.operations, media: data.media, pictures: data.pictures, reference: data.reference, match: data.match,
-    selection: asTarget(req.selection, data.edit) ?? null, policy: req.policy === 'Hybrid' ? 'Hybrid' : 'Review',
+    before: data.edit, operations, media: data.media, pictures: data.pictures, reference: data.reference, match: data.match,
+    selection: asTarget(req.selection, data.edit) ?? null, policy: req.policy ?? 'Review',
   });
   if (!plan || !req.project || !req.turn) return reply;
   validateProposal?.(plan.after);
@@ -223,7 +239,7 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
   const length = seconds(plan.after) - seconds(data.edit);
   const timeline = length === 0 ? 'Same length' : (length > 0 ? '+' : '−') + Math.abs(length).toFixed(2) + ' s';
   reply.suggestion = {
-    turn: req.turn, project: req.project, title: typeof answer.title === 'string' ? answer.title.slice(0, 96) : 'Suggested edit',
+    turn: req.turn, project: req.project, title: typeof title === 'string' ? title.slice(0, 96) : 'Suggested edit',
     changes: plan.changes, automatic: plan.automatic, target: reply.target,
     summary: (changed.length ? changed.length + (changed.length === 1 ? ' shot' : ' shots') + ' · ' : '') + timeline,
     posters: DESKTOP ? [] : suggestionPosters(changed, data.edit, plan.after, data.media),
@@ -268,6 +284,7 @@ export async function runChat(req: Request, res: Response): Promise<void> {
   res.flushHeaders();
   try {
     if (!req.message?.trim() || req.message.length > 16000) throw new Error('Enter a message up to 16,000 characters.');
+    req = {...req, policy: requestPolicy(req.message, req.policy ?? 'Review')};
     if (CHAT_STUB && req.message.startsWith('[external-write]')) {
       await externalWriteFixture(req, abort.signal, res);
       return;

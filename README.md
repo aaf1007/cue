@@ -29,11 +29,19 @@ Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Au
 
 ### Optional chat
 
-Install and sign in to Claude Code or Codex separately. Choose **Settings → Agent** and **Check again**. Usage goes through the account for the selected provider. **Ask first** lets you review changes before applying them. **Advice only** leaves the cut alone. **Apply small edits** is limited to eligible edits on the selection. Structural edits and new drawings still require review.
+Sign in to Claude Code or Codex on your Mac. If Cue doesn’t see the account, choose **Settings → Agent → Check again**. Requests use the account for the selected provider.
 
-For a first cut on a blank timeline, **Review request** starts with **Source aliases & durations** checked. The preview shows how many clips are included. Cue lists the selected recordings by number and length, along with the style settings. Uncheck the option to leave out the list. Protected recordings and the chosen style reference are excluded from the clip list.
+Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends immediately. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
 
-Frame and transcript sharing start off. Enable either in **Settings → Agent → Footage sharing**, then choose what to include for each request. Review the message, context and stills before sending. The preview shows what Cue supplies to the command-line tool. The tool may include its own instructions. Stopping a request cannot recall information already sent.
+Try “Can you make me a day-in-my-life video?” or choose **Make a first cut**. You can play the result, change it or **Undo**. If a previous chat only gave advice on a first cut, **Make this cut** reuses your message.
+
+Ask for more changes in the same chat, even with nothing selected. A question such as “Where could I cut faster?” leaves the timeline alone. Say “Preview a shorter opening” to see it before applying. Cue also asks you to review changes such as removing shots, adding drawings or matching a reference.
+
+Open **Message context** with the sliders next to Send to change what goes with your message or see the exact outgoing text and images. **Clip list** includes selected recordings by number and duration, style settings and any shot times picked on your Mac. **Timeline** also includes current edits and your selection. Protected recordings and the chosen style reference stay out of the clip list. If the provider returns only tips for a simple first cut, Cue can assemble a rough cut locally.
+
+**Recent chat** lets a follow-up use up to three ordinary text exchanges from this conversation with the same model and footage. Uncheck it to send without that context. Messages with attachments, notes, a selected range or a reference are excluded from automatic follow-ups. Start a **New chat** for a fresh conversation.
+
+**Still frames** and **Transcript** start off for each message. Choosing one also enables the corresponding switch under **Settings → Agent → Footage sharing**. The command-line tool may supply additional instructions. Stopping a request cannot recall information already sent.
 
 ### Match a finished video
 
@@ -52,7 +60,7 @@ In `edit.json`, a clip can have a `visuals` array. Each entry has a `kind` of `p
 #### Ask the agent for a match
 
 1. In an empty Agent chat, choose **Match a video**, or write what to match. For example, “Copy the pacing and caption placement. Keep my footage, words and colors.”
-2. Open **Review request** and check **Edit details**. For a first cut, leave **Source aliases & durations** checked. Under **Style reference**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
+2. Open **Message context** if it isn’t already expanded and leave **Clip list** or **Timeline** checked. Under **Style reference, notes and history**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
 3. Check the estimated shots and median shot length. Cue also looks for colors, smooth camera moves, dissolves, dips to black or white and recurring centered captions. It measures these on your Mac. Turn on **Reference stills** to share up to six images, which can show faces and words. Leave it off to share just the measurements from the example.
 4. Review the proposed changes before applying them. Turn off **Keep my cuts** to ask for trims. With it on, Cue checks the complete proposed timeline for changes to your locked shots, including changes spread across several steps.
 
@@ -240,11 +248,9 @@ There is no link for people outside your network. That would mean uploading the 
 
 ## Browser chat
 
-Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. The controls under the message box set how edits are applied and who answers: the model, its effort and its role. The microphone there writes down what you say, on your Mac.
+Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. Choose a model, effort and role under the message box. The microphone writes down what you say on your Mac.
 
-- **Apply small edits** applies small changes to the current selection. Review changes to the structure of the cut before applying them.
-- **Ask first** stages all edits for approval. Preview the original and proposed versions at the same timecode.
-- **Advice only** changes nothing in the cut. The **Team review** role makes two read-only calls with the chosen model, one for pacing and one for typography.
+Ask for an edit to change the timeline directly. Ask a question to get feedback or say “Preview” to compare a proposed edit with the current version. **Team review** makes two read-only calls with the chosen model, one for pacing and one for typography.
 
 Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations. The **+** beside the message box is **Send frames**, which opts a single message into sharing up to 18 small stills of the cut. It is already on for a first cut, unless you turned it off. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
 
@@ -263,7 +269,7 @@ npm run check:history
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then exports MP4s and measures their sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, direct edits, previews, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then exports MP4s and measures their sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. Cue loads the same bundled fonts in preview and export, including when offline.
 

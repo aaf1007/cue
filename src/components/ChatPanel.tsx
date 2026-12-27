@@ -1,7 +1,7 @@
 import React, {forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import type {SourceRule} from '../../shared/sourcePrivacy.ts';
-import {EFFORTS, FRAMES, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type EditPolicy, type Effort, type ModelId, type Suggestion} from '../../shared/assistant.ts';
+import {EFFORTS, FRAMES, MODELS, ROLES, type AgentReply, type AgentRole, type AgentTarget, type ChatOptions, type Effort, type ModelId, type Suggestion} from '../../shared/assistant.ts';
 import {api, chatStream} from '../api.ts';
 import {firstCutRequest} from '../newProject.ts';
 import {canon, editChanges, newId} from '../util.ts';
@@ -11,6 +11,7 @@ import {
   IconText, IconTiming, IconWords,
 } from './icons.tsx';
 import {useActivity} from './AgentActivity.tsx';
+import {AssistantText} from './AssistantText.tsx';
 import {Dictate} from './Dictate.tsx';
 import {Menu} from './Menu.tsx';
 import {ProposalCard, ProposalPreview} from './ProposalPreview.tsx';
@@ -89,18 +90,12 @@ function loadMessages(key: string): Msg[] {
   } catch {return [];}
 }
 
-const policies: Record<EditPolicy, [name: string, does: string]> = {
-  Hybrid: ['Apply small edits', 'Small changes to the selection go straight in. The rest is shown first.'],
-  Review: ['Ask first', 'Every edit is shown first.'],
-  Ask: ['Advice only', 'Nothing in the cut changes.'],
-};
-
 // An empty conversation: a question on two lines, and three ways to start. The words go in the message box, unless
 // there is something to do first.
 type Starter = [icon: React.ReactNode, words: string, act?: () => void];
 type Opening = {ask: [string, string]; starters: Starter[]};
 const OPENINGS = {
-  footage: {ask: ['Ready for', 'a first cut?'], starters: [[<IconScissors/>, 'Suggest a first cut'], [<IconNotes/>, 'Plan a 20-second reel'], [<IconText/>, 'Help me choose a hook']]},
+  footage: {ask: ['Ready for', 'a first cut?'], starters: [[<IconScissors/>, 'Make a first cut'], [<IconNotes/>, 'Make a 20-second reel'], [<IconText/>, 'Help me choose a hook']]},
   advice: {ask: ['What should', 'I look at?'], starters: [[<IconClip/>, 'How strong is the hook?'], [<IconTiming/>, 'Check the text timing'], [<IconSpeed/>, 'Where could I cut faster?']]},
   text: {ask: ['How should', 'this text change?'], starters: [[<IconStyle/>, 'Make this 15% bigger'], [<IconWords/>, 'Shorten the wording'], [<IconFindText/>, 'Check readability']]},
   clip: {ask: ['How should', 'this clip change?'], starters: [[<IconScissors/>, 'Trim 0.2 s off the end'], [<IconText/>, 'Add a time label'], [<IconSounds/>, 'Fade the sound out']]},
@@ -123,7 +118,6 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
   const [model, setModel] = useState<ModelId>(() => MODELS.find(m => m.id === read('studio.model'))?.id ?? MODELS[0].id);
   const [effort, setEffort] = useState<Effort | undefined>(() => savedEffort(model));
   const [role, setRole] = useState<AgentRole>('Director');
-  const [policy, setPolicy] = useState<EditPolicy>(() => read(scope + '.policy') === 'Ask' ? 'Ask' : read(scope + '.policy') === 'Review' ? 'Review' : 'Hybrid');
   const [frames, setFrames] = useState(false);
   const [sentFrames, setSentFrames] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,14 +165,14 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
   const applied = (plan: Suggestion) => setMsgs(xs => xs.map(m => m.suggestion?.turn === plan.turn
     ? {...m, suggestion: undefined, role: 'turn', text: plan.title, project: plan.project, turn: plan.turn} : m));
 
-  const apply = async (plan: Suggestion, expected?: AgentTarget, signal?: AbortSignal): Promise<void> => {
+  const apply = async (plan: Suggestion, expected?: AgentTarget | null, signal?: AbortSignal): Promise<void> => {
     const editor = getEditor();
     if (!editor?.assistant || editor.project !== plan.project) throw new Error('Open this cut to apply the suggestion.');
     if (!editor.canLeave()) throw new Error('Resolve the file conflict before applying.');
     const {before, after} = await api.turn(plan.project, plan.turn);
     signal?.throwIfAborted();
     if (!alive.current || !after || editor !== getEditor()) throw new Error('The editor changed. Please try again.');
-    if (expected && canon(editor.assistant.selection()) !== canon(expected)) throw new Error('Your selection changed. Review the suggestion first.');
+    if (expected !== undefined && canon(editor.assistant.selection()) !== canon(expected)) throw new Error('Your selection changed. Review the suggestion first.');
     await editor.assistant.apply(before, after, expected, signal);
   };
 
@@ -189,21 +183,17 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
     finally {setSaving(false);}
   };
 
-  const receive = async (reply: AgentReply, selection: AgentTarget | null, firstCut: boolean, signal: AbortSignal) => {
+  const receive = async (reply: AgentReply, selection: AgentTarget | null, turn: string, signal: AbortSignal) => {
     if (signal.aborted || !alive.current) return;
     const {role: agent, target, suggestion} = reply;
     setState(prev => ({...prev, project, pointers: [
       ...prev.pointers.filter(p => p.role !== agent), ...(target ? [{role: agent, target, pending: false}] : []),
     ]}));
     push({role: 'assistant', text: reply.text, model: modelLabel, effort: effortLabel, agent, target});
-    if (!suggestion) return;
-    // A first cut asked for on Home goes straight in, as long as the cut open here still has no clips.
-    const editor = firstCut ? getEditor() : null;
-    const wanted = editor?.project === suggestion.project && editor.current()?.edit.clips.length === 0;
-    const expected = suggestion.automatic ? selection : null;
-    if ((wanted || expected) && !signal.aborted) {
+    if (!suggestion || suggestion.project !== project || suggestion.turn !== turn || team) return;
+    if (suggestion.automatic && !signal.aborted) {
       try {
-        await apply(suggestion, expected ?? undefined, signal);
+        await apply(suggestion, selection, signal);
         push({role: 'turn', project, turn: suggestion.turn, text: suggestion.title});
         return;
       } catch (e) {
@@ -244,8 +234,6 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
     const context = getContext();
     const turn = {project, turn: newId('turn-')};
     const sendFrames = withFrames && !team;
-    // How it edits was not chosen for a cut that doesn't exist yet.
-    const approval = team ? 'Ask' : firstCut && policy === 'Ask' ? 'Review' : policy;
     const controller = new AbortController();
     abort.current = controller;
     let initialSaves = 0;
@@ -263,7 +251,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
       const history: ChatOptions['history'] = msgs.flatMap<ChatOptions['history'][number]>(m =>
         m.role === 'user' || m.role === 'assistant' ? [{role: m.role, text: m.text.slice(0, 3000)}] : []);
       const options: ChatOptions = {
-        model, effort: claude ? effort : undefined, role, policy: approval, selection, base: ed.current()?.base,
+        model, effort: claude ? effort : undefined, role, policy: team ? 'Ask' : 'Edit', selection, base: ed.current()?.base,
         frames: sendFrames, history: history.slice(-14),
       };
       for await (const ev of chatStream(firstCut ? firstCutRequest(text) : message, context, controller.signal, options, turn)) {
@@ -272,7 +260,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
           setSentFrames(ev.frames || null);
           if (selection) setState(prev => ({...prev, project, pointers: [...prev.pointers, {role: ev.role, target: selection, pending: true}]}));
         } else if (ev.type === 'studio_reply') {
-          await receive(ev, selection, firstCut, controller.signal);
+          await receive(ev, selection, turn.turn, controller.signal);
         } else if (ev.type === 'studio_error' || ev.type === 'studio_info') {
           push({role: ev.type === 'studio_error' ? 'error' : 'info', text: ev.message ?? ev.text});
         } else if (ev.type === 'system' && ev.session_id === 'stub') {
@@ -383,7 +371,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
   const disabled = busy || saving;
   const title = msgs.find(m => m.role === 'user')?.text ?? 'New chat';
   const empty = state.cut?.project === project && state.cut.clips === 0;
-  const opening: Opening = !empty ? OPENINGS[team || policy === 'Ask' ? 'advice' : currentItem?.target.kind ?? 'cut']
+  const opening: Opening = !empty ? OPENINGS[team ? 'advice' : currentItem?.target.kind ?? 'cut']
     : state.cut?.sources ? OPENINGS.footage
       : {ask: ['Start with', 'your footage'], starters: [[<IconImport/>, 'Import videos', () => getEditor()?.assistant?.importVideos()], [<IconText/>, 'Write the title'], [<IconSpeed/>, 'How long should it be?']]};
   return (
@@ -444,7 +432,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
         ) : (
           <div key={i} className={'msg ' + m.role}>
             {m.model && <div className="answer-by">{m.agent} · {m.model}{m.effort && ' · ' + m.effort + ' effort'}</div>}
-            {m.text}
+            {m.role === 'assistant' ? <AssistantText text={m.text}/> : m.text}
             {m.target && <button className="agent-jump" title="Select this item in the timeline" onClick={() => follow(m.target!)}><IconCursor size={14}/>Show {m.target.kind}</button>}
           </div>
         ))}
@@ -464,7 +452,7 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
           </div>}
           {frames && !team && <button type="button" className="chat-frames" title="Don't send frames" onClick={() => setFrames(false)}>
             {empty ? 'Frames of your clips' : 'Frames of the cut'}<IconClose size={14}/></button>}
-          {team && <span className="team-note">2 calls, advice only</span>}
+          {team && <span className="team-note">2 reviews, no edits</span>}
         </div>}
         <label className={'chat-add' + (frames ? ' on' : '')} title={team ? 'A team review reads no frames' : `Send frames: up to ${empty ? FRAMES.clips : FRAMES.cut} small stills with your next message. Clips with blur boxes are left out.`}>
           <input type="checkbox" aria-label="Send frames" checked={frames && !team} onChange={e => setFrames(e.target.checked)} disabled={disabled || team}/>
@@ -483,10 +471,6 @@ const Conversation = forwardRef<ChatHandle, Props>(({hidden, project, getContext
           : <button type="submit" className="chat-send" disabled={disabled || !input.trim()} title="Send (Enter)" aria-label="Send"><IconSend/></button>}
       </form>
       <div className="composer-controls">
-        <select className="policy-picker" aria-label="Edit approval" title={policies[team ? 'Ask' : policy][1]}
-          value={team ? 'Ask' : policy} disabled={disabled || team} onChange={e => {setPolicy(e.target.value as EditPolicy); remember(scope + '.policy', e.target.value);}}>
-          {Object.entries(policies).map(([id, [name]]) => <option key={id} value={id}>{name}</option>)}
-        </select>
         <div className="spacer"/>
         <Menu label="Who answers" name={[modelLabel, effortLabel, role === 'Director' ? '' : role].filter(Boolean).join(', ')} className="chat-model" align="end" disabled={disabled}
           button={<><span>{modelLabel}{effortLabel && <small> · {effortLabel}</small>}{role !== 'Director' && <small> · {role}</small>}</span><IconChevron size={14}/></>}>

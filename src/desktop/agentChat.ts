@@ -1,7 +1,7 @@
 import {recordingSources} from '../../shared/visuals.ts';
 import {MODELS, focusFrame, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
-import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
+import {plainExchange, recentTurnLimit, type DesktopReply, type DesktopRequest, type RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {findSound, soundSpan} from '../../shared/sounds.ts';
@@ -19,6 +19,7 @@ export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   example?:NonNullable<RequestPreview['playback']> & {id:string};
   date: number;
   answer: string;
+  recentTurns?: number;
   regenerate?: string;
   target?: AgentTarget;
   plan?: Pick<Suggestion, 'title' | 'summary' | 'changes'>;
@@ -40,7 +41,7 @@ function validChats(video: string, chats: Chat[]): boolean {
         turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
         MODELS.some(model => model.id === turn.model) &&
-        (turn.policy === undefined || ['Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
+        (turn.policy === undefined || ['Edit', 'Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
         typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
         (turn.regenerate === undefined || typeof turn.regenerate === 'string' && !turn.target && !turn.plan && !turn.status) &&
         (!turn.plan || typeof turn.plan.title === 'string' && Array.isArray(turn.plan.changes) &&
@@ -108,10 +109,13 @@ export class ChatBook {
     if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
   }
 
-  receive(request: DesktopRequest, reply: DesktopReply, playback?:RequestPreview['playback']): Turn {
+  receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft}: {
+    playback?: RequestPreview['playback']; nextDraft?: string;
+  } = {}): Turn {
     const {project, conversation, turn, base, range, selection, model, policy, message} = request;
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
     const item: Turn = {project, conversation, turn, base, range, selection, model, policy, message, date:Date.now(), answer:reply.text};
+    if (!reply.regenerate && plainExchange(request) && reply.recentTurns) item.recentTurns = reply.recentTurns;
     if (reply.regenerate !== undefined) item.regenerate = reply.regenerate;
     else if (matchesRequest(request, reply.suggestion)) {
       const {title, summary, changes, target} = reply.suggestion;
@@ -120,7 +124,8 @@ export class ChatBook {
       item.status = 'proposed';
       if (request.reference?.kind === 'file' && playback) item.example = {...playback,id:request.reference.id};
     } else if (!reply.suggestion) item.target = reply.target;
-    this.change(project, conversation, {draft:chat.draft === message ? '' : chat.draft, turns:[...chat.turns, item]});
+    const draft = nextDraft ?? (chat.draft === message ? '' : chat.draft);
+    this.change(project, conversation, {draft, turns:[...chat.turns, item]});
     return item;
   }
 
@@ -139,27 +144,36 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'policy' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
+
+export function recentTurns({chat, model, range}: Pick<ChatInput, 'chat' | 'model' | 'range'>): number {
+  const last = chat.turns.at(-1);
+  const count = last?.recentTurns;
+  if (range || !count || !Number.isInteger(count) || count < 1 || count > Math.min(chat.turns.length, recentTurnLimit)) return 0;
+  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate) ? count : 0;
+}
 
 export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
   const frames = input.allowFrames && choices.frames;
   const transcript = input.allowTranscript && choices.transcript;
   const notes = !input.range && choices.details && transcript && choices.notes;
-  const history = notes && frames && choices.history && input.chat.turns.length > 0;
+  const recent = plainExchange({...input, sharing:choices}) && recentTurns(input) > 0;
+  const history = choices.history && (recent || (notes && frames && input.chat.turns.length > 0));
   return {details:choices.details, frames, transcript, notes, history};
 }
 
 export function chatRequest(input: ChatInput): DesktopRequest {
-  const {video, chat, model, policy, selection, range, base, guidance} = input;
+  const {video, chat, model, selection, range, base, guidance} = input;
   const sharing = allowedSharing(input, input.sharing);
   const reference = sharing.details ? input.reference : undefined;
-  const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-50).flatMap(item => [
+  const count = plainExchange({...input, sharing}) ? recentTurns(input) : 50;
+  const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-count).flatMap(item => [
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    model, policy, selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
+    model, policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
     ...(reference && !range && input.match && {match:input.match}),
     reference:reference?.kind === 'file' && !input.allowFrames ? {...reference, frames:false} : reference};
 }
@@ -169,7 +183,7 @@ export class MaskConflict extends ChatError {}
 
 export function checkPreview(request: DesktopRequest, preview: RequestPreview): void {
   if (!Number.isFinite(preview.expiresAt) || Date.now() >= preview.expiresAt) {
-    throw new ChatError('This preview expired. Review your request again.');
+    throw new ChatError('This preview expired. Send your message again.');
   }
   const {omitted} = preview;
   const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
@@ -186,10 +200,11 @@ function matchesRequest(request: DesktopRequest, plan?: Suggestion): plan is Sug
   return !!plan && request.policy !== 'Ask' && plan.project === request.project && plan.turn === request.turn;
 }
 
-export function mayApplySmall(request: DesktopRequest, reply: DesktopReply): boolean {
+export function mayApply(request: DesktopRequest, reply: DesktopReply): boolean {
   const plan = reply.suggestion;
-  return reply.regenerate === undefined && !request.reference && request.policy === 'Hybrid' && !!request.selection && matchesRequest(request, plan) &&
-    plan.automatic === true && canon(request.selection) === canon(plan.target);
+  if (reply.regenerate !== undefined || request.reference || !matchesRequest(request, plan) || plan.automatic !== true) return false;
+  return request.policy === 'Edit' ||
+    (request.policy === 'Hybrid' && !!request.selection && canon(request.selection) === canon(plan.target));
 }
 
 // A split can add earlier shot changes while leaving the drawing on a later copy.

@@ -14,7 +14,7 @@ import {bindMotion, captionWords} from '../shared/originalMotion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
 import {LOOK_KEYS, checkEdit, deleteClip, motionPlan, normalizeEdit, orderText, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
+import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, emptyEdit, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {keepsCuts, type MatchChoices} from '../shared/referenceMatch.ts';
 import {matchReference, shotMatcher, textMatcher, textStyle, type MatchSource} from './assistantStyle.ts';
@@ -277,7 +277,9 @@ function applyOperations({before, operations, selection, policy, media, pictures
   if (!Array.isArray(operations) || operations.length > 250) throw new InvalidSuggestion('Invalid number of edits.');
   if (!operations.length) return null;
   let edit = before;
-  let automatic = policy === 'Hybrid' && selection !== null;
+  let automatic = policy === 'Edit' ? !reference : policy === 'Hybrid' && selection !== null;
+  const sampleCards = policy === 'Edit' && !selection && !reference && !before.clips.length &&
+    isDeepStrictEqual(before.texts, emptyEdit().texts) ? before.texts : [];
   const changes: string[] = [];
   let target: AgentTarget | undefined;
   const durations = new Map(media.map(m => [m.src, m.duration]));
@@ -306,8 +308,17 @@ function applyOperations({before, operations, selection, policy, media, pictures
     const action = object(raw);
     const op = action.op;
     const id = op === 'order' || op === 'style' || op === 'copyStyle' || op === 'matchReference' ? '' : requiredId(action.id);
-    // A comment is not in the video: resolving or leaving one never needs a review of its own.
-    if (op !== 'comment' && op !== 'addComment' && ((op !== 'text' && op !== 'clip' && op !== 'sound') || selection?.kind !== op || selection?.id !== id)) automatic = false;
+    // A caption or sound attached to the selected shot belongs to that shot.
+    // Changes elsewhere still need review, as do older single-item permissions.
+    const onShot = policy === 'Edit' && selection?.kind === 'clip' && (
+      ((op === 'split' || op === 'insert') && selection.id === id) ||
+      ((op === 'addText' || op === 'addSound') && object(action.set).clip === selection.id)
+    );
+    if (selection && !onShot && op !== 'comment' && op !== 'addComment' && (selection.kind !== op || selection.id !== id)) {
+      automatic = false;
+    }
+    if (op === 'draw' || op === 'deleteClip' || op === 'removeVisual' || op === 'deleteSound' ||
+        (op === 'deleteText' && !sampleCards.some(card => card.id === id))) automatic = false;
     switch (op) {
       case 'removeVisual': {
         allowedKeys(action,['op','id','from']);
@@ -495,7 +506,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
         }
         checkText(asked, edit);
         const next = 'x' in fields ? offMargin(asked) : asked;
-        if ('hidden' in fields || 'clip' in fields || (partsOf(next).includes('text') && !next.text.trim())) automatic = false;
+        if (old && ('hidden' in fields || 'clip' in fields || (partsOf(next).includes('text') && !next.text.trim()))) automatic = false;
         edit = {...edit, texts: old ? edit.texts.map(t => t === old ? orderText(next) : t) : [...edit.texts, next]};
         target ??= {kind: 'text', id};
         const {text: _text, kind: _kind, src: _src, ratio: _ratio, credit: _credit, whole: _whole, ...rest} = fields;
@@ -515,7 +526,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
         const file = !old || (src !== undefined && src !== old.src) ? {name: undefined, duration: undefined, in: undefined, dur: undefined, ...soundFile(src, edit)} : {};
         const next = orderSound({...old, ...file, ...fields, clip: 'clip' in fields ? fields.clip ?? undefined : old?.clip, id} as Sound);
         checkSound(next, edit);
-        if ('clip' in fields) automatic = false;
+        if (old && 'clip' in fields) automatic = false;
         const sounds = edit.sounds ?? [];
         edit = {...edit, sounds: old ? sounds.map(sound => sound === old ? next : sound) : [...sounds, next]};
         target ??= {kind: 'sound', id};
@@ -619,6 +630,13 @@ function applyOperations({before, operations, selection, policy, media, pictures
         throw new InvalidSuggestion('Unsupported operation: ' + String(op));
     }
   }
+  // A browser draft starts with a sample biography and end card. Neither
+  // belongs in the creator's first cut. Keep any card they or the model edited.
+  if (edit.clips.length) for (const card of sampleCards) {
+    if (!isDeepStrictEqual(edit.texts.find(item => item.id === card.id), card)) continue;
+    edit = removeText(edit, card.id);
+    changes.push(card.kind === 'title' ? 'Remove sample title' : 'Remove sample end card');
+  }
   if (match?.keepCuts && !keepsCuts(before, edit, media[0])) {
     throw new InvalidSuggestion('This proposal changed locked footage.');
   }
@@ -633,7 +651,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
   checkNewBlur(edit, newBoxes);
   // Evaluate the combined effect of all steps, so a large trim or retime
   // can't become automatic by being split into several smaller operations.
-  if (automatic && selection?.kind === 'clip') {
+  if (automatic && policy === 'Hybrid' && selection?.kind === 'clip') {
     const original = before.clips.find(c => c.id === selection.id)!;
     const result = clipById(selection.id);
     const length = clipFrames(original, before.fps);

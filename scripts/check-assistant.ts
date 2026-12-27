@@ -29,6 +29,16 @@ const clip = (set: object) => ({op: 'clip', id: 'walk', set});
 const reorder = {op: 'order', ids: ['bus', 'walk']};
 type Case = [string, unknown[], AgentTarget | null, EditPolicy, boolean];
 const cases: Case[] = [
+  ['direct reordering on the whole cut', [reorder], null, 'Edit', true],
+  ['direct revision of selected clip', [clip({in:1.2})], shot, 'Edit', true],
+  ['split selected shot', [{op:'split', id:'walk', frame:30, newId:'right'}], shot, 'Edit', true],
+  ['caption on selected shot', [{op:'addText', id:'new', set:{clip:'walk', kind:'caption', text:'Morning'}}], shot, 'Edit', true],
+  ['sound on selected shot', [{op:'addSound', id:'hit', set:{clip:'walk', src:'whoosh'}}], shot, 'Edit', true],
+  ['caption on another shot', [{op:'addText', id:'new', set:{clip:'bus', kind:'caption', text:'Night'}}], shot, 'Edit', false],
+  ['direct revision on an unrelated clip', [clip({muted:true})], selected, 'Edit', false],
+  ['direct request spilling past the selection', [clip({muted:true}), text({scale:1.25})], shot, 'Edit', false],
+  ['removal of an existing shot', [{op:'deleteClip',id:'bus'}], null, 'Edit', false],
+  ['changing privacy coverage', [clip({blur:[{x:0,y:0,w:0.3,h:0.3}]})], shot, 'Edit', false],
   ['caption scale', [text({scale: 1.25})], selected, 'Hybrid', true],
   ['caption wording and position', [text({text: 'late again'}), text({y: 0.6})], selected, 'Hybrid', true],
   ['camera mute', [clip({muted: true})], shot, 'Hybrid', true],
@@ -74,6 +84,20 @@ test('Ask discards even valid operations, no-op replies never create proposals',
   for (const operations of [[], undefined, [text({text: 'running late'})], [{op: 'order', ids: ['walk', 'bus']}]]) {
     assert.equal(planEdit({before, operations, selection: selected, media, policy: 'Review'}), null);
   }
+});
+
+test('a first cut clears the untouched sample biography and preserves the creator’s own titles', () => {
+  const shot = {op:'addClip', id:'new', src:media[0].src, in:0, out:2};
+  const cut = (before: EditDoc, ...operations: object[]) => planEdit({
+    before, operations:[shot, ...operations], selection:null, policy:'Edit', media,
+  })!;
+  const draft = emptyEdit();
+  assert.deepEqual(cut(draft).after.texts, []);
+  const title = {text:'Vancouver', sub:'December'};
+  assert.deepEqual(cut(draft, {op:'text',id:'title',set:title}).after.texts, [{...draft.texts[0],...title}]);
+  const edited = {...draft,texts:[{...draft.texts[0], ...title}]};
+  assert.deepEqual(cut(edited).after.texts,edited.texts);
+  assert.equal(cut(edited,{op:'deleteText',id:'title'}).automatic,false);
 });
 
 test('a first cut can add owned sources and attach a label in one step', () => {
