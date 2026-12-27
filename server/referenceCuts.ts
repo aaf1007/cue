@@ -11,52 +11,72 @@ export type Frame = {
 // swap has no contrasting controls, so it remains a possible edit.
 function screenUpdate(previous:Buffer, frame:Buffer):boolean {
   const halves = [0,0,0,0];
-  let light = 0, dark = 0, contrast = 0;
+  const contrasting = [0,0,0,0];
+  let light = 0, dark = 0, contrast = 0, brighter = 0, darker = 0;
   for (let i = 0; i < frame.length; i += 3) {
     const delta = Math.abs(frame[i]-previous[i]) + Math.abs(frame[i+1]-previous[i+1]) +
       Math.abs(frame[i+2]-previous[i+2]);
     if (delta > 36) {
+      const difference = frame[i]+frame[i+1]+frame[i+2]-previous[i]-previous[i+1]-previous[i+2];
+      if (difference > 36) brighter++;
+      if (difference < -36) darker++;
       const pixel = i/3;
-      halves[pixel%side < side/2 ? 0 : 1]++;
-      halves[pixel < side*side/2 ? 2 : 3]++;
+      const x = pixel%side < side/2 ? 0 : 1, y = pixel < side*side/2 ? 2 : 3;
+      halves[x]++;
+      halves[y]++;
+      if (delta > 120) {
+        contrasting[x]++;
+        contrasting[y]++;
+        contrast++;
+      }
     }
-    if (delta > 120) contrast++;
     if (Math.min(frame[i],frame[i+1],frame[i+2],previous[i],previous[i+1],previous[i+2]) > 190) light++;
     if (Math.max(frame[i],frame[i+1],frame[i+2],previous[i],previous[i+1],previous[i+2]) < 65) dark++;
   }
   const pixels = side*side;
   if (Math.min(...halves) < .01*pixels) return true;
-  return Math.max(light,dark) >= .75*pixels && contrast > .005*pixels && contrast < .15*pixels;
+  // A highlight can clear a faint tint on the adjacent button. Require
+  // a mostly neutral interface before ignoring those secondary changes.
+  if (light+dark >= .75*pixels && contrast > .1*pixels &&
+      halves.some((count,i) => count < .1*pixels && contrasting[i] < .01*pixels)) return true;
+  // Loading an empty form changes most pixels in one direction. Two pale
+  // views can instead have sizeable regions getting both lighter and darker.
+  return Math.max(light,dark) >= .75*pixels && Math.min(brighter,darker) < .1*pixels &&
+    contrast > .005*pixels && contrast < .15*pixels;
 }
 
 export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:number, changedArea:number):
   Pick<Frame,'shifted'|'screenUpdate'> {
   if (!previous || change < 17 || changedArea < .25) return {shifted:false,screenUpdate:false};
   return {shifted:shiftedFrame(previous,frame,change),screenUpdate:
-    persistentToolbar(previous,frame) || (change < 40 && screenUpdate(previous,frame)) || desktopOverlay(previous,frame,changedArea)};
+    persistentToolbar(previous,frame,change) || (change < 40 && screenUpdate(previous,frame)) || desktopOverlay(previous,frame,changedArea)};
 }
 
 // A tab or dialog can replace most of the page. Look for a persistent row
 // of controls above it. Ignore the outer margins, and require horizontal
 // detail across the bar so a letterbox or watermark cannot hide a real cut.
-function persistentToolbar(before:Buffer, after:Buffer):boolean {
+function persistentToolbar(before:Buffer, after:Buffer, frameChange:number):boolean {
   const margin = side/8, rows = Math.floor(side/12);
   const width = (side-2*margin)/4;
-  const samples = rows*width*3;
-  let detailed = 0;
+  const rowSamples = width*3, samples = rows*rowSamples;
+  let stable = 0, detailed = 0, fixedMenu = true;
   for (let section = 0; section < 4; section++) {
     let change = 0, texture = 0;
     for (let y = 0; y < rows; y++) {
       const start = 3*(y*side+margin+section*width);
-      for (let i = start; i < start+3*width; i++) {
+      for (let i = start; i < start+rowSamples; i++) {
         change += Math.abs(before[i]-after[i]);
         texture += Math.abs(before[i]-before[i-3]);
       }
+      if (y === 0 && (change > 3*rowSamples || texture <= 3*rowSamples)) fixedMenu = false;
     }
-    if (change > 3*samples) return false;
+    if (change > 3*samples) continue;
+    stable++;
     if (texture > 3*samples) detailed++;
   }
-  return detailed >= 3;
+  // Switching tabs can change part of the toolbar. A fixed system menu
+  // above it is useful evidence only if half the toolbar also persists.
+  return (stable === 4 && detailed >= 3) || (frameChange < 40 && fixedMenu && detailed >= 2);
 }
 
 // A large window can replace half a desktop instantly while the wallpaper
@@ -64,16 +84,17 @@ function persistentToolbar(before:Buffer, after:Buffer):boolean {
 // Look for structure in that background so a solid matte around a real cut
 // or a plain change of color still counts.
 function desktopOverlay(before:Buffer,after:Buffer,area:number):boolean {
-  let left=side, top=side, right=-1, bottom=-1;
+  const rows = new Uint8Array(side), columns = new Uint8Array(side);
+  const low = [255,255,255,255], high = [0,0,0,0];
   let a=0,b=0,aa=0,ab=0,bb=0,count=0;
   let brighter=0,darker=0;
   for (let y=0;y<side;y++) for (let x=0;x<side;x++) {
     const index=3*(y*side+x);
     const old = (before[index]+before[index+1]+before[index+2])/3;
     const next = (after[index]+after[index+1]+after[index+2])/3;
-    if (Math.abs(next-old)>24) {
-      left=Math.min(left,x); right=Math.max(right,x);
-      top=Math.min(top,y); bottom=Math.max(bottom,y);
+    if (area<.75 && Math.abs(next-old)>24) {
+      rows[y]++;
+      columns[x]++;
     }
     if (x>=side/4 && x<3*side/4 && y>=side/4 && y<3*side/4) {
       if (next>old+8) brighter++;
@@ -81,7 +102,18 @@ function desktopOverlay(before:Buffer,after:Buffer,area:number):boolean {
     }
     // For a window the backing remains unchanged. For a dimmed page,
     // compare the side margins away from the dialog and the title bar.
-    if (area<.75 ? Math.abs(next-old)>6 : y<side/10 || (x>=side/5 && x<4*side/5)) continue;
+    if (area<.75) {
+      if (Math.abs(next-old)>6) continue;
+      const quadrant = (y<side/2 ? 0 : 2)+(x<side/2 ? 0 : 1);
+      low[quadrant] = Math.min(low[quadrant],old);
+      high[quadrant] = Math.max(high[quadrant],old);
+    } else {
+      if (y<side/10 || (x>=side/5 && x<4*side/5) || x===0 || x===side-1) continue;
+      // Shared black padding and its partially covered boundary can make
+      // unrelated pages correlate. Check one sample toward the outer edge.
+      const outer = index+(x<side/2 ? -3 : 3);
+      if (Math.max(before[outer],before[outer+1],before[outer+2],after[outer],after[outer+1],after[outer+2])<12) continue;
+    }
     count++;
     a+=old; b+=next; aa+=old*old; ab+=old*next; bb+=next*next;
   }
@@ -89,9 +121,16 @@ function desktopOverlay(before:Buffer,after:Buffer,area:number):boolean {
   const varianceA = aa-a*a/count;
   const varianceB = bb-b*b/count;
   if (area<.75) {
+    // A panel title or cursor can change outside the new window. Ignore
+    // sparse rows and columns, and keep the box close to the changed area.
+    const substantial = (length:number) => length >= side/4;
+    const left = columns.findIndex(substantial), right = columns.findLastIndex(substantial);
+    const top = rows.findIndex(substantial), bottom = rows.findLastIndex(substantial);
     if (right<left || left<2 || top<2 || right>=side-2 || bottom>=side-2) return false;
     const fill=area*side*side/((right-left+1)*(bottom-top+1));
-    return fill>.7 && Math.min(varianceA,varianceB)>100*count;
+    // A watermark can give a solid matte high variance in just one corner.
+    return fill>.7 && fill<1.15 && Math.min(varianceA,varianceB)>100*count &&
+      high.filter((value,i) => value-low[i]>24).length >= 3;
   }
   const revealed = a>b ? brighter : darker;
   if (revealed<side*side*.012 || Math.min(varianceA,varianceB)<20*count) return false;

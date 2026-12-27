@@ -72,6 +72,55 @@ const browserChrome = "drawbox=x=0:y=0:w=iw:h=20:c=0x434343:t=fill," +
   "drawbox=x=0:y=7:w=iw:h=8:c=0xe1e1e1:t=fill," +
   [30,62,128,178,248,270].map(x => 'drawbox=x='+x+':y=3:w=12:h=14:c=0x121212:t=fill').join(',');
 for (const [label,filter,starts] of [
+  ['moving a highlight between adjacent controls on a padded bar','color=black:s=320x180:r=30:d=2,' +
+    'drawbox=x=0:y=45:w=320:h=90:c=0xececec:t=fill,' +
+    "drawbox=x=112:y=45:w=108:h=90:c=0xd8d8d8:t=fill:enable='lt(n,28)'," +
+    "drawbox=x=220:y=45:w=100:h=90:c=0xc42632:t=fill:enable='gte(n,28)'," +
+    'drawbox=x=150:y=79:w=22:h=22:c=0x333333:t=3,drawbox=x=42:y=90:w=20:h=3:c=0x333333:t=fill',[0]],
+  ['a new canvas and a separate change in a panel title','smptebars=s=320x180:r=30:d=2,' +
+    'drawbox=x=72:y=0:w=176:h=180:c=0x243044:t=fill,' +
+    "drawbox=x=72:y=24:w=176:h=122:c=white:t=fill:enable='gte(n,25)'," +
+    "drawbox=x=4:y=0:w=50:h=8:c=0x595959:t=fill:enable='gte(n,25)'",[0]],
+  ['switching tabs below a persistent system menu','color=0xafafaf:s=320x180:r=30:d=2,' +
+    "drawbox=c=0x929292:t=fill:enable='gte(n,30)',drawbox=x=0:y=4:w=320:h=12:c=gray:t=fill," +
+    "drawbox=x=12:y=4:w=64:h=12:c=white:t=fill:enable='lt(n,30)'," +
+    "drawbox=x=76:y=4:w=64:h=12:c=white:t=fill:enable='gte(n,30)'," +
+    'drawbox=x=0:y=0:w=320:h=4:c=gray:t=fill,' +
+    [50,83,124,172,219,246].map(x => 'drawbox=x='+x+':y=0:w=12:h=4:c=black:t=fill').join(','),[0]],
+  ['a dim color cut with a bright patch on one side','color=0x636363:s=320x180:r=30:d=2,' +
+    "drawbox=c=0x777777:t=fill:enable='gte(n,20)',drawbox=x=220:y=48:w=100:h=90:c=white:t=fill:enable='gte(n,20)'",[0,20]],
+  ['a real cut on a matte while a small corner logo changes','color=black:s=320x180:r=30:d=2,' +
+    'drawbox=x=60:y=36:w=200:h=112:c=yellow:t=fill,' +
+    "drawbox=x=60:y=36:w=200:h=112:c=blue:t=fill:enable='gte(n,30)'," +
+    "drawbox=x=0:y=0:w=34:h=12:c=red:t=fill:enable='gte(n,30)'",[0,30]],
+  ['a gameplay cut under a fixed corner HUD','testsrc2=s=320x180:r=30:d=1[a];' +
+    'smptebars=s=320x180:r=30:d=1[b];[a][b]concat=n=2:v=1:a=0,' +
+    'drawbox=x=0:y=0:w=64:h=18:c=black:t=fill,drawbox=x=8:y=4:w=44:h=8:c=lime:t=fill',[0,30]],
+  ['a real cut under a thin HUD across the display','color=0x909090:s=320x180:r=30:d=2,' +
+    "drawbox=c=0xadadad:t=fill:enable='gte(n,22)',drawbox=x=0:y=0:w=320:h=4:c=black:t=fill," +
+    [50,80,110,140,170,200,230,260].map(x => 'drawbox=x='+x+':y=0:w=8:h=4:c=lime:t=fill').join(','),[0,22]],
+  ['a real inset cut with a fixed watermark and a changing corner badge','color=black:s=320x180:r=30:d=2,' +
+    'drawbox=c=yellow:x=55:y=30:w=210:h=120:t=fill,drawbox=x=132:y=0:w=50:h=18:c=white:t=fill,' +
+    "drawbox=c=blue:x=55:y=30:w=210:h=120:t=fill:enable='gte(n,28)'," +
+    "drawbox=x=0:y=0:w=28:h=14:c=lime:t=fill:enable='gte(n,28)'",[0,28]],
+  ['a dim off-center cut between two solid graphics','color=0x202020:s=320x180:r=30:d=2,' +
+    "drawbox=c=0x373737:x=114:y=30:w=206:h=122:t=fill:enable='gte(n,15)'," +
+    "drawbox=x=160:y=30:w=150:h=122:c=0x646464:t=fill:enable='gte(n,15)'",[0,15]],
+  ['a window opens over a smooth gradient wallpaper','nullsrc=s=320x180:r=30:d=2,' +
+    "geq=lum='30+X*0.32+Y*0.12':cb=128:cr=128,drawbox=x=55:y=30:w=210:h=120:c=white:t=fill:enable='gte(n,30)'",[0]],
+  ['a real cut in a two-tone letterbox','color=black:s=320x180:r=30:d=2,' +
+    'drawbox=c=white:x=0:y=0:w=320:h=17:t=fill,drawbox=c=yellow:x=48:y=26:w=224:h=130:t=fill,' +
+    "drawbox=c=blue:x=48:y=26:w=224:h=130:t=fill:enable='gte(n,30)'",[0,30]],
+  ['two unrelated pale forms with both highlights and shadows','color=0xf0f0f0:s=320x180:r=30:d=2,' +
+    "drawgrid=w=46:h=22:t=6:c=0xd3d3d3:enable='lt(n,30)'," +
+    "drawgrid=w=38:h=28:t=8:c=0xcccccc:enable='gte(n,30)'," +
+    "drawbox=x=18:y=14:w=264:h=8:c=0x707070:t=fill:enable='gte(n,30)'",[0,30]],
+  ['a real cut between padded windows with a brightness reversal in the middle','color=0x616161:s=288x180:r=30:d=2,' +
+    "drawbox=x=90:y=50:w=108:h=65:c=white:t=fill,drawbox=c=0xf4f4f4:t=fill:enable='gte(n,30)'," +
+    "drawbox=x=70:y=54:w=142:h=72:c=0x525252:t=fill:enable='gte(n,30)',pad=320:180:16:0",[0,30]],
+  ['a dialog over a textured page still counts as one padded window','color=0xf3f3f3:s=288x180:r=30:d=2,' +
+    "drawgrid=w=49:h=14:t=3:c=0xaaaaaa,drawbox=c=black@.36:t=fill:enable='gte(n,14)'," +
+    "drawbox=x=89:y=62:w=110:h=54:c=white:t=fill:enable='gte(n,14)',pad=320:180:16:0",[0]],
   ['a dialog dims only the page area in a desktop browser','color=0xf9f9f9:s=320x180:r=30:d=2,' +
     "drawgrid=w=59:h=13:t=2:c=0xaaaaaa,drawbox=c=black@.36:t=fill:enable='gte(n,20)'," +
     "drawbox=x=60:y=42:w=200:h=115:c=0xececec:t=fill:enable='gte(n,20)',"+browserChrome,[0]],
