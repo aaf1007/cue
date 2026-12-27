@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -20,6 +20,35 @@ function file(name: string, contents = 'private'): string {
   writeFileSync(target, contents);
   return target;
 }
+
+test('local disk images have a separate name from release candidates', () => {
+  const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
+  const name = 'Cue-' + version + '-arm64';
+  // Stop before signing or invoking dmgbuild, regardless of which path the builder picks.
+  file(name + '.dmg');
+  const local = file(name + '-local.dmg');
+  const result = spawnSync(process.execPath, ['scripts/make-mac-dmg.mjs', root, root, '--local'], {encoding:'utf8'});
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes('Refusing to replace ' + local), result.stderr);
+});
+
+test('an unsigned image fails release verification before mounting', {skip:process.platform !== 'darwin'}, () => {
+  const image = file('Cue-test.dmg', 'not a signed image');
+  const result = spawnSync('/bin/sh', ['scripts/check-mac-release.sh', image], {encoding:'utf8'});
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /signature|not signed|code object|signed at all|not in a format/i);
+  assert.equal(readFileSync(image, 'utf8'), 'not a signed image');
+});
+
+test('a valid ad hoc signature with the Cue identifier cannot pass for Developer ID', {skip:process.platform !== 'darwin'}, () => {
+  const image = file('Cue-local.dmg', 'local fixture');
+  const identifier = 'com.aaf1007.cue.dmg';
+  execFileSync('/usr/bin/codesign', ['--sign', '-', '--timestamp=none', '--identifier', identifier, image]);
+  execFileSync('/usr/bin/codesign', ['--verify', '--strict', '-R=identifier "' + identifier + '"', image]);
+  const result = spawnSync('/bin/sh', ['scripts/check-mac-release.sh', image], {encoding:'utf8'});
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /failed to satisfy specified code requirement/i);
+});
 
 for (const name of ['dist', 'dist/desktop', 'dist/Cue-darwin-arm64']) {
   test(`refuses a redirected ${name} without touching it`, async () => {

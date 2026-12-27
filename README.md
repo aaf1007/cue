@@ -92,7 +92,9 @@ npm run verify:desktop -- --app "$PWD/dist/preview/Cue.app"
 node scripts/make-mac-dmg.mjs dist/preview/Cue.app dist/preview --local
 ```
 
-For Developer ID distribution, pass the signing identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image. Test a fresh copy installed from the download, including first launch, manual import, restart and offline export. Keep signing credentials out of the repository and the release assets.
+Local test images end in `-local.dmg`. Keep these off GitHub. For distribution, use a fresh output directory and pass the Developer ID Application identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image.
+
+Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. Run it again on a fresh download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
 
 The app includes notices under `Contents/Resources/app/licenses` and `Contents/Resources/app/browser`. Before redistributing, review [Remotion eligibility](https://www.remotion.dev/docs/license/faq), [terms for video creation tools](https://www.remotion.dev/docs/license/pricing), [FFmpeg distribution guidance](https://ffmpeg.org/legal.html), codec rights and the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security). Keep the corresponding media sources and checksums available with the download.
 

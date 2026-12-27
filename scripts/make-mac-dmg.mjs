@@ -14,7 +14,7 @@ if (extra.length || !output || (!local && !/^[a-f0-9]{40}$/i.test(identity ?? ''
 const run = (cmd, ...args) => execFileSync(cmd, args, {stdio:'inherit'});
 const app = fs.realpathSync(bundle);
 const {version} = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../package.json'), 'utf8'));
-const dmg = path.join(fs.realpathSync(output), 'Cue-' + version + '-arm64.dmg');
+const dmg = path.join(fs.realpathSync(output), 'Cue-' + version + '-arm64' + (local ? '-local' : '') + '.dmg');
 if (fs.lstatSync(dmg, {throwIfNoEntry:false})) throw new DesktopBuildError('Refusing to replace ' + dmg);
 run('/usr/bin/codesign', '--verify', '--deep', '--strict', app);
 if (!local) run('/usr/bin/xcrun', 'stapler', 'validate', app);
