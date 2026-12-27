@@ -11,13 +11,13 @@ type Props = {
   onPreview: (change: {muted?: boolean; playbackRate?: number}) => void;
 };
 
-export function CutHeader({width, height, versions, comments, onChat, onHistory}: {
-  width: number; height: number; versions: boolean; comments: boolean; onChat: () => void; onHistory: () => void;
+export function CutHeader({format, versions, comments, onChat, onHistory}: {
+  format: React.ReactNode; versions: boolean; comments: boolean; onChat: () => void; onHistory: () => void;
 }): React.ReactElement {
   return <div className="cue-cut-head">
     <button className="cue-pill" aria-expanded={versions} onClick={onHistory}>Current cut <IconChevron size={14}/></button>
     {comments && <button className="cue-pill" onClick={onChat}>Back to chat</button>}
-    <span>{width} × {height}</span>
+    {format}
   </div>;
 }
 

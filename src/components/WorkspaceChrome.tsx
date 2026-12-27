@@ -205,6 +205,7 @@ export const SafeGuides: React.FC = () => (
 type FrameProps = {
   edit: EditDoc;
   rules: readonly SourceRule[];
+  showPixels?: boolean;
   clipSize?: VideoSize;
   onResize: (format: VideoFormat) => void;
   guides: boolean;
@@ -228,15 +229,15 @@ function FrameOptions({edit, rules, clipSize, onResize, close}: FrameProps & {cl
 }
 
 export const FrameMenu: React.FC<FrameProps> = props => (
-  <Menu label="Frame" name={'Frame '+aspect(props.edit)} title="Frame size and safe area" className="tb-btn tb-frame"
+  <Menu label="Frame" name={'Frame '+aspect(props.edit)} title={props.showPixels ? 'Frame size' : 'Frame size and safe area'} className="tb-btn tb-frame"
     button={<><i className="tb-ratio" style={{aspectRatio:props.edit.width+' / '+props.edit.height}}/>
-      <span>{aspect(props.edit)}</span><IconChevron/></>}>
+      <span>{props.showPixels ? props.edit.width+' × '+props.edit.height : aspect(props.edit)}</span><IconChevron/></>}>
     {close => (
       <>
         <FrameOptions {...props} close={close}/>
-        <button type="button" className="card-row ws-guides-btn" role="switch" aria-checked={props.guides} aria-label="Safe-area guides" onClick={props.onGuides}>
+        {!props.showPixels && <button type="button" className="card-row ws-guides-btn" role="switch" aria-checked={props.guides} aria-label="Safe-area guides" onClick={props.onGuides}>
           <IconSafe/><span>Safe area</span><i className="switch"/>
-        </button>
+        </button>}
       </>
     )}
   </Menu>

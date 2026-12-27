@@ -1444,11 +1444,12 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     onToggleMute={desktop ? () => desktop.onPreview({muted: !playerMuted}) : undefined}/>;
   const currentSource = clipAtFrame(edit,frame)?.clip.src;
   const currentMedia = currentSource && media.find(item => item.src===currentSource && !item.missing);
+  const frameMenu = <FrameMenu edit={edit} showPixels={desktop?.agent} guides={guides} onGuides={() => setGuides(g => !g)}
+    rules={rules.current} clipSize={currentMedia ? {width:currentMedia.width,height:currentMedia.height} : undefined}
+    onResize={format => update(current => resizeVideo(current,format,rules.current).edit)}/>;
   const tools = (
     <>
-      <FrameMenu edit={edit} guides={guides} onGuides={() => setGuides(g => !g)} rules={rules.current}
-        clipSize={currentMedia ? {width:currentMedia.width,height:currentMedia.height} : undefined}
-        onResize={format => update(current => resizeVideo(current,format,rules.current).edit)}/>
+      {!desktop?.agent && frameMenu}
       <CanvasZoom zoom={zoom} onZoom={setZoom} />
       {(!inDesktop || agent) && historyTools}
     </>
@@ -1534,7 +1535,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       />}
 
       <section className="stage">
-        {desktop?.agent && <CutHeader width={edit.width} height={edit.height} versions={!!comparing}
+        {desktop?.agent && <CutHeader format={frameMenu} versions={!!comparing}
           comments={ws.side === 'comments'} onChat={desktop.onChat}
           onHistory={() => comparing ? closeVersions() : void openVersions()}/>}
         <div className={!agent && zoom > 1 ? 'player-wrap zoomed' : 'player-wrap'}>

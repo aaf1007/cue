@@ -198,6 +198,8 @@ export async function exportDesktopCut(page, endpoint, folder) {
   const current = await page.evaluate(read('exports'));
   assert.ok(current.exports.some(entry => entry.file === result.out), 'motion MP4 missing from export list');
   await page.waitFor(fileReady);
+  // The receipt recenters when the filename and actions replace the status.
+  await page.evaluate('document.fonts.ready.then(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))))');
   await page.press(receipt + ' [aria-label="Close export"]');
   await page.waitFor('!document.querySelector("dialog.cue-export[open]")');
   return path.join(folder, result.out);
