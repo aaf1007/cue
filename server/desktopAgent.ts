@@ -1,5 +1,6 @@
 import {coverFrames} from './coverFrames.ts';
 import {localMatch} from './localMatch.ts';
+import {recordingMoments} from './montageMoments.ts';
 import {ShotRhythmError} from './shotRhythm.ts';
 import {recordingSources} from '../shared/visuals.ts';
 import {createHash, randomUUID} from 'node:crypto';
@@ -17,7 +18,7 @@ import {isStudioSound} from '../shared/sounds.ts';
 import {protectedSource, sourcePrivacyProblem, sourceRulesForEdit, sourceRulesForMedia, type SourceRule} from '../shared/sourcePrivacy.ts';
 import {normalizeEdit, textWindow} from '../shared/texts.ts';
 import {clipsTotal, clipSpans, spanMap} from '../shared/timing.ts';
-import {STYLE_NAMES, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
+import {hasContent, STYLE_NAMES, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
 import {InvalidSuggestion, object, string} from './assistantPlan.ts';
 import {frameCandidates, referenceFrames, runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {validMatch, type MatchChoices} from '../shared/referenceMatch.ts';
@@ -874,7 +875,10 @@ export function registerDesktopAgent(app: Express): void {
       }
       const source = snapshot.reference ?? (edit.preset?.pattern && {kind:'file' as const,...edit.preset.pattern});
       if (!source) throw new RequestError(400,'Choose an example or a measured style.');
-      const result = localMatch({edit,media,reference:source,match,heard});
+      // Do not move a captioned window away from its chosen words.
+      const moments = match.montage && !match.keepCuts && !hasContent(edit)
+        ? await recordingMoments(req.project,media.filter(item=>!heard[item.src]?.length),controller.signal) : undefined;
+      const result = localMatch({edit,media,reference:source,match,heard,moments});
       const problem = sourcePrivacyProblem(result.after,snapshot.rules);
       if (problem) throw new RequestError(409,problem);
       await revalidate(req,snapshot);

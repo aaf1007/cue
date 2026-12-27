@@ -1,11 +1,13 @@
 import type {DesktopMedia} from '../shared/desktopLibrary.ts';
 import {referenceBeats} from '../shared/visualRhythm.ts';
+import {clearStart, type MomentCosts} from './montageMoments.ts';
 
 type Take = Pick<DesktopMedia,'src'|'duration'|'missing'|'unverified'|'protected'>;
 type Input = {
   fps:number;
   media:readonly Take[];
   preserveOrder?:boolean;
+  moments?:MomentCosts;
   reference:{fps:number; shots:readonly {frames:number}[]};
 };
 type Beat = {index:number; len:number};
@@ -158,7 +160,7 @@ function inOrder(beats:Beat[], capacities:number[], total:number, available:numb
   return best;
 }
 
-export function shotRhythm({fps,media,reference,preserveOrder}:Input) {
+export function shotRhythm({fps,media,reference,preserveOrder,moments}:Input) {
   const lengths = reference.shots.map(shot => shot.frames);
   if (![fps,reference.fps].every(rate => Number.isFinite(rate) && rate > 0) ||
       !lengths.length || lengths.some(frames => !Number.isSafeInteger(frames) || frames < 1)) {
@@ -194,11 +196,11 @@ export function shotRhythm({fps,media,reference,preserveOrder}:Input) {
   // from one recording skip ahead instead of replaying its start.
   const offsets = media.map(() => ({count:0,ordinal:0,used:0}));
   for (const {source} of plan.pieces) offsets[source].count++;
-  const windows = plan.pieces.map(({source,index,len}):ShotWindow => {
+  const windows = plan.pieces.map(({source,index,len},i):ShotWindow => {
     const {src,duration} = media[source];
     const at = offsets[source];
-    const gap = Math.floor(++at.ordinal * plan.remaining[source] / (at.count+1));
-    const start = at.used + gap;
+    const start = clearStart(moments?.get(src),{from:at.used,length:len,slack:plan.remaining[source],
+      count:at.count,ordinal:++at.ordinal,fps,closing:!!preserveOrder && i===plan.pieces.length-1});
     at.used += len;
     return {index,frames:len,src,in:start/fps,out:Math.min(duration,(start+len)/fps)};
   });

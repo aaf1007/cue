@@ -10,6 +10,7 @@ import type {MatchSource} from './assistantStyle.ts';
 import {describeReference} from './finishedReference.ts';
 import {shotRhythm, ShotRhythmError, type ShotWindow} from './shotRhythm.ts';
 import {validate} from './validate.ts';
+import type {MomentCosts} from './montageMoments.ts';
 
 // Styles follow the measured beat, even when two takes share it. Keep the
 // original reference for comparison and saving a reusable pattern.
@@ -26,8 +27,8 @@ function windowStyles(reference:MatchSource, windows:ShotWindow[], fps:number):M
   return {kind:'file',...pattern,fps,shots:align(pattern.shots)};
 }
 
-export function localMatch({edit, reference, media, match, heard}:{
-  edit:EditDoc; reference:MatchSource; media:MediaInfo[]; match:MatchChoices; heard:Heard;
+export function localMatch({edit, reference, media, match, heard, moments}:{
+  edit:EditDoc; reference:MatchSource; media:MediaInfo[]; match:MatchChoices; heard:Heard; moments?:MomentCosts;
 }):Omit<MatchPreview,'scope'> {
   const changes:string[] = [];
   let before = edit;
@@ -35,7 +36,7 @@ export function localMatch({edit, reference, media, match, heard}:{
   if (match.montage && (match.keepCuts || hasContent(edit))) {
     throw new ShotRhythmError('Match shot rhythm needs an empty timeline with Keep my cuts off.');
   }
-  const rhythm = match.montage ? shotRhythm({fps:edit.fps,media,reference,preserveOrder:match.preserveOrder}) : undefined;
+  const rhythm = match.montage ? shotRhythm({fps:edit.fps,media,reference,moments,preserveOrder:match.preserveOrder}) : undefined;
   if (!edit.clips.length) {
     const main = media[0];
     if (!main) throw new InvalidSuggestion('Add an unprotected recording as your main take.');
