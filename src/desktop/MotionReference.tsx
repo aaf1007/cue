@@ -152,7 +152,7 @@ export function MotionReference({display,compare,focusShot,project,video,base,us
       <fieldset className="mr-parts" disabled={disabled || importing}>
         <legend>What to match</legend>
         <div>{motionParts.map(part => <label key={part}>
-          <input type="checkbox" checked={brief.parts.includes(part)}
+          <input type="checkbox" value={part} checked={brief.parts.includes(part)}
             onChange={event => update({parts:event.currentTarget.checked ?
               [...brief.parts,part] : brief.parts.filter(value => value !== part)})}/>{labels[part]}
         </label>)}</div>

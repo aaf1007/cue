@@ -5,7 +5,7 @@ import {moveLayer, SceneError, scenePose, sceneProgramGuide, validateGradient, t
 import {FONT_NAMES} from '../shared/types.ts';
 import {maxReferenceStills, type MotionTrack, type Storyboard} from '../shared/storyboard.ts';
 import {logoSurface} from './launchArtwork.ts';
-import {assembleFilm, filmShots, launchSequence, launchShot, wordmark, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
+import {assembleFilm, contrastingInk, filmShots, launchSequence, launchShot, wordmark, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
 import {compileScene} from './sceneCompiler.ts';
 
 type Row = Record<string,unknown>;
@@ -144,6 +144,9 @@ export function motionPrompt(input:FilmInput):string {
       'Return {"patches":[{"id":"layer-id","set":{...changed fields only}}]} for edits to specific layers, or {"layers":[...]} for a requested redraw. Keep the timing and all unrelated elements intact. Use concrete values for patches.');
   } else {
     direction.push('Return {"scenes":[{"shot":1,"name":"Short name","background":"#hex","params":{},"layers":[...]}]}. Only use the fields shown, plus optional seed. Cue supplies the version, IDs, timing and canvas. No JavaScript, file names, URLs or third party assets.');
+    if (measured && brief.parts.includes('palette')) {
+      direction.push('Match the measured palette of each reference shot. Use its hex values for large color fields and keep recurring colors consistent. Preserve the supplied logo and product images.');
+    }
     if (launch && schedule.length===1) {
       direction.push('Design the background artwork for shot 1. Cue adds the brand mark and approved title and closing line. Do not use the IDs mark, title or copy.');
     } else if (launch) {
@@ -198,6 +201,16 @@ function simplifyPattern(layers:Row[]):Row[]|undefined {
   return layers.map(thin);
 }
 
+// The player composites transparent colors on black. Normalize short and
+// alpha hex here without changing the original artwork.
+function titleSurface(value:unknown):string|undefined {
+  if (value==='transparent' || value==='none') return '#000000';
+  if (typeof value!=='string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) return;
+  const hex = value.length<=5 ? value.slice(1).replace(/./g,'$&$&') : value.slice(1);
+  const alpha = hex.length===8 ? parseInt(hex.slice(6),16)/255 : 1;
+  return '#'+hex.slice(0,6).replace(/../g,c=>Math.round(parseInt(c,16)*alpha).toString(16).padStart(2,'0'));
+}
+
 async function compileShot(input:FilmInput,shot:FilmShot,row:Row,signal:AbortSignal,warnings:string[],base?:MotionScene):Promise<MotionScene> {
   const assets = approved(input);
   const {id,from,frames,clip,width,height,index} = shot;
@@ -207,15 +220,27 @@ async function compileShot(input:FilmInput,shot:FilmShot,row:Row,signal:AbortSig
   if (base) {
     const mark = base.layers.find(layer=>layer.id==='mark');
     const plate = base.layers.find(layer=>layer.id==='paper');
-    if (plate) {
-      let name = 'brand-plate';
-      const used = new Set(layers.map(layer=>layer.id));
-      while (used.has(name)) name+='-1';
-      layers.push({...plate,id:name,name:'Logo backing',fill:logoSurface(input.brief.accent,typeof background==='string'?background:'')});
+    const title = base.layers.find(layer=>layer.id==='title');
+    const surface = input.brief.parts.includes('palette') && shot.reference?.palette.length ? titleSurface(background) : undefined;
+    const ink = surface && contrastingInk(surface);
+    const freeId = (name:string)=>{
+      while (layers.some(layer=>layer.id===name)) name+='-1';
+      return name;
+    };
+    // In a single shot, opaque artwork can cover the background under
+    // the reserved title. Give it an editable, solid surface of its own.
+    if (surface && title?.type==='text' && width && height) {
+      const unit = Math.min(width,height);
+      const lengths = base.layers.map(layer=>layer.type==='text' ? layer.text.length*layer.size : 0);
+      layers.push({type:'rect',id:freeId('title-surface'),name:'Title backing',fill:surface,
+        x:width/2,y:(title.y ?? height/2)-title.size*.19,width:Math.min(width*.94,Math.max(...lengths,unit*.4)+unit*.1),
+        height:unit*.63,rx:unit*.04});
     }
-    if (mark) layers.push(mark);
+    if (plate) layers.push({...plate,id:freeId('brand-plate'),name:'Logo backing',
+      fill:logoSurface(input.brief.accent,surface ?? (typeof background==='string'?background:''))});
+    if (mark) layers.push(ink && mark.type!=='image' ? {...mark,fill:ink} : mark);
     // An uncut reference or very short reveal has a single editable shot.
-    for (const layer of base.layers) if (layer.id==='title' || layer.id==='copy') layers.push(layer);
+    for (const layer of base.layers) if (layer.id==='title' || layer.id==='copy') layers.push(ink ? {...layer,fill:ink} : layer);
   }
   const name=row.name ?? base?.name ?? 'Scene '+(index+1);
   const simplified=simplifyPattern(layers);

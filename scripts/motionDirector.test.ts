@@ -31,6 +31,28 @@ test('prompt projects only chosen measurements, alias names and explicit copy',(
   const prompt = motionPrompt({...input,storyboard:board,brief:{...brief,parts:['timing']}});
   assert.ok(prompt.includes('paper fold'));
   for(const secret of ['#abcdef','private-face','private-notes','onsets','subjects','pictures/','private-clip']) assert.ok(!prompt.includes(secret),secret);
+  assert.doesNotMatch(prompt,/Match the measured palette/);
+  const withColors = motionPrompt({...input,storyboard:board,brief:{...brief,parts:['palette']}});
+  assert.match(withColors,/Match the measured palette/);
+  assert.match(withColors,/#abcdef/);
+});
+
+for (const [background,surface,ink] of [
+  ['#fff','#ffffff','#000000'],['#000','#000000','#ffffff'],['none','#000000','#ffffff'],
+  ['transparent','#000000','#ffffff'],['#fff3','#333333','#ffffff'],['#ffffff00','#000000','#ffffff'],
+]) test('the reserved title stays readable over a full-frame layer on '+background,async()=>{
+  const storyboard = toStoryboard({fps:30,shots:[{fromFrame:0,frames:210,brightness:0,chroma:0,warmth:0,
+    motion:0,palette:[ink]}]});
+  const launch = {...defaultMotion('Make a Cue launch film. Match the reference colors.'),logo:brief.logo};
+  const cover = {id:'cover',type:'rect',x:'w/2',y:'h/2',width:'w',height:'h',fill:ink};
+  const {after} = await compileFilm({edit,brief:launch,storyboard},{scenes:[{background,layers:[cover]}]},signal);
+  const scene = after.scenes![0];
+  assert.equal(scene.layers.find(l=>l.id==='title')!.fill,ink);
+  assert.equal(scene.layers[1].id,'title-surface');
+  assert.equal(scene.layers[1].fill,surface);
+  const mark = scene.layers.find(l=>l.id==='mark')!;
+  assert.ok(mark.type==='image' && mark.src===launch.logo);
+  validate(after);
 });
 
 for (const timing of [true,false]) for (const layout of [true,false]) {

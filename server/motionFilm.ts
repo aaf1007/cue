@@ -88,6 +88,21 @@ function logo(brief:MotionBrief, size:number, ratios?:Record<string,number>):Sce
   return {type:'text',id:'mark',name:'Mark',size:Math.max(1,size*.86),weight:800,text:Array.from(brief.brand.trim())[0]};
 }
 
+function referenceBackground(brief:MotionBrief,shot:FilmShot):string|undefined {
+  return brief.parts.includes('palette') ? shot.reference?.palette.find(color=>/^#[0-9a-f]{6}$/i.test(color)) : undefined;
+}
+
+// Choose whichever of black or white gives the stronger contrast against
+// the actual background. Saturated greens can be as bright as pale grays.
+export function contrastingInk(background:string):string {
+  const [r,g,b] = [1,3,5].map(i=>{
+    const c = parseInt(background.slice(i,i+2),16)/255;
+    return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+  });
+  const luminance = .2126*r+.7152*g+.0722*b;
+  return (luminance+.05)/.05 > 1.05/(luminance+.05) ? '#000000' : '#ffffff';
+}
+
 export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const {brief,ratios} = input;
   const scene = canvas(shot,'End title');
@@ -97,13 +112,16 @@ export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const region = brief.parts.includes('typography') && shot.reference?.typeRegions[0];
   const shift = region && region.confidence>.7 ? Math.max(-.1,Math.min(.1,region.y+region.height*.5-.5)) * unit : 0;
   const base = y + shift;
-  const dark = '#12151b';
+  const background = referenceBackground(brief,shot);
+  const ink = background && contrastingInk(background);
   const enter:SceneKey[] = [{at:0,scale:.9,easing:'out'},{at:.18,scale:1}];
-  scene.background = dark;
-  const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:brief.accent,keys:enter};
-  scene.layers = [mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:'#fffaf1'}];
+  scene.background = background ?? '#12151b';
+  const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:ink ?? brief.accent,keys:enter};
+  if (background && brief.logo) scene.layers.push({id:'paper',name:'Logo backing',type:'circle',x,y:mark.y,
+    r:unit*.11,fill:logoSurface(brief.accent,background),keys:enter});
+  scene.layers.push(mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:ink ?? '#fffaf1'});
   if (brief.copy.trim()) scene.layers.push({id:'copy',type:'text',name:'Closing line',text:brief.copy,x,y:base+unit*.196,
-    size:Math.max(1,Math.min(unit*.045,x*1.64/brief.copy.length)),fill:'#e2dfd8',weight:500});
+    size:Math.max(1,Math.min(unit*.045,x*1.64/brief.copy.length)),fill:ink ?? '#e2dfd8',weight:500});
   return scene;
 }
 
@@ -116,7 +134,7 @@ export function launchShot(input:FilmInput,shot:FilmShot,picture?:string):Motion
   const unit = 2*Math.min(x,y);
   const artwork = launchArtwork({brief,index:shot.index,
     w:Math.min(12000,2000*x/unit),h:Math.min(12000,2000*y/unit),
-    background:brief.parts.includes('palette') ? shot.reference?.palette.find(color=>/^#[0-9a-f]{6}$/i.test(color)) : undefined,
+    background:referenceBackground(brief,shot),
     picture,ratio:picture ? ratios?.[picture] : undefined});
   scene.name = artwork.name;
   scene.background = artwork.background;

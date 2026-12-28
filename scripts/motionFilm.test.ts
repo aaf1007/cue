@@ -5,7 +5,7 @@ import {validate} from '../server/validate.ts';
 import {scenePose} from '../shared/scene.ts';
 import {playedSounds} from '../shared/sounds.ts';
 import {allLayers, sceneSpans, validateTimeline} from '../shared/motionTimeline.ts';
-import {defaultMotion, readMotionBrief, resolveTarget, speechFrame} from '../shared/motionBrief.ts';
+import {defaultMotion, readMotionBrief, resolveTarget, speechFrame, suggestedMotionParts} from '../shared/motionBrief.ts';
 import {maxReferenceStills,toStoryboard} from '../shared/storyboard.ts';
 import {filmShots, localFilm} from '../server/motionFilm.ts';
 
@@ -17,6 +17,42 @@ const storyboard = toStoryboard({fps:30,audio:'present',onsets:starts,shots:star
 }))});
 const brief = defaultMotion('Make a seven-second launch video for Cue in the style of this reference, using my brand kit.');
 const make = () => localFilm({edit:blank,brief,storyboard});
+
+for (const [message,match] of [
+  ['I want the same coloring as the test video.',true],
+  ['Match the colours of this reference.',true],
+  ['Use the Dusk reference palette, including its blue.',true],
+  ['Keep its colours.',true],
+  ['No voiceover, but use the same color palette as the attached video.',true],
+  ['Use my own logo with the same pacing and coloring as in the test video.',true],
+  ['Copy the colours from the reference.',true],
+  ['Do not use the reference palette.',false],
+  ['Use the pacing, but don’t match its colors.',false],
+  ["You can’t use the reference colors.",false],
+  ['Use our colors rather than the same colors as the reference.',false],
+  ['Match the reference colors? No, use ours.',false],
+  ['Use the same colors as the example app.',false],
+  ['I want the same colors as our logo.',false],
+  ['Say “match the colors” in green.',false],
+  ['Make this in the style of the reference.',false],
+] as const) test('prefill only requested color measurements for “'+message+'”',()=>{
+  assert.equal(defaultMotion(message).parts.includes('palette'),match);
+  assert.deepEqual(defaultMotion(message).stills,[]);
+  assert.deepEqual(suggestedMotionParts(message,['timing']),match ? ['timing','palette'] : ['timing']);
+});
+
+for (const [background,ink] of [['#090b0f','#ffffff'],['#ffffff','#000000'],['#10a65f','#000000']]) {
+  test('a matched launch ends on '+background+' with contrasting type and mark',()=>{
+    const shots = storyboard.shots.map((shot,i)=>i===starts.length-1 ? {...shot,palette:[background]} : shot);
+    const matched = {...brief,copy:'Cut by feel.',parts:[...brief.parts,'palette' as const]};
+    const {after} = localFilm({edit:blank,brief:matched,storyboard:{...storyboard,shots}});
+    validate(after);
+    const end = after.scenes!.at(-1)!;
+    assert.equal(end.background,background);
+    assert.deepEqual(end.layers.map(layer=>layer.fill),[ink,ink,ink]);
+    assert.equal(make().after.scenes!.at(-1)!.background,'#12151b');
+  });
+}
 
 test('merging cuts on the same output frame keeps later shots paired with their own measurements', () => {
   const shots = [0,3,30].map((fromFrame,i)=>({...storyboard.shots[i],fromFrame,frames:[3,27,30][i]}));

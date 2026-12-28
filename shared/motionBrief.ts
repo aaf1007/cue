@@ -124,10 +124,38 @@ export function suggestedBrand(message:string,approved?:string):string {
   return motionBrand(message) ?? approved ?? (isLaunch(message) ? brandPlaceholder : 'Cue');
 }
 
+// Only suggest color measurements on a clear request. Matching a reference's
+// style often means keeping the new brand's own colors. Stills stay opt-in.
+function requestsPalette(message:string):boolean {
+  // Normalize common ways of naming a palette or source, then look within
+  // one direction at a time. "No captions, same colors" still asks for color.
+  const text = message.toLowerCase().replace(/["“][^"”]*["”]|(?:^|\s)'[^']*'/g,' ').replace(/’/g,"'")
+    .replace(/\bcolou?r(?:ing|s)?(?:\s+(?:palette|scheme))?\b/g,'palette')
+    .replace(/\b(?:(?:test|attached|reference|source|example)\s+)?(?:video|film|clip)\b|\b(?:source|example)\b/g,'reference')
+    .replace(/\breference's\b/g,'reference').replace(/\s+/g,' ')
+    .replace(/\b(?:pacing|timing|motion|layout) and palette\b|\bpalette and (?:pacing|timing|motion|layout)\b/g,'palette');
+  if (/[?:]\s*(?:absolutely )?(?:no|not)\b/.test(text)) return false;
+  let requested = false;
+  for (const phrase of text.split(/[,;.!?\n]|\bbut\b/)) {
+    if (!phrase.includes('palette')) continue;
+    if (/\b(?:no|not|never|avoid|skip|ignore|without|except|stop|refrain|rather than|instead of)\b|n't\b/.test(phrase)) return false;
+    const fromSource = /\bpalette (?:used |the same |should )?(?:as|of|from|in|to|match) (?:in )?(?:(?:the|this|that|my) )?reference(?:$| (?:and|for|throughout)\b)/.test(phrase.trim());
+    if (fromSource && /\b(?:same|use|copy|match|keep|follow)\b/.test(phrase)) requested = true;
+    if (/\b(?:use|match|keep|copy|follow) (?:the |this |that )?(?:[\p{L}\d-]+ )?(?:reference|its) palette\b/u.test(phrase) ||
+        /\bmatch (?:the )?palette$/.test(phrase.trim())) requested = true;
+  }
+  return requested;
+}
+
+export function suggestedMotionParts(message:string, current:readonly MotionPart[]=motionParts):MotionPart[] {
+  const palette = requestsPalette(message);
+  return motionParts.filter(part=>part==='palette' ? palette : current.includes(part));
+}
+
 export function defaultMotion(message:string,approved?:string):MotionBrief {
   const brand = suggestedBrand(message,approved);
   return {message,mode:'compose',format:'project',seconds:7,...motionPreferences(message),
-    at:0,brand,copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
+    at:0,brand,copy:'',accent:'#ff623f',pictures:[],parts:suggestedMotionParts(message),stills:[]};
 }
 
 export const isLaunch = (message:string):boolean =>

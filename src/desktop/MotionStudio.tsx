@@ -12,7 +12,7 @@ import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts'
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
-import {brandPlaceholder, defaultMotion, isLaunchFilm, motionPreferences, suggestedBrand, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
+import {brandPlaceholder, defaultMotion, isLaunchFilm, motionPreferences, suggestedBrand, suggestedMotionParts, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import type {MotionReview} from '../../shared/motionReview.ts';
 import type {MotionScene} from '../../shared/scene.ts';
@@ -120,14 +120,15 @@ export function MotionStudio(props:Props):React.ReactElement {
     !!brief.brand.trim() && (brief.format==='project' || validFormat(brief.format)) &&
     (brief.mode!=='revise' || !!target) && (!brief.stills.length || allowFrames);
   const patch = (changes:Partial<MotionBrief>)=>setBrief(previous=>({...previous,...changes}));
-  const overrides = useRef({seconds:false,format:false,brand:false});
+  const overrides = useRef({seconds:false,format:false,brand:false,palette:false});
   const setFormat = (format:VideoFormat|'project') => { overrides.current.format=true; patch({format}); };
   const describe = (message:string) => {
     const defaults = motionPreferences(message);
     if (overrides.current.seconds || brief.mode==='revise') delete defaults.seconds;
     if (overrides.current.format || brief.mode!=='compose') delete defaults.format;
     const updateBrand = !overrides.current.brand && brief.mode==='compose';
-    patch({message,...defaults,...(updateBrand && {brand:suggestedBrand(message,book.approvedBrand(video.id,edit))})});
+    const parts = overrides.current.palette || brief.mode==='revise' ? brief.parts : suggestedMotionParts(message,brief.parts);
+    patch({message,parts,...defaults,...(updateBrand && {brand:suggestedBrand(message,book.approvedBrand(video.id,edit))})});
   };
   const setMode = (mode:Mood) => patch({mode,...(mode==='revise' && {message:''})});
 
@@ -408,7 +409,10 @@ export function MotionStudio(props:Props):React.ReactElement {
           {target && !proposal && brandKit}
           <MotionReference focusShot={focusShot} display={expandReference ? boardHost : null} compare={!!proposal} project={video.projectId} video={video.id} base={base} usedSources={usedSources}
             reference={reference} brief={brief} allowFrames={allowFrames} disabled={busy || !!proposal || !!outgoing}
-            onChange={(id,value,storyboard)=>{setReference(id);setBrief(value);setBoard(storyboard);}}
+            onChange={(id,value,storyboard)=>{
+              if (brief.parts.includes('palette')!==value.parts.includes('palette')) overrides.current.palette=true;
+              setReference(id);setBrief(value);setBoard(storyboard);
+            }}
             onBusy={setMeasuring} onSeek={seekReference}/>
           <section className="motion-generate">
             <SkillPicker message={brief.message} choice={choice} pinned={pinned} disabled={blocked}

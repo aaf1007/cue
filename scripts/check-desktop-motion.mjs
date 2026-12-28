@@ -174,6 +174,16 @@ async function agentPreview(original,shots) {
   await button(outgoing,'Back to brief');
   await page.waitFor('!'+exists(outgoing));
   assert.deepEqual(await requests(),[]);
+  const colors = '.mr-parts input[value="palette"]';
+  const match = prompt+' I want the same coloring as the test video.';
+  await fill(brief,match);
+  await page.waitFor(q(colors)+'.checked');
+  await page.press(colors);
+  await fill(brief,match+' Keep the cuts.');
+  assert.equal(await page.evaluate(q(colors)+'.checked'),false);
+  await page.press(colors);
+  await fill(brief,prompt);
+  assert.equal(await page.evaluate(q(colors)+'.checked'),true);
   if (direct) {
     await page.press('.motion-brief [aria-label^="Editing mode"]');
     await page.press('.direction-menu:popover-open button:nth-of-type(2)');
@@ -191,7 +201,8 @@ async function agentPreview(original,shots) {
   await button('.sb-share','Motion detail · 128');
   await page.waitFor(q('.sb-share')+'.innerText.includes("128 selected")');
   await capture('coverage');
-  await review();
+  const colorReview = await review();
+  assert.ok(JSON.parse(colorReview.split('\n').at(-1)).measured.shots.every(shot=>shot.palette?.length));
   await page.waitFor('document.querySelectorAll(".motion-stills img").length===15');
   assert.match(await page.evaluate(q(outgoing)+'.innerText'),/128 reference stills in 15 sheets/);
   await capture('motion-sheets');
