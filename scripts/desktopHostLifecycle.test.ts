@@ -49,12 +49,15 @@ const exercise = `
     assert.deepEqual((await update)[0], {activeExports: count});
   }
   async function exercise() {
+    console.log('Starting editor');
     const first = nextWindow();
     require('./main.cjs');
     const editor = await first;
+    console.log('Opening player');
     const newPlayer = nextWindow();
     await editor.webContents.executeJavaScript('void window.open("/media/demo/out/test.mp4")', true);
     const player = await newPlayer;
+    console.log('Reopening editor beside player');
     const closed = once(editor, 'closed');
     editor.close();
     await closed;
@@ -64,6 +67,7 @@ const exercise = `
     const restored = await reopened;
     assert.equal(restored.webContents.getURL(), 'cue://app/');
     player.close();
+    console.log('Checking active exports');
     await render('a', 'bundling', 1);
     await render('b', 'rendering', 2);
     await render('a', 'done', 1);
@@ -73,6 +77,7 @@ const exercise = `
     app.quit();
     assert.match(warnings.pop(), /export/i);
     await render('b', 'cancelled', 0);
+    console.log('Checking unsaved edits');
     await restored.webContents.executeJavaScript('window.onbeforeunload = e => { e.preventDefault() }; void 0', true);
     for (const leave of [() => restored.close(), () => app.quit()]) {
       const vetoed = once(restored.webContents, 'will-prevent-unload');
@@ -82,6 +87,7 @@ const exercise = `
       assert.equal(restored.isDestroyed(), false);
       assert.equal(await restored.webContents.executeJavaScript('fetch("/").then(r => r.status)'), 200);
     }
+    console.log('Quitting and waiting for utility exit');
     answer = 1;
     worker.on('exit', code => console.log('utility exit', code));
     app.quit();
@@ -105,7 +111,8 @@ test('Mac lifecycle protects active exports and unsaved edits, and reopens the e
   await writeFile(path.join(app, 'package.json'), '{"name":"cue-test","main":"exercise.cjs"}');
   await writeFile(path.join(app, 'exercise.cjs'), exercise);
   const electron = path.resolve('node_modules/electron/dist/Electron.app/Contents/MacOS/Electron');
-  const launch = () => promisify(execFile)(electron, [app], {cwd: root, timeout: 20000, killSignal: 'SIGKILL',
+  // Allow the host's 30 s startup watchdog to report a server failure before killing Electron.
+  const launch = () => promisify(execFile)(electron, [app], {cwd: root, timeout: 60000, killSignal: 'SIGKILL',
     env: {PATH: '/usr/bin:/bin', CUE_TEST_ROOT: sandbox, HOME: sandbox, TMPDIR: root}});
   await assert.rejects(launch(), {code: 1, stderr: /\.cue-test-root/});
   assert.ok(!(await readdir(sandbox)).includes('videos'));

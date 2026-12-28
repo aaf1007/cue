@@ -23,7 +23,8 @@
     "check:workspaces": "node scripts/check-workspaces.mjs",
     "check:first-run": "node scripts/check-first-run.mjs",
     "pretest": "install-electron",
-    "ci:mac": "npm run check:source-tree && npm run typecheck && npm run package:desktop && CUE_TEST_ELECTRON=1 npm test && npm run verify:desktop",
+    "test:electron": "install-electron && CUE_TEST_ELECTRON=1 node --test --test-concurrency=1 scripts/desktopHostLifecycle.test.ts scripts/desktopUpdates.test.ts",
+    "ci:mac": "npm run check:source-tree && npm run typecheck && npm run package:desktop && npm test && npm run test:electron && npm run verify:desktop",
     "release:rehearse": "npm run package:desktop && bash scripts/release-media.sh && bash scripts/release-mac.sh local"
   },
   "dependencies": {
