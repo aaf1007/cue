@@ -14,6 +14,12 @@ const run = promisify(execFile);
 export type Sample = {description: string; jpeg: Buffer; alias?: string; reference?: true};
 type Shot = {src: string; at: number; id: string};
 
+// JPEG viewers decode full-range BT.601. Carrying the source matrix through
+// the resize shifts saturated colors in HD recordings tagged BT.709.
+export function jpegScale(width:number, height:number):string {
+  return `scale=${width}:${height}:force_original_aspect_ratio=decrease:out_color_matrix=bt601:out_range=full`;
+}
+
 // With nothing on the timeline yet, a first cut's moments are picked by these stills alone. Every recording gets one,
 // and the longer ones get what is left, about one for every two seconds at most.
 function survey(media: MediaInfo[]): Shot[] {
@@ -76,7 +82,7 @@ async function readStills(project: string, shots: Shot[], media: MediaInfo[], si
     try {
       const {stdout} = await run('ffmpeg', [
         '-nostdin', '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file,pipe', '-ss', String(shot.at), '-i', projectPath(project, src),
-        '-frames:v', '1', '-vf', 'scale=320:384:force_original_aspect_ratio=decrease', '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
+        '-frames:v', '1', '-vf', jpegScale(320,384), '-q:v', '5', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-',
       ], {encoding: 'buffer', timeout: 15000, signal});
       if (stdout.length) return [{
         description: label + ' at ' + shot.at.toFixed(2) + (reference ? 's' : 's in source'), jpeg: stdout,

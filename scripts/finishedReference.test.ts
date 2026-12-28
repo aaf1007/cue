@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {test, type TestContext} from 'node:test';
 import {analyzeFinishedVideo, sampleTimes} from '../server/finishedReference.ts';
-import {readStoryboardFrames} from '../server/referenceSheets.ts';
+import {readStoryboardFrames, referenceSheets} from '../server/referenceSheets.ts';
 import {repeatedCaption, typeRegions} from '../server/referenceCaption.ts';
 import {referenceSummary} from '../server/assistantStyle.ts';
 import {planEdit} from '../server/assistantPlan.ts';
@@ -24,6 +24,23 @@ async function fixture(t: TestContext, filter: string, duration: number, sound?:
 
 const ramp = 'color=c=0xb07b55:s=144x256:d=0.5:r=30[a];color=c=0x4478b0:s=144x256:d=1.5:r=30[b];' +
   'color=c=gray:s=144x256:d=1:r=30[c];[a][b][c]concat=n=3:v=1:a=0';
+
+for (const matrix of ['bt709','smpte170m']) test('reference JPEGs and sheets preserve the measured '+matrix+' colors',async t=>{
+  const input = await fixture(t,'color=c=0x10a65f:s=160x90:r=30:d=1,scale=in_color_matrix=bt601:out_color_matrix='+
+    matrix+',format=yuv420p,setparams=colorspace='+matrix,1);
+  const board = await analyzeFinishedVideo(input);
+  const frames = Array.from({length:10},(_,i)=>i);
+  const images = await readStoryboardFrames({...input,board,frames});
+  const {samples} = await referenceSheets({...input,images,frames,board,timing:false});
+  const measured = Buffer.from(board.shots[0].palette[0].slice(1),'hex');
+  assert.equal(samples.length,2);
+  for (const {jpeg} of [images[0],...samples]) {
+    const rgb = execFileSync('ffmpeg',['-v','error','-i','pipe:0','-vf','format=rgb24,crop=1:1:32:32',
+      '-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{input:jpeg});
+    assert.equal(rgb.length,3);
+    assert.ok(rgb.every((c,i)=>Math.abs(c-measured[i])<6),rgb.toString('hex')+' vs '+measured.toString('hex'));
+  }
+});
 
 for (const rate of ['24','25','30000/1001','60000/1001']) test('stills stay on the chosen side of a cut and include EOF at '+rate,async t=>{
   const segments = ['red','blue'].map((color,i)=>'color='+color+':s=160x90:r='+rate+':d=1.5[v'+i+']');

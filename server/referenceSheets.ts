@@ -3,7 +3,7 @@ import {promisify} from 'node:util';
 import {selectedSampleTimes, type Storyboard} from '../shared/storyboard.ts';
 import {referenceGrid} from './finishedReference.ts';
 import {SceneError} from '../shared/scene.ts';
-import type {Sample} from './assistantProvider.ts';
+import {jpegScale, type Sample} from './assistantProvider.ts';
 
 const run = promisify(execFile);
 const perSheet = 9;
@@ -20,7 +20,7 @@ export async function readStoryboardFrames({file,board,frames,signal}:{
   for (let i=0;i<frames.length;i+=16) {
     selections.push('('+frames.slice(i,i+16).map(f=>'eq(n,'+f+')').join('+')+')');
   }
-  const filter = referenceGrid(board.fps)+",select='"+selections.join('+')+"',scale=512:512:force_original_aspect_ratio=decrease";
+  const filter = referenceGrid(board.fps)+",select='"+selections.join('+')+"',"+jpegScale(512,512);
   const {stdout} = await run('ffmpeg',['-nostdin','-v','error','-xerror','-threads','2','-filter_threads','1',
     '-protocol_whitelist','file,pipe','-i',file,'-map','0:v:0','-an','-sn','-dn','-map_metadata','-1',
     '-vf',filter,'-frames:v',String(frames.length),'-fps_mode','passthrough','-q:v','5','-f','image2pipe','-vcodec','mjpeg','pipe:1'],
