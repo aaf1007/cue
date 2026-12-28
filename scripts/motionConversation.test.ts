@@ -1,0 +1,54 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {brandPlaceholder, defaultMotion} from '../shared/motionBrief.ts';
+import {toStoryboard} from '../shared/storyboard.ts';
+import {choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
+import type {MotionChoice} from '../src/desktop/motionChoices.ts';
+
+const brief = defaultMotion('Make a launch film for Cue.');
+const board = toStoryboard({fps:30,shots:[0,5,10,15,30].map((fromFrame,i)=>({
+  fromFrame,frames:[5,5,5,15,30][i],brightness:40,motion:2,warmth:20,chroma:10,palette:['#ffffff'],
+}))});
+
+test('the first pitch comes from the measured rhythm and skips questions already answered', () => {
+  const pitch = motionPitch(brief,board);
+  assert.match(pitch.idea,/5 shots in 2s.*4 start in the first second.*center/);
+  assert.equal(pitch.part,'palette');
+  const matched = refineMotionBrief(brief,'Match its colors');
+  assert.ok(matched.parts.includes('palette'));
+  assert.equal(motionPitch(matched,board).part,'timing');
+  const loose = refineMotionBrief(matched,'Use new timing');
+  assert.ok(!loose.parts.includes('timing'));
+  assert.doesNotMatch(motionPitch(loose,board).question!,/cuts/);
+  assert.match(motionPitch(brief,{...board,shots:[board.shots[0]]}).idea,/one continuous/);
+  assert.doesNotMatch(motionPitch(brief).idea,/found|shot[s]? in/);
+});
+
+test('a missing brand takes priority and a follow-up only changes the specified details', () => {
+  const unnamed = {...defaultMotion('Make a launch film'),logo:'pictures/mark.png',pictures:['pictures/ui.png']};
+  assert.match(motionPitch(unnamed,board).question!,/name/);
+  assert.equal(refineMotionBrief(unnamed,'Use my colors').brand,brandPlaceholder);
+  const named = refineMotionBrief(unnamed,'Call it Northwind');
+  assert.equal(named.brand,'Northwind');
+  const next = refineMotionBrief(named,'End with “Fly free” and show 128 stills. Make it 8 seconds.');
+  assert.equal(next.copy,'Fly free');
+  assert.equal(next.logo,unnamed.logo);
+  assert.deepEqual(next.pictures,unnamed.pictures);
+  assert.equal(next.seconds,8);
+  assert.deepEqual(next.stills,[]);
+  assert.match(next.message,/Make a launch film\nCall it Northwind\nEnd with/);
+});
+
+for (const [message, ask] of [
+  ['Why that opening?',true],['Should we change the ending?',true],['What colors did you see?',true],
+  ['Can we discuss a different pace?',true],['No edits yet, explain your idea.',true],
+  ['Could you make shot seven blue?',false],['Change the last shot',false],['Just the logo',false],
+] as const) test('motion intent · '+message,()=>assert.equal(motionQuestion(message),ask));
+
+const sound:MotionChoice = {kind:'sound',levels:new Map(),A:'Full level',B:'Softer',question:'Level?',pitch:'Quiet',recommend:'B'};
+for (const [message, action] of [
+  ['Softer', 'B'],['make them quieter','B'],['Go with the first one','A'],['Your call.','decide'],
+  ['Handle the rest','rest'],['Softer, and change shot three',undefined],['Why softer?',undefined],['Do not go with B',undefined],
+] as const) test('only unambiguous answers change a draft locally · '+message,()=>{
+  assert.equal(choiceReply(sound,message),action);
+});
