@@ -9,7 +9,7 @@ const EditingContext = createContext<Editing | null>(null);
 
 export function EditingProvider({children,initialSkills}:{children:React.ReactNode;initialSkills?:InstalledSkill[]}):React.ReactElement {
   const [book] = useState(()=>new DirectionBook());
-  const [skills,setSkills] = useState<InstalledSkill[]>(initialSkills);
+  const [skills,setSkills] = useState<InstalledSkill[] | undefined>(initialSkills);
   const [failed,setFailed] = useState(false);
   const [retry,setRetry] = useState(0);
   const [manager,setManager] = useState(false);
