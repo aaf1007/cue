@@ -36,7 +36,7 @@ type Msg = {
 type SavedChat = {date: number; messages: Msg[]; draft: string};
 
 // frames: send stills of the cut along. firstCut: Home's "Edit my video" asked for the edit itself.
-type SendOptions = {frames?: boolean; firstCut?: boolean};
+type SendOptions = {frames?: boolean; firstCut?: boolean; fromPin?:boolean; pinClip?:string};
 export type ChatHandle = {send: (message: string, options?: SendOptions) => void};
 export type AssistantEditor = {
   selection: () => AgentTarget | null;

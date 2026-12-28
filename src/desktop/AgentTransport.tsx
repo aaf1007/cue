@@ -67,7 +67,7 @@ export function AgentTransport({frame, duration, fps, muted, rate, playing, rang
         <button aria-pressed={start !== undefined} className="cue-pill" disabled={!enabled} onClick={choose}>
           <IconCursor size={16}/>{start === undefined ? 'Select range' : 'Set end here'}</button>}
       {start !== undefined && <button className="cue-pill" onClick={() => mark(undefined)}>Cancel</button>}
-      <button className="cue-pill" disabled={!enabled} onClick={onComment}><IconComment size={16}/>Comment here</button>
+      <button className="cue-pill" disabled={!enabled} onClick={onComment} title="Comment on this moment. Click the picture to comment on a point in it."><IconComment size={16}/>Comment here</button>
     </div>
   </div>;
 }

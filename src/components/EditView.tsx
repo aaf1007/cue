@@ -58,7 +58,9 @@ import type {AssistantEditor} from './ChatPanel.tsx';
 import type {SourceRule} from '../../shared/sourcePrivacy.ts';
 import {read, useWorkspace, write} from '../workspace.ts';
 import {useSendFrames} from './SendFrames.tsx';
-import {CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
+import {draftComment, draftRequest, saveDraft, type Spot} from '../commentDraft.ts';
+import {CommentBox, usePictureClick} from './CommentBox.tsx';
+import {at as clock, CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
 import {CanvasZoom, FrameMenu, SafeGuides, SideTabs, Strip, type ClipTab, type TextTab} from './WorkspaceChrome.tsx';
 
 // What the Inspector, the lane and the canvas act on.
@@ -110,7 +112,7 @@ type Props = {
   project: string;
   desktop?: DesktopControls;
   setContext: (c: string) => void;
-  ask: (message: string, options: {frames: boolean; firstCut?: boolean}) => void;
+  ask: (message: string, options: {frames: boolean; firstCut?: boolean; fromPin?: boolean; pinClip?: string}) => void; // fromPin: about one point of the picture, from its comment box
   assistantBusy: boolean;
   register: (h: EditorHandle | null) => void;
   onUnsaved: (project: string) => void; // changes couldn't be saved as the editor closed (kept in `leftover`)
@@ -1217,7 +1219,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   }, [playPart]);
 
   // A new comment on this moment, and one that is there.
-  const {begin: beginComment, choose: chooseComment} = commenting;
+  const {begin: beginComment, choose: chooseComment, open: openDraft, close: closeDraft, draft} = commenting;
   const newComment = useCallback((): void => {
     if (!editRef.current || !hasContent(editRef.current)) return;
     pausePlayback();
@@ -1232,6 +1234,29 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     chooseComment(id);
     if (at != null) jumpTo(at);
   }, [showComments, chooseComment, jumpTo]);
+  // One typed on the picture, on the frame it shows now.
+  const commentAt = useCallback((spot: Spot): void => {
+    const e = editRef.current;
+    if (!e || !hasContent(e)) return;
+    pausePlayback();
+    openDraft(draftComment(e, newId('n'), spot, player.current?.getCurrentFrame() ?? frameRef.current));
+  }, [pausePlayback, openDraft]);
+  const pictureClick = usePictureClick(agent, pausePlayback, commentAt);
+  const lostShot = (): void => flash('That shot is no longer in the cut. Click the picture to place the comment again.', 4000, true);
+  const saveComment = (text: string): void => {
+    if (!draft || !editRef.current || !saveDraft(editRef.current, draft, text)) return lostShot();
+    update((doc) => saveDraft(doc, draft, text) ?? doc);
+    closeDraft();
+    chooseComment(draft.id);
+  };
+  const askAboutPoint = (text: string): void => {
+    const message = draft && editRef.current && draftRequest(editRef.current, draft, text);
+    if (!message || !draft) return lostShot();
+    closeDraft();
+    setSelection(draft.clip ? {kind:'clip', id:draft.clip} : null);
+    desktop?.setRange(undefined);
+    ask(message, {frames:false, fromPin:true, pinClip:draft.clip});
+  };
 
   // Keyboard. Nothing here while focus is in a field or the typing box.
   const onKeysRef = useRef(onKeys);
@@ -1596,7 +1621,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
               {agent && <button className="cue-pill" onClick={desktop?.onTimeline}>Open timeline</button>}
             </div>
           ) : hasContent(edit) && inputProps ? (
-            <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': agent ? 1 : zoom} as React.CSSProperties}>
+            <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': agent ? 1 : zoom} as React.CSSProperties} {...pictureClick}>
             <CanvasUIContext.Provider value={canvasUI}>
               <Player
                 key={playerKey}
@@ -1625,7 +1650,12 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
                 style={{width: '100%', height: '100%'}}
               />
               {guides && !agent ? <SafeGuides /> : null}
-              {ws.side === 'comments' && ws.sideOpen ? <CommentPins edit={edit} frame={frame} commenting={commenting} /> : null}
+              {agent || draft || (ws.side === 'comments' && ws.sideOpen) ? (
+                <CommentPins edit={edit} frame={frame} commenting={commenting} onOpen={agent ? openComment : chooseComment} onPlace={commentAt}>
+                  {draft ? <CommentBox draft={draft} when={clock(commentFrame(edit, draft) ?? frame, edit.fps)} asks={desktop ? 'Ask Cue' : 'Ask'} busy={assistantBusy}
+                    onSave={saveComment} onAsk={askAboutPoint} onCancel={closeDraft} /> : null}
+                </CommentPins>
+              ) : null}
             </CanvasUIContext.Provider>
             </div>
           ) : (
