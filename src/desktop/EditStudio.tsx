@@ -1,3 +1,4 @@
+import {ModePicker} from './DirectionControls.tsx';
 import {useEditing} from './EditingContext.tsx';
 import type {ModelId} from '../../shared/assistant.ts';
 import {MotionStudio} from './MotionStudio.tsx';
@@ -25,6 +26,7 @@ export type StudioTab = 'Match'|'Motion'|'Script'|'Cover';
 type Props = {
   motion?:{scene?:string;message?:string}; model:ModelId; allowFrames:boolean;
   tab:StudioTab; video:DesktopVideo; edit:EditDoc; rows:DesktopMedia[]; handle:EditorHandle|null;
+  onReviewReference:(setup:MatchSetup)=>void;
   initial?:MatchSetup; cuts:Pick<DesktopVideo,'id'|'title'>[];
   onSaveStyle:(style:DesktopStyle)=>void; onClose:()=>void; setRange:(range:FrameRange)=>void;
 };
@@ -154,6 +156,14 @@ export function EditStudio(props:Props):React.ReactElement {
       setIssue('');
     } catch (error) {setIssue(messageOf(error));}
   }
+  const collaborate = reference && !match.montage && validMatch(match) && <div className="studio-actions">
+    <ModePicker mode={book.read(video.id).mode} disabled={busy || book.unreadable(video.id)}
+      onChange={mode=>book.update(video.id,{mode})}/>
+    <button className="cue-pill" disabled={busy || unavailableTake || (first && !main.length)}
+      title="Review your reference and what to borrow in chat. Nothing is sent until you press Send."
+      onClick={()=>props.onReviewReference({match,reference:reference.kind==='file'?{...reference,frames:false}:reference})}>
+      Review with Cue</button>
+  </div>;
   if (tab === 'Motion') return <MotionStudio video={video} edit={edit} initial={props.motion}
     reference={initial?.reference?.kind==='file'?initial.reference.id:undefined}
     media={media} base={base} applying={applying} issue={issue} model={props.model} allowFrames={props.allowFrames}
@@ -188,6 +198,7 @@ export function EditStudio(props:Props):React.ReactElement {
             <button className="cue-pill cue-primary" disabled={busy || !preview.changes.length}
               onClick={() => void apply(preview.after)}>{applying ? 'Applying…' : 'Apply match'}</button>
           </div>
+          {collaborate}
           {example && preview.pattern && <div className="studio-save">
             <strong>Save these measurements</strong>
             <p>Keep the timing and appearance in Saved looks. No source footage or words are saved.</p>
@@ -218,6 +229,7 @@ export function EditStudio(props:Props):React.ReactElement {
             onClick={() => void analyze()}>Preview match</button>
           {progress && <span role="status">{progress}</span>}
         </div>
+        {collaborate}
       </section>)}
       {tab === 'Script' && <ScriptPanel {...{video,edit,media,rows,applying,apply,draft,setDraft}} rules={snapshot?.savedRules} start={handle?.frame?.() ?? 0}
         onSelect={range => {handle?.seek?.(range.from);setRange(range);onClose();}}/>}

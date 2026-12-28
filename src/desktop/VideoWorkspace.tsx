@@ -16,7 +16,7 @@ import {SideResizer} from '../components/WorkspaceChrome.tsx';
 import {useWorkspaceState, workspaceClasses, WorkspaceContext} from '../workspace.ts';
 import {useEditing} from './EditingContext.tsx';
 import {ShotStrip, type Storyboard} from './ShotStrip.tsx';
-import {AgentChat} from './AgentChat.tsx';
+import {AgentChat, type AgentChatHandle} from './AgentChat.tsx';
 import {desktopApi} from './api.ts';
 import type {DesktopExportDefaults} from './exportOptions.ts';
 import {MomentPicker} from './MomentPicker.tsx';
@@ -56,7 +56,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
   const {book:director} = useEditing();
   const ws = useWorkspaceState();
-  const chat = useRef<ChatHandle>(null);
+  const chat = useRef<AgentChatHandle>(null);
   const fallback = useRef<EditorHandle | null>(null);
   const register = useCallback((value: EditorHandle | null): void => {editor.current = value;}, [editor]);
   const standIn = useCallback((value: EditorHandle | null): void => {fallback.current = value;}, []);
@@ -191,7 +191,12 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       {footage && footage.kind !== 'media' && footage.kind !== 'find' && active && footage.video.id === video.id &&
         <EditStudio key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
           motion={footage.motion} model={prefs.model} allowFrames={prefs.allowFrames} rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
-          setRange={desktop.setRange}/>}
+          setRange={desktop.setRange} onReviewReference={setup=>{
+            closed();
+            mark(undefined);
+            ws.showChat();
+            chat.current?.reviewReference(setup);
+          }}/>}
       {keys && <KeyboardGuide onClose={() => setKeys(false)}/>}
       {footage?.kind === 'media' && <VideoMedia video={footage.video} edit={footage.edit} rows={footage.media}
         onClose={closed} onSaved={async () => {

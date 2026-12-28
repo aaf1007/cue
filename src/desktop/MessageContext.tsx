@@ -4,7 +4,7 @@ import type {StudioModel} from '../../shared/assistant.ts';
 import {plainExchange, type DesktopReference, type DesktopRequest, type RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
-import {defaultMatch, validMatch} from '../../shared/referenceMatch.ts';
+import {defaultMatch, validMatch, type MatchChoices} from '../../shared/referenceMatch.ts';
 import {transitionName} from '../../shared/transitions.ts';
 import {allowedSharing, chatRequest, checkPreview, matchVideoMessage, recentTurns, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
 import {desktopApi} from './api.ts';
@@ -22,23 +22,24 @@ type RequestProps = {
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   model: StudioModel;
   onEnableSharing: (choice: 'frames' | 'transcript') => void;
+  onReferenceChange?:(reference:DesktopReference|undefined,match:MatchChoices)=>void;
   onCollapse: () => void;
   onClose: () => void;
 };
 
 // Optional inline controls. The normal send path needs no intermediate UI.
-export function MessageContext({input, chat, ready, setReady, references = [], model, onEnableSharing, onCollapse, onClose}: RequestProps): React.ReactElement {
+export function MessageContext({input, chat, ready, setReady, references = [], model, onEnableSharing, onReferenceChange, onCollapse, onClose}: RequestProps): React.ReactElement {
   const [sharing, setSharing] = useState(input.sharing);
   const [sceneLabels, setSceneLabels] = useState(!!input.sceneLabels);
-  const [match, setMatch] = useState(defaultMatch);
-  const [reference, setReference] = useState<DesktopReference>();
+  const [match, setMatch] = useState(input.match ?? defaultMatch);
+  const [reference, setReference] = useState<DesktopReference | undefined>(input.reference);
   const [importing, setImporting] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const needsReference = !input.revise && !reference && (choosing || chat.draft === matchVideoMessage(input));
   const missing = reference?.kind === 'cut' && !references.some(item => item.id === reference.id);
   const [problem, setProblem] = useState('');
   const prompt = useRef<HTMLPreElement>(null);
-  const [more, setMore] = useState(needsReference);
+  const [more, setMore] = useState(needsReference || !!input.reference);
   const provider = providerName(model);
   const heading = 'Cue’s message to ' + provider;
   useLayoutEffect(() => {
@@ -113,6 +114,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
   ];
   const change = (key: keyof Sharing, checked: boolean): void => {
     if (key === 'details' && !checked) {
+      onReferenceChange?.(undefined,match);
       setReference(undefined);
       setSceneLabels(false);
       setChoosing(false);
@@ -166,6 +168,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
             onImport={busy => {
               setImporting(busy);
               if (busy) {
+                onReferenceChange?.(undefined,match);
                 setReference(undefined);
                 setChoosing(true);
               }
@@ -175,8 +178,12 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
               if (next && recent) setSharing({...sharing, history:false});
               setChoosing(false);
               setReference(next);
+              onReferenceChange?.(next,match);
             }}/> }
-          {reference && !input.range && <MatchControls value={match} onChange={setMatch} firstCut={input.firstCut}/>}
+          {reference && !input.range && <MatchControls value={match} onChange={value=>{
+            setMatch(value);
+            onReferenceChange?.(reference,value);
+          }} firstCut={input.firstCut}/>}
           {analysis && <div className="cue-reference-summary" role="status">
             <b>{analysis.shots} estimated {analysis.shots === 1 ? 'shot' : 'shots'} · {analysis.seconds} s</b>
             <span>{analysis.medianSeconds} s median shot{analysis.looks.length ? ' · ' + analysis.looks.join(', ') : ' · No clear grade'}</span>
