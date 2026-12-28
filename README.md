@@ -12,12 +12,12 @@ Quit Cue if it’s running. Open the disk image, drag **Cue** into **Application
 
 [Cue 0.2.0](https://github.com/aaf1007/cue/tree/v0.2.0) adds reference matching, freehand drawing, motion graphics, Script, Cover, custom canvas sizes, QuickTime export and automatic updates.
 
-Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
+Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Show tracks** to open the timeline. Click the ruler to seek. Click a clip to select it for editing. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
-- **One recording, several videos.** Select footage in **Library** and choose **New video** for each story. Each video gets its own timeline, versions, conversations and exports. **Edit timeline** and **Back to Agent** keep the same cut and undo history.
+- **One recording, several videos.** Select footage in **Library** and choose **New video** for each story. Each video gets its own timeline, versions, conversations and exports. **Show tracks** and **Back to Agent** keep the same cut and undo history.
 - **Find a moment.** Search available words, audition a passage and adjust the range before inserting it. English speech recognition requires Apple silicon and macOS 26 or later. The first transcription may download an Apple language model. You can always set times by hand. Optional text to speech uses [uv](https://docs.astral.sh/uv/) and separate voice downloads.
 - **Draw on video.** Pause on a frame and choose **Draw** above the preview, or use **Overlays → Draw** in the timeline. Draw with the pen, stamp a star or click a stroke with the eraser. Use **Replay ink** to check the animation and **Done** to save. Double-click the drawing or its **Freehand** timeline block to revise it. Drag the block or its edges to adjust timing.
-- **Reuse a look.** Customize a starter in **Styles** and save a personal copy. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
+- **Reuse a look.** Use **Saved looks → New look** to save typography, colors and other visual treatments. A look you set as a default can be cleared in **New video**. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
 - **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older exports separately. A new mask cannot change an existing file.
 
 ### Choose a canvas and export format
@@ -35,31 +35,63 @@ After that, Cue checks GitHub 30 seconds after launch and every six hours while 
 
 Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Automatically Download Updates** to stop future background checks and downloads. Preview builds also receive prereleases. Local development builds skip updates.
 
-### Optional chat
+### Direct an edit
 
-Sign in to Claude Code or Codex on your Mac. If Cue doesn’t see the account, choose **Settings → Agent → Check again**. Requests use the account for the selected provider.
+Sign in to Claude Code or Codex on your Mac. If Cue doesn’t see the account, choose **Settings → Agent → Check again**. The model picker shows sign-in status and keeps the effort setting for each model. Requests use the account for the selected provider.
 
-Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends a message immediately. When the arrow says **Review motion brief**, it opens Motion Studio for review first. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
+Add your recordings and describe what you want. **Quick draft** can make a first cut and explain its choices without an interview. **Direct with me** pitches a cut and asks one question at a time. Both modes support precise instructions like “Trim the last two seconds.” Switch modes beside the message box without starting over.
+
+For a first cut, Cue samples up to 12 frames from each eligible recording on this Mac. It reports recognized scenes, clips with only timing and unavailable footage. These are estimates. Fast events can fall between samples. **Review first** opens the new video and shows what will go to your provider. Scene labels stay on this Mac unless you opt in for that message. Review and reset the selection in **What Cue sees**.
+
+Choose **Create video and send** to go straight to the edit. In an open chat, **Enter** or the arrow sends a message immediately. When the arrow says **Review motion brief**, it opens Motion Studio for review first. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
 
 Try “Can you make me a day-in-my-life video?” or choose **Make a first cut**. You can play the result, change it or **Undo**. If a previous chat only gave advice on a first cut, **Make this cut** reuses your message.
 
 Ask for more changes in the same chat, even with nothing selected. A question such as “Where could I cut faster?” leaves the timeline alone. Say “Preview a shorter opening” to see it before applying. Cue also asks you to review changes such as removing shots, adding drawings or matching a reference.
 
-Open **Message context** with the sliders next to Send to change what goes with your message or see the exact outgoing text and images. **Clip list** includes selected recordings by number and duration, style settings and any shot times picked on your Mac. **Timeline** also includes current edits and your selection. Protected recordings and the chosen style reference stay out of the clip list. If the provider returns only tips for a simple first cut, Cue can assemble a rough cut locally.
+Open **What Cue sees** next to Send to change what goes with your message or see the exact outgoing text and images. **Clip list** includes selected recordings by number and duration, style settings and any shot times picked on your Mac. **Timeline** also includes current edits and your selection. Protected recordings and the chosen reference stay out of the clip list. If the provider returns only tips for a simple first cut, Cue can assemble a rough cut locally.
 
-**Recent chat** lets a follow-up use up to three ordinary text exchanges from this conversation with the same model and footage. Uncheck it to send without that context. Messages with attachments, notes, a selected range or a reference are excluded from automatic follow-ups. Start a **New chat** for a fresh conversation.
+**Recent chat** lets a follow-up use up to three ordinary text exchanges from this conversation with the same model and footage. Uncheck it to send without that context. Messages with scene labels, attachments, notes, a selected range or a reference are excluded from automatic follow-ups. Start a **New chat** for a fresh conversation.
 
 **Still frames** and **Transcript** start off for each message. Choosing one also enables the corresponding switch under **Settings → Agent → Footage sharing**. The command-line tool may supply additional instructions. Stopping a request cannot recall information already sent.
 
-### Match a finished video
+#### Refine the playable cut
 
-In **New video**, add the main take first. Add any screen recordings and B-roll as extra footage. Use **Match a finished video…** for the example. On an existing video, open **Studio → Match**. Cue can build a preview on this Mac without signing in to a provider.
+1. Try “Make a quiet travel diary. Keep my narration in order.” In **Direct with me**, play the proposed cut. When two openings are available, switch between **Opening A** and **Opening B**. A silent glimpse of a later shot or a closer crop can change the opening while keeping the sound.
+2. Select a storyboard thumbnail to jump to that shot. During a preview, **Shot 2 only** limits your next revision to shot 2. Clear the chip to work across the preview. Lock a shot to keep Cue from changing its content, timing and overlapping layers.
+3. Click the picture in Agent view. The note follows the frame and spot you chose. **Enter** saves a local comment, **Shift+Enter** inserts a line, **⌘+Enter** asks Cue for an edit and **Escape** cancels. Asking sends the words, time and position. The pin grants no image access. With manual tracks open, use **C** and pick a point.
+4. Try “Let this shot breathe.” Watch the progress by the player. Compare a revision with its previous version or your saved cut. **Keep** saves one undoable edit. **Discard** leaves the saved cut alone. **Show tracks** and export use the saved version.
+5. **You decide** delegates one choice. **Handle the rest** returns to Quick draft with your locks. Open **Decisions and locks** to review assumptions, reopen a question or unlock a shot. Decisions stay with the video. **Add to message** lets you bring a choice into another chat.
+
+#### Add an editing skill
+
+A skill gives Cue written guidance about decisions such as where to cut, which questions to ask and what to check. Both modes work without installing one.
+
+1. Open **Skills**. Choose a standalone folder containing `SKILL.md`, or paste a public GitHub folder link in the form `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. Use a standalone copy outside global agent skill directories.
+2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. Installing guidance runs no package scripts and changes no sharing permissions.
+3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
+4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.
+
+For example, save the following as `SKILL.md` in a folder named `quiet-story`.
+
+```markdown
+---
+name: quiet-story
+description: Quiet cinematic travel stories with a natural pace.
+---
+Find a moment that establishes the place. Keep narration in order.
+Let gestures finish before cutting. Check that the last shot feels settled.
+```
+
+### Borrow from a reference
+
+In **New video**, add the main take first. Add any screen recordings and B-roll as extra footage. Choose **+ Reference** for the example. It stays off the timeline. On an existing video, open **Studio → Match**. Cue can build a preview on this Mac without signing in to a provider.
 
 - **Keep my cuts** starts on. It locks the order, timing, speed and camera audio of your shots. A new edit starts from the first recording in full. **Trim in order** uses all selected recordings in order. On an existing edit, turning off **Keep my cuts** lets Cue shorten shot ends where the attached captions, sounds and visuals allow it.
 - For a local first cut, choose **Match shot rhythm** to cut your recordings to the example’s timing. Keep recording order for a chronological story or turn it off to alternate between takes. Cue balances screen time across the selected takes and skips ahead without looping footage. For short recordings without caption timing, it looks locally for clearer moments with less camera shake. If you run short, the preview fits the rhythm to the available time and reports extra cuts. Camera audio follows each shot, so listen for clipped words.
-- **Add ticks on cuts** adds editable Cue sounds to the first 128 reference cuts. The reference audio stays out of your video. Saving the style remembers these choices for new videos. Applying the style to an existing edit keeps your cuts locked.
+- **Add ticks on cuts** adds editable Cue sounds to the first 128 reference cuts. The reference audio stays out of your video. Saving the look remembers these choices for new videos. Applying the look to an existing edit keeps your cuts locked.
 - Pick color, camera moves, transitions, captions, titles or punch-ins. **Silent inserts** uses additional selected footage. Screen recordings with “screen” or “display” in the name appear as an inset. Other clips fill the frame. Review these choices in **Script**.
-- On a long talking take, **Punch-ins** repeat the timing of a shorter example and follow nearby caption starts. The take and its audio play once. Scrub the aligned tracks to compare the result with the muted example. **Apply match** makes one undoable edit. **Save style** stores your selected settings, per-shot timing, looks and text measurements locally so a future video can use them without the file.
+- On a long talking take, **Punch-ins** repeat the timing of a shorter example and follow nearby caption starts. The take and its audio play once. Scrub the aligned tracks to compare the result with the muted example. **Apply match** makes one undoable edit. **Save look** stores your selected settings, per-shot timing, looks and text measurements locally so a future video can use them without the file.
 - **Studio → Script** opens existing timed captions. On supported Macs, transcribe locally to add captions to a take. Select a line to jump to it, mark it in the editor or place a visual over it. Review changes before applying.
 - **Studio → Cover** suggests four frames across the edit, favoring clear faces where Vision can detect them. You can select another frame, change the headline and layout, and check the crop in a sample profile grid. Cue hides the timeline’s titles and captions for the cover. Save separate 1080 × 1920 portrait and 1080 × 1350 feed PNGs. Cover edits leave the video unchanged.
 
@@ -69,8 +101,8 @@ In `edit.json`, a clip can have a `visuals` array. Each entry has a `kind` of `p
 
 #### Ask the agent for a match
 
-1. In an empty Agent chat, choose **Match a video**, or write what to match. For example, “Copy the pacing and caption placement. Keep my footage, words and colors.”
-2. Open **Message context** if it isn’t already expanded and leave **Clip list** or **Timeline** checked. Under **Style reference, notes and history**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
+1. In an empty Agent chat, choose **Add reference**, or write what to match. When available, **Review with Cue** carries a local match into chat. For example, “Copy the pacing and caption placement. Keep my footage, words and colors.”
+2. Open **What Cue sees** if it isn’t already expanded and leave **Clip list** or **Timeline** checked. Under **Reference, notes and history**, choose a video from this project or click **Add reference…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
 3. Check the estimated shots and median shot length. Cue also looks for colors, smooth camera moves, dissolves, dips to black or white and recurring centered captions. It measures these on your Mac. Turn on **Reference stills** to share up to six images, which can show faces and words. Leave it off to share just the measurements from the example.
 4. Review the proposed changes before applying them. Turn off **Keep my cuts** to ask for trims. With it on, Cue checks the complete proposed timeline for changes to your locked shots, including changes spread across several steps.
 
@@ -80,11 +112,11 @@ You can also pick a saved Cue edit for its shot effects, transitions, timing and
 
 ### Make motion graphics
 
-Open **New video → Motion graphics**. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
+Describe an animation in **New video** using the same prompt as a footage edit. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
 
 - **Preview locally** sketches a launch, waveform or route and supports simple color changes. For a new visual idea, choose a signed-in model and **Review agent request**. Read the prompt and inspect the images before sending. Cue checks the returned drawing instructions in an isolated process before adding them to the preview.
-- In a launch film, Cue holds the mark at the center and reserves the ending for the brand and approved copy. The agent can design every intervening shot. Cue fills any gaps with editable local artwork.
-- To match an example, import a **Style reference**. Check the shot boundaries, split or merge shots, and select the features to carry over. Reference images stay local unless you enable sharing and choose up to six stills. The result uses your assets. Fast camera moves and overlays can fool the detector.
+- In a launch film, Cue holds the mark at the center and reserves the ending for the brand and approved copy. The agent can design every intervening shot. Cue flags uncertain matches and fills gaps with editable local artwork. In **Direct with me**, compare the openings and sound options before applying.
+- To match an example, add a **Reference video**. Check the shot boundaries, split or merge shots, and select the features to carry over. Reference images stay local unless you enable sharing and choose up to six stills. The result uses your assets. Fast camera moves and overlays can fool the detector.
 - For an existing cut, open **Studio → Motion → Overlay**. Set the start frame or enter words from the local transcript. The overlay follows its clip. **Append** puts new scenes after the current edit.
 - Select a shot or layer to adjust timing, keyframes and artwork. Lock anything you want to preserve. In **Revise**, try “Change only the background of shot seven to blue.” Check the reported differences, then apply the proposal as one undoable change. You can reopen, play and export saved graphics without contacting a model.
 
@@ -149,6 +181,13 @@ node scripts/check-desktop-removal.mjs
 node scripts/check-desktop-speech.mjs
 node scripts/check-desktop-creation.mjs
 node scripts/check-desktop-agent.mjs --packaged --export-cuts
+# Use the packaged app, an isolated library and simulated providers.
+npm run verify:direction
+# Optional checks on Macs with the Golden Gate aerial and Big Sur Road and Coastline thumbnails.
+node scripts/check-directing.mjs --packaged --aerial
+node scripts/check-directing.mjs --packaged --aerial --share-labels
+# Optional network check. Review the pinned public launch guides and cancel.
+node scripts/check-desktop-skills.mjs --packaged --github
 # Measure local edit planning and review, then check known cuts and transitions in generated MP4s.
 node scripts/benchmark-agent.ts --video
 # Reimport a five-shot Cue export and check the recovered timing, motion, transitions and captions.
