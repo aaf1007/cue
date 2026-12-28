@@ -126,6 +126,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const [check, checkAgain] = useReducer(count => count + 1, 0);
   const [history, setHistory] = useState(false);
   const [request, setRequest] = useState<MessageInput>();
+  const [pin, setPin] = useState<{video:string;chat:string;message:string}>();
   const [outgoing, setOutgoing] = useState<Outgoing>();
   const [expanded, setExpanded] = useState(false);
   const resetContext = (): void => {
@@ -155,6 +156,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const motion = !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
     opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0});
   const selection = current ? editor?.assistant?.selection() ?? null : null;
+  const pinMoved = chat.pinClip && (range || selection?.kind !== 'clip' || selection.id !== chat.pinClip);
   const previous = chat.turns.at(-1);
   const continuing = recentTurns({chat, model, range}) > 0;
   const missedCut = previous?.policy === 'Ask' && !previous.plan && !previous.regenerate && !chat.draft &&
@@ -388,6 +390,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
 
   const compose = async (message: string, action: 'send' | 'context'): Promise<void> => {
     if (!ready || hidden || message.length > messageLimit || action === 'send' && !message.trim()) return;
+    if (pinMoved) return report('Return to the pinned shot before sending.');
     if (message !== chat.draft) {
       if (book.forVideo(video).chats[0].draft) return;
       book.change(video.id, chat.id, {draft:message});
@@ -440,8 +443,24 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     else append(message);
   };
   useImperativeHandle(ref, () => ({
-    send: (message, options) => options?.firstCut ? startCut() : append(message),
+    send: (message, options) => {
+      if (options?.firstCut) return startCut();
+      if (!options?.fromPin) return append(message);
+      resetContext();
+      const next = book.pin(video,message,options.pinClip);
+      setPin({video:video.id,chat:next.id,message});
+    },
   }));
+
+  // Wait for the editor's selection and range changes before taking the
+  // snapshot. A reopened draft never triggers an automatic send.
+  useEffect(() => {
+    if (!pin) return;
+    setPin(undefined);
+    if (pin.video !== video.id || pin.chat !== chat.id || chat.draft !== pin.message || hidden) return;
+    if (ready && !pinMoved) void compose(pin.message, 'send');
+    else report('Your note is in chat. Check the selected shot and send when ready.');
+  }, [pin]);
 
   // Only the foreground Create and send action can start a brief. Never
   // dispatch on cold start, on a background import, or when reopening a draft.
@@ -544,7 +563,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         </div>}
       </div>
     </div>
-    {!protectionsChanged && !permissionChanged && request && <div className="cue-context-area" hidden={!expanded}>
+    {!pinMoved && !protectionsChanged && !permissionChanged && request && <div className="cue-context-area" hidden={!expanded}>
       <MessageContext input={request} chat={chat} references={props.references} ready={outgoing} setReady={setOutgoing}
         model={selected} onCollapse={collapseContext} onClose={resetContext} onEnableSharing={choice => {
           props.onEnableSharing(choice);
@@ -552,6 +571,10 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         }}/>
     </div>}
     <form className="cue-composer" onSubmit={event => {event.preventDefault(); submit();}}>
+      {pinMoved && <div className="cue-chat-target">
+        <button type="button" onClick={() => {props.setRange(undefined); focus({kind:'clip',id:chat.pinClip!});}}>Return to pinned shot</button>
+        <button type="button" onClick={() => book.change(video.id,chat.id,{pinClip:undefined})}>Clear pin</button>
+      </div>}
       {(selection || range) && <div className="cue-chat-target">
         {selection && <><button type="button" onClick={() => focus(selection)}>Selected {selection.kind}</button>
           <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></>}
@@ -564,7 +587,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
           // The submitted message is immutable. Keep the next draft separate,
           // even if it happens to be identical to the message in flight.
           if (active) active.nextDraft = draft;
-          book.change(video.id, chat.id, {draft});
+          book.change(video.id, chat.id, draft ? {draft} : {draft,pinClip:undefined});
         }}
         onKeyDown={event => {
           event.stopPropagation();

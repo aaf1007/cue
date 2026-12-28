@@ -361,3 +361,25 @@ for (const start of [-3, 5]) {
     assert.throws(() => checkWatch({...watching, request, edit, disk:edit}));
   });
 }
+
+test('asking from a pin sends no previous draft or images, and cannot follow another selection', () => {
+  const storage = memory();
+  const book = new ChatBook(storage);
+  const older = book.forVideo(video).chats[0];
+  const pinned = book.pin(video,'Let the train breathe',selection.id);
+  assert.notEqual(older.id,pinned.id);
+  assert.equal(new ChatBook(storage).forVideo(video).chats[1].draft,video.brief);
+  const draft = {...input,chat:pinned,video,range:undefined,sharing:{...noSharing,details:true}};
+  assert.throws(() => chatRequest({...draft,selection:null}),/pinned shot/);
+  assert.throws(() => chatRequest({...draft,range:input.range}),/pinned shot/);
+  const request = chatRequest(draft);
+  assert.equal(request.message,pinned.draft);
+  assert.deepEqual(request.history,[]);
+  assert.equal(request.sharing.frames,false);
+  assert.equal(request.direction?.only,selection.id);
+  book.receive(request,replyFor(request));
+  const [latest, previous] = new ChatBook(storage).forVideo(video).chats;
+  assert.equal(latest.pinClip,undefined);
+  assert.equal(previous.draft,video.brief);
+  assert.equal(book.pin(video,'At 0.1 seconds',selection.id).id,latest.id);
+});

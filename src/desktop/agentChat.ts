@@ -32,7 +32,7 @@ export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   plan?: Pick<Suggestion, 'title' | 'summary' | 'changes'>;
   status?: 'proposed' | 'dismissed' | 'applied' | 'undone';
 };
-export type Chat = {id: string; draft: string; turns: Turn[]};
+export type Chat = {id: string; draft: string; turns: Turn[]; pinClip?:string};
 type VideoChats = {chats: Chat[]; warning?: string};
 
 const emptyChat = (draft = ''): Chat => ({id:crypto.randomUUID(), draft, turns:[]});
@@ -43,7 +43,7 @@ const validTarget = (target?: AgentTarget | null): boolean => !target ||
 
 function validChats(video: string, chats: Chat[]): boolean {
   return Array.isArray(chats) && chats.length > 0 && new Set(chats.map(chat => chat?.id)).size === chats.length &&
-    chats.every(chat => typeof chat?.id === 'string' && typeof chat.draft === 'string' &&
+    chats.every(chat => typeof chat?.id === 'string' && typeof chat.draft === 'string' && (chat.pinClip === undefined || typeof chat.pinClip === 'string') &&
       Array.isArray(chat.turns) && chat.turns.every((turn: Turn) =>
         turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
@@ -105,9 +105,18 @@ export class ChatBook {
     for (const listener of this.listeners) listener();
   }
 
-  change(video: string, id: string, changes: Partial<Pick<Chat, 'draft' | 'turns'>>): void {
+  change(video: string, id: string, changes: Partial<Pick<Chat, 'draft' | 'turns' | 'pinClip'>>): void {
     const {chats} = this.videos.get(video)!;
     this.save(video, chats.map(chat => chat.id === id ? {...chat, ...changes} : chat));
+  }
+
+  // Asking from the player must never send the words left in another draft.
+  pin(video: DesktopVideo, message: string, pinClip?: string): Chat {
+    const {chats} = this.forVideo(video);
+    const chat = chats[0].draft ? emptyChat() : chats[0];
+    const next = {...chat, draft:message, pinClip};
+    this.save(video.id, [next, ...chats.filter(item => item !== chat)]);
+    return next;
   }
 
   open(video: string, id?: string): void {
@@ -132,7 +141,7 @@ export class ChatBook {
       if (request.reference?.kind === 'file' && playback) item.example = {...playback,id:request.reference.id};
     } else if (!reply.suggestion) item.target = reply.target;
     const draft = nextDraft ?? (chat.draft === message ? '' : chat.draft);
-    this.change(project, conversation, {draft, turns:[...chat.turns, item]});
+    this.change(project, conversation, {draft, pinClip:undefined, turns:[...chat.turns, item]});
     return item;
   }
 
@@ -151,7 +160,7 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'direction' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
 
@@ -173,6 +182,10 @@ export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
 
 export function chatRequest(input: ChatInput): DesktopRequest {
   const {video, chat, model, selection, range, base, guidance} = input;
+  if (chat.pinClip && (selection?.kind !== 'clip' || selection.id !== chat.pinClip || range)) {
+    throw new ChatError('Select the pinned shot again or clear the pin before sending.');
+  }
+  const direction = chat.pinClip ? {...input.direction ?? {mode:'quick' as const,locks:[]},only:chat.pinClip} : input.direction;
   const sharing = allowedSharing(input, input.sharing);
   const reference = sharing.details ? input.reference : undefined;
   const count = plainExchange({...input, sharing}) ? recentTurns(input) : 50;
@@ -180,7 +193,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    model, ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
+    model, ...(direction && {direction}), ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
     ...(reference && !range && input.match && {match:input.match}),
     reference:reference?.kind === 'file' && !input.allowFrames ? {...reference, frames:false} : reference};
 }
