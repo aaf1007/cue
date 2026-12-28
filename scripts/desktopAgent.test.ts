@@ -328,6 +328,27 @@ test('motion previews support successive reviewed and local changes, retries and
   assert.equal((await calls()).length,2);
 });
 
+test('motion questions use the pending shot and cannot produce an edit, even if the model tries',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const file = projectPath(id,'edit.json');
+  const saved = await fs.readFile(file,'utf8');
+  const input = {project:id,base,conversation,brief:defaultMotion('Make a launch film for Cue.')};
+  const first = await sketch(input);
+  const question = motionRequest(revision(input,first,'Why this background?'));
+  const text = 'The cooler background gives the logo contrast.';
+  await install({reply:{text,background:'#aa55ee',operations:[{op:'remove'}]}});
+  const prepared = await preview({...question,policy:'Ask',direction:{mode:'direct',locks:[]}});
+  assert.equal(contextOf(prepared).selection.background,first.after.scenes![0].background);
+  assert.doesNotMatch(prepared.prompt,/Make each shot|Design an original animation/);
+  assert.deepEqual(prepared.frames,[]);
+  assert.deepEqual(await api(dispatch(prepared.id)),{type:'studio_reply',role:'Director',text});
+  const second = await sketch(revision(input,first,'Make the background #e4b844.',1));
+  assert.deepEqual(second.after.scenes![0],first.after.scenes![0]);
+  assert.equal(second.after.scenes![1].background,'#e4b844');
+  assert.equal(await fs.readFile(file,'utf8'),saved);
+  assert.equal((await post('requests',{...question,policy:'Edit'})).status,400);
+});
+
 test('motion previews reject a provider document replacement and preserve the original layer for retry',async()=>{
   const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
   const input = {project:id,conversation,base,brief:defaultMotion('Animate the mark.')};

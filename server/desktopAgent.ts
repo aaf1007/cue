@@ -132,7 +132,8 @@ function readRequest(input: unknown): DesktopRequest {
       motion.mode === 'revise' && !!motion.target));
     const ref = value.reference as DesktopRequest['reference'];
     requireInput(sharing.details && !sharing.frames && !sharing.transcript && !sharing.notes && !sharing.history &&
-      !history.length && !guidance && !selection && !range && !value.match && policy === 'Review' && motion.message === message);
+      !history.length && !guidance && !selection && !range && !value.match &&
+      (policy === 'Review' || policy === 'Ask') && motion.message === message);
     requireInput(ref ? ref.kind==='file' && ref.frames === (motion.stills.length>0) && !!motion.referenceRevision
       : !motion.stills.length && !motion.starts && !motion.referenceRevision);
   }
@@ -511,7 +512,7 @@ const words = (value: unknown): string | undefined => typeof value === 'string' 
 async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Conversation, signal: AbortSignal): Promise<Prepared> {
   if (req.motion) {
     const art = await prepareArtwork(req,{...snapshot,reference:snapshot.reference?.kind==='file'?snapshot.reference:undefined},signal);
-    if (req.direction) art.prompt = creativeDirection(req, new Map()) + '\n' + art.prompt;
+    if (req.direction && req.policy!=='Ask') art.prompt = creativeDirection(req, new Map()) + '\n' + art.prompt;
     return {...art,aliases:{source:new Map(),clip:new Map(),text:new Map(),sound:new Map(),comment:new Map()},omitted:[],canOrder:false};
   }
   const {sharing, range} = req;
@@ -898,6 +899,11 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   const answer = parseReply(output, {requireJson: true});
   if (request.film) {
     await revalidate(req,snapshot);
+    if (req.policy==='Ask') {
+      signal.throwIfAborted();
+      requireSharing(req);
+      return {type:'studio_reply',role:'Director',text:string(answer.text,'answer',30000)};
+    }
     const proposal = await compileFilm(request.film,answer,signal);
     const motion = await finishMotion(req,snapshot,proposal,signal,{remember:true,requireSharing});
     return {type:'studio_reply',role:'Director',text:proposal.changes.join(' · '),motion};
