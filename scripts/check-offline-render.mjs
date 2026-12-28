@@ -42,17 +42,19 @@ async function makeCut(api, ffmpeg) {
   await writeFile('cut.json', JSON.stringify({id, hash: saved.hash}), {flag: 'wx'});
 }
 
-async function checkExports(api, ffmpeg) {
+async function checkExports(api, ffmpeg, directed) {
+  if (directed) assert.deepEqual(await api('/api/desktop/skills'),[]);
   const {id, hash} = JSON.parse(await readFile('cut.json', 'utf8'));
   const endpoint = '/api/project/' + id;
   const saved = await api(endpoint);
   assert.equal(saved.hash, hash);
-  assert.equal(saved.edit.texts[0].text, 'Offline');
+  if (directed) assert.equal(saved.edit.clips[0].visuals[0].kind,'broll');
+  else assert.equal(saved.edit.texts[0].text, 'Offline');
   const post = (path, body) => api(endpoint + path, {method: 'POST', body, base: hash});
   const png = await post('/frame', {frame: 4});
   assert.equal(png.toString('hex', 0, 8), '89504e470d0a1a0a');
   assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1080,1920]);
-  checkFrames(ffmpeg, png, 1);
+  if (!directed) checkFrames(ffmpeg, png, 1);
   const {started, status} = await post('/render', {filename: 'Offline export'});
   assert.equal(started, true);
   const limit = Date.now() + 150000;
@@ -62,7 +64,7 @@ async function checkExports(api, ffmpeg) {
     if (current.stage === 'done') {
       assert.equal(current.out, 'out/Offline export.mp4');
       const file = path.join('videos', id, current.out);
-      checkFrames(ffmpeg, await readFile(file), 12);
+      if (!directed) checkFrames(ffmpeg, await readFile(file), 12);
       await writeFile('verified', current.out, {flag: 'wx'});
       return;
     }
@@ -80,34 +82,39 @@ async function worker() {
   const api = await startFixtureServer();
   const ffmpeg = path.join(app, 'tools/ffmpeg');
   if (process.argv[3] === 'import') await makeCut(api, ffmpeg);
-  else await checkExports(api, ffmpeg);
+  else await checkExports(api,ffmpeg,process.argv[3]==='directed');
   process.parentPort.emit('message', {data: 'shutdown'});
 }
 
-if (process.argv[2] === '--worker') {
+export async function runOfflineCheck(root,staged,steps) {
+  assert.equal(await readFile(path.join(root,'.cue-test-root'),'utf8'),'isolated\n');
+  const bundle = path.resolve('dist/Cue-darwin-arm64/Cue.app/Contents');
+  const app = staged ? await stageCue(root) : path.join(bundle, 'Resources/app');
+  const runtime = staged ? process.execPath : path.join(bundle, 'MacOS/Cue');
+  const {command, args} = await offlineLaunch(runtime, [import.meta.filename, '--worker']);
+  for (const step of steps) {
+    execFileSync(command, [...args, step], {
+      cwd: root, stdio: ['ignore', 'inherit', 'inherit'], timeout: 240000,
+      env: {
+        CUE_DESKTOP_ROOT: app, STUDIO_REPO: root, STUDIO_STATE: path.join(root, 'state'), ELECTRON_RUN_AS_NODE: '1',
+        HOME: root, TMPDIR: root, CUE_TEST_ROOT: root, LANG: 'en_US.UTF-8', PATH: path.join(app, 'tools') + ':/usr/bin:/bin',
+      },
+    });
+  }
+}
+
+if (process.argv[1] === import.meta.filename && process.argv[2] === '--worker') {
   try {
     await worker();
   } catch (error) {
     console.error(error);
     process.exit(1); // The packaged server may still be listening.
   }
-} else {
+} else if (process.argv[1] === import.meta.filename) {
   const root = await makeCueRoot();
   try {
     const staged = process.argv.includes('--staged');
-    const bundle = path.resolve('dist/Cue-darwin-arm64/Cue.app/Contents');
-    const app = staged ? await stageCue(root) : path.join(bundle, 'Resources/app');
-    const runtime = staged ? process.execPath : path.join(bundle, 'MacOS/Cue');
-    const {command, args} = await offlineLaunch(runtime, [import.meta.filename, '--worker']);
-    for (const step of ['import', 'export']) {
-      execFileSync(command, [...args, step], {
-        cwd: root, stdio: ['ignore', 'inherit', 'inherit'], timeout: 240000,
-        env: {
-          CUE_DESKTOP_ROOT: app, STUDIO_REPO: root, STUDIO_STATE: path.join(root, 'state'), ELECTRON_RUN_AS_NODE: '1',
-          HOME: root, TMPDIR: root, CUE_TEST_ROOT: root, LANG: 'en_US.UTF-8', PATH: path.join(app, 'tools') + ':/usr/bin:/bin',
-        },
-      });
-    }
+    await runOfflineCheck(root,staged,['import','export']);
     // An early clean shutdown without decoded outputs must still fail.
     assert.equal(await readFile(path.join(root, 'verified'), 'utf8'), 'out/Offline export.mp4');
     console.log('ok   ', staged ? 'Staged' : 'Packaged', 'server imported, saved, restarted and exported a captioned PNG and 12-frame MP4 under the loopback sandbox (no UI)');

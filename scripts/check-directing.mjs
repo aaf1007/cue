@@ -5,6 +5,7 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {cueRequest,desktopSample,makeCueRoot,pressText,startCue,verifyNumberedShots} from './desktop-test.mjs';
+import {runOfflineCheck} from './check-offline-render.mjs';
 import {exportDesktopCut} from './desktop-motion.mjs';
 
 const root = await makeCueRoot();
@@ -191,14 +192,25 @@ try {
   console.log('ok    Two distinct workflows on one saved cut, compare, discard and relaunch without skills or a provider');
   if (process.argv.includes('--export')) {
     const file = await exportDesktopCut(page,'/api/project/'+video.id,path.join(root,'videos',video.id));
-    verifyNumberedShots(file,[
+    const timing = [
       {frames:30,channel:2,hz:420},{frames:30,channel:0,hz:420},
       {frames:45,channel:1,hz:640},{frames:30,channel:2,hz:850},
-    ]);
+    ];
+    verifyNumberedShots(file,timing);
     console.log('ok    All 135 exported frames and 135 intervals of original audio match the chosen teaser and revised pacing');
+    const hash = await page.evaluate('__studio.savedHash');
+    assert.deepEqual(page.errors,[]);
+    await page.close();
+    page = undefined;
+    await writeFile(path.join(root,'cut.json'),JSON.stringify({id:video.id,hash}),{flag:'wx'});
+    await runOfflineCheck(root,staged,['directed']);
+    const output = await readFile(path.join(root,'verified'),'utf8');
+    assert.equal(output,'out/Offline export.mp4');
+    verifyNumberedShots(path.join(root,'videos',video.id,output),timing);
+    console.log('ok    Same saved cut reopened and exported with outbound IP blocked in the standalone worker');
   }
   assert.equal((await calls()).length,count);
-  assert.deepEqual(page.errors,[]);
+  assert.deepEqual(page?.errors ?? [],[]);
 } catch (error) {
   if (page) {
     console.error(await page.evaluate('document.body.innerText.slice(-1500)').catch(()=>''),page.errors);
