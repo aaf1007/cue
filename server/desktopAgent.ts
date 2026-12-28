@@ -1,3 +1,5 @@
+import {alternateOpening} from '../shared/opening.ts';
+import {canon} from '../shared/comparison.ts';
 import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
 import {validSkills} from '../shared/skillRouting.ts';
 import {inspectFootage} from './footageEvidence.ts';
@@ -72,7 +74,7 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels', 'skills', 'effort']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
   requireInput(value.skills === undefined || validSkills(value.skills));
   requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort) &&
     MODELS.some(m => m.id === value.model && m.provider === 'Claude'));
@@ -103,6 +105,14 @@ function readRequest(input: unknown): DesktopRequest {
   const sharing = Object.fromEntries(sharingKeys.map(key => [key, flags[key] === true])) as Sharing;
   requireInput(value.sceneLabels === undefined || typeof value.sceneLabels === 'boolean' &&
     (!value.sceneLabels || sharing.details && !!value.direction && !value.motion && !range));
+  if (value.revise !== undefined) {
+    const prior = fields(value.revise,['turn','shot','opening','teaserShot']);
+    requireInput(typeof prior.turn==='string' && id.test(prior.turn) && prior.turn!==turn &&
+      !!value.direction && sharing.details && !value.reference && !value.motion && !range && !value.sceneLabels);
+    requireInput(prior.shot===undefined || typeof prior.shot==='string' && prior.shot.length>0 && prior.shot.length<=256);
+    requireInput(prior.opening===undefined || prior.opening==='B');
+    requireInput(prior.teaserShot===undefined || prior.opening==='B' && Number.isSafeInteger(prior.teaserShot) && Number(prior.teaserShot)>1);
+  }
   if (value.match !== undefined) requireInput(!!value.reference && validMatch(value.match) && !value.match.montage);
   if (value.reference !== undefined) {
     const {kind, id, frames} = fields(value.reference, ['kind','id','frames']);
@@ -129,7 +139,7 @@ const conversationFile = (req: DesktopRequest): string => path.join(STATE, 'agen
 
 // Store receipts, never the prompt or reply. The renderer cannot smuggle a sibling's
 // conversation into history by supplying arbitrary text with an assistant role.
-type Conversation = {video: string; receipts: string[]; recent?: string};
+type Conversation = {video: string; receipts: string[]; recent?: string; drafts?: string[]};
 const receipt = (scope: string, {role, text}: History[number]): string => digest(JSON.stringify([scope, role, text]));
 const recentReceipt = (scope: string, model: DesktopRequest['model'], messages: History): string =>
   digest(JSON.stringify([scope, model, messages.map(({role, text}) => [role, text])]));
@@ -169,6 +179,9 @@ function fileIdentity(file: string): string | undefined {
 }
 
 type Snapshot = {
+  original?: EditDoc;
+  footage: string;
+  selection: DesktopRequest['selection'];
   skills?: SkillContext;
   edit: EditDoc; media: MediaInfo[]; rules: SourceRule[]; protected: (src: unknown) => boolean;
   files: string; protections: number; scope: string; missing: number;
@@ -249,6 +262,28 @@ function turnExists({project, turn}: DesktopRequest): boolean {
   return existsSync(turnFile(project, turn)) || existsSync(turnFile(project, turn, true));
 }
 
+// The draft belongs to one conversation and one saved cut. A skill change
+// may steer a later revision, but cannot change which media it may use.
+function draftReceipt(turn:string, base:string, footage:string, edit:EditDoc):string {
+  return digest(JSON.stringify([turn,base,footage,canon(edit)]));
+}
+
+async function previousDraft(req:DesktopRequest, original:EditDoc, footage:string):Promise<EditDoc> {
+  const {turn,opening,teaserShot} = req.revise!;
+  const stale = new RequestError(409,'This preview changed or is unavailable. Ask for a fresh one from the saved cut.');
+  const {drafts} = await conversationFor(req);
+  if (!drafts?.length) throw stale;
+  try {
+    const [before,after] = await Promise.all([false,true].map(async next=>
+      JSON.parse(await fs.readFile(turnFile(req.project,turn,next),'utf8')) as EditDoc));
+    if (canon(before)!==canon(original) || !drafts.includes(draftReceipt(turn,req.base,footage,after))) throw stale;
+    const candidate = opening ? alternateOpening(after,teaserShot)?.edit : after;
+    if (!candidate) throw stale;
+    validate(candidate);
+    return candidate;
+  } catch { throw stale; }
+}
+
 async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = req.motion?.starts): Promise<Snapshot> {
   const {project, selection, range} = req;
   try { requireDesktopVideo(project); } catch { throw new RequestError(400, 'Open a video first.'); }
@@ -264,14 +299,6 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   requireInput(!selection || targetFrame(edit, selection) != null);
   requireInput(!range || range.to <= timelineFrames(edit));
   requireInput(!req.sceneLabels || !hasContent(edit));
-  if (req.direction) {
-    const ids = new Set(edit.clips.map(c => c.id));
-    requireInput(req.direction.locks.every(id => ids.has(id)));
-    requireInput(!req.direction.only || (selection?.kind === 'clip' && selection.id === req.direction.only));
-    if (req.direction.only && req.direction.locks.includes(req.direction.only) && req.policy !== 'Ask') {
-      throw new DirectionConflict('This shot is locked. Unlock it before requesting a change.');
-    }
-  }
   // videoMedia includes detached recordings still used in the cut. Bind the
   // explicit selection too, including its order and any unavailable recordings.
   const video = (await desktopLibrary()).videos.find(item => item.id === project);
@@ -338,12 +365,32 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   // Desktop stills come from the original. Finishing a proxy changes playback,
   // but affects the request only if it changes which sources may be shared.
   const relevant = sourceRulesForMedia(rules, media.map(m => m.src));
-  const scope = digest(JSON.stringify([video.projectId, video.mediaIds, relevant,
-    ...(req.motion ? [files,protections,req.motion.starts] : skills ?
-      [skills.roles.map(({id,version,role}) => [id,version,role])] : []), media.map(m => [
+  const revisions = media.map(m => [
     m.src, m.duration, fileIdentity(projectPath(project, m.src)), hidden(m.src) || !!(m.proxy && hidden(m.proxy)),
-  ]), ...(referenceKey ? [referenceKey] : [])]));
-  return {skills, edit, media, missing: Math.max(0,video.mediaIds.length - available.length), protected: hidden, files, protections, scope, rules, reference, referenceFile};
+  ]);
+  const footage = digest(JSON.stringify([video.projectId,video.mediaIds,relevant,revisions,referenceKey]));
+  // Preserve the scope of existing chat receipts and of offline motion checks.
+  const scope = digest(JSON.stringify([video.projectId,video.mediaIds,relevant,
+    ...(req.motion ? [files,protections,req.motion.starts] : skills ?
+      [skills.roles.map(({id,version,role}) => [id,version,role])] : []),revisions,...(referenceKey ? [referenceKey] : [])]));
+  const proposed = req.revise ? await previousDraft(req,edit,footage) : undefined;
+  const current = proposed ?? edit;
+  const focus = req.revise ? req.revise.shot ? {kind:'clip' as const,id:req.revise.shot} : null : selection;
+  if (proposed) {
+    if (sourcePrivacyProblem(proposed,rules) || [...recordingSources(proposed)].some(src=>!sources.has(src))) throw new RequestError(409,changed);
+    requireInput(!focus || targetFrame(proposed,focus)!=null);
+  }
+  if (req.direction) {
+    const ids = new Set(current.clips.map(c => c.id));
+    requireInput(req.direction.locks.every(id=>ids.has(id)));
+    requireInput(!req.direction.only || (focus?.kind==='clip' && focus.id===req.direction.only));
+    if (req.direction.only && req.direction.locks.includes(req.direction.only) && req.policy !== 'Ask') {
+      throw new DirectionConflict('This shot is locked. Unlock it before requesting a change.');
+    }
+    if (proposed) checkDirection(edit,proposed,{locks:req.direction.locks});
+  }
+  return {skills,footage,selection:focus,original:proposed && edit,edit:current,media,
+    missing:Math.max(0,video.mediaIds.length-available.length),protected:hidden,files,protections,scope,rules,reference,referenceFile};
 }
 
 async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void> {
@@ -421,8 +468,8 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
     if (req.direction) art.prompt = creativeDirection(req, new Map()) + '\n' + art.prompt;
     return {...art,aliases:{source:new Map(),clip:new Map(),text:new Map(),sound:new Map(),comment:new Map()},omitted:[],canOrder:false};
   }
-  const {sharing, selection, range} = req;
-  const {edit, rules} = snapshot;
+  const {sharing, range} = req;
+  const {edit, rules, selection} = snapshot;
   const eligible = snapshot.media.filter(m => !snapshot.protected(m.src) && (!m.proxy || !snapshot.protected(m.proxy)));
   const inspected = req.direction && sharing.details && !hasContent(edit)
     ? await inspectFootage(req.project, eligible, signal) : undefined;
@@ -580,6 +627,7 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
     reference ? referenceInstructions(reference, {stills:examples.length, match:canOrder && !range && req.policy !== 'Ask'}) : '',
     req.policy !== 'Ask' && texts.some(t => t.kind === 'caption') ? motionInstruction : '',
     req.sceneLabels ? 'Observations are uncertain scene labels from sampled frames on the creator’s Mac. Ground your pitch in likely subjects, distinguish guesses from facts, and never infer dialogue or identity.' : '',
+    req.revise ? 'The timeline is the current playable preview. Refine it in place. Preserve unrelated shots, overlays and sound. The creator will review the complete revision before saving.' : '',
     creativeDirection(req, clip),
     JSON.stringify(context), '',
   ].join('\n');
@@ -724,7 +772,7 @@ function staleReply(text: string): DesktopReply {
   };
 }
 
-async function finish(request: Pending, conversation: Conversation, reply: AgentReply): Promise<DesktopReply> {
+async function finish(request: Pending, conversation: Conversation, reply: AgentReply, proof?:string): Promise<DesktopReply> {
   const {req, snapshot, abort: {signal}} = request;
   const file = conversationFile(req);
   const temp = file + '.' + randomUUID();
@@ -732,11 +780,12 @@ async function finish(request: Pending, conversation: Conversation, reply: Agent
   let recentTurns = 0;
   try {
     signal.throwIfAborted();
+    const saved:Conversation = {video:conversation.video, receipts:conversation.receipts, drafts:conversation.drafts};
+    if (reply.suggestion && proof) saved.drafts = [...saved.drafts ?? [],proof].slice(-50);
     if (!snapshot.rules.length) {
-      const receipts = [...conversation.receipts,
+      saved.receipts = [...conversation.receipts,
         receipt(snapshot.scope, {role: 'user', text: req.message}), receipt(snapshot.scope, {role: 'assistant', text: reply.text}),
       ].slice(-100);
-      const saved: Conversation = {video:conversation.video, receipts};
       if (plainExchange(req)) {
         const messages: History = [...verifiedRecent(req, snapshot, conversation),
           {role:'user' as const, text:req.message}, {role:'assistant' as const, text:reply.text},
@@ -744,14 +793,14 @@ async function finish(request: Pending, conversation: Conversation, reply: Agent
         saved.recent = recentReceipt(snapshot.scope, req.model, messages);
         recentTurns = messages.length / 2;
       }
-      await fs.writeFile(temp, JSON.stringify(saved), {flag: 'wx', mode: 0o600});
     }
+    await fs.writeFile(temp, JSON.stringify(saved), {flag: 'wx', mode: 0o600});
     // The cut can change while either proposal file or receipt is being written.
     // Publish history eligibility without yielding after the final check.
     const current = await stillCurrent(request);
     signal.throwIfAborted();
     if (!current) return staleReply(reply.text);
-    if (!snapshot.rules.length) renameSync(temp, file);
+    renameSync(temp, file);
     complete = true;
     return recentTurns ? {...reply, recentTurns} : reply;
   } finally {
@@ -802,20 +851,22 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   if (!current || turnExists(req)) return staleReply(string(answer.text, 'answer', 30000));
   resolveAnswer(answer, request);
   // Older clients authorized only edits to the single selected item.
-  const {selection} = req;
+  const {selection} = snapshot;
   const selectionOnly = selection && Array.isArray(answer.operations) && answer.operations.every(
     action => action.op === selection.kind && action.id === selection.id,
   );
-  const review = req.policy === 'Hybrid' && (!selectionOnly || req.reference) ||
+  const review = !!req.revise && req.policy !== 'Ask' || req.policy === 'Hybrid' && (!selectionOnly || req.reference) ||
     req.policy === 'Edit' && (!req.sharing.details || !!req.range);
+  let proof:string | undefined;
   const reply = await proposalReply({
-    req: review ? {...req, policy: 'Review'} : req,
+    req:{...req,selection,policy:review ? 'Review' : req.policy},original:snapshot.original,
     role: 'Director', answer, signal,
     data: {edit:snapshot.edit, media:snapshot.media.filter(item => request.aliases.source.has(item.src)),
       pictures:[], reference:snapshot.reference, match:req.match, moments:request.moments},
     validateProposal: after => {
       if (req.direction) checkDirection(snapshot.edit, after, req.direction);
       if (sourcePrivacyProblem(after, snapshot.rules)) throw new InvalidSuggestion('Check privacy masks.');
+      if (req.direction && !req.reference && !req.range) proof = draftReceipt(req.turn,req.base,snapshot.footage,after);
     },
   });
   if (guided(req) && reply.suggestion) reply.suggestion.automatic = false;
@@ -824,7 +875,7 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   if (notes?.question && !reply.text.includes(notes.question)) {
     reply.text = reply.text.slice(0, 29998 - notes.question.length) + '\n\n' + notes.question;
   }
-  const result = await finish(request, conversation, reply);
+  const result = await finish(request, conversation, reply, proof);
   if (!result.regenerate && notes) result.directionNotes = notes;
   return result;
 }

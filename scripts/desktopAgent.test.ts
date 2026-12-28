@@ -1655,3 +1655,62 @@ test('desktop effort is bound to the Claude request and cannot override provider
   const [,sent] = await calls();
   assert.equal(sent.args[sent.args.indexOf('--effort')+1],'xhigh');
 });
+
+async function pairedDraft() {
+  const {owner,source,protect} = await footage();
+  const other = await importDesktopMedia(owner.id,'PrivateTeaser.mp4',Readable.from([otherSample]));
+  const id = (await video(owner.id,[source.mediaId,other.mediaId])).id;
+  const request:DesktopRequest = {...await draft(id),direction:{mode:'direct',locks:[]},policy:'Edit',
+    message:'Make a first cut',sharing:{...none,details:true}};
+  await install({reply:{text:'Start slowly.',teaserShot:2,operations:[
+    {op:'addClip',id:'first',src:'source1',in:0,out:1.75},
+    {op:'addClip',id:'end',src:'source2',in:.2,out:1.4},
+  ]}});
+  const reply = await api<DesktopReply>(dispatch((await preview(request)).id));
+  assert.equal(reply.suggestion?.automatic,false);
+  const afterFile = turnFile(id,request.turn,true);
+  const proposed:EditDoc = JSON.parse(await fs.readFile(afterFile,'utf8'));
+  const shot = proposed.clips[1].id;
+  const revise:DesktopRequest = {...request,turn:randomUUID(),message:'Let this shot breathe',
+    direction:{mode:'direct',locks:[],only:shot},revise:{turn:request.turn,shot,opening:'B',teaserShot:2}};
+  return {request,revise,afterFile,protect,proposed};
+}
+
+test('revise the selected preview shot with a silent teaser, keeping one undo to the saved cut',async()=>{
+  const {revise,proposed} = await pairedDraft();
+  const original = await fs.readFile(projectPath(revise.project,'edit.json'),'utf8');
+  await install({reply:{text:'Extended the ending.',operations:[{op:'clip',id:'clip2',set:{out:1.8}}]}});
+  const step = await preview(revise);
+  const context = contextOf(step);
+  assert.equal(context.selection.id,'clip2');
+  assert.equal(context.edit.clips[0].visuals[0].src,'source2');
+  assert.ok(!step.prompt.includes(proposed.clips[0].id));
+  assert.doesNotMatch(step.prompt,/PrivateTeaser|FileSecret/);
+  const reply = await api<DesktopReply>(dispatch(step.id));
+  assert.equal(reply.suggestion?.automatic,false);
+  const stored = async (next:boolean)=>JSON.parse(await fs.readFile(turnFile(revise.project,revise.turn,next),'utf8'));
+  assert.deepEqual((await stored(false)).clips,[]);
+  const after = await stored(true);
+  assert.equal(after.clips[0].visuals[0].src,proposed.clips[1].src);
+  assert.equal(after.clips[1].out,1.8);
+  assert.equal(await fs.readFile(projectPath(revise.project,'edit.json'),'utf8'),original);
+  const again = await preview({...revise,turn:randomUUID(),revise:{turn:revise.turn,shot:revise.revise!.shot}});
+  assert.equal(contextOf(again).edit.clips[1].out,1.8);
+});
+
+test('an altered, cross-chat, hidden or newly protected preview cannot be used for a revision',async()=>{
+  const {revise,afterFile,proposed,protect} = await pairedDraft();
+  assert.equal((await post('requests',{...revise,conversation:randomUUID()})).status,409);
+  assert.equal((await post('requests',{...revise,sharing:none})).status,400);
+  assert.equal((await post('requests',{...revise,revise:{turn:'../escape'}})).status,400);
+  assert.equal((await post('requests',{...revise,revise:{turn:revise.revise!.turn,shot:'other'}})).status,400);
+  const prepared = await preview(revise);
+  await fs.writeFile(afterFile,JSON.stringify({...proposed,notes:'Tampered'}));
+  assert.equal((await post(dispatch(prepared.id))).status,409);
+  assert.equal((await post('requests',revise)).status,409);
+  await fs.writeFile(afterFile,JSON.stringify(proposed));
+  const valid = await preview(revise);
+  await protect();
+  assert.equal((await post(dispatch(valid.id))).status,409);
+  assert.equal((await calls()).filter(c=>c.input).length,1);
+});

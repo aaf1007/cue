@@ -193,13 +193,14 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   return proposalReply({req, role, data, answer, signal});
 }
 
-export async function proposalReply({req, role, data, answer, signal, validateProposal}: {
+export async function proposalReply({req, role, data, answer, signal, validateProposal, original}: {
   req: Pick<Request, 'project' | 'turn' | 'policy' | 'selection' | 'role' | 'message'>;
   role: AgentRole;
   data: Snapshot;
   answer: Record<string, unknown>;
   signal: AbortSignal;
   validateProposal?: (after: EditDoc) => void;
+  original?: EditDoc;
 }): Promise<AgentReply> {
   const reply: AgentReply = {
     type: 'studio_reply', role, text: string(answer.text, 'answer', 30000),
@@ -225,7 +226,7 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
   if (!plan || !req.project || !req.turn) return reply;
   validateProposal?.(plan.after);
   signal.throwIfAborted();
-  await storeTurn(req.project, req.turn, data.edit, false);
+  await storeTurn(req.project, req.turn, original ?? data.edit, false);
   try {
     signal.throwIfAborted();
     await storeTurn(req.project, req.turn, plan.after, true);

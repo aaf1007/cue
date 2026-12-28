@@ -28,6 +28,8 @@ export type DesktopRequest = {
   match?: MatchChoices;
   motion?: MotionBrief;
   direction?: Direction;
+  // Resolve an unaccepted draft from this conversation. Never upload a client-supplied cut.
+  revise?: {turn:string; shot?:string; opening?:'B'; teaserShot?:number};
   sceneLabels?: boolean; // One request only, independent of permission to share images.
   range?: {from: number; to: number}; // Timeline frames, to exclusive.
 };
