@@ -12,7 +12,7 @@ import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts'
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
-import {brandPlaceholder, defaultMotion, motionPreferences, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
+import {brandPlaceholder, defaultMotion, isLaunchFilm, motionPreferences, suggestedBrand, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import type {MotionReview} from '../../shared/motionReview.ts';
 import type {MotionScene} from '../../shared/scene.ts';
@@ -45,9 +45,9 @@ const examples = [
   ['Route','Draw a route across the map.'],
 ];
 
-function startingBrief({initial,video,edit,start}:Props):MotionBrief {
+function startingBrief({initial,video,edit,start}:Props,approved?:string):MotionBrief {
   const message = initial?.message || (!hasContent(edit) && video.brief) || '';
-  const brief = defaultMotion(message);
+  const brief = defaultMotion(message,approved);
   const mode = edit.scenes?.length ? 'revise' : edit.clips.length ? 'overlay' : 'compose';
   const word = message.match(/\b(?:say|says|saying)\s+["“]?([^".,!?“”\n]{1,80})/i)?.[1]?.trim();
   return {...brief,at:Math.min(start,Math.max(0,timelineFrames(edit)-1)),mode,
@@ -90,7 +90,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const pending = book.next(video.id);
   const pinned = book.projectLead(video.projectId);
   const choice = pending?.choice ?? {lead:pinned};
-  const [brief,setBrief] = useState(()=>startingBrief(props));
+  const [brief,setBrief] = useState(()=>startingBrief(props,book.approvedBrand(video.id,edit)));
   const [reference,setReference] = useState(props.reference);
   const [board,setBoard] = useState<Storyboard>();
   const [measuring,setMeasuring] = useState(false);
@@ -123,8 +123,8 @@ export function MotionStudio(props:Props):React.ReactElement {
     const defaults = motionPreferences(message);
     if (overrides.current.seconds || brief.mode==='revise') delete defaults.seconds;
     if (overrides.current.format || brief.mode!=='compose') delete defaults.format;
-    if (!overrides.current.brand && brief.mode==='compose') patch({brand:defaultMotion(message).brand});
-    patch({message,...defaults});
+    const updateBrand = !overrides.current.brand && brief.mode==='compose';
+    patch({message,...defaults,...(updateBrand && {brand:suggestedBrand(message,book.approvedBrand(video.id,edit))})});
   };
   const setMode = (mode:Mood) => patch({mode,...(mode==='revise' && {message:''})});
 
@@ -274,10 +274,12 @@ export function MotionStudio(props:Props):React.ReactElement {
         return;
       }
       await props.onApply(proposal.after,()=>{
-        if (!proposal.choices?.length) return;
+        const approved = proposal.request?.brief;
+        const brand = approved && isLaunchFilm(approved) ? approved.brand : undefined;
+        if (!brand && !proposal.choices?.length) return;
         const saved = book.read(video.id);
-        const decisions = motionDecisions(proposal.choices,crypto.randomUUID());
-        book.update(video.id,{decisions:[...saved.decisions,...decisions].slice(-100)});
+        const decisions = motionDecisions(proposal.choices ?? [],crypto.randomUUID());
+        book.update(video.id,{...(brand && {brand}),decisions:[...saved.decisions,...decisions].slice(-100)});
       });
     });
   }

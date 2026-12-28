@@ -7,6 +7,7 @@ import type {SkillChoice} from '../../shared/skillRouting.ts';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 export type Decision = {turn:string; question:string; answer?:string; delegated?:boolean; explanation?:string};
 export type VideoDirection = Pick<Direction, 'mode' | 'locks'> & {
+  brand?: string;
   decisions: Decision[];
   assumptions: string[];
 };
@@ -17,14 +18,15 @@ const leadKey = (id:string) => 'cue.lead.' + encodeURIComponent(id);
 const empty = ():VideoDirection => ({mode:'quick',locks:[],decisions:[],assumptions:[]});
 
 function readDirection(text:string): VideoDirection {
-  const {mode, locks, decisions, assumptions} = JSON.parse(text);
+  const {mode, locks, decisions, assumptions, brand} = JSON.parse(text);
   if (!validDirection({mode,locks}) || !Array.isArray(assumptions) || !assumptions.every(v=>typeof v==='string') ||
     !Array.isArray(decisions) || !decisions.every(d => d && typeof d.turn === 'string' && typeof d.question === 'string' &&
       (d.explanation === undefined || typeof d.explanation === 'string') &&
       (d.answer === undefined || typeof d.answer === 'string') && (d.delegated === undefined || typeof d.delegated === 'boolean'))) {
     throw new Error('Unreadable direction.');
   }
-  return {mode,locks,decisions,assumptions};
+  return {mode,locks,decisions,assumptions,
+    ...(typeof brand==='string' && brand.trim() && brand.length<=64 && !/[\u0000-\u001f]/.test(brand) && {brand})};
 }
 
 export function activeDirection({mode,locks}:VideoDirection, ids:string[], only?:string):Direction {
@@ -125,6 +127,13 @@ export class DirectionBook {
     this.update(video.id,{mode});
     if (pin && choice?.lead) this.pin(video.projectId,choice.lead);
     if (choice || sceneLabels) this.choose(video.id,{choice,sceneLabels});
+  }
+  // Only an applied brand brief can supply a name for a new revision.
+  // Never borrow arbitrary title text or resurrect a card after Undo.
+  approvedBrand(id:string,edit:EditDoc):string|undefined {
+    const {brand} = this.read(id);
+    if (brand && edit.scenes?.some(scene=>scene.layers.some(layer=>layer.type==='text' && !layer.hidden &&
+      layer.id==='title' && layer.name==='Brand' && layer.text===brand))) return brand;
   }
   record(request:DesktopRequest, reply:DesktopReply, answering?:string):void {
     if (!request.direction || reply.regenerate || !reply.directionNotes) return;

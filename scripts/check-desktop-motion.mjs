@@ -225,6 +225,7 @@ async function agentPreview(original,shots) {
 
 async function lockAndCancel(before) {
   await openMotion();
+  assert.equal(await page.evaluate(q('.motion-kit .motion-fields input')+'.value'),brand,'Keep the approved brand after relaunch');
   await page.press('.ms-strip [aria-label^="Shot 1,"]');
   if (direct) await button('.cue-motion-inspector','Unlock scene');
   await select('.cue-motion-inspector select','mark');
@@ -324,6 +325,7 @@ async function compose() {
 }
 async function revise(before) {
   await openMotion();
+  assert.equal(await page.evaluate(q('.motion-kit .motion-fields input')+'.value'),brand,'Keep the approved brand for a revision');
   await fill(brief,'Change only shot seven’s background to blue.');
   await preview();
   await capture('revision');

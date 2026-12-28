@@ -39,6 +39,22 @@ test('only a deliberate project lead persists beyond the next request and only w
   assert.deepEqual(reload.read('v2'),{mode:'quick',locks:[],decisions:[],assumptions:[]});
 });
 
+test('an approved brand follows the kept title on this video, without borrowing another title',()=>{
+  const storage = store();
+  const book = new DirectionBook(storage);
+  const brand = 'Northwind';
+  const layer = {id:'title',name:'Brand',type:'text' as const,text:brand,size:50};
+  const title = {...emptyEdit(),scenes:[{version:1 as const,id:'release',name:'End title',from:0,frames:30,width:1280,height:720,layers:[layer]}]};
+  assert.equal(book.approvedBrand(video.id,title),undefined);
+  book.update(video.id,{brand});
+  const next = new DirectionBook(storage);
+  assert.equal(next.approvedBrand(video.id,title),brand);
+  assert.equal(next.approvedBrand('other',title),undefined);
+  assert.equal(next.approvedBrand(video.id,emptyEdit()),undefined);
+  layer.text = 'Unrelated';
+  assert.equal(next.approvedBrand(video.id,title),undefined);
+});
+
 test('questions, delegated choices, mode and locks survive new conversations and a relaunch', () => {
   const storage = store();
   const book = new DirectionBook(storage);

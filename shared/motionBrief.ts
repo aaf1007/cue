@@ -107,7 +107,7 @@ function motionBrand(message:string):string|undefined {
   const prefix = named ?? /\b(?:launch(?: video| film| trailer)?|trailer|brand reveal|logo reveal|promo video)\s+for\s+/i.exec(message);
   if (!prefix) {
     const leading = /(?:^|\b(?:a|an|the)\s+)(\p{Lu}[\p{L}\d-]*(?: +\p{Lu}[\p{L}\d-]*){0,2}) +launch\b/u.exec(message);
-    return leading && !/^(A|The|New|Product|Brand|Video|App|Logo|Quick|Short|Make|Create|Design|My)$/i.test(leading[1])
+    return leading && leading[1].length<=64 && !/^(A|The|New|Product|Brand|Video|App|Logo|Quick|Short|Make|Create|Design|My)$/i.test(leading[1])
       ? leading[1] : undefined;
   }
   const rest = message.slice(prefix.index+prefix[0].length).trimStart();
@@ -119,8 +119,12 @@ function motionBrand(message:string):string|undefined {
   return name;
 }
 
-export function defaultMotion(message:string):MotionBrief {
-  const brand = motionBrand(message) ?? (isLaunch(message) ? brandPlaceholder : 'Cue');
+export function suggestedBrand(message:string,approved?:string):string {
+  return motionBrand(message) ?? approved ?? (isLaunch(message) ? brandPlaceholder : 'Cue');
+}
+
+export function defaultMotion(message:string,approved?:string):MotionBrief {
+  const brand = suggestedBrand(message,approved);
   return {message,mode:'compose',format:'project',seconds:7,...motionPreferences(message),
     at:0,brand,copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
 }
