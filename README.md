@@ -4,13 +4,13 @@ Cue is a local video editor for footage and motion graphics. The Mac app and bro
 
 ## Cue Desktop for Apple silicon
 
-[**Download Cue 0.1.0 for Mac**](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-arm64-notarized.dmg) · 261 MB · Apple silicon · macOS 26 or later
+[**Download Cue 0.2.0 Preview for Mac**](https://github.com/aaf1007/cue/releases/download/v0.2.0/Cue-0.2.0-arm64.dmg) · 261 MB · Apple silicon · macOS 26 or later
 
-Open the disk image, drag **Cue** into **Applications**, then open Cue from there. This preview is signed with Developer ID and notarized by Apple. If you downloaded the earlier 0.1.0 preview, replace it with this copy.
+Quit Cue if it’s running. Open the disk image, drag **Cue** into **Applications** and choose **Replace** if prompted. Open Cue from Applications. This preview is signed with Developer ID and notarized by Apple.
 
-[Release notes](https://github.com/aaf1007/cue/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.1.0/SHA256SUMS-notarized.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz)
+[Release notes](https://github.com/aaf1007/cue/releases/tag/v0.2.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.2.0/SHA256SUMS.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.2.0/Cue-0.2.0-media-sources.tar.gz)
 
-The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). This branch adds reference matching, motion graphics, Script, Cover, custom canvas sizes and QuickTime export. Build from source to use them.
+[Cue 0.2.0](https://github.com/aaf1007/cue/tree/v0.2.0) adds reference matching, freehand drawing, motion graphics, Script, Cover, custom canvas sizes, QuickTime export and automatic updates.
 
 Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
@@ -29,7 +29,7 @@ Open **Cue.app** and choose **New video**. Choose a project, add footage, then c
 
 ### Mac updates
 
-Cue 0.1.0 needs one manual upgrade. When the first update-enabled release is available, quit Cue and drag the new app into Applications to replace your copy.
+**Upgrading from 0.1.0?** Install the [0.2.0 preview](#cue-desktop-for-apple-silicon) manually once. It opens your existing library and can download future previews and stable releases automatically.
 
 After that, Cue checks GitHub 30 seconds after launch and every six hours while open. It downloads eligible updates in the background. Quit normally to install an update, then reopen Cue. Your library stays in place. Checks send no filenames, footage or chat content.
 
@@ -80,7 +80,7 @@ You can also pick a saved Cue edit for its shot effects, transitions, timing and
 
 ### Make motion graphics
 
-In a build from this branch, open **New video → Motion graphics**. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
+Open **New video → Motion graphics**. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
 
 - **Preview locally** sketches a launch, waveform or route and supports simple color changes. For a new visual idea, choose a signed-in model and **Review agent request**. Read the prompt and inspect the images before sending. Cue checks the returned drawing instructions in an isolated process before adding them to the preview.
 - In a launch film, Cue holds the mark at the center and reserves the ending for the brand and approved copy. The agent can design every intervening shot. Cue fills any gaps with editable local artwork.
@@ -176,7 +176,7 @@ For a full packaging rehearsal, run **Mac build → Run workflow** and select th
 
 #### Publish a signed preview or stable release
 
-1. Choose a new three-part version higher than every previous preview and stable tag. Run `npm version 0.1.1 --no-git-tag-version` for example, then commit both package files and merge to main. Use a new version for stable after a preview, for example 0.1.2. The updater only installs higher numbers.
+1. Choose a new three-part version higher than every previous preview and stable tag. Run `npm version 0.2.1 --no-git-tag-version` for example, then commit both package files and merge to main. Use a new version for stable after a preview, for example 0.2.2. The updater only installs higher numbers.
 2. Open [Release Cue](https://github.com/aaf1007/cue/actions/workflows/publish.yml), choose **Run workflow** on **main**, select **preview** or **stable** and enter that exact version without a leading v. Preview is a public GitHub prerelease visible to preview installations. Stable becomes Latest and reaches both channels. Both installed apps use the regular Cue library. Cue 0.1.0 still needs one manual install.
 3. After tests pass, review the commit and channel under **Review deployments**. Approving **mac-signing** authorizes signing **and publication**. The workflow rebuilds, signs with Developer ID, notarizes and staples the app and image, checks Gatekeeper and the update ZIP, then tests the signed app. Only the final job can publish. It checks the draft’s DMG, updater ZIP, media sources and checksums against the signing job before publishing the matching tag. A failed upload can leave an unpublished draft. Inspect it before retrying. Existing tags and drafts are never overwritten.
 4. Check the installer on a fresh Mac and upgrade from an earlier update-enabled copy. Confirm the version after reopening, then test an offline export. Update the download links above when changing the recommended build.
