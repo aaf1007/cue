@@ -1,3 +1,5 @@
+import {alternateOpening} from '../../shared/opening.ts';
+import {readComment} from '../../shared/comments.ts';
 import type {InstalledSkill} from '../../shared/skillLibrary.ts';
 import {selectSkills, type SkillChoice, type SkillUse} from '../../shared/skillRouting.ts';
 import {summarizeCoverage, type CoverageSummary} from '../../shared/coverage.ts';
@@ -11,7 +13,7 @@ import {isMotionRequest} from '../../shared/motionBrief.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {findSound, soundSpan} from '../../shared/sounds.ts';
 import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
-import {timelineFrames, type EditDoc} from '../../shared/types.ts';
+import {timelineFrames, type Comment, type EditDoc} from '../../shared/types.ts';
 
 export type Sharing = DesktopRequest['sharing'];
 export const noSharing: Sharing = {details:false, transcript:false, frames:false, notes:false, history:false};
@@ -28,6 +30,10 @@ export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
   example?:NonNullable<RequestPreview['playback']> & {id:string};
   direction?: DesktopRequest['direction'];
+  revise?: DesktopRequest['revise'];
+  opening?: 'B';
+  pins?: Comment[];
+  referenced?: boolean;
   notes?: DesktopReply['directionNotes'];
   coverage?: CoverageSummary;
   roles?: Pick<SkillUse,'name'|'role'|'version'>[];
@@ -56,6 +62,10 @@ function validChats(video: string, chats: Chat[]): boolean {
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
         MODELS.some(model => model.id === turn.model) &&
         (turn.policy === undefined || ['Edit', 'Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
+        (turn.notes===undefined || Array.isArray(turn.notes?.assumptions) && turn.notes.assumptions.every(a=>typeof a==='string')) &&
+        (turn.roles===undefined || Array.isArray(turn.roles) && turn.roles.every(r=>typeof r?.version==='string' && typeof r.name==='string')) &&
+        (turn.pins===undefined || Array.isArray(turn.pins) && turn.pins.every(pin=>typeof pin?.id==='string' && readComment(pin)===pin)) &&
+        (turn.opening===undefined || turn.opening==='B') &&
         typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
         (turn.regenerate === undefined || typeof turn.regenerate === 'string' && !turn.target && !turn.plan && !turn.status) &&
         (!turn.plan || typeof turn.plan.title === 'string' && Array.isArray(turn.plan.changes) &&
@@ -140,6 +150,11 @@ export class ChatBook {
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
     const item: Turn = {project, conversation, turn, base, range, selection, model, policy, message, date:Date.now(), answer:reply.text};
     if (request.direction) item.direction = request.direction;
+    if (request.reference) item.referenced = true;
+    if (request.revise) {
+      item.revise = request.revise;
+      item.pins = chat.turns.find(turn=>turn.turn===request.revise?.turn)?.pins;
+    }
     if (reply.directionNotes) item.notes = reply.directionNotes;
     if (preview?.coverage) item.coverage = summarizeCoverage(preview.coverage);
     if (preview?.skills?.length) item.roles = preview.skills.map(({name,role,version})=>({name,role,version}));
@@ -157,6 +172,13 @@ export class ChatBook {
     return item;
   }
 
+  updatePreview(item:Turn, changes:Pick<Turn,'opening'|'pins'>):Turn {
+    const chat = this.videos.get(item.project)!.chats.find(chat=>chat.id===item.conversation)!;
+    const updated = {...item,...changes};
+    this.change(item.project,chat.id,{turns:chat.turns.map(turn=>turn.turn===item.turn ? updated : turn)});
+    return updated;
+  }
+
   mark(item: Turn, status: Turn['status'], applied?: Pick<Turn, 'base' | 'selection' | 'range' | 'target'>): void {
     const chat = this.videos.get(item.project)!.chats.find(chat => chat.id === item.conversation)!;
     this.change(item.project, item.conversation, {turns:chat.turns.map(turn => turn.turn === item.turn ? {...turn, status, ...applied} : turn)});
@@ -172,7 +194,7 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'direction' | 'sceneLabels' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'direction' | 'revise' | 'sceneLabels' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
   routing?: {library:InstalledSkill[]; choice:SkillChoice};
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
@@ -195,8 +217,12 @@ export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
 
 export function chatRequest(input: ChatInput): DesktopRequest {
   const {video, chat, model, selection, range, base, guidance} = input;
-  if (chat.pinClip && (selection?.kind !== 'clip' || selection.id !== chat.pinClip || range)) {
+  const shot = input.revise ? input.revise.shot : selection?.kind==='clip' ? selection.id : undefined;
+  if (chat.pinClip && (shot !== chat.pinClip || range)) {
     throw new ChatError('Select the pinned shot again or clear the pin before sending.');
+  }
+  if (input.revise && (input.reference || range || !input.sharing.details)) {
+    throw new ChatError('A revision needs the draft timeline. Finish this preview before changing references or ranges.');
   }
   const direction = chat.pinClip ? {...input.direction ?? {mode:'quick' as const,locks:[]},only:chat.pinClip} : input.direction;
   const sharing = allowedSharing(input, input.sharing);
@@ -206,6 +232,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
+    ...(input.revise && {revise:input.revise}),
     ...(input.routing && {skills:selectSkills(input.routing.library,chat.draft,input.routing.choice)}),
     ...(input.sceneLabels && sharing.details && !range && {sceneLabels:true}),
     model, ...(direction && {direction}), ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
@@ -215,6 +242,16 @@ export function chatRequest(input: ChatInput): DesktopRequest {
 
 export class ChatError extends Error {}
 export class MaskConflict extends ChatError {}
+
+// Only the chosen picture and creator's local pins sit on top of the verified
+// proposal. Rebuild the same edit for playback, acceptance and Undo.
+export function previewEdit(edit:EditDoc,item:Pick<Turn,'opening'|'notes'|'pins'>):EditDoc {
+  const candidate = item.opening ? alternateOpening(edit,item.notes?.teaserShot)?.edit : edit;
+  if (!candidate) throw new ChatError('The alternate opening is no longer available. Review this cut again.');
+  if (!item.pins?.length) return candidate;
+  const pins = item.pins.filter(pin=>!pin.clip || candidate.clips.some(c=>c.id===pin.clip));
+  return pins.length ? {...candidate,comments:[...candidate.comments ?? [],...pins]} : candidate;
+}
 
 export function checkPreview(request: DesktopRequest, preview: RequestPreview): void {
   if (!Number.isFinite(preview.expiresAt) || Date.now() >= preview.expiresAt) {
@@ -242,7 +279,7 @@ function matchesRequest(request: DesktopRequest, plan?: Suggestion): plan is Sug
 
 export function mayApply(request: DesktopRequest, reply: DesktopReply): boolean {
   const plan = reply.suggestion;
-  if (reply.regenerate !== undefined || request.reference || !matchesRequest(request, plan) || plan.automatic !== true) return false;
+  if (reply.regenerate !== undefined || request.reference || request.revise || !matchesRequest(request, plan) || plan.automatic !== true) return false;
   return request.policy === 'Edit' ||
     (request.policy === 'Hybrid' && !!request.selection && canon(request.selection) === canon(plan.target));
 }

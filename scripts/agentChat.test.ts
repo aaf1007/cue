@@ -5,7 +5,7 @@ import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
-import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApply, noSharing, opensMotionStudio} from '../src/desktop/agentChat.ts';
+import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApply, previewEdit, noSharing, opensMotionStudio} from '../src/desktop/agentChat.ts';
 
 for (const [message, hasFootage, opens] of [
   ['How should I animate my logo?', false, false],
@@ -417,4 +417,32 @@ test('scene labels remain a one-request choice and cannot grant follow-up histor
   assert.equal(request.sceneLabels,true);
   assert.equal(request.sharing.frames,false);
   assert.equal(book.receive(request,{...replyFor(request),recentTurns:1}).recentTurns,undefined);
+});
+
+test('an unaccepted opening and its pins follow the draft without being sent as extra context',()=>{
+  const storage = memory();
+  const book = new ChatBook(storage);
+  const chat = book.forVideo(video).chats[0];
+  const request = chatRequest({...input,video,chat,selection:null,range:undefined,direction:{mode:'direct',locks:[]}});
+  const item = book.receive(request,replyFor(request));
+  const pin = {id:'pin1',clip:'shot1',start:.5,x:.3,y:.2,text:'Private note'};
+  const chosen = book.updatePreview(item,{opening:'B',pins:[pin]});
+  const edit:EditDoc = {version:2,width:640,height:360,fps:30,clips:[{id:'shot1',src:'raw/shot.mp4',in:0,out:2}],texts:[]};
+  const shown = previewEdit(edit,chosen);
+  assert.deepEqual(shown.comments,[pin]);
+  assert.equal(shown.clips[0].visuals?.[0].kind,'punch');
+  const reloaded = new ChatBook(storage).forVideo(video).chats[0];
+  assert.deepEqual(previewEdit(edit,reloaded.turns[0]),shown);
+  const revision = {...input,video,chat:{...reloaded,draft:'Slower',pinClip:'shot1'},range:undefined,
+    selection:null,revise:{turn:item.turn,opening:'B' as const,shot:'shot1'},direction:request.direction};
+  assert.throws(()=>chatRequest(revision),/draft timeline/);
+  const ask = chatRequest({...revision,sharing:{...noSharing,details:true}});
+  assert.equal(ask.direction?.only,'shot1');
+  assert.equal(ask.revise?.opening,'B');
+  assert.equal(mayApply(ask,replyFor(ask)),false);
+  assert.doesNotMatch(JSON.stringify(ask),/Private note/);
+  const result = book.receive(ask,replyFor(ask));
+  assert.deepEqual(result.pins,[pin]);
+  assert.equal(result.opening,undefined);
+  assert.equal(previewEdit({...edit,clips:[]},result).comments,undefined);
 });
