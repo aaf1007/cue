@@ -1,8 +1,9 @@
 import {isDeepStrictEqual} from 'node:util';
-import {backgroundRequest, isLaunchFilm, motionSize, motionSelection, type MotionProposal} from '../shared/motionBrief.ts';
+import {backgroundRequest, isLaunchFilm, motionSize, motionSelection, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, updateLayer} from '../shared/motionTimeline.ts';
 import {moveLayer, SceneError, scenePose, sceneProgramGuide, validateGradient, type ScenePose, type SceneKey, type MotionScene, type SceneLayer} from '../shared/scene.ts';
 import {FONT_NAMES} from '../shared/types.ts';
+import type {MotionTrack} from '../shared/storyboard.ts';
 import {logoSurface} from './launchArtwork.ts';
 import {assembleFilm, filmShots, launchSequence, launchShot, wordmark, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
 import {compileScene} from './sceneCompiler.ts';
@@ -52,6 +53,19 @@ function layerInfo(layer:SceneLayer, aliases:Map<string,string>):Row {
     ...(type==='group' && {layers:layer.layers.map(child=>layerInfo(child,aliases))})};
 }
 
+// Movement is independently selectable from the reference's cut times and layout.
+function sharedTrack({poses,easing,confidence}:MotionTrack, parts:MotionBrief['parts']) {
+  const first = poses[0];
+  const last = poses.at(-1);
+  if (!first || !last) return;
+  const relative = (value:number) => Number(value.toFixed(6));
+  return {easing,confidence,poses:poses.map(({frame,x,y,scale})=>({
+    ...(parts.includes('timing') ? {frame} : {progress:relative((frame-first.frame)/Math.max(1,last.frame-first.frame))}),
+    ...(parts.includes('layout') ? {x,y} : {dx:relative(x-first.x),dy:relative(y-first.y)}),
+    scale,
+  }))};
+}
+
 // Never spread a saved project or the raw reference into a provider request.
 // Selected stills are checked and attached separately, after approval.
 export function motionPrompt(input:FilmInput):string {
@@ -71,7 +85,10 @@ export function motionPrompt(input:FilmInput):string {
       ...(brief.parts.includes('palette') && {palette}),
       ...(brief.parts.includes('typography') && {typeRegions}),
       ...(brief.parts.includes('layout') && {subjects:subjects.map(({x,y,width,height,confidence})=>({x,y,width,height,confidence}))}),
-      ...(brief.parts.includes('movement') && {camera,tracks:subjects.map(subject=>subject.track).filter(Boolean)}),
+      ...(brief.parts.includes('movement') && {
+        camera:camera && sharedTrack(camera,brief.parts),
+        tracks:subjects.map(({track})=>track && sharedTrack(track,brief.parts)).filter(Boolean),
+      }),
       confidence,
     })),
   } : undefined;

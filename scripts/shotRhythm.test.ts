@@ -196,6 +196,14 @@ test('captions use only words audible in the chosen windows and stay on editable
   assert.doesNotMatch(JSON.stringify(pattern),/raw\/|first|second/);
 });
 
+test('a saved Trim in order style cannot silently unlock an existing cut', () => {
+  const choices:MatchChoices = {keepCuts:false,parts:['motion']};
+  const preset = {...STARTER_STYLES[2],pattern:{fps:30,shots:[{frames:15}],choices}};
+  assert.deepEqual(matchForEdit({...blank,preset}),choices);
+  const clips = [{id:'take',src:'raw/take.mp4',in:0,out:3}];
+  assert.deepEqual(matchForEdit({...blank,preset,clips}),{keepCuts:true,parts:['motion']});
+});
+
 test('saved measurements reuse timing on new footage without unlocking existing cuts', () => {
   const options = example([8,8],[15,45,20,10]);
   const {pattern,after} = localMatch(options);

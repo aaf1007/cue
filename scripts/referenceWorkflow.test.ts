@@ -1,5 +1,5 @@
 import {localMatch} from '../server/localMatch.ts';
-import {validPattern} from '../shared/referencePattern.ts';
+import {measuredLine, validPattern} from '../shared/referencePattern.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
 import {recordingSources,validVisuals} from '../shared/visuals.ts';
 import {referenceTimeline} from '../shared/visualRhythm.ts';
@@ -24,6 +24,13 @@ const reference: FinishedReference = {kind:'file', fps:30,
   }))};
 const shot = {id:'voice',src:'raw/speaker.mov',in:0,out:38};
 const edit:EditDoc = {...emptyEdit(), clips:[shot], texts:[]};
+for (const kind of ['caption','title'] as const) {
+  test('matched '+kind+' size is independent of output resolution', () => {
+    const at = (size:number) => measuredLine({...edit,width:16*size,height:9*size},kind,{y:.4,height:.03});
+    assert.deepEqual(at(240),at(120));
+    assert.deepEqual(at(60),at(120));
+  });
+}
 const plan = (operations:unknown[]) => planEdit({before:edit, operations, selection:null, policy:'Hybrid', media:[],
   reference, match:defaultMatch});
 

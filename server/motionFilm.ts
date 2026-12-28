@@ -51,18 +51,24 @@ export function filmShots({edit,brief,storyboard}:FilmInput):FilmShot[] {
   const frames = Math.min(Math.round(brief.seconds * fps),overlay ? (anchor ? anchor.len - anchor.offset : end - start) : Infinity);
   if (frames < 1) throw new SceneError('Choose a longer moment.');
   const match = storyboard?.shots.length && brief.parts.includes('timing');
+  const matched = new Map<number,StoryboardShot>();
   let offsets = [0];
   if (storyboard && match) {
     const last = storyboard.shots.at(-1)!;
     const length = last.fromFrame + last.frames;
     const ratio = Math.abs(frames/fps - length/storyboard.fps) < .1 ? fps/storyboard.fps : frames/length;
-    offsets = [...new Set(storyboard.shots.map(shot=>Math.round(shot.fromFrame*ratio)))].filter(at=>at<frames);
+    // When source cuts land on one output frame, keep the first shot and its measurements together.
+    for (const shot of storyboard.shots) {
+      const at = Math.round(shot.fromFrame*ratio);
+      if (at < frames && !matched.has(at)) matched.set(at,shot);
+    }
+    offsets = [...matched.keys()];
   } else if (launch) offsets = launchStarts(frames);
   if (launch) offsets = offsets.filter(at=>at===0 || at<=frames-Math.ceil(fps*.6));
   if (offsets.length > 128) throw new SceneError('Use a shorter section of the reference or merge a few shots.');
   const nextId = shotIds(edit);
   return offsets.map((at,index)=>{
-    const reference = storyboard?.shots[match ? index : Math.floor(index*storyboard.shots.length/offsets.length)];
+    const reference = match ? matched.get(at) : storyboard?.shots[Math.floor(index*storyboard.shots.length/offsets.length)];
     return {id:nextId(),width,height,index,reference,start:start+at,from:(anchor ? anchor.offset : start)+at,
       frames:(offsets[index+1] ?? frames)-at,...(anchor && {clip:anchor.clip.id})};
   });

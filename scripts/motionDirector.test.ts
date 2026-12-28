@@ -33,6 +33,26 @@ test('prompt projects only chosen measurements, alias names and explicit copy',(
   for(const secret of ['#abcdef','private-face','private-notes','onsets','subjects','pictures/','private-clip']) assert.ok(!prompt.includes(secret),secret);
 });
 
+for (const timing of [true,false]) for (const layout of [true,false]) {
+  test('movement respects timing='+timing+' and layout='+layout+' for camera and subject tracks',()=>{
+    const track = {easing:'linear' as const,confidence:.9,poses:[
+      {frame:0,x:.25,y:.5,scale:1},{frame:59,x:.75,y:.25,scale:1.2},
+    ]};
+    const storyboard = toStoryboard({fps:30,shots:[{fromFrame:0,frames:60,brightness:1,chroma:0,warmth:0,
+      motion:1,camera:track,subjects:[{x:.2,y:.4,width:.1,height:.2,confidence:.9,track}]}]});
+    const parts:typeof brief.parts = ['movement'];
+    if (timing) parts.push('timing');
+    if (layout) parts.push('layout');
+    const prompt = motionPrompt({...input,storyboard,brief:{...brief,parts}});
+    const {measured} = JSON.parse(prompt.split('\n').at(-1)!);
+    const shot = measured.shots[0];
+    for (const item of [shot.camera,shot.tracks[0]]) {
+      assert.deepEqual(item.poses[1],{...(timing ? {frame:59} : {progress:1}),
+        ...(layout ? {x:.75,y:.25} : {dx:.5,dy:-.25}),scale:1.2});
+    }
+  });
+}
+
 test('agent adds original layers within a measured shot and preserves the release film schedule',async()=>{
   const brief={...defaultMotion('Make a Cue launch film'),seconds:7};
   const {after} = await compileFilm({edit,brief},{scenes:[{shot:1,name:'Fold',layers}]},signal);

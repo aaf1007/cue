@@ -1,4 +1,4 @@
-import {lookFor} from '../remotion/styles.ts';
+import {lookFor, textCanvas} from '../remotion/styles.ts';
 import {type EditDoc, LOOK_TYPES, MOVE_TYPES, TRANSITION_TYPES, type ClipEffects, type Effect, type Transition} from './types.ts';
 import {validMatch, type MatchChoices, type ReferenceLayout} from './referenceMatch.ts';
 
@@ -44,7 +44,7 @@ export function extractPattern({fps,caption,title,shots}:ReferencePattern):Refer
 
 export function measuredLine(edit: EditDoc, kind: 'caption'|'title', layout:ReferenceLayout) {
   const pixels = Number(lookFor(edit.style)[kind].fontSize);
-  const ratio = layout.height * edit.height / (.92 * pixels);
+  const ratio = layout.height * textCanvas(edit.width, edit.height).height / (.92 * pixels);
   const scale = Number(Math.max(.25, Math.min(2.5, ratio)).toFixed(2));
   return {x:.5, y:layout.y, align:'center' as const, scale, ...(layout.color && {color:layout.color})};
 }

@@ -7,7 +7,7 @@ import {playedSounds} from '../shared/sounds.ts';
 import {allLayers, sceneSpans, validateTimeline} from '../shared/motionTimeline.ts';
 import {defaultMotion, readMotionBrief, resolveTarget, speechFrame} from '../shared/motionBrief.ts';
 import {toStoryboard} from '../shared/storyboard.ts';
-import {localFilm} from '../server/motionFilm.ts';
+import {filmShots, localFilm} from '../server/motionFilm.ts';
 
 const blank: EditDoc = {...emptyEdit(),texts:[], width:1920,height:1080};
 const starts = [0,4,7,10,13,16,19,23,27,31,36,44,58,73,100,135,170];
@@ -17,6 +17,13 @@ const storyboard = toStoryboard({fps:30,audio:'present',onsets:starts,shots:star
 }))});
 const brief = defaultMotion('Make a seven-second launch video for Cue in the style of this reference, using my brand kit.');
 const make = () => localFilm({edit:blank,brief,storyboard});
+
+test('merging cuts on the same output frame keeps later shots paired with their own measurements', () => {
+  const shots = [0,3,30].map((fromFrame,i)=>({...storyboard.shots[i],fromFrame,frames:[3,27,30][i]}));
+  const short = {...defaultMotion('Animate a circle'),seconds:.2};
+  const result = filmShots({edit:blank,brief:short,storyboard:{...storyboard,shots}});
+  assert.deepEqual(result.map(shot=>[shot.start,shot.reference?.fromFrame]),[[0,0],[3,30]]);
+});
 
 test('compose an editable, accurately timed release film with a legible hold and distinct original ticks', () => {
   const result = make();

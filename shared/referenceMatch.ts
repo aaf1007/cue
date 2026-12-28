@@ -21,7 +21,7 @@ export function validMatch(value: unknown): value is MatchChoices {
 export function matchForEdit(edit:EditDoc, match:MatchChoices = edit.preset?.pattern?.choices ?? defaultMatch):MatchChoices {
   // A timing-only preset has no permitted work left on an existing cut.
   // Keep Preview disabled until the creator chooses a style component.
-  return match.montage && hasContent(edit) ? {keepCuts:true,parts:match.parts} : match;
+  return !match.keepCuts && hasContent(edit) ? {keepCuts:true,parts:match.parts} : match;
 }
 
 // Compare the whole result. An agent can retime a recording via a split, a
