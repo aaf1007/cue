@@ -1,6 +1,7 @@
 // Data contract shared by the Studio UI, the server, the Remotion composition and Claude.
 // Documented for agents in /CLAUDE.md. Bump `version` on breaking changes.
 
+import type {Freehand} from './freehand.ts';
 import type {CaptionMotion} from './motionDesign.ts';
 import type {DesktopStyle} from './desktopStyle.ts';
 
@@ -64,7 +65,7 @@ export type Clip = {
 
 // Everything drawn on top of the video: its words, and cards and pictures. The kind picks the look (from the video's
 // style; cards and pictures have their own) and the animation.
-export const TEXT_KINDS = ['title', 'label', 'caption', 'bubble', 'popup', 'end', 'card', 'picture'] as const;
+export const TEXT_KINDS = ['title', 'label', 'caption', 'bubble', 'popup', 'end', 'card', 'picture', 'drawing'] as const;
 export type TextKind = (typeof TEXT_KINDS)[number];
 // The designs of a card. What each one shows is in cards.ts.
 export const CARD_NAMES = ['note', 'checklist', 'steps', 'receipt', 'quote', 'stat', 'rating', 'name', 'place', 'search', 'comment', 'alert', 'arrow', 'circle'] as const;
@@ -93,6 +94,7 @@ export type TextItem = {
   sub?: string; // title: the typed line under it. A card: its second line, or its heading (cards.ts)
   bar?: string; // popup only: its title bar (default "A friendly reminder")
   button?: string; // popup only: the button the cursor clicks (default "Thanks!")
+  ink?: Freehand; // drawing only: strokes in pen order and how long they take to appear
   card?: CardName; // card only: which design (default "note")
   src?: string; // picture only: the project's own copy, "pictures/<name>-<8 hex digits>.jpg" or ".png"
   ratio?: number; // picture only: its width over its height
@@ -115,7 +117,7 @@ export type TextItem = {
   color?: string; // #RRGGBB
   highlight?: string; // #RRGGBB for *starred* words, and for a card's second colour
   fill?: string; // card only: #RRGGBB, what it is written on
-  turn?: number; // card or picture only: degrees clockwise (-180..180)
+  turn?: number; // overlays only: degrees clockwise (-180..180)
   // How it moves (not a popup, which opens and closes by itself). Leave enter or exit unset for the kind's own way
   enter?: TextMotion; // how it comes on, in its first moments ('none': at once)
   exit?: TextMotion; // how it goes, in its last ones

@@ -6,6 +6,7 @@ import {cleanSounds, copySounds, dropSounds, orderSound, soundName, soundSpan, s
 import {readBackdrop} from './backdrop.ts';
 import {cleanComments, dropComments, orderComment, splitComments} from './comments.ts';
 import {CARDS, cardOf, isPictureSrc, isRatio, pictureName, readCard, readEdge} from './cards.ts';
+import {validInk} from './freehand.ts';
 import {readEffects} from './effects.ts';
 import {readFollow, readMotion} from './motion.ts';
 import {MAX_COMMANDS_PER_FRAME, MotionError} from './motionDesign.ts';
@@ -100,20 +101,21 @@ export function textsAt(edit: EditDoc, frame: number): TextItem[] {
 
 // The lines a text shows, top to bottom, by the field that holds each.
 export type TextPart = 'text' | 'time' | 'sub' | 'bar' | 'button';
-const PARTS: Record<TextKind, TextPart[]> = {title: ['text', 'sub'], label: ['time', 'text'], caption: ['text'], bubble: ['text'], popup: ['bar', 'text', 'button'], end: ['text'], card: [], picture: []};
+const PARTS: Record<TextKind, TextPart[]> = {title: ['text', 'sub'], label: ['time', 'text'], caption: ['text'], bubble: ['text'], popup: ['bar', 'text', 'button'], end: ['text'], card: [], picture: [], drawing: []};
 export const partsOf = (t: Pick<TextItem, 'kind' | 'card' | 'edge'>): TextPart[] => (t.kind === 'card' ? cardOf(t).parts : t.kind === 'picture' && t.edge === 'instant' ? ['text'] : PARTS[t.kind] ?? ['text']);
 
 // One line describing a text, for lists, the timeline and Claude's context. A popup with no message is
 // named by its title bar and button as they show (their default words when unset), so a popup is never
 // "(empty)": its window always has words. A picture, and a card without words, go by what they are.
 export function textName(t: TextItem): string {
+  if (t.kind === 'drawing') return 'Freehand';
   const words = t.kind === 'popup' ? t.text?.trim() || [t.bar || POPUP_WORDS.bar, t.button || POPUP_WORDS.button].join(' / ') : partsOf(t).map((part) => t[part]).filter(Boolean).join(' / ');
   return words.replace(/\s+/g, ' ').trim() || (t.kind === 'picture' ? pictureName(t.src) : t.kind === 'card' && !partsOf(t).length ? cardOf(t).name : '(empty)');
 }
 
 // ---------- key order ----------
 // Text entries are written with their keys in one order, so diffs stay small and the file reads well.
-const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'card', 'src', 'ratio', 'edge', 'whole', 'time', 'text', 'sub', 'bar', 'button', 'credit', 'x', 'y', 'w', 'turn', 'align', 'scale', 'font', 'color', 'highlight', 'fill', 'enter', 'exit', 'shake', 'follow', 'originalMotion', 'auto', 'note'];
+const TEXT_KEYS = ['id', 'kind', 'clip', 'start', 'dur', 'hidden', 'behind', 'card', 'src', 'ratio', 'edge', 'whole', 'time', 'text', 'sub', 'bar', 'button', 'credit', 'x', 'y', 'w', 'turn', 'align', 'scale', 'font', 'color', 'highlight', 'fill', 'enter', 'exit', 'shake', 'follow', 'originalMotion', 'ink', 'auto', 'note'];
 
 export function orderText(t: TextItem): TextItem {
   const src = t as Record<string, unknown>;
@@ -279,8 +281,8 @@ function migrateClipTitle(c: ClipV1, start: number, total: number, endFrames: nu
 }
 
 // Where a new text goes in the stack: clip words and popups below the titles, the titles below the end
-// card, so the cards stay on top (as in version 1).
-const RANK: Partial<Record<TextKind, number>> = {title: 1, end: 2};
+// card (as in version 1). A freehand mark starts above whatever the creator drew on.
+const RANK: Partial<Record<TextKind, number>> = {title: 1, end: 2, drawing: 3};
 function insertText(texts: TextItem[], t: TextItem) {
   const r = RANK[t.kind] ?? 0;
   const i = texts.findIndex((x) => (RANK[x.kind] ?? 0) > r);
@@ -452,6 +454,11 @@ function cleanTexts(texts: unknown[], warnings: string[], fps: number): TextItem
       const k = typeof t.kind === 'string' ? t.kind.trim().toLowerCase() : '';
       const kind: TextKind = (TEXT_KINDS as readonly string[]).includes(k) ? (k as TextKind) : Object.hasOwn(KIND_ALIASES, k) ? KIND_ALIASES[k] : t.time != null ? 'label' : 'caption';
       fix('kind', kind, t.kind == null ? `${name} had no kind; it is a ${kind}` : `${name}: "${String(t.kind)}" is not a kind (${TEXT_KINDS.join(', ')}); it is a ${kind}`);
+    }
+    if (t.kind === 'drawing' && !validInk(t.ink)) {
+      warnings.push(`${name}: invalid drawing strokes or duration. Left out the drawing.`);
+      out ??= (texts as TextItem[]).slice(0, i);
+      return;
     }
     for (const [k, read, names] of [['card', readCard, CARD_NAMES], ['edge', readEdge, PICTURE_EDGES]] as const) {
       if (t[k] == null || (names as readonly unknown[]).includes(t[k])) continue;
@@ -953,6 +960,7 @@ const PLACEHOLDER: Record<TextKind, Partial<TextItem>> = {
   end: {text: 'follow for more!'},
   card: {card: 'note', ...CARDS.note.start},
   picture: {},
+  drawing: {},
 };
 
 // A new text. A label, caption or bubble on a clip covers the clip, or starts when the titles over the

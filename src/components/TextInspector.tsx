@@ -10,7 +10,7 @@ import {CopyToOthers, kindName} from './CopyToOthers.tsx';
 import {LaidContent} from './LaidInspector.tsx';
 import {TextMotion} from './TextMotion.tsx';
 import {CaptionDrawing} from './CaptionDrawing.tsx';
-import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconCursor} from './icons.tsx';
+import {IconAlignCenter, IconAlignLeft, IconAlignRight, IconCursor, IconPen, IconPlay} from './icons.tsx';
 import {Check, OptNum, Pad, Section, StickTo} from './InspectorParts.tsx';
 import type {TextTab} from './WorkspaceChrome.tsx';
 
@@ -99,7 +99,16 @@ export const TextInspector: React.FC<Props> = ({project, tab, edit, text: t, fra
   const tabs: Record<TextTab, React.ReactNode> = {
     text: isLaid(t) ? (
       <>
-        <LaidContent project={project} edit={edit} text={t} update={update} endGroup={endGroup} />
+        {t.kind === 'drawing' ? (
+          <Section panel="drawing" title="Freehand">
+            <button className="big-add ink-open" disabled={!span || t.hidden || span.len <= 0} aria-haspopup="dialog" onClick={() => onType(t.id)}>
+              <IconPen />Edit drawing
+            </button>
+            <button className="big-add ink-open" disabled={!span || t.hidden || span.len <= 0} onClick={() => onPlay(t.id, 'enter')}>
+              <IconPlay />Replay
+            </button>
+          </Section>
+        ) : <LaidContent project={project} edit={edit} text={t} update={update} endGroup={endGroup} />}
         {note}
       </>
     ) : (

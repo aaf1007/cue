@@ -1,5 +1,6 @@
 // How a text comes on and goes. Each kind has a way of its own (a caption pops, a title fades out), which it keeps on
 // the side where it sets none. The pictures of it are drawn in remotion/textMotion.ts.
+import {drawFrames} from './freehand.ts';
 import {isDrawn} from './cards.ts';
 import {TEXT_MOTIONS, type TextFollow, type TextItem, type TextMotion} from './types.ts';
 
@@ -60,13 +61,16 @@ export function motionFrames(text: TextItem, side: MotionSide, len: number, fps:
 }
 
 // The first of a text's frames that shows it at rest, and the last one before it goes.
-export const settledFrame = (text: TextItem, len: number, fps: number): number =>
-  Math.max(0, Math.min(len - 1, text.enter && text.kind !== 'popup' ? motionFrames(text, 'enter', len, fps) : OWN_FRAMES.enter));
+export function settledFrame(text: TextItem, len: number, fps: number): number {
+  if (text.kind === 'drawing' && text.ink && !text.enter) return drawFrames(text.ink.seconds, len, fps) - 1;
+  return Math.max(0, Math.min(len - 1, text.enter && text.kind !== 'popup' ? motionFrames(text, 'enter', len, fps) : OWN_FRAMES.enter));
+}
 export const lastFullFrame = (text: TextItem, len: number, fps: number): number =>
   len - 1 - (text.exit && text.kind !== 'popup' ? motionFrames(text, 'exit', len, fps) : OWN_FRAMES.exit);
 
 // The frame halfway through one side: the way the kind has by itself, when the text sets none.
 export function movingFrame(text: TextItem, side: MotionSide, len: number, fps: number): number {
+  if (text.kind === 'drawing' && side === 'enter' && !text.enter) return Math.ceil(settledFrame(text, len, fps) / 2);
   const half = Math.ceil((motionFrames(text, side, len, fps) || OWN_FRAMES[side]) / 2);
   return Math.max(0, Math.min(len - 1, side === 'enter' ? half : len - half));
 }

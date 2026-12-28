@@ -196,6 +196,8 @@ export function defaultPlacement({kind, card}: {kind: TextKind; card?: CardName}
       return {x: 0.5, y: POPUP_Y, w: POPUP_W / width, align: 'center'};
     case 'card':
       return {x: 0.5, y: cardOf({card}).y, w: cardOf({card}).w / width, align: 'center'};
+    case 'drawing':
+      return {x: 0.5, y: 0.25, w: 0.5, align: 'center'};
     case 'picture':
       return {x: 0.5, y: PICTURE.y, w: PICTURE.w, align: 'center'};
     case 'title': {

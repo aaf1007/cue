@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {IconChevron, IconComment, IconCursor, IconFullscreen, IconMute, IconPause, IconPlay, IconVolume} from '../components/icons.tsx';
+import {IconChevron, IconComment, IconCursor, IconFullscreen, IconMute, IconPause, IconPen, IconPlay, IconVolume} from '../components/icons.tsx';
 import {PLAYBACK_RATES} from './preferences.ts';
 import {boundRange, previewClock, type FrameRange} from './session.ts';
 
@@ -11,13 +11,14 @@ type Props = {
   onPreview: (change: {muted?: boolean; playbackRate?: number}) => void;
 };
 
-export function CutHeader({width, height, versions, comments, onChat, onHistory}: {
-  width: number; height: number; versions: boolean; comments: boolean; onChat: () => void; onHistory: () => void;
+export function CutHeader({width, height, versions, comments, onChat, onHistory, onDraw}: {
+  width: number; height: number; versions: boolean; comments: boolean; onDraw?: () => void; onChat: () => void; onHistory: () => void;
 }): React.ReactElement {
   return <div className="cue-cut-head">
     <button className="cue-pill" aria-expanded={versions} onClick={onHistory}>Current cut <IconChevron size={14}/></button>
     {comments && <button className="cue-pill" onClick={onChat}>Back to chat</button>}
     <span>{width} × {height}</span>
+    <button className="cue-pill" disabled={!onDraw} onClick={onDraw} aria-haspopup="dialog"><IconPen/>Draw</button>
   </div>;
 }
 

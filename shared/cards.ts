@@ -43,9 +43,10 @@ export const CARDS: Record<CardName, Card> = {
 export const EDGE_NAMES: Record<PictureEdge, string> = {plain: 'None', round: 'Rounded', print: 'Print', instant: 'Instant', sticker: 'Sticker'};
 export const PICTURE = {w: 0.5, y: 0.26}; // of the frame, where a new one goes
 
-export const isLaid = ({kind}: Pick<TextItem, 'kind'>): boolean => kind === 'card' || kind === 'picture'; // on top of the video with a design of its own
+export const scalesByWidth = (text: Pick<TextItem, 'kind'>): boolean => text.kind === 'picture' || text.kind === 'drawing';
+export const isLaid = (text: Pick<TextItem, 'kind'>): boolean => text.kind === 'card' || scalesByWidth(text); // on top of the video with a design of its own
 export const cardOf = ({card}: Pick<TextItem, 'card'>): Card => CARDS[card && Object.hasOwn(CARDS, card) ? card : 'note'];
-export const isDrawn = (text: TextItem): boolean => text.kind === 'card' && (text.card === 'arrow' || text.card === 'circle'); // by hand, a stroke at a time
+export const isDrawn = (text: TextItem): boolean => text.kind === 'drawing' || (text.kind === 'card' && (text.card === 'arrow' || text.card === 'circle')); // by hand, a stroke at a time
 
 // A picture Studio imported and named itself: never another folder, a parent path or an address.
 const PICTURE_SRC = /^pictures\/([a-z\d]+(?:-[a-z\d]+)*)-[\da-f]{8}\.(?:png|jpg)$/;

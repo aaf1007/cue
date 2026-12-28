@@ -4,6 +4,7 @@ import {CardLook} from '../../remotion/cards.tsx';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
 import {CARDS} from '../../shared/cards.ts';
 import {CARD_NAMES, type CardName, type EditDoc, type TextItem} from '../../shared/types.ts';
+import {IconPen} from './icons.tsx';
 import '../pictures.css';
 
 const [WIDE, HIGH] = [118, 84]; // px of a tile's face
@@ -28,12 +29,15 @@ const Face: React.FC<{card: CardName; look: ReturnType<typeof lookFor>}> = React
   );
 });
 
-export const OverlaysPanel: React.FC<{edit: EditDoc; onAdd: (item: Partial<TextItem> & Pick<TextItem, 'kind'>) => void}> = ({edit, onAdd}) => {
+export const OverlaysPanel: React.FC<{edit: EditDoc; onDraw: () => void; onAdd: (item: Partial<TextItem> & Pick<TextItem, 'kind'>) => void}> = ({edit, onAdd, onDraw}) => {
   const look = lookFor(edit.style);
   const empty = !edit.clips.length;
   return (
     <div className="presets" data-overlays>
       {empty ? <p className="muted small">Overlays go on top of the video, so add a clip first.</p> : null}
+      <button className="big-add ink-open" type="button" disabled={empty} onClick={onDraw} aria-haspopup="dialog">
+        <IconPen />Draw
+      </button>
       {GROUPS.map(([title, cards]) => (
         <React.Fragment key={title}>
           <h3>{title}</h3>

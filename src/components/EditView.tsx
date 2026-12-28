@@ -23,6 +23,7 @@ import {AssetPanel} from './AssetPanel.tsx';
 import {IconBlur, IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
 import {ShareMenu} from './ShareMenu.tsx';
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
+import {FreehandDialog, type DrawingPatch, type DrawingSession} from './FreehandDialog.tsx';
 import {FindText} from './FindText.tsx';
 import {SoundAlert} from './SoundtrackPanel.tsx';
 import {MatteNotice} from './Backdrop.tsx';
@@ -173,6 +174,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const [guides, setGuides] = useState(() => read('studio.guides') === '1');
   const [zoom, setZoom] = useState(1); // the video on the stage: 1 fits it
   const commenting = useCommenting();
+  const [drawing, setDrawing] = useState<DrawingSession>();
   const [finding, setFinding] = useState(false); // find and replace is open
   const onRestoredRef = useRef(onRestored);
   onRestoredRef.current = onRestored;
@@ -750,12 +752,29 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     player.current?.seekTo(Math.max(0, Math.min(totalFrames(e) - 1, f)));
   }, [pausePlayback]);
 
+  const openDrawing = useCallback((item?: TextItem, range?: {from: number; to: number}) => {
+    const doc = editRef.current;
+    if (!doc?.clips.length || !player.current) return flash('Open a playable clip to draw on it.', 2500, true);
+    pausePlayback();
+    const now = player.current.getCurrentFrame();
+    const total = totalFrames(doc);
+    const span = item && textWindow(doc, item);
+    if (item && (!span || span.from >= total)) return flash('Show the drawing in the cut before editing it.', 2500, true);
+    const from = span?.from ?? range?.from ?? Math.min(now, total - 1);
+    const at = clipAtFrame(doc, from);
+    if (!at) return;
+    const len = span?.len ?? (range ? range.to - from : Math.min(at.len - at.offset, Math.round(LAID_SECONDS * doc.fps)));
+    const frame = now >= from && now < from + len ? now : from;
+    setDrawing({edit: doc, item, frame, from, len});
+  }, [flash, pausePlayback]);
+
   // Typing on the canvas: the text must be on screen, settled (past its pop), with the video paused.
   const startTyping = useCallback((id: string, part?: TextPart, selectAll = false) => {
     const e = editRef.current;
     const t = e?.texts.find((x) => x.id === id);
     if (!e || !t) return;
     pick({kind: 'text', id});
+    if (t.kind === 'drawing') return openDrawing(t);
     // A list is written a line at a time in its properties, and what has no words there isn't typed into at all.
     if (isLaid(t) && (cardOf(t).list ? part !== 'sub' : !partsOf(t).length)) {
       setTextTab('text');
@@ -771,7 +790,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     if (f < w.from || f >= w.from + w.len) seekTo(w.from + settledFrame(t, w.len, e.fps));
     clearTimeout(saveTimer.current); // T's selected placeholder must not autosave before the first input
     setTyping({id, part: linePart(t, part), selectAll});
-  }, [pick, seekTo, flash, setTyping, pausePlayback]);
+  }, [pick, seekTo, flash, setTyping, pausePlayback, openDrawing]);
 
   // Typing committed: an empty text is deleted (in the same undo step), then the held save goes out. A
   // popup is never empty (its title bar and button show, with their default words when unset), so
@@ -1464,7 +1483,30 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const text = selection?.kind === 'text' ? edit.texts.find(({id}) => id === selection.id) : undefined;
   // The page hides this editor, its place in the top bar included, while another screen shows.
   const desktopRoot = desktop && !desktop.active && (saveFailure || banner) ? topbar.status?.closest('.cue-desktop') : null;
-  const laid = text && (text.kind === 'card' || text.kind === 'picture') ? text.kind : undefined;
+  const laid = text && (text.kind === 'card' || text.kind === 'picture' || text.kind === 'drawing') ? text.kind : undefined;
+  const drawHere = () => openDrawing(undefined, desktop?.agent ? desktop.range : undefined);
+  const applyDrawing = (patch: DrawingPatch | null): void => {
+    if (!drawing || editRef.current !== drawing.edit) return;
+    const {item, from} = drawing;
+    if (!patch) {
+      if (item) update(doc => removeText(doc, item.id));
+      pick(null);
+      setDrawing(undefined);
+      return;
+    }
+    const id = item?.id ?? newId('t');
+    update(doc => {
+      if (!item) return addText(doc, 'drawing', id, {at: from, dur: patch.dur, words: patch});
+      const next = patchText(doc, id, patch);
+      return canon(item) === canon(next.texts.find(t => t.id === id)) ? doc : next;
+    });
+    setDrawing(undefined);
+    setTextTab('text');
+    pick({kind: 'text', id});
+    const changed = editRef.current.texts.find(t => t.id === id);
+    const span = changed && textWindow(editRef.current, changed);
+    if (changed && span) seekTo(span.from + settledFrame(changed, span.len, edit.fps));
+  };
   return (
     <div className="edit">
       <div className="notices">
@@ -1516,6 +1558,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         onAddText={addTextTo}
         onAddCaption={addCaptionAtPlayhead}
         onAddLaid={addLaidHere}
+        onDraw={drawHere}
         onAddSound={addSoundHere}
         under={under}
         onStyle={(st: StyleName) => update((ed) => ({...ed, style: st}))}
@@ -1526,6 +1569,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       <section className="stage">
         {desktop?.agent && <CutHeader width={edit.width} height={edit.height} versions={!!comparing}
           comments={ws.side === 'comments'} onChat={desktop.onChat}
+          onDraw={playerObj && !privacy?.problem ? drawHere : undefined}
           onHistory={() => comparing ? closeVersions() : void openVersions()}/>}
         <div className={!agent && zoom > 1 ? 'player-wrap zoomed' : 'player-wrap'}>
           {privacy?.problem ? (
@@ -1680,6 +1724,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       {topbar.tools ? createPortal(tools, topbar.tools) : null}
       {topbar.actions ? createPortal(actions, topbar.actions) : null}
       {desktop && desktopRoot ? createPortal(<HiddenSaveProblem title={desktop.exportOptions.title} conflict={!!banner} onOpen={desktop.onTimeline}/>, desktopRoot) : null}
+      {drawing && <FreehandDialog session={drawing} urls={urls} close={() => setDrawing(undefined)} apply={applyDrawing}
+        blocked={privacy?.problem ?? (drawing.edit !== edit ? 'The cut changed. Reopen Draw to work on the new cut.' : undefined)} />}
       {correctingMasks && desktop && <Suspense fallback={<span role="status">Opening privacy review…</span>}>
         <MaskCorrections videoId={project} onFlush={saveForCorrection} onChanged={refreshMedia} onClose={() => setCorrectingMasks(false)}/>
       </Suspense>}

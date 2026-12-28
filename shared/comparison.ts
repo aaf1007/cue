@@ -46,6 +46,7 @@ function textChange(edit: EditDoc, from: TextItem, to: TextItem, span: Span | nu
   for (const side of sides) details.push(motionWords(side, to[side]));
   if (!!from.shake !== !!to.shake) details.push(to.shake ? 'shake' : 'no shake');
   if (from.src !== to.src) details.push('another picture');
+  if (canon(from.ink) !== canon(to.ink)) details.push('drawing changed');
   if (from.card !== to.card) details.push('another design');
   if ((from.turn ?? 0) !== (to.turn ?? 0)) details.push(to.turn ? 'turned ' + to.turn + '°' : 'upright');
   if (!!from.behind !== !!to.behind) details.push(to.behind ? 'behind the person' : 'in front of the person');

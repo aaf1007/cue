@@ -5,7 +5,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
 import {
-  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconComment, IconFindText, IconImages, IconMotion, IconNotes, IconOverlays, IconPanel, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
+  IconBack, IconBlur, IconChat, IconChevron, IconClip, IconComment, IconFindText, IconImages, IconMotion, IconNotes, IconOverlays, IconPanel, IconPen, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
   IconWords, IconZoomIn, IconZoomOut,
 } from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -125,13 +125,13 @@ const TEXT_TABS: Tab<TextTab>[] = [
   ['motion', 'Animation', <IconMotion size={20}/>],
   ['timing', 'Timing', <IconTiming size={20}/>],
 ];
-const LAID_TABS = {card: ['text', 'Card', <IconOverlays size={20}/>], picture: ['text', 'Picture', <IconImages size={20}/>]} as const;
+const LAID_TABS = {drawing: ['text', 'Drawing', <IconPen size={20}/>], card: ['text', 'Card', <IconOverlays size={20}/>], picture: ['text', 'Picture', <IconImages size={20}/>]} as const;
 const SOUND_TABS: Tab<'sound'>[] = [['sound', 'Sound', <IconSounds size={20}/>]];
 
 type StripProps = {
   ws: Workspace;
   selected?: 'clip' | 'text' | 'sound';
-  laid?: 'card' | 'picture'; // what the text is, when it isn't words
+  laid?: keyof typeof LAID_TABS; // what the text is, when it isn't words
   clipTab: ClipTab;
   textTab: TextTab;
   onClipTab: (tab: ClipTab) => void;
