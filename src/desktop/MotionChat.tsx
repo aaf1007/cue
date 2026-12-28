@@ -25,7 +25,7 @@ type Props = {
   question:React.ReactNode; files:React.ReactNode; reference:React.ReactNode;
   options:React.ReactNode; stage:React.ReactNode; review?:React.ReactNode;
   progress:string; problem:string; disabled:boolean; applying:boolean;
-  scope?:string; status:string; primary:string; local?:string;
+  scope?:string; quoting?:boolean; status:string; primary:string; local?:string;
   onSubmit:()=>void; onLocal:()=>void; onOpen:()=>void; onClose:()=>void; onStop:()=>void;
   onLogo:()=>void; onImages:()=>void; draft?:React.ReactNode;
 };
@@ -41,7 +41,7 @@ export function MotionChat(props:Props):React.ReactElement {
   },[thread.chat.turns,problem,progress,brief.message]);
   useLayoutEffect(()=>{
     if (!review && !busy) input.current?.focus({preventScroll:true});
-  },[!!review,busy]);
+  },[!!review,busy,props.quoting]);
   return <>
     {thread.statusHost && <EditProgress host={thread.statusHost} step={progress} preview={!!props.draft}/>}
     {createPortal(<div className="draft-stage motion-player motion-studio">
@@ -88,10 +88,11 @@ export function MotionChat(props:Props):React.ReactElement {
       event.preventDefault();
       if (!disabled) props.onSubmit();
     }}>
-      {props.scope && <div className="cue-chat-caption mc-scope" title={props.scope}>{props.scope}</div>}
+      {(props.scope || props.quoting) && <div className="cue-chat-caption mc-scope" title={props.scope}>
+        {[props.quoting && 'Quoting last reply',props.scope].filter(Boolean).join(' · ')}</div>}
       <textarea ref={input} value={message} rows={2} maxLength={8000} aria-label="Message Cue"
         disabled={busy} onChange={e=>props.onMessage(e.target.value)}
-        placeholder={props.scope?'Ask why, or describe a change to this shot…':'Reply, describe a change, or ask a question…'}
+        placeholder={props.quoting?'Ask about that answer…':props.scope?'Ask why, or describe a change to this shot…':'Reply, describe a change, or ask a question…'}
         onKeyDown={e=>{
           if (e.key!=='Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();

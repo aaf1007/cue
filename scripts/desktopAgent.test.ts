@@ -337,7 +337,7 @@ test('a reviewed suggestion is context for one request and cannot retarget a rev
   for (const invalid of [true,'','A'.repeat(30001),{scene:1}]) {
     assert.equal((await post('requests',{...request,motionSuggestion:invalid})).status,400);
   }
-  for (const invalid of [{policy:'Ask'},{motion:undefined,motionPreview:undefined}]) {
+  for (const invalid of [{policy:'Edit'},{motion:undefined,motionPreview:undefined}]) {
     assert.equal((await post('requests',{...request,motionSuggestion,...invalid})).status,400);
   }
   await install({reply:{background:'#1122ff'}});
@@ -367,6 +367,13 @@ test('motion questions use the pending shot and cannot produce an edit, even if 
   assert.doesNotMatch(prepared.prompt,/Make each shot|Design an original animation/);
   assert.deepEqual(prepared.frames,[]);
   assert.deepEqual(await api(dispatch(prepared.id)),{type:'studio_reply',role:'Director',text});
+  const followUp = {...motionRequest(revision(input,first,'How would that help?')),policy:'Ask' as const};
+  const quoted = await preview({...followUp,motionSuggestion:text});
+  assert.equal(contextOf(quoted).suggestion,text);
+  assert.deepEqual(contextOf(quoted).selection,contextOf(prepared).selection);
+  assert.deepEqual(quoted.frames,[]);
+  assert.deepEqual(await api(dispatch(quoted.id)),{type:'studio_reply',role:'Director',text});
+  assert.equal(contextOf(await preview({...followUp,turn:randomUUID()})).suggestion,undefined);
   const second = await sketch(revision(input,first,'Make the background #e4b844.',1));
   assert.deepEqual(second.after.scenes![0],first.after.scenes![0]);
   assert.equal(second.after.scenes![1].background,'#e4b844');

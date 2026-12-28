@@ -131,7 +131,7 @@ function readRequest(input: unknown): DesktopRequest {
   }
   if (value.motionSuggestion !== undefined) {
     const suggestion = value.motionSuggestion;
-    requireInput(value.motion && policy==='Review' && typeof suggestion==='string' && suggestion.trim() &&
+    requireInput(value.motion && (policy==='Review' || policy==='Ask') && typeof suggestion==='string' && suggestion.trim() &&
       suggestion.length<=30000 && !suggestion.includes('\0'));
   }
   if (value.motion !== undefined || value.motionPreview !== undefined) {

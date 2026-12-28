@@ -30,7 +30,7 @@ export type DesktopRequest = {
   match?: MatchChoices;
   motion?: MotionBrief;
   motionPreview?: string;
-  // Only when the creator explicitly chooses a previous recommendation.
+  // Only when the creator explicitly quotes or accepts the last reply.
   motionSuggestion?: string;
   referenceShot?: number; // One-based focus for a read-only storyboard question.
   direction?: Direction;

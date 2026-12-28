@@ -40,8 +40,8 @@ type Props = {
   start:number; reference?:string; initial?:{scene?:string;message?:string};
   applying:boolean; issue:string; onClose:()=>void; onApply:(after:EditDoc,onApplied:()=>void)=>Promise<void>;
 };
-type Advice = {text:string; target?:MotionTarget; model:ModelId};
-type Outgoing = {input:MotionRequest; scope?:string; suggestion?:string; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
+type Advice = {text:string; target?:MotionTarget; referenceShot?:number; model:ModelId; quote?:boolean};
+type Outgoing = {input:MotionRequest; scope?:string; referenceShot?:number; suggestion?:string; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
 type Mood = MotionBrief['mode'];
 const examples = [
   ['Launch','Make a seven-second launch video for Cue in the style of this reference, using my brand kit.'],
@@ -77,7 +77,7 @@ function AgentPreview({outgoing,send,back,disabled,inline}:{
     <h3>{outgoing.advice ? 'Review your question' : 'Review before sending'}</h3>
     {outgoing.scope && <strong>{outgoing.scope}</strong>}
     {inline && <p>{outgoing.message}</p>}
-    {outgoing.suggestion && <details open><summary>Suggestion to use</summary><p>{outgoing.suggestion}</p></details>}
+    {outgoing.suggestion && <details open><summary>{outgoing.advice?'Quoted reply':'Suggestion to use'}</summary><p>{outgoing.suggestion}</p></details>}
     <p>{name.provider} · {name.label}{outgoing.preview.effort && ' · '+effortName(outgoing.preview.effort)+' effort'} · {count || 'No'} reference {count===1?'still':'stills'}
       {sheets && ' in '+frames.length+' sheets'}</p>
     {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
@@ -133,15 +133,17 @@ export function MotionStudio(props:Props):React.ReactElement {
   const [started,setStarted] = useState(resume?.started ?? false);
   const inline = thread && !advanced;
   const pitch = motionPitch(brief,board);
-  const question = mode==='direct' ? proposal?.choices?.find(c=>!c.answer) : undefined;
+  const lastAnswer = inline && advice?.model===model ? advice : undefined;
+  const quoting = lastAnswer?.quote;
+  const question = mode==='direct' && !quoting ? proposal?.choices?.find(c=>!c.answer) : undefined;
   const text = reply.trim();
-  const accepting = !!inline && acceptsSuggestion(text);
-  const suggestion = accepting && advice?.model===model ? advice : undefined;
-  const ask = !accepting && motionQuestion(text || (!proposal ? brief.message : ''));
+  const accepting = !!inline && !quoting && acceptsSuggestion(text);
+  const suggestion = accepting || quoting ? lastAnswer : undefined;
+  const ask = quoting || !accepting && motionQuestion(text || (!proposal ? brief.message : ''));
   const pick = question && !suggestion && choiceReply(question,text);
   const aboutShot = !!proposal || brief.mode==='revise';
   const referenceShot = inline && !aboutShot && board && ask
-    ? referenceQuestionShot(text || brief.message,board,viewedShot) : undefined;
+    ? referenceQuestionShot(text || brief.message,board,viewedShot) ?? suggestion?.referenceShot : undefined;
   const referenceScope = referenceShot ? 'Reference shot '+referenceShot : undefined;
   const skillMessage = aboutShot ? text || brief.message : [brief.message,text].filter(Boolean).join('\n');
   const ready = !loading && !book.unreadable(video.id) && !blocked && !!brief.message.trim() && (!reference || !!board) &&
@@ -285,7 +287,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       if (suggestion && (suggestion.target?.scene!==selection?.scene || suggestion.target?.layer!==selection?.layer)) {
         throw new Error('That suggestion was for '+shotLabel(current,suggestion.target)+'. Select it again or describe a new change.');
       }
-      const instruction = suggestion && !selection?.layer ? suggestedRevision(suggestion.text) : skillMessage;
+      const instruction = accepting && suggestion && !selection?.layer ? suggestedRevision(suggestion.text) : skillMessage;
       const requestBrief = inline && aboutShot ? revisionBrief(brief,{edit:current,message:instruction,selection,advice:asking}) :
         inline && text ? asking ? {...brief,message:skillMessage} : refineMotionBrief(brief,text) :
         {...brief,target:brief.mode==='revise' ? resolveTarget(edit,brief.message,selection) : undefined};
@@ -309,7 +311,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       ticket.current=prepared.id;
       checkPreview(request,prepared);
       if (inline && requestBrief.target) select(requestBrief.target);
-      setOutgoing({input,preview:prepared,pending,message,advice:asking,
+      setOutgoing({input,preview:prepared,pending,message,advice:asking,referenceShot,
         scope:referenceScope ?? shotLabel(current,requestBrief.target),suggestion:suggestion?.text});
     });
   }
@@ -326,7 +328,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       if (outgoing.advice) {
         record(outgoing.message,response.text,'agent');
         patch({stills:[]});
-        setReply('');setAdvice({text:response.text,target:outgoing.input.brief.target,model:outgoing.preview.model});
+        setReply('');setAdvice({text:response.text,target:outgoing.input.brief.target,referenceShot:outgoing.referenceShot,model:outgoing.preview.model});
         return;
       }
       if (!response.motion) throw new Error(response.regenerate || response.text || 'No motion proposal arrived.');
@@ -492,7 +494,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   if (thread && inline) {
     const turnBlocked = busy || leaving || measuring || !!outgoing || loading || book.unreadable(video.id) ||
       !!reference && !board || !brief.brand.trim() || !!brief.stills.length && !allowFrames;
-    const disabled = turnBlocked || !(proposal ? text : skillMessage.trim());
+    const disabled = turnBlocked || !(proposal || quoting ? text : skillMessage.trim());
     const named = namedShot(current,text);
     const scope = referenceScope ?? shotLabel(current,named ? {scene:named} : selection);
     const choose = (words:string,typed=false) => {
@@ -520,7 +522,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       preserveReply();
       cancel();onClose();
     };
-    const askForChoice = proposal ? question?.question : mode==='direct' && pitch.question;
+    const askForChoice = proposal ? question?.question : mode==='direct' && !quoting && pitch.question;
     const buttons = question ? [question.A,question.B,'You decide'] : !proposal && pitch.options;
     const previousTurn = thread.chat.turns.at(-1);
     const continuing = !!askForChoice && previousTurn?.motion==='local' && previousTurn.answer.endsWith(askForChoice);
@@ -540,9 +542,17 @@ export function MotionStudio(props:Props):React.ReactElement {
             title={question?'Update the playable preview without changing the saved cut':'Update this direction on your Mac'}
             onClick={()=>question ? tryChoice(question,i===0?'A':i===1?'B':'decide') : choose(label)}>{label}</button>)}
         </div>}
-        {advice?.model===model && <div className="cue-chat-actions"><button type="button" className="cue-pill" disabled={turnBlocked || !!text}
-          title={shotLabel(current,advice.target)} onClick={()=>{select(advice.target);setReply('Use this direction');}}>
-          Use this direction</button></div>}
+        {lastAnswer && <div className="cue-chat-actions">
+          {!quoting && <button type="button" className="cue-pill" disabled={turnBlocked || !!text}
+            title={shotLabel(current,lastAnswer.target)} onClick={()=>{select(lastAnswer.target);setReply('Use this direction');}}>
+            Use this direction</button>}
+          <button type="button" className="cue-pill" disabled={turnBlocked} aria-pressed={!!quoting}
+            title="Quote just the last answer in a read-only question. Check it before sending."
+            onClick={()=>{
+              if (!quoting) select(lastAnswer.target);
+              setAdvice({...lastAnswer,quote:!quoting});
+            }}>{quoting?'Cancel follow-up':'Ask a follow-up'}</button>
+        </div>}
         {proposal && <>
           {fallback>0 && <p>{fallback} of {proposal.origins!.length} shots use local fallback artwork.</p>}
           <details><summary>Changes in this draft</summary><ul>
@@ -562,7 +572,7 @@ export function MotionStudio(props:Props):React.ReactElement {
         </div>
       </ChatDialog>}
       <MotionChat thread={thread} brief={brief} first={started ? undefined : initial} message={reply}
-      onMessage={value=>{player.current?.pause();setReply(value);}} scope={scope} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
+      onMessage={value=>{player.current?.pause();setReply(value);}} scope={scope} quoting={quoting} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
       disabled={disabled} status={proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
       primary={pick?'Update preview':answer?'Reply':ask?'Review question':aboutShot?'Review change':'Review draft'}
       local={ask || pick || answer || accepting ? undefined : aboutShot?'Try locally':'Preview locally'} onSubmit={submit} onLocal={()=>generate(false)}
@@ -579,7 +589,7 @@ export function MotionStudio(props:Props):React.ReactElement {
         <SkillPicker compact message={skillMessage} choice={choice} pinned={pinned} disabled={turnBlocked}
           onPin={lead=>book.pin(video.projectId,lead)} onChange={choice=>book.choose(video.id,{choice})}/>
         <ModelPicker compact label="Motion model" value={model} disabled={turnBlocked}
-          onChange={model=>{setModel(model);thread.onModel(model);}}/>
+          onChange={model=>{if (model!==lastAnswer?.model) setAdvice(undefined);setModel(model);thread.onModel(model);}}/>
       </>}
       stage={<><div className="motion-board" ref={showBoard} hidden={!expandReference}/>{!expandReference && stage}</>}
       draft={proposal && <div className="mc-draft" role={leaving?'alert':'group'} aria-label="Draft actions">
