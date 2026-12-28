@@ -38,7 +38,7 @@ Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Au
 
 Sign in to Claude Code or Codex on your Mac. If Cue doesn’t see the account, choose **Settings → Agent → Check again**. Requests use the account for the selected provider.
 
-Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends immediately. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
+Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends a message immediately. When the arrow says **Review motion brief**, it opens Motion Studio for review first. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
 
 Try “Can you make me a day-in-my-life video?” or choose **Make a first cut**. You can play the result, change it or **Undo**. If a previous chat only gave advice on a first cut, **Make this cut** reuses your message.
 
@@ -87,7 +87,7 @@ In a build from this branch, open **New video → Motion graphics**. Try “Turn
 - For an existing cut, open **Studio → Motion → Overlay**. Set the start frame or enter words from the local transcript. The overlay follows its clip. **Append** puts new scenes after the current edit.
 - Select a shot or layer to adjust timing, keyframes and artwork. Lock anything you want to preserve. In **Revise**, try “Change only the background of shot seven to blue.” Check the reported differences, then apply the proposal as one undoable change. You can reopen, play and export saved graphics without contacting a model.
 
-The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows.
+The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows. The [recreation handoff](#recreate-a-launch-film-with-a-new-brand) explains what it would take to preserve every shot and animation when changing brands.
 
 ### Library, recovery and migration
 
@@ -402,7 +402,7 @@ For each completed run, average the reviewers’ ratings per dimension, then app
 
 ## Recreate a launch film with a new brand
 
-**Proposed follow-up.** A creator gives Cue a finished reference and a brand kit. They want to recognize each shot and movement when they play the two films side by side. The [style brief](#acceptance-test-with-the-dusk-launch-film) still lets Cue invent new scenes.
+**Proposed in [issue #48](https://github.com/aaf1007/cue/issues/48).** A creator gives Cue a finished reference and a brand kit. They want to recognize each shot and movement when they play the two films side by side. The [style brief](#acceptance-test-with-the-dusk-launch-film) still lets Cue invent new scenes.
 
 <details>
 <summary>Implementation handoff, evidence and frame-by-frame checks</summary>
