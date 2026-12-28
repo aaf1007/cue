@@ -16,8 +16,8 @@ import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
 import {brandPlaceholder, defaultMotion, isLaunchFilm, motionPreferences, suggestedBrand, suggestedMotionParts, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import {MotionChat, type MotionThread} from './MotionChat.tsx';
-import {revisionBrief, reviseDraft, type Draft as Proposal} from './motionRevision.ts';
-import {choiceReply, motionPitch, motionQuestion, refineMotionBrief} from './motionConversation.ts';
+import {revisionBrief, reviseDraft, shotLabel, shotLock, type Draft as Proposal} from './motionRevision.ts';
+import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
 import type {MotionScene} from '../../shared/scene.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
@@ -40,7 +40,8 @@ type Props = {
   start:number; reference?:string; initial?:{scene?:string;message?:string};
   applying:boolean; issue:string; onClose:()=>void; onApply:(after:EditDoc,onApplied:()=>void)=>Promise<void>;
 };
-type Outgoing = {input:MotionRequest; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
+type Advice = {text:string; target?:MotionTarget; model:ModelId};
+type Outgoing = {input:MotionRequest; scope?:string; suggestion?:string; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
 type Mood = MotionBrief['mode'];
 const examples = [
   ['Launch','Make a seven-second launch video for Cue in the style of this reference, using my brand kit.'],
@@ -74,7 +75,9 @@ function AgentPreview({outgoing,send,back,disabled,inline}:{
   const name = MODELS.find(option=>option.id===model)!;
   return <section className="motion-outgoing" aria-label="Review motion request">
     <h3>{outgoing.advice ? 'Ask about this draft' : 'Review before sending'}</h3>
+    {outgoing.scope && <strong>{outgoing.scope}</strong>}
     {inline && <p>{outgoing.message}</p>}
+    {outgoing.suggestion && <details open><summary>Suggestion to use</summary><p>{outgoing.suggestion}</p></details>}
     <p>{name.provider} · {name.label}{outgoing.preview.effort && ' · '+effortName(outgoing.preview.effort)+' effort'} · {count || 'No'} reference {count===1?'still':'stills'}
       {sheets && ' in '+frames.length+' sheets'}</p>
     {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
@@ -101,7 +104,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const [advanced,setAdvanced] = useState(false);
   const [reply,setReply] = useState('');
   const [previous,setPrevious] = useState<{draft:Proposal; selection?:MotionTarget}>();
-  const [advice,setAdvice] = useState('');
+  const [advice,setAdvice] = useState<Advice>();
   const [reference,setReference] = useState(props.reference);
   const [board,setBoard] = useState<Storyboard>();
   const [measuring,setMeasuring] = useState(false);
@@ -130,7 +133,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const pitch = motionPitch(brief,board);
   const question = mode==='direct' ? proposal?.choices?.find(c=>!c.answer) : undefined;
   const text = reply.trim();
-  const ask = motionQuestion(text || (!proposal ? brief.message : ''));
+  const accepting = !!inline && acceptsSuggestion(text);
+  const suggestion = accepting && advice?.model===model ? advice : undefined;
+  const ask = !accepting && motionQuestion(text || (!proposal ? brief.message : ''));
   const pick = question && choiceReply(question,text);
   const aboutShot = !!proposal || brief.mode==='revise';
   const skillMessage = aboutShot ? text || brief.message : [brief.message,text].filter(Boolean).join('\n');
@@ -184,7 +189,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   }
   function discard():void {
     back();
-    setProposal(undefined);setPrevious(undefined);setAdvice('');setLeaving(false);
+    setProposal(undefined);setPrevious(undefined);setAdvice(undefined);setLeaving(false);
     select(initialTarget(props));
   }
   function close():void {
@@ -241,7 +246,8 @@ export function MotionStudio(props:Props):React.ReactElement {
     if (proposal) setPrevious({draft:proposal,selection});
     if (input.brief.target) select(input.brief.target);
     if (!proposal) setBrief({...input.brief,stills:[]});
-    setReply('');setAdvice('');
+    else patch({stills:[]});
+    setReply('');setAdvice(undefined);
     const count = result.origins?.length ?? result.after.scenes?.length ?? 0;
     const answer = input.brief.mode==='revise' ? result.changes.join(' · ') :
       (kind==='local'?'I sketched ':'I drafted ')+count+(count===1?' shot.':' shots.')+' Play it, then choose a shot or tell me what to change.';
@@ -250,12 +256,17 @@ export function MotionStudio(props:Props):React.ReactElement {
 
   function generate(useModel:boolean):void {
     if (!inline && !ready) return;
-    const advice = !!inline && ask;
+    const asking = !!inline && ask;
     const message = inline && text || (started ? useModel?'Make the draft':'Preview locally' : brief.message);
     void run(useModel?'Preparing a private preview…':proposal?'Updating this shot…':'Drawing a local sketch…',async signal=>{
       if (proposal && !proposal.previewId) throw new Error('Keep your manual changes before asking for another revision.');
-      const requestBrief = inline && aboutShot ? revisionBrief(brief,{edit:current,message:skillMessage,selection,advice}) :
-        inline && text ? advice ? {...brief,message:skillMessage} : refineMotionBrief(brief,text) :
+      if (accepting && (!suggestion || !useModel)) throw new Error('Tell me the change you want, or ask for a suggestion with this model first.');
+      if (suggestion && (suggestion.target?.scene!==selection?.scene || suggestion.target?.layer!==selection?.layer)) {
+        throw new Error('That suggestion was for '+shotLabel(current,suggestion.target)+'. Select it again or describe a new change.');
+      }
+      const instruction = suggestion && !selection?.layer ? suggestedRevision(suggestion.text) : skillMessage;
+      const requestBrief = inline && aboutShot ? revisionBrief(brief,{edit:current,message:instruction,selection,advice:asking}) :
+        inline && text ? asking ? {...brief,message:skillMessage} : refineMotionBrief(brief,text) :
         {...brief,target:brief.mode==='revise' ? resolveTarget(edit,brief.message,selection) : undefined};
       if (requestBrief.message.length>8000) throw new Error('Shorten the brief in Controls or send a shorter reply.');
       const input:MotionRequest = {project:video.id,base,reference,brief:requestBrief,
@@ -266,7 +277,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
       const request:DesktopRequest = {project:video.id,base,selection:null,turn:crypto.randomUUID(),
         conversation:input.conversation ?? crypto.randomUUID(),motionPreview:input.motionPreview,
-        policy:advice?'Ask':'Review',history:[],model,effort:modelEffort(model),message:requestBrief.message,motion:requestBrief,
+        motionSuggestion:suggestion?.text,policy:asking?'Ask':'Review',history:[],model,effort:modelEffort(model),message:requestBrief.message,motion:requestBrief,
         skills:library.length ? selectSkills(library,requestBrief.message,choice) : undefined,
         direction:activeDirection(book.read(video.id),edit.clips.map(clip=>clip.id)),
         sharing:{details:true,history:false,transcript:false,frames:false,notes:false},
@@ -275,7 +286,9 @@ export function MotionStudio(props:Props):React.ReactElement {
       if (signal.aborted) return revoke(prepared.id);
       ticket.current=prepared.id;
       checkPreview(request,prepared);
-      setOutgoing({input,preview:prepared,pending,message,advice});
+      if (inline && requestBrief.target) select(requestBrief.target);
+      setOutgoing({input,preview:prepared,pending,message,advice:asking,
+        scope:shotLabel(current,requestBrief.target),suggestion:suggestion?.text});
     });
   }
 
@@ -283,13 +296,13 @@ export function MotionStudio(props:Props):React.ReactElement {
     if (!outgoing || ticket.current!==outgoing.preview.id) return;
     void run(outgoing.advice?'Considering your question…':proposal?'Revising the selected shot…':'Designing your animation…',async signal=>{
       book.consume(video.id,outgoing.pending);
-      if (inline) patch({stills:[]});
       const response=await desktopApi.send(outgoing.preview.id,signal);
       signal.throwIfAborted();
       ticket.current=null;setOutgoing(undefined);
       if (outgoing.advice) {
         record(outgoing.message,response.text,'agent');
-        setReply('');setAdvice(response.text);
+        patch({stills:[]});
+        setReply('');setAdvice({text:response.text,target:outgoing.input.brief.target,model:outgoing.preview.model});
         return;
       }
       if (!response.motion) throw new Error(response.regenerate || response.text || 'No motion proposal arrived.');
@@ -304,6 +317,7 @@ export function MotionStudio(props:Props):React.ReactElement {
     const summary = target.name+' · '+(selection?.layer ?? 'Shot settings');
     const changes = [...new Set([...proposal?.changes ?? [],summary])];
     setIssue('');
+    setPrevious(undefined);setAdvice(undefined);
     setProposal({...proposal,after,changes,warnings:proposal?.warnings??[],targets:{},inspection:undefined});
   }
 
@@ -325,7 +339,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       await inspect({...proposal,after,choices:next},signal,true);
       if (thread) {
         const result = next.find(c=>c.kind===step.kind)!;
-        setPrevious({draft:proposal,selection});
+        setPrevious({draft:proposal,selection});setAdvice(undefined);
         record(pick===answer ? text : answer==='decide'?'You decide':answer==='rest'?'Handle the rest':step[answer],
           answer==='rest'?'I chose the remaining details and switched to Quick draft.':'I updated the preview with “'+result[result.answer ?? 'A']+'”.');
         if (pick===answer) setReply('');
@@ -339,11 +353,10 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
     });
   }
-  function lockOpening(id:string):void {
+  function lockOpening(id:string,locked=true):void {
     if (!proposal) return;
-    const scenes = current.scenes?.map(s=>s.id===id ? {...s,locked:true} : s);
-    const choices = proposal.choices?.map(c=>c.kind==='opening' && c.scene===id && !c.answer ? {...c,answer:'A' as const} : c);
-    setProposal({...proposal,after:{...current,scenes},choices});
+    setProposal(shotLock(proposal,id,locked));
+    setPrevious(prior=>prior && {...prior,draft:shotLock(prior.draft,id,locked)});
   }
 
   function apply():void {
@@ -445,7 +458,7 @@ export function MotionStudio(props:Props):React.ReactElement {
             }}
             onBusy={setMeasuring} onSeek={seekReference}/>;
   const stage = <MotionStage project={video.id} edit={current} origins={proposal?.origins} brief={brief} before={edit} {...{media,player,start}} selected={selection}
-              onSelect={select} disabled={busy}/>;
+              onSelect={select} disabled={busy || !!outgoing}/>;
   const checks = proposal?.origins?.filter(o=>o.kind==='fallback' || o.uncertain) ?? [];
   const fallback = checks.filter(o=>o.kind==='fallback').length;
   const localChanges = proposal?.inspection;
@@ -455,15 +468,12 @@ export function MotionStudio(props:Props):React.ReactElement {
     const turnBlocked = busy || leaving || measuring || !!outgoing || loading || book.unreadable(video.id) ||
       !!reference && !board || !brief.brand.trim() || !!brief.stills.length && !allowFrames;
     const disabled = turnBlocked || !(proposal ? text : skillMessage.trim());
-    const focused = namedShot(current,text) ?? selection?.scene;
-    const shots = sceneSpans(current).sort((a,b)=>a.from-b.from);
-    const index = shots.findIndex(shot=>shot.scene.id===focused);
-    const scope = index>=0 ? 'Shot '+(index+1)+' · '+shots[index].scene.name+
-      (selection?.layer && selection.scene===focused?' · '+selection.layer:'') : undefined;
+    const named = namedShot(current,text);
+    const scope = shotLabel(current,named ? {scene:named} : selection);
     const choose = (words:string) => {
       const next = refineMotionBrief(brief,words);
       setBrief(next);
-      setIssue('');setAdvice('');
+      setIssue('');setAdvice(undefined);
       if (words===text) setReply('');
       record(words,next.brand!==brief.brand?'I’ll use '+next.brand+' for the name.':next.copy!==brief.copy?
         'I’ll end with “'+next.copy+'”.':'I’ve added that to the brief.');
@@ -492,8 +502,9 @@ export function MotionStudio(props:Props):React.ReactElement {
           {buttons.map((label,i)=><button type="button" key={label} disabled={turnBlocked}
             onClick={()=>question ? tryChoice(question,i===0?'A':i===1?'B':'decide') : choose(label)}>{label}</button>)}
         </div>}
-        {advice && <div className="cue-chat-actions"><button type="button" disabled={turnBlocked || !!text}
-          onClick={()=>setReply('Use this direction. '+advice)}>Use this direction</button></div>}
+        {advice?.model===model && <div className="cue-chat-actions"><button type="button" disabled={turnBlocked || !!text}
+          title={shotLabel(current,advice.target)} onClick={()=>{select(advice.target);setReply('Use this direction');}}>
+          Use this direction</button></div>}
         {proposal && <>
           {fallback>0 && <p>{fallback} of {proposal.origins!.length} shots use local fallback artwork.</p>}
           <details><summary>Changes in this draft</summary><ul>
@@ -516,7 +527,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       onMessage={setReply} scope={scope} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
       disabled={disabled} status={proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
       primary={pick?'Update preview':answer?'Reply':ask?'Review question':aboutShot?'Review change':'Review draft'}
-      local={ask || pick || answer ? undefined : aboutShot?'Try locally':'Preview locally'} onSubmit={submit} onLocal={()=>generate(false)}
+      local={ask || pick || answer || accepting ? undefined : aboutShot?'Try locally':'Preview locally'} onSubmit={submit} onLocal={()=>generate(false)}
       onOpen={()=>setAdvanced(true)} onClose={outgoing?back:proposal?close:closeDraft} onStop={back}
       files={!proposal && brandKit} onLogo={()=>logo.current?.click()} onImages={()=>screens.current?.click()}
       reference={<details open={reference && !board ? true : undefined}>
@@ -541,12 +552,11 @@ export function MotionStudio(props:Props):React.ReactElement {
         </> : <>
           <strong>Saved cut unchanged</strong>
           {previous && <button className="cue-pill" disabled={turnBlocked} onClick={()=>{
-            setProposal(previous.draft);select(previous.selection);setPrevious(undefined);setIssue('');setAdvice('');
+            setProposal(previous.draft);select(previous.selection);setPrevious(undefined);setIssue('');setAdvice(undefined);
             record('Undo change','I restored the previous draft.');
           }}>Undo change</button>}
           {target && <button className="cue-pill" disabled={turnBlocked} onClick={()=>{
-            if (!target.locked) lockOpening(target.id);
-            else setProposal({...proposal,after:{...current,scenes:current.scenes?.map(item=>item===target?{...item,locked:false}:item)}});
+            lockOpening(target.id,!target.locked);
           }}>{target.locked?'Unlock shot':'Lock shot'}</button>}
           <button className="cue-pill" disabled={busy || !!outgoing} onClick={close}>Discard</button>
           <button className="cue-pill cue-primary" disabled={turnBlocked} onClick={apply}>

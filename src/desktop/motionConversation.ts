@@ -1,5 +1,5 @@
 import {requestPolicy} from '../../shared/editRequest.ts';
-import {brandPlaceholder, isLaunchFilm, motionPreferences, suggestedBrand, suggestedMotionParts,
+import {backgroundRequest, brandPlaceholder, isLaunchFilm, motionPreferences, suggestedBrand, suggestedMotionParts,
   type MotionBrief, type MotionPart} from '../../shared/motionBrief.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import type {MotionChoice} from './motionChoices.ts';
@@ -48,6 +48,21 @@ export function motionPitch(brief:MotionBrief, board?:Storyboard):Pitch {
   }
   if (launch && !brief.copy) return {idea,question:'Should I end on the name alone, or do you have a line for the last shot?'};
   return {idea};
+}
+
+// Only a standalone acceptance takes this path. An explicit edit gets a
+// fresh selection and never inherits the other shots mentioned in an answer.
+export function acceptsSuggestion(message:string):boolean {
+  return /^(?:(?:yes|yeah|okay|ok)[, ]+)?(?:do (?:it|that)|try (?:it|that)|go (?:ahead|with that)|(?:use|apply) (?:it|that|(?:this|that|your) (?:direction|idea|suggestion|recommendation)))[.!]?$/i.test(message.trim());
+}
+
+// Only infer the response format from the recommendation. Its nouns,
+// numbers and quoted examples must never become selection instructions.
+export function suggestedRevision(answer:string):string {
+  const sentences = answer.split(/[.!?]\s+|\n/);
+  const actions = sentences.filter(line=>/\b(?:change|make|set|move|recolou?r|turn|use|resize|rotate|hide|show|try)\b/i.test(line));
+  const change = actions.length===1 ? actions[0] : answer;
+  return backgroundRequest(change)==='only' ? 'Use the suggested background.' : 'Use the suggestion.';
 }
 
 export function motionQuestion(text:string):boolean {

@@ -1,6 +1,6 @@
 import {backgroundRequest, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
 import type {MotionReview} from '../../shared/motionReview.ts';
-import {requireLocks, validateTimeline} from '../../shared/motionTimeline.ts';
+import {requireLocks, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import {SceneError, type MotionScene, type SceneLayer} from '../../shared/scene.ts';
 import type {EditDoc} from '../../shared/types.ts';
 import type {MotionChoice} from './motionChoices.ts';
@@ -12,6 +12,21 @@ export type Draft = MotionProposal & {
   // The server knows the proposal from before local choices and inspection.
   original?:EditDoc;
 };
+
+export function shotLabel(edit:EditDoc, target?:MotionTarget):string|undefined {
+  if (!target) return;
+  const shots = sceneSpans(edit).sort((a,b)=>a.from-b.from);
+  const index = shots.findIndex(shot=>shot.scene.id===target.scene);
+  if (index<0) return;
+  return ['Shot '+(index+1),shots[index].scene.name,target.layer].filter(Boolean).join(' · ');
+}
+
+// The lock belongs to the creator, independent of which revision is visible.
+export function shotLock(draft:Draft,id:string,locked:boolean):Draft {
+  const scenes = draft.after.scenes?.map(scene=>scene.id===id ? {...scene,locked} : scene);
+  const choices = draft.choices?.map(c=>locked && c.kind==='opening' && c.scene===id && !c.answer ? {...c,answer:'A' as const} : c);
+  return {...draft,after:{...draft.after,scenes},choices};
+}
 
 export function revisionBrief(brief:MotionBrief, {edit,message,selection,advice}:{
   edit:EditDoc; message:string; selection?:MotionTarget; advice:boolean;

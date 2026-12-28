@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {brandPlaceholder, defaultMotion} from '../shared/motionBrief.ts';
 import {toStoryboard} from '../shared/storyboard.ts';
-import {choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
+import {acceptsSuggestion, suggestedRevision, choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
 import type {MotionChoice} from '../src/desktop/motionChoices.ts';
 
 const brief = defaultMotion('Make a launch film for Cue.');
@@ -51,4 +51,13 @@ for (const [message, action] of [
   ['Handle the rest','rest'],['Softer, and change shot three',undefined],['Why softer?',undefined],['Do not go with B',undefined],
 ] as const) test('only unambiguous answers change a draft locally · '+message,()=>{
   assert.equal(choiceReply(sound,message),action);
+});
+
+test('accept a recommendation without inheriting shot numbers from its reasoning',()=>{
+  for (const reply of ['Do that.','Use this direction','Yeah, go ahead','Try it','Apply your suggestion!']) assert.ok(acceptsSuggestion(reply));
+  for (const reply of ['No, do that instead','Do that for shot 4','Apply it?','Use blue','Why?']) assert.ok(!acceptsSuggestion(reply));
+  assert.equal(suggestedRevision('Shot 1 already sets the pace, so keep it. Change the background to blue here.'),'Use the suggested background.');
+  for (const answer of ['Keep the background. Change the mark.','Make the logo blue.', 'Move the logo and change the background.']) {
+    assert.equal(suggestedRevision(answer),'Use the suggestion.');
+  }
 });
