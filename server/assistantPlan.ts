@@ -477,6 +477,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
         allowedKeys(fields, op === 'text' ? TEXT_KEYS : [...TEXT_KEYS, 'kind']);
         const old = edit.texts.find(t => t.id === id);
         if (op === 'text' && !old) throw new InvalidSuggestion('No such text: ' + id);
+        if (op === 'addText' && fields.kind === 'drawing') throw new InvalidSuggestion('Use Draw to create a freehand drawing.');
         if (op === 'addText') newId(id);
         // Asked for on every text, a popup keeps the one way it has.
         if ((old ?? fields).kind === 'popup' && MOTION_KEYS.some(key => key in fields)) {

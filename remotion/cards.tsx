@@ -3,6 +3,8 @@
 import React, {useState} from 'react';
 import {AbsoluteFill, Img, getRemotionEnvironment} from 'remotion';
 import {linesOf, pictureName, readPrice, readStars, readTick} from '../shared/cards.ts';
+import {inkBounds} from '../shared/freehand.ts';
+import {Ink} from './Ink.tsx';
 import {countUnits} from '../shared/motion.ts';
 import type {CardName, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, FONTS, placementOf, shadow, withFont, type Look} from './styles.ts';
@@ -24,7 +26,7 @@ const Laid: React.FC<Props & {fits?: boolean; box?: React.CSSProperties; childre
   const turn = editing ? 0 : item.turn ?? 0; // typed into upright
   return (
     <AbsoluteFill data-text-id={item.id} style={{pointerEvents: 'none', opacity: anim?.fade ?? 1}}>
-      <div style={{position: 'absolute', left: at.x * width - ANCHOR[at.align] * wide, top: Math.round(at.y * height), width: wide, display: 'flex', justifyContent: SIDES[at.align], ...(k !== 1 ? {transform: `scale(${k})`, transformOrigin: `${ANCHOR[at.align] * 100}% 0`} : {})}}>
+      <div style={{position: 'absolute', left: at.x * width - ANCHOR[at.align] * wide, top: item.kind === 'drawing' ? at.y * height : Math.round(at.y * height), width: wide, display: 'flex', justifyContent: SIDES[at.align], ...(k !== 1 ? {transform: `scale(${k})`, transformOrigin: `${ANCHOR[at.align] * 100}% 0`} : {})}}>
         <div data-text-turn="" style={{width: fits ? undefined : '100%', maxWidth: '100%', ...(turn ? {transform: `rotate(${turn}deg)`} : {})}}>
           <div {...MOVES} style={moving(anim?.pop, anim?.motion)}>
             <div data-text-box="" style={box}>{children}</div>
@@ -33,6 +35,18 @@ const Laid: React.FC<Props & {fits?: boolean; box?: React.CSSProperties; childre
       </div>
     </AbsoluteFill>
   );
+};
+
+export const DrawingLook: React.FC<Props> = (props) => {
+  const strokes = props.item.ink?.strokes;
+  const bounds = React.useMemo(() => strokes && inkBounds(strokes), [strokes]);
+  if (!bounds || !strokes) return null;
+  const {x, y, width, height} = bounds;
+  return <Laid {...props}>
+    <svg viewBox={`${x} ${y} ${width} ${height}`} width="100%" style={{display: 'block'}}>
+      <Ink strokes={strokes} progress={props.anim?.drawn} />
+    </svg>
+  </Laid>;
 };
 
 // ---------- cards ----------

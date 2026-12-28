@@ -1,3 +1,4 @@
+import {validInk} from '../shared/freehand.ts';
 import {validVisuals} from '../shared/visuals.ts';
 // What a saved edit.json must be: a version 2 doc the composition can draw. The editor's PUT is
 // refused otherwise (a tab from before the update still holds a version 1 doc).
@@ -23,6 +24,7 @@ export function validate(e: EditDoc) {
   }
   for (const t of e.texts) {
     if (!t || !t.id || !TEXT_KINDS.includes(t.kind) || typeof t.text !== 'string') throw new Error(`bad text ${t?.id || '?'}: needs id, kind and text`);
+    if (t.kind === 'drawing' && !validInk(t.ink)) throw new Error(`Invalid freehand drawing ${t.id}.`);
     if (t.kind === 'picture' && (!isPictureSrc(t.src) || (t.ratio !== undefined && !isRatio(t.ratio)) || (t.whole && !isPictureSrc(t.whole.src)))) throw new Error(`bad picture ${t.id}: needs one imported into this project`);
   }
   requireMotionSupport(e, 'save');
