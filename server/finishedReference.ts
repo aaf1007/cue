@@ -1,7 +1,7 @@
 import {type ReferencePattern} from '../shared/referencePattern.ts';
 import {spawn} from 'node:child_process';
 import type {Effect, LookType} from '../shared/types.ts';
-import {maxReferenceStills, validateStarts, type MeasuredReference, type Storyboard, type StoryboardShot} from '../shared/storyboard.ts';
+import {validateStarts, type MeasuredReference, type Storyboard, type StoryboardShot} from '../shared/storyboard.ts';
 import {referenceText, type CaptionLayout} from './referenceCaption.ts';
 import {estimateCamera, motionInterval, side} from './referenceMotion.ts';
 import {boundaries, spatialChange, type Frame} from './referenceCuts.ts';
@@ -96,6 +96,10 @@ function describe({frames,images,compositions}:Measurements, from:number, to:num
 
 type Input = {file:string; duration:number; signal:AbortSignal; starts?:readonly number[]};
 
+// Use the same grid for measurement and the exact images reviewed for sharing.
+// Seeking to a timestamp alone can skip a held frame at a cut or at EOF.
+export const referenceGrid = (fps:number):string => 'fps='+fps+':start_time=0:round=near:eof_action=pass';
+
 export async function analyzeFinishedVideo({file,duration,signal,starts}:Input):Promise<AnalyzedReference> {
   signal.throwIfAborted();
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('Missing video duration.');
@@ -104,7 +108,7 @@ export async function analyzeFinishedVideo({file,duration,signal,starts}:Input):
   const fps = Math.min(30, maxSamples / duration);
   const child = spawn('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-threads', '2', '-filter_threads', '1',
     '-protocol_whitelist', 'file,pipe', '-i', file, '-map', '0:v:0', '-an', '-sn', '-dn',
-    '-vf', 'fps=' + fps + ':start_time=0:round=near:eof_action=pass,scale=' + side + ':' + side + ':flags=area',
+    '-vf', referenceGrid(fps)+',scale=' + side + ':' + side + ':flags=area',
     '-frames:v', String(maxSamples), '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1'],
   {stdio:['ignore','pipe','ignore'], signal, timeout:120000, killSignal:'SIGKILL'});
   const finished = new Promise<number | null>(resolve => {
@@ -165,6 +169,8 @@ export async function analyzeReferenceStoryboard(input:Input):Promise<AnalyzedRe
 // Represent the beginning, middle and end. With few cuts, take multiple
 // moments within a shot to show changes to typography and composition.
 export function sampleTimes({shots, fps}: FinishedReference): number[] {
+  // Chat is a separate opt-in to automatic sampling, with no frame picker.
+  const maxReferenceStills = 6;
   const count = Math.min(maxReferenceStills, shots.length);
   const times = new Set<number>();
   for (let i = 0; i < count; i++) {

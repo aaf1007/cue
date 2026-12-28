@@ -6,7 +6,7 @@ import {scenePose} from '../shared/scene.ts';
 import {playedSounds} from '../shared/sounds.ts';
 import {allLayers, sceneSpans, validateTimeline} from '../shared/motionTimeline.ts';
 import {defaultMotion, readMotionBrief, resolveTarget, speechFrame} from '../shared/motionBrief.ts';
-import {toStoryboard} from '../shared/storyboard.ts';
+import {maxReferenceStills,toStoryboard} from '../shared/storyboard.ts';
 import {filmShots, localFilm} from '../server/motionFilm.ts';
 
 const blank: EditDoc = {...emptyEdit(),texts:[], width:1920,height:1080};
@@ -99,7 +99,10 @@ test('a graphic can be made with no assets, provider, preset footage or captions
 });
 
 test('reject bad references, repeated IDs, unapproved sources and uncontrolled dimensions', () => {
-  assert.throws(()=>readMotionBrief({...brief,stills:[1,2,3,4,5,6,7]}));
+  const stills = Array.from({length:maxReferenceStills},(_,n)=>n);
+  assert.deepEqual(readMotionBrief({...brief,stills}).stills,stills);
+  assert.throws(()=>readMotionBrief({...brief,stills:[...stills,stills.length]}));
+  assert.throws(()=>readMotionBrief({...brief,stills:[0,0]}));
   assert.throws(()=>readMotionBrief({...brief,logo:'file:///secret'}));
   assert.throws(()=>readMotionBrief({...brief,seconds:Infinity}));
   const {after} = make();

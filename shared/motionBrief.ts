@@ -1,4 +1,5 @@
 import type {SpokenWord} from './captions.ts';
+import {maxReferenceStills} from './storyboard.ts';
 import {isPictureSrc} from './cards.ts';
 import {allLayers,sceneSpans} from './motionTimeline.ts';
 import {SceneError, type MotionScene, type SceneLayer} from './scene.ts';
@@ -151,7 +152,7 @@ export function readMotionBrief(input:unknown):MotionBrief {
     (value.brandNotes !== undefined && (typeof value.brandNotes!=='string' || value.brandNotes.length>2000 || value.brandNotes.includes('\0'))) ||
     (value.logo !== undefined && !isPictureSrc(value.logo)) || !Array.isArray(value.pictures) || value.pictures.length > 6 ||
     !value.pictures.every(isPictureSrc) || !Array.isArray(value.parts) || !value.parts.every(part=>motionParts.includes(part)) ||
-    new Set(value.parts).size !== value.parts.length || !frames(value.stills,6) ||
+    new Set(value.parts).size !== value.parts.length || !frames(value.stills,maxReferenceStills) ||
     (value.starts !== undefined && (!frames(value.starts,4096) || value.starts[0] !== 0 ||
       value.starts.some((frame,i,starts)=>i>0 && frame<=starts[i-1]))) ||
     (value.referenceRevision !== undefined && !plain(value.referenceRevision,256)) ||

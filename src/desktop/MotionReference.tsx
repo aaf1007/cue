@@ -158,6 +158,7 @@ export function MotionReference({display,compare,focusShot,project,video,base,us
         </label>)}</div>
       </fieldset>
       <small>{sharing} Video and audio stay on this Mac.</small>
+      {!allowFrames && <small>To choose reference images, turn on Allow frame sharing in Settings → Agent.</small>}
       {measuring && <div role="status">{brief.starts ? 'Remeasuring your cuts…' : 'Measuring shots on this Mac…'}</div>}
       {reviewer && (display ? createPortal(reviewer,display) : reviewer)}
     </>}

@@ -77,14 +77,45 @@ export function correctBoundaries({shots}:Storyboard, edit:BoundaryEdit):number[
   return starts;
 }
 
-export const maxReferenceStills = 6;
+// A motion brief can name up to 128 shots. Preserve one view of each
+// before spending the remaining budget on changes within a shot.
+export const maxReferenceStills = 128;
+
+export function storyboardStills({shots}:Storyboard, detail:'shots'|'motion'):number[] {
+  if (shots.length > maxReferenceStills) {
+    return Array.from({length:maxReferenceStills},(_,i) =>
+      shots[Math.round(i*(shots.length-1)/(maxReferenceStills-1))].sampleFrame);
+  }
+  const selected = new Set(shots.map(shot=>shot.sampleFrame));
+  if (detail==='shots') return [...selected];
+  const gaps = shots.flatMap(({fromFrame,frames,sampleFrame})=>{
+    const end = fromFrame+frames-1;
+    return [[fromFrame,sampleFrame],[sampleFrame,end]];
+  });
+  const length = ([from,to]:number[]) => to-from;
+  for (const gap of gaps.sort((a,b)=>length(b)-length(a))) {
+    if (selected.size===maxReferenceStills) break;
+    selected.add(selected.has(gap[0]) ? gap[1] : gap[0]);
+  }
+  // Repeatedly split the longest uncovered interval. This gives long
+  // reveals more poses and never repeats a frame from a short flash.
+  while (selected.size<maxReferenceStills && gaps.length) {
+    const gap = gaps.reduce((a,b)=>length(a)>=length(b) ? a : b);
+    if (length(gap)<2) break;
+    const mid = Math.floor((gap[0]+gap[1])/2);
+    selected.add(mid);
+    gaps.push([mid,gap[1]]);
+    gap[1] = mid;
+  }
+  return [...selected].sort((a,b)=>a-b);
+}
 
 // An empty explicit selection must never fall back to automatic sampling.
 export function selectedSampleTimes({shots,fps}:Storyboard, frames:readonly number[]):number[] {
-  const available = new Set(shots.map(shot => shot.sampleFrame));
   if (!Array.isArray(frames) || frames.length > maxReferenceStills || new Set(frames).size !== frames.length ||
-      [...frames].some(frame => !Number.isSafeInteger(frame) || !available.has(frame))) {
-    throw new InvalidStoryboard('Select up to six current reference stills.');
+      [...frames].some(frame => !Number.isSafeInteger(frame) ||
+        !shots.some(shot=>frame>=shot.fromFrame && frame<shot.fromFrame+shot.frames))) {
+    throw new InvalidStoryboard('Select up to '+maxReferenceStills+' different frames from the current reference.');
   }
   return frames.map(frame => frame / fps);
 }

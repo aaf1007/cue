@@ -17,7 +17,14 @@ const status = args[1] === 'status';
 assert.equal(path.dirname(cwd), root);
 assert.ok(path.basename(cwd).startsWith(status ? 'cue-status-' : 'studio-agent-'));
 const files = fs.readdirSync(cwd).sort();
-const images = files.filter(name => /^\d+\.jpg$/.test(name)).map(name => fs.readFileSync(name, 'base64'));
+// Follow the actual attachment order. Directory listings put 10.jpg before 2.jpg.
+const images = args.flatMap((arg,i)=>{
+  if (arg!=='--image') return [];
+  const file = args[i+1];
+  assert.equal(path.dirname(file),cwd);
+  assert.match(path.basename(file),/^\d+\.jpg$/);
+  return [fs.readFileSync(file,'base64')];
+});
 const call = {provider, status, args, input, files, images};
 fs.appendFileSync(path.join(root, 'calls.jsonl'), JSON.stringify(call) + '\n');
 

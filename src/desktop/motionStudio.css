@@ -86,6 +86,8 @@
   & .motion-stills figure { width: calc(33% - 6px); }
   & .motion-stills img { width: 100%; max-height: 80px; object-fit: contain; }
   & .motion-stills figcaption { font-size: 11px; }
+  & .motion-stills[data-sheets=true] figure { width: 100%; margin: 0; }
+  & .motion-stills[data-sheets=true] img { max-height: none; }
 }
 @container (max-width: 855px) {
   .motion-studio .motion-layout {

@@ -1,16 +1,17 @@
 import {listPictures, readablePicture} from './pictures.ts';
 import {cachedSpeech} from './speech.ts';
-import {referenceFrames, type Sample} from './assistantProvider.ts';
-import {mediaOwner} from './paths.ts';
+import type {Sample} from './assistantProvider.ts';
+import {mediaOwner, projectPath} from './paths.ts';
 import type {FilmInput} from './motionFilm.ts';
 import {motionPrompt} from './motionDirector.ts';
+import {readStoryboardFrames, referenceSheets} from './referenceSheets.ts';
 import type {FinishedReference} from './finishedReference.ts';
 import type {DesktopMedia} from '../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../shared/captions.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {SceneError} from '../shared/scene.ts';
-import {selectedSampleTimes, toStoryboard} from '../shared/storyboard.ts';
+import {toStoryboard} from '../shared/storyboard.ts';
 import {speechFrame} from '../shared/motionBrief.ts';
 
 type Sources = {edit:EditDoc; protected:(src:string)=>boolean; reference?:FinishedReference; referenceFile?:DesktopMedia};
@@ -50,14 +51,17 @@ export async function prepareArtwork(req:DesktopRequest, snapshot:Sources, signa
   const film = await filmInput(req,snapshot,signal);
   const {brief,storyboard} = film;
   const prompt = motionPrompt(film);
-  const samples:Sample[] = [];
-  if (brief.stills.length) {
-    if (!storyboard || !snapshot.referenceFile || req.reference?.kind!=='file' || !req.reference.frames) {
-      throw new SceneError('Review the stills you want to share.');
-    }
-    const times = selectedSampleTimes(storyboard,brief.stills);
-    samples.push(...await referenceFrames(mediaOwner(req.project),snapshot.referenceFile,times,signal));
-    if (samples.length!==times.length) throw new SceneError('One of these stills is unavailable. Choose the frames again.');
+  if (!brief.stills.length) return {prompt,samples:[],film};
+  if (!storyboard || !snapshot.referenceFile || req.reference?.kind!=='file' || !req.reference.frames) {
+    throw new SceneError('Review the stills you want to share.');
   }
-  return {prompt,samples,film};
+  const frames = [...brief.stills].sort((a,b)=>a-b);
+  const {src} = snapshot.referenceFile;
+  if (!/^raw\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src) || snapshot.protected(src)) {
+    throw new SceneError('Choose an available, unprotected reference video.');
+  }
+  const file = projectPath(mediaOwner(req.project),src);
+  const images = await readStoryboardFrames({file,board:storyboard,frames,signal});
+  const {samples,guide} = await referenceSheets({images,frames,board:storyboard,timing:brief.parts.includes('timing'),signal});
+  return {prompt:guide+prompt,samples,film};
 }

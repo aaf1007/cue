@@ -827,6 +827,9 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   const conversation = await conversationFor(req, true);
   const output = await runProvider({
     model, effort:req.effort, prompt, samples, signal,
+    // A multi-shot motion plan can include an entire storyboard of drawing
+    // instructions. Give it the same budget as a full motion study.
+    timeoutMs:req.motion && req.motion.stills.length>samples.length ? 20*60_000 : undefined,
     beforeDispatch: async () => {
       await revalidate(req, snapshot);
       signal.throwIfAborted();

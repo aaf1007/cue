@@ -66,14 +66,17 @@ function AgentPreview({outgoing,send,back,disabled}:{
   outgoing:Outgoing; send:()=>void; back:()=>void; disabled:boolean;
 }):React.ReactElement {
   const {prompt,frames,model} = outgoing.preview;
+  const count = outgoing.input.brief.stills.length;
+  const sheets = count>frames.length;
   const name = MODELS.find(option=>option.id===model)!;
   return <section className="motion-outgoing" aria-label="Review motion request">
     <h3>Review before sending</h3>
-    <p>{name.provider} · {name.label}{outgoing.preview.effort && ' · '+effortName(outgoing.preview.effort)+' effort'} · {frames.length || 'No'} reference stills</p>
+    <p>{name.provider} · {name.label}{outgoing.preview.effort && ' · '+effortName(outgoing.preview.effort)+' effort'} · {count || 'No'} reference {count===1?'still':'stills'}
+      {sheets && ' in '+frames.length+' sheets'}</p>
     {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
       {skill.omitted.length>0 && <span title={skill.omitted.join('\n')}> · Guides only · {skill.omitted.length} files omitted</span>}</p>)}
     <p>Only the text and images shown here will be sent. Your recordings and brand image files stay on this Mac.</p>
-    {!!frames.length && <div className="motion-stills">{frames.map(frame=>
+    {!!frames.length && <div className="motion-stills" data-sheets={sheets} tabIndex={0} aria-label="Selected reference images">{frames.map(frame=>
       <figure key={frame.description}><img src={frame.url} alt={frame.description}/><figcaption>{frame.description}</figcaption></figure>)}</div>}
     <pre tabIndex={0}>{prompt}</pre>
     <div className="studio-actions">

@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {correctBoundaries, InvalidStoryboard, maxReferenceStills, type BoundaryEdit,
+import {correctBoundaries, InvalidStoryboard, maxReferenceStills, storyboardStills, type BoundaryEdit,
   type MotionTrack, type Region, type Storyboard as Board, type StoryboardShot} from '../../shared/storyboard.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
 import {IconChevron, IconSplit} from '../components/icons.tsx';
@@ -105,15 +105,23 @@ function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChang
   const index = shots.findLastIndex(shot => frame >= shot.fromFrame);
   const shot = shots[index];
   const atSample = frame === shot.sampleFrame;
-  const checked = selected.includes(shot.sampleFrame);
+  const checked = selected.includes(frame);
+  const singles = useMemo(()=>storyboardStills(storyboard,'shots'),[storyboard]);
+  const motion = useMemo(()=>storyboardStills(storyboard,'motion'),[storyboard]);
+  const matches = (frames:number[]) => frames.length===selected.length && frames.every(f=>selected.includes(f));
+  const full = shots.length<=maxReferenceStills;
   const options = useMemo(() => shots.map((item,i) => <option key={item.fromFrame} value={i}>
     Shot {i+1} of {shots.length} · {(item.fromFrame/fps).toFixed(2)}–{time(item.fromFrame+item.frames,fps)}
   </option>),[shots,fps]);
   const seconds = frame/fps;
+  // The analysis grid rounds timestamps to the closest frame. Show the
+  // last source image in that interval, including a held image at EOF.
+  const seekTime = (duration:number) => Math.max(0,Math.min(duration,seconds+.5/fps)-.0001);
   function align():void {
     const player = video.current;
     if (!player || !Number.isFinite(player.duration)) return;
-    if (Math.abs(player.currentTime-seconds) > .001) player.currentTime = seconds;
+    const target = seekTime(player.duration);
+    if (Math.abs(player.currentTime-target) > .00005) player.currentTime = target;
     else if (!player.seeking && player.readyState >= 2) setDecoded(frame);
   }
   useEffect(align,[seconds]);
@@ -128,7 +136,7 @@ function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChang
   }
   function markDecoded():void {
     const player = video.current;
-    if (player && !player.seeking && Math.abs(player.currentTime-seconds) < .001) setDecoded(frame);
+    if (player && !player.seeking && Math.abs(player.currentTime-seekTime(player.duration)) < .00005) setDecoded(frame);
   }
   const ready = atSample && decoded === frame && !unavailable;
   return <section className="cue-storyboard" aria-label="Reference storyboard">
@@ -169,17 +177,26 @@ function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChang
           aria-pressed={regions} onClick={() => setRegions(!regions)}>Show regions</button>}
     </div>
     {regions && ready && <small>Solid outlines mark possible subjects. Dashed outlines mark possible text.</small>}
+    {allowFrames && <div className="sb-share" role="group" aria-label="Reference images for the agent">
+      <div className="sb-coverage">
+        <button type="button" disabled={disabled || unavailable} aria-pressed={matches(singles)}
+          title={full ? 'Choose one still from every shot' : 'Choose shots evenly across the reference'}
+          onClick={()=>onSelected(singles)}>{full ? 'Every shot' : 'Sample shots'} · {singles.length}</button>
+        {motion.length>singles.length && <button type="button" disabled={disabled || unavailable}
+          aria-pressed={matches(motion)} title="Include every shot and add frames to show movement and changes in color"
+          onClick={()=>onSelected(motion)}>Motion detail · {motion.length}</button>}
+      </div>
+      <label><input type="checkbox" checked={checked}
+        disabled={disabled || (!checked && (decoded!==frame || unavailable || selected.length >= maxReferenceStills))}
+        onChange={() => onSelected(checked ? selected.filter(value => value !== frame) : [...selected,frame].sort((a,b)=>a-b))}/>
+        Share still at {time(frame,fps)}</label>
+      <span aria-live="polite">{selected.length} selected</span>
+      {selected.length > 0 && <button type="button" disabled={disabled} onClick={() => onSelected([])}>Clear</button>}
+      <small>{selected.length===maxReferenceStills && 'Remove a still to choose another. '}
+        Review before sending. Shared stills can show faces and words.</small>
+    </div>}
     <Evidence board={storyboard} shot={shot}/>
     <CutControls key={shot.fromFrame} storyboard={storyboard} index={index} frame={frame} disabled={disabled} onChange={onChange}/>
-    {allowFrames && <div className="sb-share">
-      <label><input type="checkbox" checked={checked}
-        disabled={disabled || (!checked && (!ready || selected.length >= maxReferenceStills))}
-        onChange={() => onSelected(checked ? selected.filter(value => value !== shot.sampleFrame) : [...selected,shot.sampleFrame])}/>
-        Share still at {time(shot.sampleFrame,fps)}</label>
-      <span>{selected.length} of {maxReferenceStills}</span>
-      {selected.length > 0 && <button type="button" disabled={disabled} onClick={() => onSelected([])}>Clear</button>}
-      <small>Shared stills can show faces and words.</small>
-    </div>}
   </section>;
 }
 

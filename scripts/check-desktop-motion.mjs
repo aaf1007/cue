@@ -184,11 +184,17 @@ async function agentPreview(original,shots) {
     await page.waitFor(q(share)+'.checked');
     await page.press('[aria-label="Next reference shot"]');
   }
-  assert.equal(await page.evaluate(q(share)+'.disabled'),true);
-  assert.ok(await page.evaluate(q('.sb-share')+'.innerText.includes("6 of 6")'));
+  await page.waitFor('!'+q(share)+'.disabled');
+  assert.ok(await page.evaluate(q('.sb-share')+'.innerText.includes("6 selected")'));
+  await button('.sb-share','Every shot · '+shots);
+  await page.waitFor(q('.sb-share')+'.innerText.includes("'+shots+' selected")');
+  await button('.sb-share','Motion detail · 128');
+  await page.waitFor(q('.sb-share')+'.innerText.includes("128 selected")');
+  await capture('coverage');
   await review();
-  await page.waitFor('document.querySelectorAll(".motion-stills img").length===6');
-  await capture('six-stills');
+  await page.waitFor('document.querySelectorAll(".motion-stills img").length===15');
+  assert.match(await page.evaluate(q(outgoing)+'.innerText'),/128 reference stills in 15 sheets/);
+  await capture('motion-sheets');
   const permission = allowFrames => cueRequest(page,'/api/desktop/sharing',{method:'POST',body:{allowFrames,allowTranscript:false}});
   await permission(false);
   await permission(true);
@@ -214,7 +220,7 @@ async function agentPreview(original,shots) {
     assert.match(sent,/Introduce the brand with its real mark/);
   }
   const stills = await page.evaluate('[...document.querySelectorAll(".motion-stills img")].map(img=>img.src.split(",")[1])');
-  assert.equal(stills.length,6);
+  assert.equal(stills.length,15);
   await button(outgoing,'Send to Codex');
   await page.waitFor(exists(summary),{timeout:45000});
   const calls = await requests();
@@ -222,7 +228,8 @@ async function agentPreview(original,shots) {
   assert.equal(calls[1].input.trim(),sent.trim());
   if (unseen) assert.equal(calls[1].args[calls[1].args.indexOf('--effort')+1],'xhigh');
   else assert.ok(!calls[1].args.includes('--effort'));
-  assert.deepEqual(calls[1].images,stills);
+  assert.equal(calls[1].images.length,stills.length);
+  stills.forEach((image,i)=>assert.ok(calls[1].images[i]===image,'Attachment '+(i+1)+' differs from the review'));
   assert.deepEqual(await page.evaluate('__studio.edit'),original);
   await page.waitFor(exists('.ms-strip [aria-label*="Wind rose"]'));
   await page.waitFor(q('.ms-detail')+'?.innerText.includes("Planned artwork")');
@@ -242,7 +249,7 @@ async function agentPreview(original,shots) {
   assert.equal(edit.scenes.length,shots);
   assert.deepEqual(edit.clips,[]);
   assert.ok(!JSON.stringify(edit).includes('data:image'));
-  console.log('ok    Revocation, six-still limit, stop in flight, clean retry, inspect and apply');
+  console.log('ok    Revocation, 128 approved stills, stop in flight, clean retry, inspect and apply');
 }
 
 async function lockAndCancel(before) {

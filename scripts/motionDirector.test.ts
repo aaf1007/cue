@@ -159,3 +159,13 @@ test('change the entire motion curve when revising a layer with samples and keys
   assert.equal(layer.samples!.x!.at(-1),80);
   assert.deepEqual(layer.keys,[{at:0,y:80},{at:1,y:130}]);
 });
+
+test('a late still keeps its measured palette and shot number without sharing timestamps',()=>{
+  const storyboard = toStoryboard({fps:30,shots:Array.from({length:150},(_,i)=>({
+    fromFrame:2*i,frames:2,brightness:1,chroma:0,warmth:0,motion:0,palette:[i===149?'#123abc':'#ffffff'],
+  }))});
+  const prompt = motionPrompt({...input,storyboard,brief:{...brief,parts:['palette'],stills:[298,299]}});
+  const {measured} = JSON.parse(prompt.split('\n').at(-1)!);
+  assert.equal(measured.shots.length,128);
+  assert.deepEqual(measured.shots.at(-1),{shot:150,palette:['#123abc'],confidence:storyboard.shots.at(-1)!.confidence});
+});

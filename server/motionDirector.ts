@@ -3,7 +3,7 @@ import {backgroundRequest, isLaunchFilm, motionSize, motionSelection, type Motio
 import {allLayers, updateLayer} from '../shared/motionTimeline.ts';
 import {moveLayer, SceneError, scenePose, sceneProgramGuide, validateGradient, type ScenePose, type SceneKey, type MotionScene, type SceneLayer} from '../shared/scene.ts';
 import {FONT_NAMES} from '../shared/types.ts';
-import type {MotionTrack} from '../shared/storyboard.ts';
+import {maxReferenceStills, type MotionTrack, type Storyboard} from '../shared/storyboard.ts';
 import {logoSurface} from './launchArtwork.ts';
 import {assembleFilm, filmShots, launchSequence, launchShot, wordmark, paintLayer, replaceScene, shotIds, type FilmInput, type FilmShot} from './motionFilm.ts';
 import {compileScene} from './sceneCompiler.ts';
@@ -66,6 +66,19 @@ function sharedTrack({poses,easing,confidence}:MotionTrack, parts:MotionBrief['p
   }))};
 }
 
+// Keep measurements for every selected shot, including picks beyond the
+// first page of a long reference. Preserve the original shot numbers.
+function measurementIndices({shots}:Storyboard, picks:readonly number[]):number[] {
+  const indices = shots.map((_,i)=>i);
+  if (shots.length<=maxReferenceStills) return indices;
+  const chosen = new Set(picks.map(frame=>shots.findLastIndex(shot=>shot.fromFrame<=frame)));
+  for (const index of indices) {
+    if (chosen.size>=maxReferenceStills) break;
+    chosen.add(index);
+  }
+  return indices.filter(i=>chosen.has(i));
+}
+
 // Never spread a saved project or the raw reference into a provider request.
 // Selected stills are checked and attached separately, after approval.
 export function motionPrompt(input:FilmInput):string {
@@ -80,17 +93,21 @@ export function motionPrompt(input:FilmInput):string {
   const measured = storyboard && !revision && brief.parts.length ? {
     fps:storyboard.fps,
     ...(brief.parts.includes('sound') && {audio:storyboard.audio,onsets:storyboard.onsets.slice(0,128)}),
-    shots:storyboard.shots.slice(0,128).map(({fromFrame,frames,palette,confidence,typeRegions,subjects,camera,transition})=>({
-      ...(brief.parts.includes('timing') && {fromFrame,frames,transition}),
-      ...(brief.parts.includes('palette') && {palette}),
-      ...(brief.parts.includes('typography') && {typeRegions}),
-      ...(brief.parts.includes('layout') && {subjects:subjects.map(({x,y,width,height,confidence})=>({x,y,width,height,confidence}))}),
-      ...(brief.parts.includes('movement') && {
-        camera:camera && sharedTrack(camera,brief.parts),
-        tracks:subjects.map(({track})=>track && sharedTrack(track,brief.parts)).filter(Boolean),
-      }),
-      confidence,
-    })),
+    shots:measurementIndices(storyboard,brief.stills).map(index=>{
+      const {fromFrame,frames,palette,confidence,typeRegions,subjects,camera,transition} = storyboard.shots[index];
+      return {
+        ...(storyboard.shots.length>maxReferenceStills && {shot:index+1}),
+        ...(brief.parts.includes('timing') && {fromFrame,frames,transition}),
+        ...(brief.parts.includes('palette') && {palette}),
+        ...(brief.parts.includes('typography') && {typeRegions}),
+        ...(brief.parts.includes('layout') && {subjects:subjects.map(({x,y,width,height,confidence})=>({x,y,width,height,confidence}))}),
+        ...(brief.parts.includes('movement') && {
+          camera:camera && sharedTrack(camera,brief.parts),
+          tracks:subjects.map(({track})=>track && sharedTrack(track,brief.parts)).filter(Boolean),
+        }),
+        confidence,
+      };
+    }),
   } : undefined;
   const aliases = new Map(Array.from(kit,([id,src])=>[src,id]));
   const selected = revision && (revision.requested.length ? revision.requested : revision.scene.layers);

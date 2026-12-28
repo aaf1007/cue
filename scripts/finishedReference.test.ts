@@ -5,11 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import {test, type TestContext} from 'node:test';
 import {analyzeFinishedVideo, sampleTimes} from '../server/finishedReference.ts';
+import {readStoryboardFrames} from '../server/referenceSheets.ts';
 import {repeatedCaption, typeRegions} from '../server/referenceCaption.ts';
 import {referenceSummary} from '../server/assistantStyle.ts';
 import {planEdit} from '../server/assistantPlan.ts';
 import {emptyEdit, type EditDoc} from '../shared/types.ts';
-import {correctBoundaries, InvalidStoryboard, selectedSampleTimes, toStoryboard} from '../shared/storyboard.ts';
+import {correctBoundaries, InvalidStoryboard, maxReferenceStills, selectedSampleTimes, storyboardStills, toStoryboard} from '../shared/storyboard.ts';
 
 async function fixture(t: TestContext, filter: string, duration: number, sound?:string) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-finished-'));
@@ -24,6 +25,19 @@ async function fixture(t: TestContext, filter: string, duration: number, sound?:
 const ramp = 'color=c=0xb07b55:s=144x256:d=0.5:r=30[a];color=c=0x4478b0:s=144x256:d=1.5:r=30[b];' +
   'color=c=gray:s=144x256:d=1:r=30[c];[a][b][c]concat=n=3:v=1:a=0';
 
+for (const rate of ['24','25','30000/1001','60000/1001']) test('stills stay on the chosen side of a cut and include EOF at '+rate,async t=>{
+  const segments = ['red','blue'].map((color,i)=>'color='+color+':s=160x90:r='+rate+':d=1.5[v'+i+']');
+  const input = await fixture(t,segments.join(';')+';[v0][v1]concat=n=2:v=1:a=0',3);
+  const board = await analyzeFinishedVideo(input);
+  assert.equal(board.shots.length,2);
+  const [,second] = board.shots;
+  const frames = [second.fromFrame-1,second.fromFrame,second.fromFrame+second.frames-1];
+  const stills = await readStoryboardFrames({...input,board,frames});
+  const rgb = execFileSync('ffmpeg',['-v','error','-f','image2pipe','-vcodec','mjpeg','-i','pipe:0',
+    '-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1'],{input:Buffer.concat(stills.map(s=>s.jpeg))});
+  assert.deepEqual([...rgb].map(c=>c>180),[true,false,false,false,false,true,false,false,true]);
+});
+
 // This timing is public. The actual reference stays outside the test tree.
 const opening = [0, 4, 7, 10, 13, 16, 19, 23, 27];
 for (const fps of [24, 30, 60]) test('the rapid opening preserves all nine shots at ' + fps + ' fps', async t => {
@@ -37,8 +51,9 @@ for (const fps of [24, 30, 60]) test('the rapid opening preserves all nine shots
   assert.equal(result.shots.length, opening.length);
   result.shots.forEach(({fromFrame},i) => assert.ok(Math.abs(fromFrame - opening[i]) <= 1));
   const frames = result.shots.map(shot => shot.sampleFrame);
-  assert.equal(selectedSampleTimes(result,frames.slice(0,6)).length,6);
-  assert.throws(() => selectedSampleTimes(result,frames.slice(0,7)),InvalidStoryboard);
+  assert.equal(selectedSampleTimes(result,frames).length,9);
+  assert.equal(sampleTimes(result).length,6);
+  assert.deepEqual(storyboardStills(result,'shots'),frames);
 });
 
 test('the annotated launch reference has exactly eight cuts in its first second',
@@ -265,9 +280,34 @@ test('the local storyboard covers every shot while approved stills are exact and
   assert.notEqual(storyboard.shots[0].palette[0],storyboard.shots[1].palette[0]);
   assert.deepEqual(selectedSampleTimes(storyboard,[]),[]);
   assert.deepEqual(selectedSampleTimes(storyboard,[75,7]),[75/30,7/30]);
-  for (const frames of [[7,7],[0],[74],[90],[-1],[.5],[NaN],new Array<number>(1),[7,37,75,1,2,3,4]]) {
+  assert.deepEqual(selectedSampleTimes(storyboard,[0,74,89]),[0,74/30,89/30]);
+  for (const frames of [[7,7],[90],[-1],[.5],[NaN],new Array<number>(1)]) {
     assert.throws(() => selectedSampleTimes(storyboard,frames),InvalidStoryboard);
   }
+});
+
+test('motion coverage respects short shots and spends the remaining frames on longer movements',()=>{
+  const board = (lengths:number[])=>{
+    let end=0;
+    return toStoryboard({fps:30,shots:lengths.map(frames=>({
+      fromFrame:(end+=frames)-frames,frames,brightness:0,chroma:0,warmth:0,motion:0,
+    }))});
+  };
+  const short = board([1,2,3]);
+  assert.deepEqual(storyboardStills(short,'motion'),[0,1,2,3,4,5]);
+  const film = board([...Array(15).fill(3),200]);
+  const selection = storyboardStills(film,'motion');
+  assert.equal(selectedSampleTimes(film,selection).length,maxReferenceStills);
+  assert.ok(selection.every((frame,i)=>!i || frame>selection[i-1]));
+  for (const shot of film.shots) {
+    assert.ok([shot.fromFrame,shot.sampleFrame,shot.fromFrame+shot.frames-1].every(f=>selection.includes(f)));
+  }
+  const long = board(Array(200).fill(1));
+  const spread = storyboardStills(long,'shots');
+  assert.equal(spread.length,maxReferenceStills);
+  assert.equal(spread[0],0);
+  assert.equal(spread.at(-1),199);
+  assert.throws(()=>selectedSampleTimes(long,[...spread,2]),InvalidStoryboard);
 });
 
 test('corrected boundaries remeasure both sides and leave the original result intact', async t => {
