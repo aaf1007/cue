@@ -105,6 +105,16 @@ test('an empty edit creates a portrait video in a fresh project without any reco
   assert.deepEqual(videos, [{projectId: 'p1', mediaIds: [], title: 'New video', styleId: null, format: 'portrait'}]);
 });
 
+test('custom pixels reach the video, and bad sizes fail before any import', async () => {
+  const {api, projects, imports, videos} = fakeLibrary();
+  const draft = {footage: [{file:file('a.mov')}], title:'', brief:''};
+  await assert.rejects(createDraft({...draft, format:{width:199,height:100}},api,()=>{}),/even/);
+  assert.deepEqual([projects,imports,videos],[[],[],[]]);
+  const format = {width:1440,height:960};
+  await createDraft({...draft,format},api,()=>{});
+  assert.deepEqual(videos[0].format,format);
+});
+
 test('an idea stays verbatim on the video with a user title and a pinned style', async () => {
   const {api, projects, videos} = fakeLibrary();
   const brief = 'Find the beginning.\n  Keep the laugh.  ';

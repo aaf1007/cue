@@ -17,8 +17,8 @@ export function clipSpans(edit: Cut): ClipSpan[] {
 
 export const spanMap = (edit: Cut) => new Map(clipSpans(edit).map((s) => [s.clip.id, s]));
 
-// The sum of the clips, 0 when there are none (the end card then has nowhere to go).
-export const clipsTotal = (edit: Cut) => edit.clips.reduce((n, c) => n + clipFrames(c, edit.fps), 0);
+// Footage only. Use timelineFrames for the entire video, including standalone scenes.
+export {clipsTotal} from './types.ts';
 
 // The clip under a frame, and how far into it (null past the end).
 export function clipAtFrame(edit: Cut, frame: number): ClipSpan & {offset: number} | null {

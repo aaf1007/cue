@@ -35,6 +35,21 @@ await fs.truncate(absolute, size);
 const cut: EditDoc = {...emptyEdit(), clips: [{id: 'a', src: 'raw/Story.mov', in: 0, out: 5}]};
 const masked = {...cut, clips: [{...cut.clips[0], blur: [{x: 0.4, y: 0.2, w: 0.2, h: 0.1, from: 1, to: 2}]}]};
 
+test('a QuickTime phone share plays and saves only the named MOV', async t => {
+  const mov = 'out/Story.mov';
+  await fs.writeFile(path.join(root, 'videos', 'first', mov), 'QuickTime');
+  const {url} = await startShare('first', mov, {host: '127.0.0.1'});
+  t.after(stopShare);
+  const page = await (await fetch(url)).text();
+  assert.match(page, /<video src="video\.mov"/);
+  assert.match(page, /href="video\.mov\?save" download="Story\.mov"/);
+  const copy = await fetch(url + 'video.mov?save');
+  assert.equal(copy.headers.get('content-type'), 'video/quicktime');
+  assert.match(copy.headers.get('content-disposition') ?? '', /attachment; filename="?Story\.mov"?/);
+  assert.equal(await copy.text(), 'QuickTime');
+  assert.equal((await fetch(url + 'video.mp4')).status, 404);
+});
+
 for (const cause of ['project lock', 'new sibling mask']) test(cause + ' interrupts an active phone download, other projects and plain saves leave it alone', async t => {
   const share = await startShare('first', file, {host: '127.0.0.1'});
   t.after(stopShare);

@@ -384,3 +384,19 @@ test('recovery retains scanned masks across a disk-full publication failure, eve
   await assert.rejects(assertSourcePrivacy(b, cut({src: recorded})), SourcePrivacyError);
   assert.ok((await protectedSourceFor(b))(recorded));
 });
+
+test('a fitted crop keeps its own protection next to legacy Fill, including after reloading the ledger', async () => {
+  const {a, b, ledger} = await project('clip-fit');
+  await registerSourcePrivacy(a, masked);
+  const before = await fs.readFile(ledger, 'utf8');
+  await registerSourcePrivacy(a, cut({fit: 'fill', blur: [box]}));
+  assert.equal(await fs.readFile(ledger, 'utf8'), before);
+  const fitted = cut({fit: 'fit', blur: [box]});
+  await assert.rejects(assertSourcePrivacy(b, fitted), SourcePrivacyError);
+  await registerSourcePrivacy(b, fitted);
+  const fresh: typeof import('../server/sourcePrivacy.ts') = await import('../server/sourcePrivacy.ts?fit=' + Date.now());
+  const rules = await fresh.sourcePrivacyRules(a);
+  assert.deepEqual(rules.map(rule => rule.fit ?? 'fill').sort(), ['fill', 'fit']);
+  assert.ok(sourcePrivacyProblem(masked, rules));
+  assert.ok(sourcePrivacyProblem(fitted, rules));
+});

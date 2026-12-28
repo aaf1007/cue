@@ -1,6 +1,6 @@
 import type {SourceRule} from './sourcePrivacy.ts';
 
-export type MaskShape = Pick<SourceRule, 'width' | 'height' | 'zoom' | 'box'>;
+export type MaskShape = Pick<SourceRule, 'width' | 'height' | 'fit' | 'zoom' | 'box'>;
 export type MaskCorrection = {
   token: string;
   shot: number; // One-based position in the reviewed cut.

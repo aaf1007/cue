@@ -172,6 +172,41 @@ const warned = ({warnings}: MigrationResult, file: string): string => {
   return found[0].message;
 };
 
+const graphicsOnly = (src: string) => ({...blank, scenes: [{
+  version: 1, from: 0, frames: 60, id: 'opening', name: 'Opening',
+  layers: [{id: 'group', type: 'group', layers: [{id: 'art', type: 'image', src, width: 200, height: 200}]}],
+}]});
+
+test('imports standalone motion with independent pictures for the current, historical and named versions', async () => {
+  const dir = await fs.mkdtemp(path.join(root, 'animation-'));
+  const alternate = 'pictures/alternative-1234abcd.png';
+  await write(dir, 'edit.json', graphicsOnly(picture));
+  await write(dir, history, graphicsOnly(whole));
+  await write(dir, kept, {name: 'Alternatives', edit: graphicsOnly(alternate)});
+  await fs.mkdir(path.join(dir, 'pictures'));
+  for (const file of [picture, whole, alternate]) await fs.copyFile(path.join(source, picture), path.join(dir, file));
+  const result = await imports(dir);
+  assert.deepEqual(counts(result), [0, 1, 0, 1, 0]);
+  assert.deepEqual(result.warnings, []);
+  const id = result.videoId;
+  await fs.rm(dir, {recursive: true});
+  for (const file of [picture, whole, alternate]) assert.deepEqual(await fs.readFile(projectPath(id, file)), await fs.readFile(path.join(source, picture)));
+  assert.deepEqual(await getVersion(id, '1700000000001'), graphicsOnly(whole));
+  assert.deepEqual(await getKeptCut(id, '1700000000002'), graphicsOnly(alternate));
+});
+
+test('a missing scene picture blocks a current cut and identifies every older cut that lost it', async () => {
+  const dir = await fs.mkdtemp(path.join(root, 'missing-animation-'));
+  await write(dir, 'edit.json', graphicsOnly(picture));
+  await unchanged(dir, picture, /current cut needs it/);
+  await write(dir, 'edit.json', blank);
+  await write(dir, history, graphicsOnly(picture));
+  await write(dir, kept, {name: 'Opening', edit: graphicsOnly(picture)});
+  const warning = warned(await imports(dir), picture);
+  assert.match(warning, /1 saved version/);
+  assert.match(warning, /1 named cut/);
+});
+
 const corruptions: Record<string, {file: string; corrupt: (dir: string) => Promise<void>}> = {
   'no current edit': {file: 'edit.json', corrupt: remove('edit.json')},
   'unsafe current source': {file: 'edit.json', corrupt: dir => write(dir, 'edit.json', {...current, clips: [{...clip, src: 'raw/../edit.json'}]})},
@@ -615,3 +650,19 @@ for (const fault of ['private file', 'modified document', 'replaced stage']) {
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'edit.json'), 'utf8')), blank);
   });
 }
+
+test('a standalone JPEG imports as one picture and a renamed PNG cannot pass as a JPEG', async () => {
+  const dir = await fs.mkdtemp(path.join(root, 'poster-'));
+  const file = 'pictures/poster-3152abcd.jpg';
+  const image = path.join(dir, file);
+  await write(dir, 'edit.json', graphicsOnly(file));
+  await fs.mkdir(path.dirname(image));
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x240', '-frames:v', '1', '-q:v', '2', image]);
+  const imported = await imports(dir);
+  assert.deepEqual(imported.warnings, []);
+  assert.deepEqual(await fs.readFile(projectPath(imported.videoId, file)), await fs.readFile(image));
+  await fs.copyFile(path.join(source, picture), image);
+  await unchanged(dir, file, /current cut needs it/);
+  await fs.writeFile(image, Buffer.from([255, 216, 255]));
+  await unchanged(dir, file, /current cut needs it/);
+});

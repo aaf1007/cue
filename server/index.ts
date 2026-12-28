@@ -20,8 +20,8 @@ import {removedRecordingFile} from './desktopRemoval.ts';
 import {assertSourcePrivacy, registerSourceAlias, registerSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
 import {registerFrameExport} from './frameExport.ts';
 import {normalizeEdit, orderEdit, requireMotionSupport} from '../shared/texts.ts';
-import type {ExportFile} from '../shared/exports.ts';
-import {emptyEdit, totalFrames} from '../shared/types.ts';
+import {isExportFormat, type ExportFile} from '../shared/exports.ts';
+import {timelineFrames, emptyEdit} from '../shared/types.ts';
 import type {ProjectSummary, RenderStatus} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
@@ -251,7 +251,7 @@ async function summarize(name: string): Promise<ProjectSummary | null> {
     // The opening title (not a clip's own one further in), else the first title shown.
     coverTitle: edit?.texts.find((t) => t.kind === 'title' && !t.hidden && !t.clip) ?? edit?.texts.find((t) => t.kind === 'title' && !t.hidden) ?? null,
     clips,
-    seconds: edit && clips ? totalFrames(edit) / edit.fps : 0,
+    seconds: edit ? timelineFrames(edit) / edit.fps : 0,
     raw: originals?.length ?? 0,
     ...cover,
     render,
@@ -279,7 +279,7 @@ app.get('/api/projects', wrap(async (_req, res) => {
       const source = first && (await editorMedia(id, edit, [])).media.find(row => row.src === first);
       return {
         ...bareSummary(id), style: edit.style ?? null, clips: edit.clips.length, raw: video.mediaIds.length,
-        seconds: edit.clips.length ? totalFrames(edit) / edit.fps : 0, render: output ?? null,
+        seconds: timelineFrames(edit) / edit.fps, render: output ?? null,
         cover: source ? source.thumb : null, coverRevision: source ? source.revision : undefined,
         updated: Math.max(video.createdAt, await mtime(projectPath(id, 'edit.json')), output?.at ?? 0),
       };
@@ -293,7 +293,7 @@ app.get('/api/projects', wrap(async (_req, res) => {
   res.json(out.filter(Boolean));
 }));
 
-// Every finished MP4 in the project's out/ folder. Playing and downloading one goes through /media.
+// Every finished movie in the project's out/ folder. Playing and downloading one goes through /media.
 app.get('/api/project/:name/exports', wrap(async (req, res) => {
   res.set('Cache-Control', 'no-store').json({exports: await listExports(String(req.params.name))});
 }));
@@ -517,6 +517,10 @@ if (DESKTOP) app.get('/api/project/:name/render/history', wrap(async (req, res) 
 
 app.post('/api/project/:name/render', wrap(async (req, res) => {
   const project = String(req.params.name);
+  const format = req.body?.format;
+  if (!DESKTOP && format !== undefined && !isExportFormat(format)) {
+    return res.status(400).json({error: 'Choose MP4 or MOV for the export.'});
+  }
   // Render exactly the cut the editor just saved, even if another tab edits it a moment later.
   const raw = await fs.readFile(projectPath(project, 'edit.json'), 'utf8');
   const base = req.get('X-Base-Hash');
@@ -541,7 +545,7 @@ app.post('/api/project/:name/render', wrap(async (req, res) => {
   };
   res.json(DESKTOP
     ? await startDesktopRender(project, edit, notify, {revision: hash(raw), options: req.body})
-    : startRender(project, edit, notify));
+    : startRender(project, edit, notify, format));
 }));
 
 app.post('/api/project/:name/render/:id/cancel', (req, res) => {

@@ -13,6 +13,15 @@ const protectedCut = cut(mask(marked));
 const rules = sourceRulesForEdit(protectedCut);
 const conflict = (edit: EditDoc, frame?: number): string | null => sourcePrivacyProblem(edit, rules, frame);
 
+test('an appended graphic has no footage to mask, but invalid frames and unmasked shots still fail', () => {
+  const edit: EditDoc = {...cut(shot), scenes:[{version:1,id:'end',name:'End',from:90,frames:30,
+    layers:[{type:'logo',id:'mark',size:100}]}]};
+  for (const frame of [90,119]) assert.equal(conflict(edit,frame),null);
+  for (const frame of [-1,30,90.5,120,NaN]) assert.ok(conflict(edit,frame));
+  assert.ok(conflict(edit));
+  assert.ok(sourcePrivacyProblem(edit,[{...rules[0],width:0}],95));
+});
+
 test('only complete coverage counts, including unsaved masks in a repeated shot', () => {
   assert.equal(conflict(protectedCut), null);
   assert.equal(conflict(cut(mask({...area, x: -0.1, w: 0.8}))), null);

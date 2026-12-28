@@ -2,8 +2,8 @@
 // they become.
 import {isStudioSound, playedSounds} from './sounds.ts';
 import {LOOK_KEYS, orderText} from './texts.ts';
-import {clipAtFrame, clipSpans, clipsTotal, secondsFor} from './timing.ts';
-import {clipSpeed, type EditDoc, type TextFollow, type TextItem} from './types.ts';
+import {clipAtFrame, clipSpans, secondsFor} from './timing.ts';
+import {clipSpeed, timelineFrames, type EditDoc, type TextFollow, type TextItem} from './types.ts';
 
 export type SpokenWord = {from: number; to: number; text: string}; // seconds into its file
 export type Heard = Record<string, SpokenWord[]>; // by file
@@ -67,7 +67,7 @@ const tidy = (text: string): string => text.replace(/\*/g, '').replace(/([^.])[.
 // top of a shot) is captioned once: the voiceover.
 export function withAutoCaptions(edit: EditDoc, heard: Heard, way: CaptionWay, newId: () => string): EditDoc {
   const {fps} = edit;
-  const total = clipsTotal(edit);
+  const total = timelineFrames(edit);
   const before = edit.texts.filter((text) => text.auto);
   const look = before.length ? Object.fromEntries(LOOK_KEYS.filter((key) => key !== 'scale').map((key) => [key, before[0][key]])) : {};
   const cut = (words: Placed[]): Placed[][] => (way === 'single' ? words.map((word) => [word]) : lines(words, fps));

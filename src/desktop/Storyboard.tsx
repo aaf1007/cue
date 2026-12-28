@@ -1,0 +1,184 @@
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {correctBoundaries, InvalidStoryboard, maxReferenceStills, type BoundaryEdit,
+  type MotionTrack, type Region, type Storyboard as Board, type StoryboardShot} from '../../shared/storyboard.ts';
+import {MOVE_NAMES} from '../../shared/effects.ts';
+import {IconChevron, IconSplit} from '../components/icons.tsx';
+import './storyboard.css';
+
+type Props = {
+  storyboard:Board;
+  src:string;
+  disabled:boolean;
+  allowFrames:boolean;
+  selected:number[];
+  onSelected:(frames:number[]) => void;
+  onChange:(starts:number[]) => void;
+  onSeek?:(seconds:number) => void;
+};
+
+const percent = (n:number) => Math.round(n*100) + '%';
+const time = (frame:number, fps:number) => (frame/fps).toFixed(2) + ' s';
+
+function describeTrack({poses,easing,confidence}:MotionTrack):string {
+  const end = poses.at(-1)!;
+  const scale = Math.abs(end.scale-1) > .03 ? ' · ' + end.scale.toFixed(2) + '×' : '';
+  const movement = easing === 'unknown' ? 'unclear motion' : easing;
+  return movement + scale + (confidence < .7 && easing !== 'unknown' ? ' (uncertain)' : '');
+}
+
+function RegionBox({region,kind}:{region:Region;kind:'subject'|'type'}):React.ReactElement {
+  return <i aria-hidden="true" data-kind={kind} style={{
+    left:region.x*100+'%',top:region.y*100+'%',width:region.width*100+'%',height:region.height*100+'%',
+  }}/>;
+}
+
+function Evidence({board,shot}:{board:Board;shot:StoryboardShot}):React.ReactElement {
+  const subject = shot.subjects[0];
+  const ticks = board.onsets.filter(frame => frame >= shot.fromFrame && frame < shot.fromFrame+shot.frames);
+  const camera = shot.effects?.move?.type;
+  return <dl className="sb-evidence">
+    <dt>Cut</dt><dd>{shot.fromFrame === 0 ? 'Start' : shot.transition?.type ?? 'Hard cut'}
+      {shot.confidence < .75 && <em> · uncertain</em>}</dd>
+    <dt>Palette</dt><dd className="sb-palette">{shot.palette.length ? shot.palette.map((color,i) =>
+      <span key={i} style={{backgroundColor:color}} title={color} role="img" aria-label={color}/>) : 'No clear colors'}</dd>
+    <dt>Camera</dt><dd>{shot.camera && camera ? MOVE_NAMES[camera] + ' · ' + describeTrack(shot.camera) : 'No clear move'}</dd>
+    <dt>Subject</dt><dd>{subject ? <>
+      {percent(subject.x+subject.width/2)} across, {percent(subject.y+subject.height/2)} down
+      {subject.track ? ' · ' + describeTrack(subject.track) : ' (estimate)'}
+    </> : 'No clear subject'}</dd>
+    <dt>Type</dt><dd>{shot.typeRegions.length ? shot.typeRegions.length + ' possible text ' +
+      (shot.typeRegions.length === 1 ? 'line' : 'lines') : 'No clear placement'}</dd>
+    <dt>Sound</dt><dd>{board.audio === 'silent' ? 'Silent' : board.audio === 'unavailable' ? 'Timing unavailable' :
+      ticks.length ? (ticks.length === 1 ? 'Frame ' : 'Frames ') + ticks.slice(0,6).join(', ') +
+        (ticks.length > 6 ? ' and ' + (ticks.length-6) + ' more' : '') : 'No clear attacks'}</dd>
+  </dl>;
+}
+
+function CutControls({storyboard,disabled,index,frame,onChange}:Pick<Props,'storyboard'|'disabled'|'onChange'> &
+  {index:number; frame:number}):React.ReactElement {
+  const {fromFrame,frames} = storyboard.shots[index];
+  const [value,setValue] = useState(String(fromFrame));
+  const [issue,setIssue] = useState('');
+  const min = index > 0 ? storyboard.shots[index-1].fromFrame + 1 : 0;
+  const max = fromFrame + frames - 1;
+  const start = Number(value);
+  const invalid = !Number.isInteger(start) || start < min || start > max;
+  function apply(edit:BoundaryEdit):void {
+    try {
+      const starts = correctBoundaries(storyboard,edit);
+      setIssue('');
+      onChange(starts);
+    } catch (error) {
+      if (!(error instanceof InvalidStoryboard)) throw error;
+      setIssue(error.message);
+    }
+  }
+  return <div className="sb-cuts">
+    <div>
+      <button type="button" disabled={disabled || frame === fromFrame} onClick={() => apply({type:'split',frame})}>
+        <IconSplit size={14}/> Split at frame {frame}</button>
+      <button type="button" disabled={disabled || !index} onClick={() => apply({type:'merge',fromFrame})}>Merge with previous</button>
+    </div>
+    {index > 0 && <div>
+      <label>Start frame <input type="number" value={value} min={min} max={max} step="1"
+        aria-invalid={invalid} disabled={disabled} onChange={event => setValue(event.currentTarget.value)}/></label>
+      <button type="button" disabled={disabled || invalid || start === fromFrame}
+        onClick={() => apply({type:'move',fromFrame,frame:start})}>Move cut</button>
+    </div>}
+    {invalid ? <small role="alert">Choose a frame from {min} to {max}.</small> :
+      issue && <small role="alert">{issue}</small>}
+  </div>;
+}
+
+function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChange,onSeek}:Props):React.ReactElement {
+  const {shots,fps} = storyboard;
+  const last = shots.at(-1)!;
+  const max = last.fromFrame+last.frames-1;
+  const video = useRef<HTMLVideoElement>(null);
+  const [position,setPosition] = useState(shots[0].sampleFrame);
+  const [decoded,setDecoded] = useState<number>();
+  const [ratio,setRatio] = useState(16/9);
+  const [unavailable,setUnavailable] = useState(!src);
+  const [regions,setRegions] = useState(false);
+  const frame = Math.min(position,max);
+  const index = shots.findLastIndex(shot => frame >= shot.fromFrame);
+  const shot = shots[index];
+  const atSample = frame === shot.sampleFrame;
+  const checked = selected.includes(shot.sampleFrame);
+  const options = useMemo(() => shots.map((item,i) => <option key={item.fromFrame} value={i}>
+    Shot {i+1} of {shots.length} · {(item.fromFrame/fps).toFixed(2)}–{time(item.fromFrame+item.frames,fps)}
+  </option>),[shots,fps]);
+  const seconds = frame/fps;
+  function align():void {
+    const player = video.current;
+    if (!player || !Number.isFinite(player.duration)) return;
+    if (Math.abs(player.currentTime-seconds) > .001) player.currentTime = seconds;
+    else if (!player.seeking && player.readyState >= 2) setDecoded(frame);
+  }
+  useEffect(align,[seconds]);
+  function seek(next:number):void {
+    if (next !== frame) setDecoded(undefined);
+    setPosition(next);
+    onSeek?.(next/fps);
+  }
+  function markDecoded():void {
+    const player = video.current;
+    if (player && !player.seeking && Math.abs(player.currentTime-seconds) < .001) setDecoded(frame);
+  }
+  const ready = atSample && decoded === frame && !unavailable;
+  return <section className="cue-storyboard" aria-label="Reference storyboard">
+    <div className="sb-nav">
+      <button type="button" aria-label="Previous reference shot" disabled={!index}
+        onClick={() => seek(shots[index-1].sampleFrame)}><IconChevron/></button>
+      <select aria-label="Reference shot" value={index}
+        onChange={event => seek(shots[Number(event.currentTarget.value)].sampleFrame)}>{options}</select>
+      <button type="button" aria-label="Next reference shot" disabled={index === shots.length-1}
+        onClick={() => seek(shots[index+1].sampleFrame)}><IconChevron/></button>
+    </div>
+    <div className="sb-stage">
+      {unavailable ? <span role="status">Local preview unavailable</span> :
+        <div style={{width:'min(100%, calc(' + ratio + ' * var(--reference-height, 28dvh)))'}}>
+          <video ref={video} muted playsInline preload="auto" src={src} aria-label="Muted reference preview"
+            onLoadedMetadata={event => {
+              const media = event.currentTarget;
+              if (media.videoWidth && media.videoHeight) setRatio(media.videoWidth/media.videoHeight);
+              align();
+            }} onLoadedData={markDecoded} onSeeked={markDecoded} onError={() => setUnavailable(true)}/>
+          {regions && ready && <>
+            {shot.subjects.map((subject,i) => <RegionBox key={i} region={subject} kind="subject"/>)}
+            {shot.typeRegions.map((type,i) => <RegionBox key={i} region={type} kind="type"/>)}
+          </>}
+        </div>}
+    </div>
+    <div className="sb-scrub">
+      <input type="range" min={0} max={max} step="1" value={frame} aria-label="Scrub reference"
+        aria-valuetext={'Frame ' + frame + ' at ' + time(frame,fps)}
+        style={{'--at':max ? frame/max : 0} as React.CSSProperties}
+        onChange={event => seek(event.currentTarget.valueAsNumber)}/>
+      <time>{time(frame,fps)} · f{frame}</time>
+    </div>
+    <div className="sb-tools">
+      <span>{shot.frames} {shot.frames === 1 ? 'frame' : 'frames'} · {Number(fps.toFixed(2))} fps</span>
+      {!atSample ? <button type="button" onClick={() => seek(shot.sampleFrame)}>View still</button> :
+        <button type="button" disabled={!ready || !(shot.subjects.length || shot.typeRegions.length)}
+          aria-pressed={regions} onClick={() => setRegions(!regions)}>Show regions</button>}
+    </div>
+    {regions && ready && <small>Solid outlines mark possible subjects. Dashed outlines mark possible text.</small>}
+    <Evidence board={storyboard} shot={shot}/>
+    <CutControls key={shot.fromFrame} storyboard={storyboard} index={index} frame={frame} disabled={disabled} onChange={onChange}/>
+    {allowFrames && <div className="sb-share">
+      <label><input type="checkbox" checked={checked}
+        disabled={disabled || (!checked && (!ready || selected.length >= maxReferenceStills))}
+        onChange={() => onSelected(checked ? selected.filter(value => value !== shot.sampleFrame) : [...selected,shot.sampleFrame])}/>
+        Share still at {time(shot.sampleFrame,fps)}</label>
+      <span>{selected.length} of {maxReferenceStills}</span>
+      {selected.length > 0 && <button type="button" disabled={disabled} onClick={() => onSelected([])}>Clear</button>}
+      <small>Shared stills can show faces and words.</small>
+    </div>}
+  </section>;
+}
+
+export function Storyboard(props:Props):React.ReactElement {
+  if (!props.storyboard.shots.length) return <p role="status">No shots to review.</p>;
+  return <Review key={props.src} {...props}/>;
+}

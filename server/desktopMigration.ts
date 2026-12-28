@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {isDeepStrictEqual, promisify} from 'node:util';
 import {isPictureSrc} from '../shared/cards.ts';
+import {sceneAssets} from '../shared/scene.ts';
 import type {ImportWarning, MigrationResult} from '../shared/desktopMigration.ts';
 import {foldSourceName as fold, sourceKey, sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
 import {isStudioSound} from '../shared/sounds.ts';
@@ -295,8 +296,12 @@ const formats: Record<string, string> = {
 // The duration (0 for a picture), or null when the file itself can't be played.
 async function probe(file: string, relative: string, name: string): Promise<number | null> {
   const audio = /^(music|sounds)\//.test(relative);
+  const format = formats[path.extname(file).toLowerCase()];
   const output = await run('ffprobe', [
-    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', formats[path.extname(file).toLowerCase()],
+    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', format,
+    // Autodetection can choose the image sequence demuxer for a large JPEG.
+    // Read exactly one file and keep sequence expansion disabled.
+    ...(format === 'jpeg_pipe' ? ['-f', format] : []),
     '-select_streams', audio ? 'a:0' : 'v:0', '-show_entries', 'format=duration:stream=duration,width,height,channels',
     '-of', 'json', file,
   ], {timeout: 20000}).catch((error: {code?: unknown; killed?: boolean}) => {
@@ -323,7 +328,7 @@ function restore(text: string, kept: boolean): EditDoc {
   check(input?.version === 1 || input?.version === 2);
   const edit = kept ? parseKept(text).edit : normalizeEdit(input).edit;
   validate(edit);
-  for (const key of ['clips', 'texts', 'sounds', 'comments'] as const) {
+  for (const key of ['clips', 'texts', 'sounds', 'comments', 'scenes'] as const) {
     const items = input[key];
     if (items === undefined && key !== 'clips' && (key !== 'texts' || input.version === 1)) continue;
     check(Array.isArray(items) && items.length === (edit[key]?.length ?? 0));
@@ -476,6 +481,8 @@ class MediaCheck {
       this.need(cut, item.src);
       if (item.whole) this.need(cut, item.whole.src);
     }
+    // Hidden groups and offscreen overlays can be revealed again after a restore.
+    for (const scene of edit.scenes ?? []) for (const src of sceneAssets(scene)) this.need(cut, src);
     const needAudio = (src: string, expected = 0): void => this.need(cut, src, duration => sameLength(duration, expected));
     if (edit.soundtrack) needAudio(edit.soundtrack.src, edit.soundtrack.duration);
     for (const sound of edit.sounds ?? []) {

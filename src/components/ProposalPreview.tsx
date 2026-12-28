@@ -4,7 +4,7 @@ import type {PlayerRef} from '@remotion/player';
 import {CutPlayer} from './CutPlayer.tsx';
 import type {Suggestion} from '../../shared/assistant.ts';
 import {reviewMoments} from '../../shared/comparison.ts';
-import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {hasContent, totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import {canon} from '../util.ts';
 import {IconClose} from './icons.tsx';
@@ -62,10 +62,10 @@ export function ProposalPreview({plan, onClose, onApply}: Props): React.ReactPor
             {['Original', 'Proposed'].map((label, index) => <button key={label} aria-pressed={original === (index === 0)}
               onClick={() => showVersion(index === 0)}>{label}</button>)}
           </div>
-          {doc && <p>{doc.clips.length} clips · {(doc.clips.length ? duration / doc.fps : 0).toFixed(2)} s</p>}
+          {doc && <p>{doc.clips.length} clips · {(hasContent(doc) ? duration / doc.fps : 0).toFixed(2)} s</p>}
           {doc && moments.length > 0 && <div className="review-moments">
             <b>Jump to a change</b>
-            {moments.map((moment, i) => <button key={i} disabled={!doc.clips.length} title={moment.label}
+            {moments.map((moment, i) => <button key={i} disabled={!hasContent(doc)} title={moment.label}
               onClick={() => {
                 player.current?.pause();
                 player.current?.seekTo(Math.min(moment.frame, duration - 1));

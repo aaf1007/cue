@@ -78,7 +78,7 @@ test('secondary previews respond to a new sibling mask before decoding or applyi
     bundle: true, write: false, jsx: 'automatic', loader: {'.css': 'empty'},
     // Observe the decoder boundary, including a player that mounts and then disappears.
     plugins: [{name: 'player', setup(builder) {
-      builder.onLoad({filter: /\/remotion\/styles\.ts$/}, () => ({contents: 'export function lookFor(){}'}));
+      builder.onLoad({filter: /\/remotion\/fonts\.ts$/}, () => ({contents: 'export const bundledFont = () => null'}));
       builder.onLoad({filter: /\/CutPlayer\.tsx$/}, () => ({
         loader: 'tsx', contents: 'export function CutPlayer(){window.mounts=(window.mounts||0)+1; return <i id="player"/>}',
       }));

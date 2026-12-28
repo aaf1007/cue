@@ -2,6 +2,8 @@ import React, {lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffe
 import {createPortal} from 'react-dom';
 import {Player, type PlayerRef} from '@remotion/player';
 import {lookFor, placementOf} from '../../remotion/styles.ts';
+import {hasLocks} from '../../shared/motionTimeline.ts';
+import {resizeVideo} from '../../shared/resizeVideo.ts';
 import {commentFrame, findComment, openComments} from '../../shared/comments.ts';
 import {addSound, duplicateSound, findSound, removeSound, retimeSound, skippedFrames, soundSpan, type SoundFile} from '../../shared/sounds.ts';
 import {exportAudio, exportedSoundtrack} from '../../shared/soundtrack.ts';
@@ -13,7 +15,7 @@ import {lastFullFrame, settledFrame, type MotionSide} from '../../shared/motion.
 import {nearestCut, setTransition, transitionFrames} from '../../shared/transitions.ts';
 import {cardOf, isLaid} from '../../shared/cards.ts';
 import {addText, checkEdit, clipAtFrame, clipSpans, deleteClip, duplicateClip, duplicateText, laneSpan, partsOf, patchText, removeText, retimeText, secondsFor, splitClip, textName, textWindow} from '../../shared/texts.ts';
-import {clipFrames, totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
+import {hasContent, clipFrames, totalFrames, type Clip, type EditDoc, type MediaInfo, type StyleName, type TextItem, type TextKind} from '../../shared/types.ts';
 import {HttpError, api, cutUrls, onEvent} from '../api.ts';
 import {usePicturesReady} from '../pictures.ts';
 import {insertBatch, type BatchRequest} from '../batchEdit.ts';
@@ -754,7 +756,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
 
   const openDrawing = useCallback((item?: TextItem, range?: {from: number; to: number}) => {
     const doc = editRef.current;
-    if (!doc?.clips.length || !player.current) return flash('Open a playable clip to draw on it.', 2500, true);
+    if (!doc || !hasContent(doc) || !player.current) return flash('Add a clip or graphic before drawing.', 2500, true);
     pausePlayback();
     const now = player.current.getCurrentFrame();
     const total = totalFrames(doc);
@@ -762,8 +764,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     if (item && (!span || span.from >= total)) return flash('Show the drawing in the cut before editing it.', 2500, true);
     const from = span?.from ?? range?.from ?? Math.min(now, total - 1);
     const at = clipAtFrame(doc, from);
-    if (!at) return;
-    const len = span?.len ?? (range ? range.to - from : Math.min(at.len - at.offset, Math.round(LAID_SECONDS * doc.fps)));
+    const remaining = at ? at.len - at.offset : total - from;
+    const len = span?.len ?? (range ? range.to - from : Math.min(remaining, Math.round(LAID_SECONDS * doc.fps)));
     const frame = now >= from && now < from + len ? now : from;
     setDrawing({edit: doc, item, frame, from, len});
   }, [flash, pausePlayback]);
@@ -1002,7 +1004,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   useEffect(() => {
     if (!edit || opened.current) return;
     opened.current = true;
-    if (!edit.clips.length) showLibrary('media');
+    if (!hasContent(edit)) showLibrary('media');
   }, [edit, showLibrary]);
 
   useEffect(() => write('studio.guides', guides ? '1' : '0'), [guides]);
@@ -1024,10 +1026,14 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     const cut = cutRef.current;
     if (!s && cut) update((e) => setTransition(e, undefined, cut));
     if (!s) return;
+    if (s.kind === 'clip' && editRef.current?.scenes?.some(scene => scene.clip === s.id && hasLocks(scene))) {
+      flash('Unlock the attached graphics in Motion before deleting this clip.', 4500, true);
+      return;
+    }
     const remove = {clip: deleteClip, text: removeText, sound: removeSound}[s.kind];
     update((e) => remove(e, s.id));
     setSelection(null);
-  }, [update]);
+  }, [update, flash]);
 
   const duplicateSelected = useCallback(() => {
     const s = selRef.current;
@@ -1043,7 +1049,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   // and the typing are one undo step.
   const addCaptionAtPlayhead = useCallback(() => {
     const e = editRef.current;
-    if (!e || !e.clips.length) return;
+    if (!e || !hasContent(e)) return;
     const id = newId('t');
     update(ed => styleNewItems(ed, addText(ed, 'caption', id, {
       at: Math.min(frameRef.current, totalFrames(ed) - 1),
@@ -1067,7 +1073,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   // The playhead goes on to where it can be seen, and another one added from there starts where this one did.
   const laidAt = useRef({start: 0, rest: -1});
   const addLaidHere = useCallback(({kind, ...words}: Partial<TextItem> & Pick<TextItem, 'kind'>) => {
-    if (!editRef.current?.clips.length) return;
+    if (!editRef.current || !hasContent(editRef.current)) return;
     const id = newId('t');
     const start = frameRef.current === laidAt.current.rest ? laidAt.current.start : frameRef.current;
     update((e) => {
@@ -1087,7 +1093,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
 
   // From the library: at the playhead, stuck to the clip there.
   const addSoundHere = useCallback((file: SoundFile, frame = frameRef.current) => {
-    if (!editRef.current?.clips.length) return;
+    if (!editRef.current || !hasContent(editRef.current)) return;
     const id = newId('s');
     update((e) => addSound(e, id, file, Math.min(frame, totalFrames(e) - 1)));
     pick({kind: 'sound', id});
@@ -1213,7 +1219,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   // A new comment on this moment, and one that is there.
   const {begin: beginComment, choose: chooseComment} = commenting;
   const newComment = useCallback((): void => {
-    if (!editRef.current?.clips.length) return;
+    if (!editRef.current || !hasContent(editRef.current)) return;
     pausePlayback();
     showComments();
     beginComment();
@@ -1412,7 +1418,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     }
   };
 
-  const audio = exportAudio(edit);
+  const audio = exportAudio(edit, desktop ? 'video' : 'MP4');
   const saveCut = async (): Promise<string | null> => {
     if (privacy?.problem) {
       flash(privacy.problem, 6000, true);
@@ -1455,9 +1461,14 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     frame={frame} duration={duration} fps={edit.fps} onSeek={jumpTo}/>;
   const previewControls = <PreviewControls player={playerObj} muted={playerMuted}
     onToggleMute={desktop ? () => desktop.onPreview({muted: !playerMuted}) : undefined}/>;
+  const currentSource = clipAtFrame(edit,frame)?.clip.src;
+  const currentMedia = currentSource && media.find(item => item.src===currentSource && !item.missing);
+  const frameMenu = <FrameMenu edit={edit} showPixels={desktop?.agent} guides={guides} onGuides={() => setGuides(g => !g)}
+    rules={rules.current} clipSize={currentMedia ? {width:currentMedia.width,height:currentMedia.height} : undefined}
+    onResize={format => update(current => resizeVideo(current,format,rules.current).edit)}/>;
   const tools = (
     <>
-      <FrameMenu edit={edit} guides={guides} onGuides={() => setGuides((g) => !g)} />
+      {!desktop?.agent && frameMenu}
       <CanvasZoom zoom={zoom} onZoom={setZoom} />
       {(!inDesktop || agent) && historyTools}
     </>
@@ -1474,8 +1485,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       <button type="button" className={`tb-btn version-trigger ${comparing ? 'on' : ''}`} aria-label="Saved versions" title="Saved versions" aria-pressed={!!comparing}
         onClick={() => (comparing ? closeVersions() : void openVersions())}><IconHistory /></button>
       {!desktop && <ShareMenu project={project} />}
-      <ExportControls project={project} empty={!edit.clips.length} desktop={desktop?.exportOptions}
-        audio={desktop ? {...audio, musicAllowed: !!exportedSoundtrack(edit), withoutMusic: exportAudio({...edit, soundtrack: undefined})} : audio}
+      <ExportControls project={project} empty={!hasContent(edit)} desktop={desktop?.exportOptions}
+        audio={desktop ? {...audio, musicAllowed: !!exportedSoundtrack(edit), withoutMusic: exportAudio({...edit, soundtrack: undefined}, 'video')} : audio}
         saveCut={saveCut} captureFrame={captureFrame} notify={flash} question={question} />
     </>
   );
@@ -1567,7 +1578,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       />}
 
       <section className="stage">
-        {desktop?.agent && <CutHeader width={edit.width} height={edit.height} versions={!!comparing}
+        {desktop?.agent && <CutHeader format={frameMenu} versions={!!comparing}
           comments={ws.side === 'comments'} onChat={desktop.onChat}
           onDraw={playerObj && !privacy?.problem ? drawHere : undefined}
           onHistory={() => comparing ? closeVersions() : void openVersions()}/>}
@@ -1584,7 +1595,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
               {reviewMasks && <button type="button" className="cue-pill" onClick={reviewMasks}>Review earlier masks</button>}
               {agent && <button className="cue-pill" onClick={desktop?.onTimeline}>Open timeline</button>}
             </div>
-          ) : edit.clips.length && inputProps ? (
+          ) : hasContent(edit) && inputProps ? (
             <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': agent ? 1 : zoom} as React.CSSProperties}>
             <CanvasUIContext.Provider value={canvasUI}>
               <Player
@@ -1620,6 +1631,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
           ) : (
             <div className="player-empty">
               <p className={assistantBusy ? 'working' : ''}>{assistantBusy ? 'Working on it…' : media.length ? 'Nothing in the cut yet' : 'No footage yet'}</p>
+              {desktop?.onMotion && !assistantBusy && <button className="cue-pill" onClick={() => desktop.onMotion?.()}>Create motion graphics</button>}
               {assistantBusy ? null : desktop?.agent ? (
                 media.length ? <button className="cue-pill cue-primary" onClick={() => ask('Make a first cut', {frames:false, firstCut:true})}>Make a first cut</button> :
                   <button className="cue-pill cue-primary" onClick={desktop.onMedia}>Add footage</button>
@@ -1639,7 +1651,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
           <PreviewSpeed rate={desktop.rate} onPreview={desktop.onPreview}/>
           {previewControls}
         </div>}
-        {desktop?.agent ? <AgentTransport frame={frame} duration={edit.clips.length ? duration : 0} fps={edit.fps}
+        {desktop?.agent ? <AgentTransport frame={frame} duration={hasContent(edit) ? duration : 0} fps={edit.fps}
           muted={desktop.muted} rate={desktop.rate} playing={playing || waiting} enabled={!!playerObj && !privacy?.problem}
           range={desktop.range} setRange={desktop.setRange} toggle={togglePlay} jump={jumpTo} onPreview={desktop.onPreview}
           onFullscreen={() => player.current?.requestFullscreen()} onComment={newComment}/> :
@@ -1700,6 +1712,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         }}
         frame={frame}
         onJump={jumpTo}
+        onMotion={desktop?.onMotion}
         onSelect={(s) => {
           pick(s);
           if (s?.kind === 'clip') seekTo(focusFrame(edit, {kind: 'clip', id: s.id}) ?? 0);

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {openBrowser, renderStill, selectComposition} from '@remotion/renderer';
 import {cachedBundle} from '../server/bundle.ts';
+import {isStartupError} from '../server/renderRecovery.ts';
 import {HOST, PORT, STUDIO, VIDEOS, checkStub} from '../server/paths.ts';
 import {emptyEdit, totalFrames} from '../shared/types.ts';
 import {CHROME, launch, sleep} from './cdp.mjs';
@@ -142,6 +143,18 @@ export function toneAt(pcm, t, hz, rate = RATE) {
   return Math.hypot(sin, cos) / (count / 2);
 }
 
+// Each still opens its own loopback page. Retry the specific renderer
+// startup failures handled by exports, never a failed frame comparison.
+async function openRendererPage(render) {
+  try {
+    return await render();
+  } catch (error) {
+    if (!isStartupError(error)) throw error;
+    console.warn('Retrying renderer startup:', error.message);
+    return render();
+  }
+}
+
 // Pictures from the composition as an export draws it. still(edit, frame, file) draws one.
 export async function withRenderer({urls}, first, work) {
   const serveUrl = await cachedBundle(STUDIO);
@@ -149,9 +162,9 @@ export async function withRenderer({urls}, first, work) {
   const chrome = await openBrowser('chrome', browserOpts);
   const common = (edit) => ({serveUrl, inputProps: {edit, urls: urls(edit)}, puppeteerInstance: chrome, logLevel: 'error', ...browserOpts});
   try {
-    const composition = await selectComposition({...common(first), id: 'Vlog'});
+    const composition = await openRendererPage(() => selectComposition({...common(first), id: 'Vlog'}));
     await work(async (edit, frame, output) => {
-      await renderStill({...common(edit), composition: {...composition, props: {edit, urls: urls(edit)}}, frame, output, imageFormat: 'png'});
+      await openRendererPage(() => renderStill({...common(edit), composition: {...composition, props: {edit, urls: urls(edit)}}, frame, output, imageFormat: 'png'}));
       return output;
     });
   } finally {

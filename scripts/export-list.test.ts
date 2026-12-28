@@ -3,7 +3,7 @@ import fs, {mkdir, mkdtemp, rm, symlink, utimes, writeFile} from 'node:fs/promis
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {exportName, readableSize, sharesSecond} from '../shared/exports.ts';
+import {exportName, movieMime, readableSize, sharesSecond} from '../shared/exports.ts';
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'cue-exports-'));
 after(() => rm(root, {recursive: true, force: true}));
@@ -23,17 +23,21 @@ test('list finished exports newest first, with a stable order for equal times', 
   await addExport('cut', 'cut-1.mp4', start, 'four');
   await addExport('cut', 'final cut #2 100%.mp4', start + 60);
   await addExport('cut', 'cut-2.mp4', start);
+  await addExport('cut', 'movie.mov', start + 70);
+  assert.equal(movieMime('movie.mov'),'video/quicktime');
+  assert.equal(movieMime('cut-2.mp4'),'video/mp4');
   assert.deepEqual(await listExports('cut'), [
+    {file: 'out/movie.mov', at: (start + 70) * 1000, size: 5},
     {file: 'out/final cut #2 100%.mp4', at: (start + 60) * 1000, size: 5},
     {file: 'out/cut-2.mp4', at: start * 1000, size: 5},
     {file: 'out/cut-1.mp4', at: start * 1000, size: 4},
   ]);
 });
 
-test('leave out everything that is not a regular, finished MP4 at the top of out/', async () => {
+test('leave out everything that is not a regular, finished movie at the top of out/', async () => {
   await addExport('mixed', 'good.mp4');
   await addExport('mixed', 'empty.mp4', start, '');
-  for (const name of ['.hidden.mp4', '.mp4', ' .mp4', 'copy.tmp.mp4', 'copy.part.mp4', 'good.mp4.tmp', 'notes.txt', 'back\\slash.mp4', 'line\nbreak.mp4']) {
+  for (const name of ['.hidden.mp4', '.hidden.mov', '.mov', 'other.temp.mov', 'temp.partial.mov', '.mp4', ' .mp4', 'copy.tmp.mp4', 'copy.part.mp4', 'good.mp4.tmp', 'notes.txt', 'back\\slash.mp4', 'line\nbreak.mp4']) {
     await addExport('mixed', name);
   }
   for (const directory of ['folder.mp4', '.render-abc']) {

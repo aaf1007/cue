@@ -2,7 +2,7 @@ import React, {useMemo, useState} from 'react';
 import {isLaid} from '../../shared/cards.ts';
 import {settledFrame} from '../../shared/motion.ts';
 import {clipSpans, laneRows, laneSpan, retimeText} from '../../shared/texts.ts';
-import {totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
+import {hasContent, totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
 import {plainName} from '../util.ts';
 import {LANE_STEP, LANE_TOP, rowNames, useLaneDrag, type LaneProps} from './laneDrag.ts';
 import {snapTargets} from './textSnap.ts';
@@ -22,7 +22,7 @@ export function useTextRows(edit: EditDoc): TextRows {
   return useMemo(() => {
     const spans = new Map(clipSpans(edit).map((s) => [s.clip.id, s]));
     const items = edit.texts.map((t) => ({id: t.id, t, ...laneSpan(edit, t, spans)}))
-      .filter(({len}) => edit.clips.length || len > 0); // an empty video's end card has nothing to sit on yet
+      .filter(({len}) => hasContent(edit) || len > 0); // an empty video's end card has nothing to sit on yet
     const pack = (list: Item[]) => {
       const packed = laneRows(list, pinned ?? undefined);
       return {packed, count: Math.max(0, ...[...packed.values()].map((r) => r + 1))};
@@ -87,7 +87,7 @@ export const TextLane: React.FC<Props> = (props) => {
         const w = Math.max(6, (Math.max(0, len) / fps) * pps);
         const over = clipEnd != null && len > 0 ? from + len - Math.max(from, clipEnd) : 0;
         const sel = selection?.kind === 'text' && selection.id === id;
-        const idle = !edit.clips.length; // an empty video: its title and end card wait for clips (dimmed)
+        const idle = !hasContent(edit); // an empty video: its title and end card wait for clips (dimmed)
         const cls = ['lane-block', `k-${t.kind}`, sel ? 'sel' : '', t.hidden || len <= 0 ? 'ghost' : '', missing ? 'missing' : '', idle ? 'idle' : '', flash.has(id) ? 'flash' : '', w < 32 ? 'narrow' : ''].filter(Boolean).join(' ');
         const why = missing ? `stuck to clip ${t.clip}, which doesn't exist` : t.hidden ? 'hidden' : len <= 0 ? 'never on screen' : idle ? `waits for clips: the video is empty (${(len / fps).toFixed(1)}s once it has some)` : `${(from / fps).toFixed(2)}–${((from + len) / fps).toFixed(2)}s`;
         return (

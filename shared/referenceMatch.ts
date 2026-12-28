@@ -1,8 +1,8 @@
-import {clipSpeed, type Clip, type EditDoc} from './types.ts';
+import {clipSpeed, hasContent, type Clip, type EditDoc} from './types.ts';
 
 export const matchParts = ['shots', 'motion', 'transitions', 'text', 'titles', 'rhythm', 'overlays'] as const;
 export type MatchPart = typeof matchParts[number];
-export type MatchChoices = {keepCuts:boolean; parts:MatchPart[]};
+export type MatchChoices = {keepCuts:boolean; parts:MatchPart[]; montage?:true; preserveOrder?:boolean; ticks?:boolean};
 export const defaultMatch: MatchChoices = {
   keepCuts:true, parts:['shots', 'motion', 'transitions', 'text', 'titles', 'rhythm'],
 };
@@ -11,7 +11,17 @@ export function validMatch(value: unknown): value is MatchChoices {
   const match = value as MatchChoices;
   return !!match && typeof match.keepCuts === 'boolean' && Array.isArray(match.parts) &&
     (!match.keepCuts || match.parts.length > 0) && match.parts.every(item => matchParts.includes(item)) &&
-    new Set(match.parts).size === match.parts.length && Object.keys(match).every(k => k === 'parts' || k === 'keepCuts');
+    new Set(match.parts).size === match.parts.length &&
+    Object.keys(match).every(k => k === 'parts' || k === 'keepCuts' ||
+      (match.montage === true && !match.keepCuts && (k === 'montage' ||
+        ((k === 'preserveOrder' || k === 'ticks') && typeof match[k] === 'boolean'))));
+}
+
+// A saved first-cut preference must never unlock an existing timeline.
+export function matchForEdit(edit:EditDoc, match:MatchChoices = edit.preset?.pattern?.choices ?? defaultMatch):MatchChoices {
+  // A timing-only preset has no permitted work left on an existing cut.
+  // Keep Preview disabled until the creator chooses a style component.
+  return !match.keepCuts && hasContent(edit) ? {keepCuts:true,parts:match.parts} : match;
 }
 
 // Compare the whole result. An agent can retime a recording via a split, a
@@ -36,6 +46,7 @@ export type MatchSummary = {
 };
 
 export type MatchSetup = {
+  motion?:boolean;
   match:MatchChoices;
   reference?:import('./desktopAgent.ts').DesktopReference;
 };

@@ -1,0 +1,96 @@
+import {renameSync} from 'node:fs';
+import path from 'node:path';
+import {attempts,rubric,submittedScores,type Rating} from './review.ts';
+import {cueRevision,digest,manifestFor,type Attempt} from './run.ts';
+import {StudyError} from './protocol.ts';
+import {writeJson} from './study.ts';
+import {compareEdits,measureExport,referenceTone} from './metrics.ts';
+import type {EvalTelemetry} from './protocol.ts';
+
+export function averageRatings(reviews: Rating[]) {
+  if (reviews.length < 3) return null;
+  const dimensions = Object.fromEntries(rubric.map(([key]) =>
+    [key,reviews.reduce((sum,r) => sum + r[key],0) / reviews.length]));
+  const score = rubric.reduce((sum,[key,weight]) => sum + dimensions[key] * weight,0) / 100;
+  return {dimensions,score};
+}
+
+function mean(values: number[]): number | null {
+  return values.length ? values.reduce((a,b) => a+b,0) / values.length : null;
+}
+
+function resources(group: Attempt[]) {
+  const phases = group.flatMap(a => [a.initial,a.revision]).filter(p => p !== undefined);
+  function total(key: keyof EvalTelemetry | 'elapsedMs') {
+    const values = phases.map(p => p[key]).filter((x): x is number => typeof x === 'number');
+    return {measured:values.length, total:values.length ? values.reduce((a,b) => a+b,0) : null};
+  }
+  return {phases:phases.length, elapsedMs:total('elapsedMs'), exportMs:total('exportMs'),
+    meanFirstPreviewMs:mean(group.flatMap(a => a.initial?.firstPreviewMs ?? [])),
+    tokens:total('tokens'),costUsd:total('costUsd'),corrections:total('corrections')};
+}
+
+export function reportFor(dir: string) {
+  const manifest = manifestFor(dir);
+  const {study,trials} = manifest;
+  const reviews = submittedScores(dir);
+  const runs = attempts(dir,manifest).map(attempt => {
+    const blockers = [...(attempt.initial?.blockers ?? []),...(attempt.revision?.blockers ?? [])];
+    const expected = study.briefs.find(b => b.id === attempt.brief)!.expected;
+    if (attempt.changes?.visibleOutside?.length) blockers.push('Visible changes outside the editable range.');
+    if (expected?.preserveAudio && attempt.changes?.audioUnchanged === false) blockers.push('Audio changed.');
+    const rating = reviews.length === study.reviewers && attempt.status === 'complete'
+      ? averageRatings(reviews.map(r => r.ratings[attempt.id])) : null;
+    return {...attempt,rating,blockers};
+  });
+  const summary = study.briefs.flatMap(({id,heldOut}) => {
+    const arms = new Set(trials.filter(t => t.brief === id).map(t => t.arm));
+    return [...arms].map(arm => {
+      const group = runs.filter(a => a.brief === id && a.arm === arm);
+      const complete = group.filter(a => a.status === 'complete');
+      const failures = group.filter(a => a.status === 'failed').length;
+      const finished = failures + complete.length;
+      return {brief:id,heldOut,arm,completed:complete.length,failed:failures,pending:study.repeats - finished,
+        completion:finished ? complete.length / finished : null,
+        score:mean(complete.flatMap(a => a.rating?.score ?? [])), blockers:group.filter(a => a.blockers.length).length,
+        resources:resources(group)};
+    });
+  });
+  const versions = {...manifest.versions, cue:cueRevision(dir)};
+  return {mode:manifest.mode,versions,model:study.model,effort:study.effort,
+    reviewers:reviews.length,requiredReviewers:study.reviewers,summary,runs};
+}
+
+export function report(dir: string): void {
+  const output = reportFor(dir);
+  console.log(output.mode === 'demo' ? 'Synthetic practice data' : 'Live study',
+    '·',output.reviewers,'of',output.requiredReviewers,'reviewers');
+  console.table(output.summary.map(({resources,...row}) =>
+    ({...row,elapsedSeconds:Math.round((resources.elapsedMs.total ?? 0)/1000),tokens:resources.tokens.total,USD:resources.costUsd.total})));
+  const file = path.join(dir,'report.json');
+  writeJson(file + '.tmp',output);
+  renameSync(file + '.tmp',file);
+  console.log('Private report',file);
+}
+
+// Re-run local measurements on the saved exports without invoking any provider.
+export async function remeasure(dir: string): Promise<void> {
+  const manifest = manifestFor(dir);
+  for (const run of attempts(dir,manifest)) {
+    if (run.status !== 'complete') continue;
+    const brief = manifest.study.briefs.find(b => b.id === run.brief)!;
+    const folder = path.join(dir,'runs',run.id);
+    if (brief.reference && await digest(path.resolve(dir,brief.reference)) !== manifest.inputs[brief.reference]) {
+      throw new StudyError('The study reference changed. Restore it before recomputing measurements.');
+    }
+    const tone = brief.reference ? await referenceTone(path.resolve(dir,brief.reference),brief.duration) : undefined;
+    const before = await measureExport(path.join(folder,'initial.mp4'),brief,tone);
+    const after = await measureExport(path.join(folder,'revision.mp4'),brief,tone);
+    run.initial!.metrics = before.metrics;
+    run.revision!.metrics = after.metrics;
+    run.changes = compareEdits(before,after,brief.expected);
+    const file = path.join(folder,'result.json');
+    writeJson(file + '.tmp',run);
+    renameSync(file + '.tmp',file);
+  }
+}

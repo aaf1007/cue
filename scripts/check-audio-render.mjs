@@ -35,6 +35,9 @@ async function render() {
   const status = () => fetch(url, {signal: timeout}).then(r => r.json());
   const stale = await fetch(url, {method: 'POST', headers: {'X-Base-Hash': 'stale'}, signal: timeout});
   assert.equal(stale.status, 409);
+  const unsupported = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({format:'unsupported'}), signal:timeout});
+  assert.equal(unsupported.status,400);
   assert.equal(await status(), null);
   const page = await launch({width: 390, height: 844});
   const center = async selector => {
@@ -57,7 +60,7 @@ async function render() {
     await page.waitFor('window.__studio?.edit?.clips.length === 5 && !!document.querySelector("[data-render]")');
     // Cancel with the real button during preparation. A stale id must not stop this export, and no partial file may remain.
     const leftovers = () => !fs.existsSync(path.join(folder, 'out')) ||
-      fs.readdirSync(path.join(folder, 'out')).every(f => !f.endsWith('.mp4') && !f.startsWith('.render-'));
+      fs.readdirSync(path.join(folder, 'out')).every(f => !/\.(mp4|mov)$/.test(f) && !f.startsWith('.render-'));
     await click('[data-render]');
     await page.waitFor('!!document.querySelector(".render.bundling, .render.rendering")');
     const first = await status();
@@ -131,7 +134,29 @@ async function render() {
     await page.waitFor('!document.querySelector(".exports-view") && !document.querySelector("dialog[open]")');
     assert.equal(await page.evaluate('window.__studio.edit.clips.length'), 1);
     assert.deepEqual(fs.readdirSync(path.join(folder, 'out')), [path.basename(finished.out)]);
+    // The latest edit is shorter. Exercise the MOV action on that revision.
+    await click('.export-more');
+    await page.waitFor('!!document.querySelector(".mov-export")');
+    await click('.mov-export');
+    await page.waitFor('!!document.querySelector(".render.done a, .render.error")',{timeout: 180000});
+    const mov = await status();
+    assert.equal(mov.stage,'done',mov.error);
+    assert.equal(mov.format,'mov');
+    assert.match(mov.out,/^out\/[^/]+\.mov$/);
+    assert.equal(await page.evaluate('document.querySelector(".render.done a").textContent'),'Open MOV');
+    assert.equal(await page.evaluate('document.querySelector(".render.done a[download]").download'),path.basename(mov.out));
+    const quicktime = await fetch(base+'/media/'+project+'/'+mov.out,{headers:{Range:'bytes=0-15'},signal:timeout});
+    assert.equal(quicktime.status,206);
+    assert.match(quicktime.headers.get('content-type'),/^video\/quicktime/);
+    assert.equal(Buffer.from(await quicktime.arrayBuffer()).toString('ascii',8,12),'qt  ');
+    const {streams} = JSON.parse(execFileSync('ffprobe',['-v','error','-show_entries','stream=codec_name,nb_frames',
+      '-of','json',path.join(folder,mov.out)]));
+    assert.equal(Number(streams.find(s=>s.codec_name==='h264')?.nb_frames),30);
+    assert.ok(streams.some(s=>s.codec_name==='aac'));
+    const recent = await fetch(api+'/exports',{signal:timeout}).then(r=>r.json());
+    assert.deepEqual(recent.exports.map(s=>s.file),[mov.out,finished.out]);
     assert.deepEqual(page.errors, []);
+    console.log('QuickTime MOV exported the new 30-frame cut with AAC and a seekable download.');
     console.log('One export survived reloads, a duplicate request and a later cut. The picker and MP4 links work at 390 px.');
     return path.join(folder, finished.out);
   } finally {

@@ -227,6 +227,8 @@ async function run() {
   console.log('ok    Added text from the timeline toolbar, then undid, redid and removed it');
   await page.viewport(760,610);
   await shot('narrow');
+  await page.point('.cue-cut-head .tb-frame');
+  await page.point('.cue-cut-head [aria-haspopup="dialog"]');
   await page.viewport(1240,769);
   await button(nav,'Library');
   await page.waitFor('!!document.querySelector(".cl-still")');

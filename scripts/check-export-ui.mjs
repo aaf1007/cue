@@ -12,8 +12,8 @@ const fixture = `
   import {ShareMenu} from './src/components/ShareMenu.tsx';
   const root = createRoot(document.getElementById('root'));
   const desktop = {title:'First cut', projectTitle:'Interview', quality:'high', music:true};
-  const audio = {silent:false, label:'Export MP4 with camera audio and music.', musicAllowed:true,
-    withoutMusic:{silent:false,label:'Export MP4 with camera audio.'}};
+  const audio = {silent:false, label:'Export video with camera audio and music.', musicAllowed:true,
+    withoutMusic:{silent:false,label:'Export video with camera audio.'}};
   const options = {filename:'Previous.mp4', quality:'standard', includeAudio:true, includeMusic:true};
   window.state = {status:null, requests:[], saves:0, frames:0, files:[], jobs:[], notices:[],
     props:{project:'video-a', audio, desktop, empty:false, question:null, notify: message=>state.notices.push(message),
@@ -54,7 +54,7 @@ const fixture = `
     if(url.endsWith('/cancel')) return Response.json({accepted:true,status:{...state.status,stage:'cancelling'}});
     if(url.endsWith('/render') && method==='GET') return Response.json(state.status);
     if(url.endsWith('/render')){
-      state.status={stage:'rendering',progress:.37,id:'job'};
+      state.status={stage:'rendering',progress:.37,id:'job',format:body && JSON.parse(body).format};
       return Response.json({started:true,status:state.status});
     }
     throw new Error('Unexpected request '+url);
@@ -106,7 +106,21 @@ try {
   await click(render);
   await wait('!!'+el(confirm));
   assert.equal(await evaluate('state.saves'),0);
-  assert.equal(await evaluate(el(render)+'.offsetHeight'),36);
+  // The toolbar button scales with the desktop text size.
+  const fontSize = await evaluate('parseFloat(getComputedStyle('+el(render)+').fontSize)');
+  assert.equal(await evaluate(el(render)+'.offsetHeight'),Math.round(2.58*fontSize));
+  assert.equal(await evaluate(el(file)+'.value'),'First cut.mp4');
+  const format = 'select[aria-label="File format"]';
+  async function chooseFormat(value) {
+    await evaluate(`(() => {
+      const input=${el(format)}; input.value=${JSON.stringify(value)};
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await text('Export '+value.toUpperCase());
+  }
+  await chooseFormat('mov');
+  assert.equal(await evaluate(el(file)+'.value'),'First cut.mov');
+  await chooseFormat('mp4');
   assert.equal(await evaluate(el(file)+'.value'),'First cut.mp4');
   await text('Interview');
   await text('Library');
@@ -125,7 +139,7 @@ try {
   await evaluate(el(file)+'.select()');
   await page.type('Story ☀');
   await click(music);
-  await text('Export MP4 with camera audio.');
+  await text('Export video with camera audio.');
   await evaluate('state.warn=true');
   await click(confirm);
   await text('Check the last frame.');
@@ -226,6 +240,17 @@ try {
   await click(render);
   await wait('posts().length===3');
   assert.equal(await evaluate('posts()[2].body'),undefined);
+  await evaluate('progress({id:"job",stage:"done",out:"out/Third.mp4",progress:1})');
+  await text('Open MP4');
+  await click('.render-close');
+  await click('.export-more');
+  await click('.mov-export');
+  await wait('posts().length===4');
+  assert.deepEqual(await evaluate('posts()[3].body'),{format:'mov'});
+  await wait('!!document.querySelector("progress[aria-label=\\"MOV export\\"]")');
+  await evaluate('progress({id:"movie",stage:"done",out:"out/Story.mov",format:"mov",progress:1})');
+  await text('Open MOV');
+  assert.equal(await evaluate('document.querySelector(".export-files a[download]").download'),'Story.mov');
   assert.equal(await evaluate('document.querySelectorAll("dialog").length'),0);
   assert.deepEqual(external,[]);
   assert.deepEqual(page.errors,[]);

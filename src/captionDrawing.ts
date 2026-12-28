@@ -4,8 +4,7 @@ import {MAX_ANCHOR_WORDS, MotionError, validateCaptionMotion, type MotionDesign}
 import {yellowLoop} from '../shared/motionExamples.ts';
 import {bindMotion, captionWords, resolveMotion} from '../shared/originalMotion.ts';
 import {motionPlan, patchText, textSpan} from '../shared/texts.ts';
-import {clipsTotal} from '../shared/timing.ts';
-import type {EditDoc, TextItem} from '../shared/types.ts';
+import {timelineFrames, type EditDoc, type TextItem} from '../shared/types.ts';
 
 type DrawingDraft = {design: MotionDesign; first: number; count: number; shift?: {x: number; y: number}};
 type DrawingReview = {edit: EditDoc; preview: EditDoc; from: number; len: number};
@@ -93,6 +92,6 @@ export function reviewDrawing(edit: EditDoc, item: TextItem, draft: DrawingDraft
   const span = textSpan(preview, caption);
   if (!span || !drawing) throw new MotionError('The drawing falls outside this part of the caption. Adjust the offset or duration.');
   const from = Math.max(0, span.from, span.from + drawing.from);
-  const end = Math.min(span.from + span.len, span.from + drawing.from + drawing.len, clipsTotal(edit));
+  const end = Math.min(span.from + span.len, span.from + drawing.from + drawing.len, timelineFrames(edit));
   return {edit: next, preview, from, len: end - from};
 }

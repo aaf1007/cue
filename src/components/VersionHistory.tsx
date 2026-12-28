@@ -8,7 +8,7 @@ import {HttpError} from '../api.ts';
 import {canon} from '../util.ts';
 import type {SavedCut} from '../../shared/keptCuts.ts';
 import type {PlayerRef} from '@remotion/player';
-import {totalFrames, type EditDoc, type MediaInfo, type VersionList} from '../../shared/types.ts';
+import {timelineFrames, type EditDoc, type MediaInfo, type VersionList} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import type {VersionJump} from '../versionCompare.ts';
 import {sourcePrivacyProblem, type SourceRule} from '../../shared/sourcePrivacy.ts';
@@ -164,8 +164,12 @@ export function VersionHistory({project, current, base, media, sourceRules, stal
     }
     setRemoving(false);
   };
-  const size = (seconds: number, clips: number, texts: number) =>
-    `${seconds.toFixed(1)} s · ${clips} ${clips === 1 ? 'clip' : 'clips'} · ${texts} ${texts === 1 ? 'text' : 'texts'}`;
+  const size = (seconds: number, clips: number, texts: number, scenes = 0) => [
+    seconds.toFixed(1) + ' s',
+    ...(clips || !scenes ? [clips + (clips === 1 ? ' clip' : ' clips')] : []),
+    ...(scenes ? [scenes + (scenes === 1 ? ' scene' : ' scenes')] : []),
+    ...(texts || !scenes ? [texts + (texts === 1 ? ' text' : ' texts')] : []),
+  ].join(' · ');
   const groups: {title: string; items: SavedCut[]}[] = [];
   for (const item of list?.versions ?? []) {
     const title = item.name ? 'Kept by name' : dayOf(item.stamp);
@@ -194,7 +198,7 @@ export function VersionHistory({project, current, base, media, sourceRules, stal
         setStamp(before => before ?? entryKey(cut));
       }}/>
       <div className="version-list" aria-label="Earlier cuts" role="group">
-        <p className="version-now"><b>Current cut</b><small>{size(current.clips.length ? totalFrames(current) / current.fps : 0, current.clips.length, current.texts.length)}</small></p>
+        <p className="version-now"><b>Current cut</b><small>{size(timelineFrames(current) / current.fps, current.clips.length, current.texts.length, current.scenes?.length)}</small></p>
         {empty && !unread.length && <p className="muted">No earlier cuts yet. Previous versions appear here as you edit.</p>}
         {groups.map(({title, items}) => (
           <section key={title}>
@@ -210,7 +214,7 @@ export function VersionHistory({project, current, base, media, sourceRules, stal
                   {item.name ? `${date.format(item.stamp)}, ` : ''}
                   {(sameSecond(item.stamp, items[i-1]?.stamp) || sameSecond(item.stamp, items[i+1]?.stamp) ? precise : clock).format(item.stamp)}
                 </time>
-                <small>{size(item.seconds, item.clips, item.texts)}</small>
+                <small>{size(item.seconds, item.clips, item.texts, item.scenes)}</small>
                 {item.summary && <span title={item.summary}>{item.summary}</span>}
               </button>
             ))}

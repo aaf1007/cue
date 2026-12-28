@@ -1,4 +1,8 @@
-// A finished MP4 at the top of a project's out/ folder.
+export type ExportFormat = 'mp4' | 'mov';
+export const isExportFormat = (format: unknown): format is ExportFormat => format === 'mp4' || format === 'mov';
+export const movieMime = (file: string): string => file.endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
+
+// A finished movie at the top of a project's out/ folder.
 export type ExportFile = {
   file: string; // "out/x.mp4", as mediaUrl takes it
   at: number; // ms: when it was last written
@@ -16,6 +20,10 @@ export type Share = {
 };
 
 export const exportName = (file: string): string => file.slice(file.lastIndexOf('/') + 1);
+
+// Listings and the desktop player accept the same visible, finished movie names.
+export const isExportName = (name: string): boolean => /\.(?:mp4|mov)$/.test(name) && !!name.slice(0, -4).trim()
+  && !/^\.|[\\/\x00-\x1f\x7f]|\.(?:tmp|temp|part|partial)\.(?:mp4|mov)$/i.test(name);
 
 // Whether a neighbour in the sorted list shows the same time to the second, so both need a finer one.
 export function sharesSecond(files: ExportFile[], index: number): boolean {

@@ -3,13 +3,20 @@ import {MODELS, focusFrame, targetFrame, type AgentTarget, type Suggestion} from
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
 import {plainExchange, recentTurnLimit, type DesktopReply, type DesktopRequest, type RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
+import {plainFirstCut, requestPolicy} from '../../shared/editRequest.ts';
+import {isMotionRequest} from '../../shared/motionBrief.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {findSound, soundSpan} from '../../shared/sounds.ts';
 import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
-import type {EditDoc} from '../../shared/types.ts';
+import {timelineFrames, type EditDoc} from '../../shared/types.ts';
 
 export type Sharing = DesktopRequest['sharing'];
 export const noSharing: Sharing = {details:false, transcript:false, frames:false, notes:false, history:false};
+export function opensMotionStudio(message: string, {hasFootage}: {hasFootage: boolean}): boolean {
+  // A quick montage of recordings is a first cut, even though a launch montage can be all graphics.
+  if (!message.trim() || requestPolicy(message, 'Edit') === 'Ask' || plainFirstCut(message)) return false;
+  return !hasFootage || isMotionRequest(message);
+}
 export const matchVideoMessage = ({firstCut}: {firstCut:boolean}): string =>
   (firstCut ? 'Make a first cut using' : 'Match') +
   ' the selected parts of my reference video. Follow my timing choice and keep my footage and words.';
@@ -226,7 +233,7 @@ export function reviewLoop(range: Span | undefined, duration: number): {inFrame:
 export function appliedTarget(before: EditDoc, after: EditDoc, target?: AgentTarget): AgentTarget | undefined {
   if (target && targetFrame(after, target) != null) return target;
   const moment = initialReviewMoment(reviewMoments(before, after));
-  if (!moment || !after.clips.length) return;
+  if (!moment) return;
   if (moment.drawingId) return {kind:'text', id:moment.drawingId};
   const shot = clipAtFrame(after, Math.min(moment.frame, clipsTotal(after) - 1));
   if (shot) return {kind:'clip', id:shot.clip.id};
@@ -250,16 +257,16 @@ export function canFocus(edit: EditDoc, target: AgentTarget): boolean {
     // The editor clamps negative sound starts to zero, even when the entire sound has moved off the cut.
     const sound = findSound(edit, target.id);
     const span = sound && soundSpan(edit, sound);
-    return !!span && span.from + span.len > 0 && span.from < clipsTotal(edit);
+    return !!span && span.from + span.len > 0 && span.from < timelineFrames(edit);
   }
   const frame = focusFrame(edit, target);
-  return frame !== undefined && frame >= 0 && frame < clipsTotal(edit);
+  return frame !== undefined && frame >= 0 && frame < timelineFrames(edit);
 }
 
 export function selectionAvailable(edit: EditDoc, {selection, range}: Scope): boolean {
   if (selection !== null && (!selection || !canFocus(edit, selection))) return false;
   return range === undefined || !!range && Number.isSafeInteger(range.from) && Number.isSafeInteger(range.to) &&
-    range.from >= 0 && range.from < range.to && range.to <= clipsTotal(edit);
+    range.from >= 0 && range.from < range.to && range.to <= timelineFrames(edit);
 }
 
 function checkSaved({request, project, conversation, base, hash, edit, disk}: CurrentCut & {request: Scope}): void {

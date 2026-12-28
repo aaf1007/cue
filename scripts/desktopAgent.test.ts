@@ -328,6 +328,19 @@ test('a selected range restricts cached speech and frames independently of edit 
   assert.doesNotMatch(frames.prompt + frames.frames[0].description, /Secret/);
 });
 
+for (const withFootage of [false, true]) {
+  test('selecting only graphics excludes recording frames and speech with '+(withFootage ? 'earlier' : 'unused')+' footage', async () => {
+    const {body, edit, file} = await footage();
+    const raw = JSON.stringify({...edit, texts:[], comments:[], clips:withFootage ? edit.clips : [],
+      scenes:[{version:1,id:'end',name:'End',from:54,frames:30,layers:[{type:'logo',id:'mark',size:100}]}]});
+    await fs.writeFile(file, raw);
+    const result = await preview({...body,base:editHash(raw),selection:null,range:{from:54,to:84},
+      sharing:{...none,frames:true,transcript:true}});
+    assert.deepEqual(result.frames,[]);
+    assert.doesNotMatch(result.prompt,/CachedSecret|LaterSecret/);
+  });
+}
+
 test('the editing instructions respect the selected sharing scope and approval mode', async () => {
   const {body} = await footage();
   const minimal = await preview(body);
@@ -1419,6 +1432,34 @@ test('a saved reference changing during dispatch also invalidates the answer and
   const other = await styleExample();
   const request: DesktopRequest = {...body, reference:{kind:'cut', id:other.body.project}};
   await assertStale(request, await whileWaiting(request, () => fs.appendFile(other.file,' ')));
+});
+
+test('a renamed example stays out of a montage and a duplicate take keeps its first selected name',async () => {
+  const {owner,body,source} = await finishedExample();
+  const copy = await importDesktopMedia(owner.id,'example-copy.mp4',Readable.from([otherSample]));
+  const take = await importDesktopMedia(owner.id,'take-copy.mp4',Readable.from([sample]));
+  const first = await video(owner.id,[copy.mediaId,take.mediaId,source.mediaId]);
+  const match = {keepCuts:false,montage:true,preserveOrder:true,parts:['shots']};
+  const input = {project:first.id,base:(await draft(first.id)).base,reference:body.reference,match};
+  const result = await api<import('../shared/referenceMatch.ts').MatchPreview>('match',input);
+  assert.deepEqual(result.after.clips.map(c => c.src),[take.src]);
+  const reference = {kind:'file',id:take.mediaId,frames:false};
+  assert.equal((await post('match',{project:body.project,base:body.base,reference,
+    match:{keepCuts:true,parts:['shots']}})).status,409);
+});
+
+test('a local montage approval is bound to the video, order, effects and chosen inputs',async () => {
+  const {owner,body,source} = await finishedExample();
+  const first = await video(owner.id,[source.mediaId]);
+  const sibling = await video(owner.id,[source.mediaId]);
+  const match = {keepCuts:false,montage:true,preserveOrder:true,ticks:true,parts:['shots']};
+  const input = {project:first.id,base:(await draft(first.id)).base,reference:body.reference,match};
+  const {scope:check} = await api<import('../shared/referenceMatch.ts').MatchPreview>('match',input);
+  assert.equal((await post('match',{...input,check})).status,200);
+  for (const options of [{ticks:false},{preserveOrder:false},{parts:[]}]) {
+    assert.equal((await post('match',{...input,check,match:{...match,...options}})).status,409);
+  }
+  assert.equal((await post('match',{...input,check,project:sibling.id,base:(await draft(sibling.id)).base})).status,409);
 });
 
 test('local preview keeps the example off the timeline and rejects a changed or protected reference before apply',async () => {

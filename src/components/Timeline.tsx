@@ -5,9 +5,10 @@ import {SortableContext, horizontalListSortingStrategy, useSortable} from '@dnd-
 import {CSS} from '@dnd-kit/utilities';
 import {trimEdge} from '../mediaEdit.ts';
 import {dropShot, stepShot} from '../shotOrder.ts';
-import {clipSpans, clipTexts} from '../../shared/texts.ts';
+import {sceneSpans} from '../../shared/motionTimeline.ts';
+import {clipSpans, clipTexts, laneRows} from '../../shared/texts.ts';
 import {transitionName} from '../../shared/transitions.ts';
-import {clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {hasContent, clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {ClipFilm, ClipWave} from './TimelineMedia.tsx';
 import type {Sel, Update} from './EditView.tsx';
 import {SoundLane, useSoundRows} from './SoundLane.tsx';
@@ -50,6 +51,7 @@ type Props = {
   allCuts: boolean; // every cut has a marker, to add a transition: the transitions are open
   onCut: (id: string) => void;
   frame: number;
+  onMotion?: (id:string)=>void;
   onJump: (frame: number) => void; // a typed time: a seek that also pauses
   onSelect: (s: Sel) => void;
   onAudio: () => void;
@@ -176,9 +178,14 @@ const ClipBlock: React.FC<{
 };
 
 export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTools, onAddCaption, playerMuted,
-  edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, onJump, onSelect, onAudio, onSeek, update,
+  edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, onMotion, onJump, onSelect, onAudio, onSeek, update,
   endGroup, onType, onComment, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
   const texts = useTextRows(edit);
+  const motion = useMemo(() => {
+    const items = sceneSpans(edit);
+    const rows = laneRows(items.map(({scene,from,len})=>({id:scene.id,from,len})));
+    return {items,rows,count:1 + Math.max(-1,...rows.values())};
+  },[edit]);
   const comments = useMemo(() => commentsInOrder(edit), [edit]);
   const sounds = useSoundRows(edit);
   const [pps, setPps] = useState(70); // pixels per second
@@ -364,7 +371,7 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
           <button className="icon-btn" onClick={onSplit} disabled={!edit.clips.length} title="Split the clip at the playhead (S)" aria-label="Split"><IconSplit size={18} /></button>
           <button className="icon-btn" onClick={onDuplicate} disabled={!selection} title="Duplicate the selection (⌘D)" aria-label="Duplicate"><IconCopy size={18} /></button>
           <button className="icon-btn" onClick={onDelete} disabled={!canDelete} title="Delete the selection (⌫); a clip takes its texts and sounds with it" aria-label="Delete"><IconTrash size={18} /></button>
-          {onAddCaption && <button className="tb-btn tl-add-text" onClick={onAddCaption} disabled={!edit.clips.length}
+          {onAddCaption && <button className="tb-btn tl-add-text" onClick={onAddCaption} disabled={!hasContent(edit)}
             title="Add text at the playhead (T)" aria-label="Add text"><IconText size={17}/><span>Add text</span></button>}
         </div>
         <div className="spacer" />
@@ -406,6 +413,22 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
             ))}
           </div>
           <TextLane {...lane} rows={texts} selectedRow={selectedRow} onSeek={onSeek} onType={onType} />
+          {motion.count > 0 && <>
+            <div className="tl-heads tl-motion-head">
+              {Array.from({length:motion.count},(_,index)=><div key={index} className="tl-head">
+                <IconOverlays/><span>{index ? 'Motion '+(index+1) : 'Motion'}</span>
+              </div>)}
+            </div>
+            <div className="tl-motion" style={{height:38*motion.count}}>{
+              motion.items.map(({scene,from,len},index) => <button key={scene.id} type="button"
+                aria-label={'Shot '+(index+1)+' · '+scene.name} data-scene-id={scene.id} aria-current={frame >= from && frame < from+len}
+                style={{left:PAD+from*pps/fps,top:4+38*(motion.rows.get(scene.id)??0),width:Math.max(2,len*pps/fps-1)}}
+                title={scene.name+' · '+len+' frames'+(scene.locked?' · locked':'')+(onMotion?' · Click to edit':'')}
+                onClick={event=>{event.stopPropagation();onJump(from);onMotion?.(scene.id);}}>
+                {scene.locked?'▣ ':''}{len*pps/fps>=48 ? scene.name : index+1}
+              </button>)
+            }</div>
+          </>}
           {edit.clips.some(clip => clip.visuals?.length) && <>
             <div className="tl-heads tl-visual-head"><div className="tl-head"><IconOverlays/><span>Visuals</span></div></div>
             <div className="tl-visuals">{clipSpans(edit).flatMap(({clip,from,len}) => clip.visuals?.map(item =>

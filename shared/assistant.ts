@@ -1,5 +1,5 @@
 import {drawingProgress, strokeAt} from '../remotion/textMotion.ts';
-import {clipSpeed, type EditDoc, type TextItem} from './types.ts';
+import {clipSpeed, timelineFrames, type EditDoc, type TextItem} from './types.ts';
 import {settledFrame} from './motion.ts';
 import {MAX_MOTION_SECONDS} from './motionDesign.ts';
 import type {ResolvedMotion} from './originalMotion.ts';
@@ -101,7 +101,7 @@ export function drawingFocus(edit: EditDoc, text: TextItem, drawing: ResolvedMot
   const span = textSpan(edit, text)!;
   const start = span.from + drawing.from;
   const from = Math.max(0, span.from, start);
-  const end = Math.min(clipsTotal(edit), span.from + span.len, start + drawing.len);
+  const end = Math.min(timelineFrames(edit), span.from + span.len, start + drawing.len);
   const len = end - from;
   const middle = from + Math.floor(len / 2);
   let frame = middle;

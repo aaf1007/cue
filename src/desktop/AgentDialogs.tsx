@@ -4,7 +4,7 @@ import type {StudioModel} from '../../shared/assistant.ts';
 import {reviewMoments} from '../../shared/comparison.ts';
 import {ReferenceReview} from './ReferenceReview.tsx';
 import type {DesktopMedia} from '../../shared/desktopLibrary.ts';
-import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {CutPlayer} from '../components/CutPlayer.tsx';
 import {IconClose} from '../components/icons.tsx';
 import {initialReviewMoment, reviewLoop, type Turn} from './agentChat.ts';
@@ -44,7 +44,7 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
   const [frame, setFrame] = useState(selected?.frame ?? 0);
   const [looping, setLooping] = useState(true);
   const edit = current ? before : after;
-  const duration = edit.clips.length ? totalFrames(edit) : 0;
+  const duration = timelineFrames(edit);
   const bounds = reviewLoop(selected?.range, duration);
   const show = (original: boolean): void => {
     if (current === original) return;

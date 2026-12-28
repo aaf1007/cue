@@ -1,11 +1,13 @@
+import type {ModelId} from '../../shared/assistant.ts';
+import {MotionStudio} from './MotionStudio.tsx';
 import React, {useEffect, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {STARTER_STYLES, type DesktopStyle} from '../../shared/desktopStyle.ts';
-import {defaultMatch, validMatch, type MatchPreview, type MatchSetup} from '../../shared/referenceMatch.ts';
+import {matchForEdit, validMatch, type MatchPreview, type MatchSetup} from '../../shared/referenceMatch.ts';
 import {recordingSources} from '../../shared/visuals.ts';
 import {sourcePrivacyProblem} from '../../shared/sourcePrivacy.ts';
-import type {EditDoc} from '../../shared/types.ts';
+import {hasContent, type EditDoc} from '../../shared/types.ts';
 import {api} from '../api.ts';
 import type {EditorHandle} from '../components/EditView.tsx';
 import {ChatDialog, messageOf} from './AgentDialogs.tsx';
@@ -18,8 +20,9 @@ import {StyleReferencePicker} from './StyleReferencePicker.tsx';
 import {selectedFootage, type FrameRange} from './session.ts';
 import './editStudio.css';
 
-export type StudioTab = 'Match'|'Script'|'Cover';
+export type StudioTab = 'Match'|'Motion'|'Script'|'Cover';
 type Props = {
+  motion?:{scene?:string;message?:string}; model:ModelId; allowFrames:boolean;
   tab:StudioTab; video:DesktopVideo; edit:EditDoc; rows:DesktopMedia[]; handle:EditorHandle|null;
   initial?:MatchSetup; cuts:Pick<DesktopVideo,'id'|'title'>[];
   onSaveStyle:(style:DesktopStyle)=>void; onClose:()=>void; setRange:(range:FrameRange)=>void;
@@ -30,7 +33,7 @@ export function EditStudio(props:Props):React.ReactElement {
   const [tab,setTab] = useState(props.tab);
   const [draft,setDraft] = useState(edit);
   const [leaving,setLeaving] = useState<StudioTab|'close'>();
-  const [setup,setSetup] = useState<MatchSetup>(initial ?? {match:edit.preset?.pattern?.choices ?? defaultMatch});
+  const [setup,setSetup] = useState<MatchSetup>(() => ({...initial,match:matchForEdit(edit,initial?.match)}));
   const [preview,setPreview] = useState<MatchPreview>();
   const [example,setExample] = useState<DesktopMedia>();
   const [styleName,setStyleName] = useState('');
@@ -91,7 +94,7 @@ export function EditStudio(props:Props):React.ReactElement {
     }
   }
   useEffect(() => {
-    if (initial) void analyze();
+    if (initial && !initial.motion && validMatch(match)) void analyze();
     return () => request.current?.abort();
   },[]);
 
@@ -147,9 +150,13 @@ export function EditStudio(props:Props):React.ReactElement {
       setIssue('');
     } catch (error) {setIssue(messageOf(error));}
   }
+  if (tab === 'Motion') return <MotionStudio video={video} edit={edit} initial={props.motion}
+    reference={initial?.reference?.kind==='file'?initial.reference.id:undefined}
+    media={media} base={base} applying={applying} issue={issue} model={props.model} allowFrames={props.allowFrames}
+    start={handle?.frame?.()??0} onApply={apply} onClose={onClose}/>;
   return <div className="cue-studio-host"><ChatDialog title="Edit studio" className="edit-studio" busy={applying} onClose={() => leaving ? setLeaving(undefined) : leave('close')}>
-    <nav aria-label="Studio tools">{(['Match','Script','Cover'] as const).map(name =>
-      <button key={name} disabled={busy || (first && name !== 'Match')} aria-pressed={name === tab}
+    <nav aria-label="Studio tools">{(['Match','Motion','Script','Cover'] as const).map(name =>
+      <button key={name} disabled={busy || (first && name !== 'Match' && name !== 'Motion')} aria-pressed={name === tab}
         onClick={() => leave(name)}>{name}</button>)}</nav>
     {leaving && <div role="alert" className="studio-actions">
       Discard the unapplied Script changes?
@@ -193,8 +200,9 @@ export function EditStudio(props:Props):React.ReactElement {
           enabled={!progress && !applying} local allowFrames={false} cuts={cuts} value={reference}
           onChange={value => setSetup({...setup,reference:value})} importing={importing} onImport={setImporting} needsReference={false}/>
         {!reference && hasPattern && <p>Using saved style “{edit.preset?.title}”</p>}
-        <MatchControls value={match} onChange={value => setSetup({...setup,match:value})} firstCut={first} disabled={busy}/>
-        {first && <p>{main.length > 1 ? main.length + ' recordings in order' :
+        <MatchControls value={match} onChange={value => setSetup({...setup,match:value})} firstCut={first}
+          allowMontage={!hasContent(edit)} disabled={busy}/>
+        {first && <p>{main.length > 1 ? main.length + (match.montage ? ' recordings selected' : ' recordings in order') :
           'Main take · ' + (main[0]?.src.split('/').pop() ?? 'Add footage to this video first')}</p>}
         {unavailableTake && <p className="studio-error" role="alert">Choose available, unprotected footage in Media first.</p>}
         {match.parts.includes('text') && !already && !!canRead.length && <label>

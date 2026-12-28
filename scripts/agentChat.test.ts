@@ -5,7 +5,22 @@ import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
-import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApply, noSharing} from '../src/desktop/agentChat.ts';
+import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApply, noSharing, opensMotionStudio} from '../src/desktop/agentChat.ts';
+
+for (const [message, hasFootage, opens] of [
+  ['How should I animate my logo?', false, false],
+  ['Review my launch video', true, false],
+  ['Make a first cut', false, false],
+  ['Make a quick montage from my clips', true, false],
+  ['Tighten the opening', true, false],
+  ['A ribbon unfurls into a comet', false, true],
+  ['Preview a logo reveal', true, true],
+  ['Make a Cue launch film from this reference', false, true],
+] as const) {
+  test('Route the draft “' + message + '” to ' + (opens ? 'motion review' : 'chat'), () => {
+    assert.equal(opensMotionStudio(message, {hasFootage}), opens);
+  });
+}
 
 const video: DesktopVideo = {id:'v1', projectId:'p', mediaIds:[], brief:'First cut', createdAt:1, title:'Duplicate'};
 const sibling = {...video, id:'v2', brief:'Other story'};

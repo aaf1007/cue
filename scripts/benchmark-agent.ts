@@ -9,6 +9,7 @@ import {InvalidSuggestion, planEdit} from '../server/assistantPlan.ts';
 import {analyzeFinishedVideo} from '../server/finishedReference.ts';
 import {reviewMoments} from '../shared/comparison.ts';
 import {emptyEdit, type EditDoc, type TextItem} from '../shared/types.ts';
+import {matchFrames} from './eval/metrics.ts';
 
 const style = {font:'Caveat', scale:1.1, color:'#ffaa00', highlight:'#22ffaa',
   enter:'rise', exit:'fade', y:.65, w:.8, align:'center'} as const;
@@ -79,11 +80,14 @@ async function measureCuts(file: string, segments: Segment[], fps: number) {
   const start = performance.now();
   const result = await analyzeFinishedVideo({file, duration, signal:new AbortController().signal});
   const elapsed = Math.round(performance.now() - start);
-  const found = result.shots.slice(1).map(shot => shot.fromFrame / result.fps);
-  const match = (t: number, v: number) => Math.abs(v - t) <= 1 / result.fps + 1e-6;
-  const hits = expected.filter(t => found.some(v => match(t, v)));
-  return {scene:segments === similar ? 'Subtle' : 'Varied', fps, cuts:expected.length, detected:hits.length,
-    extra:found.length - hits.length, analysisMs:elapsed};
+  const found = result.shots.slice(1).map(shot => shot.fromFrame);
+  const score = matchFrames(expected.map(time => Math.round(time*result.fps)),found);
+  if (!score.missed && !score.extra) {
+    // Retain the sub-frame tolerance on segment lengths that round off-grid.
+    assert.ok(expected.every((time,i) => Math.abs(time*result.fps - found[i]) <= 1 + 1e-6));
+  }
+  return {scene:segments === similar ? 'Subtle' : 'Varied', fps, cuts:expected.length, detected:score.hits,
+    extra:score.extra, precision:score.precision, recall:score.recall, analysisMs:elapsed};
 }
 
 async function checkTransitions(file: string) {

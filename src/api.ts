@@ -1,9 +1,10 @@
+import {scenePictures} from '../shared/motionTimeline.ts';
 import {recordingSources} from '../shared/visuals.ts';
 import type {KeptCut, KeptCuts} from '../shared/keptCuts.ts';
 import type {ChatOptions} from '../shared/assistant.ts';
 import type {SpokenWord} from '../shared/captions.ts';
 import type {SourceRule} from '../shared/sourcePrivacy.ts';
-import type {ExportFile, Share} from '../shared/exports.ts';
+import type {ExportFile, ExportFormat, Share} from '../shared/exports.ts';
 import {matteKey} from '../shared/backdrop.ts';
 import {picturesOf, type PictureFile} from '../shared/cards.ts';
 import {isStudioSound, type SoundFile} from '../shared/sounds.ts';
@@ -77,8 +78,8 @@ export const api = {
   downloadVoices: () => req<VoiceModel>('POST', '/api/voices'),
   proxies: (name: string) => req('POST', `/api/project/${encodeURIComponent(name)}/proxies`),
   renderStatus: (name: string) => req<RenderStatus | null>('GET', `/api/project/${encodeURIComponent(name)}/render`),
-  render: (name: string, base: string) => req<{started: boolean; status: RenderStatus}>(
-    'POST', `/api/project/${encodeURIComponent(name)}/render`, undefined, {'X-Base-Hash': base}),
+  render: (name: string, base: string, format?: ExportFormat) => req<{started: boolean; status: RenderStatus}>(
+    'POST', `/api/project/${encodeURIComponent(name)}/render`, format ? {format} : undefined, {'X-Base-Hash': base}),
   // Only the export with this id. Not accepted: it had finished, or `status` is another one.
   cancelRender: (name: string, id: string) => req<{accepted: boolean; status: RenderStatus | null}>(
     'POST', `/api/project/${encodeURIComponent(name)}/render/${encodeURIComponent(id)}/cancel`),
@@ -129,6 +130,7 @@ export function cutUrls(project: string, edit: EditDoc, media: MediaInfo[],
     ...clips.flatMap(({src}) => (files.get(src)?.matte ? [[matteKey(src), composition(files.get(src)!.matte!)]] : [])),
     ...(soundtrack ? [[soundtrack.src, mediaUrl(project, soundtrack.src)]] : []),
     ...sounds.map(({src}) => [src, soundUrl(project, src)]),
+    ...scenePictures(edit).map(src => [src, mediaUrl(project, src)]),
     ...picturesOf(texts).map(({src}) => [src, mediaUrl(project, src)]),
   ]);
 }

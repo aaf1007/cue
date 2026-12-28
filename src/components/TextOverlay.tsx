@@ -1,9 +1,9 @@
-// Outlines, handles and guides over the Player, in the composition's 1080x1920 units. Pointer deltas,
+// Outlines, handles and guides over the Player, in composition pixels. Pointer deltas,
 // outline widths and handle sizes are divided by the Player's scale, so they are screen pixels.
 // While the video plays nothing is drawn or measured.
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, useCurrentFrame, useCurrentScale} from 'remotion';
-import {isWhole, lookFor, placementOf} from '../../remotion/styles.ts';
+import {isWhole, lookFor, placementOf, textCanvas} from '../../remotion/styles.ts';
 import {isLaid, scalesByWidth} from '../../shared/cards.ts';
 import {clipAtFrame, patchText} from '../../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../../shared/types.ts';
@@ -152,9 +152,8 @@ function typingTarget(root: HTMLElement, edit: EditDoc, id: string, want: TextPa
   const r = partEl.getBoundingClientRect();
   const cs = getComputedStyle(partEl);
   const shift = cs.textAlign === 'center' ? -SLACK / 2 : cs.textAlign === 'right' || cs.textAlign === 'end' ? -SLACK : 0;
-  // A popup or a card is sized by a transform, which the computed style doesn't show: typed into, it is drawn
-  // settled, so the transform is exactly its size. Every other kind is sized in its own px (k = 1).
-  const k = t && isWhole(t) && t.scale && t.scale > 0 ? t.scale : 1;
+  // Computed styles omit the canvas transform and the card or popup's own scale.
+  const k = textCanvas(edit.width, edit.height).scale * (t && isWhole(t) && t.scale && t.scale > 0 ? t.scale : 1);
   const px = (v: string) => (Math.abs(k - 1) < 0.001 ? v : v.replace(/(-?[\d.]+)px/g, (_, n: string) => `${Number(n) * k}px`));
   return {
     part: partEl.dataset.textPart as TextPart,

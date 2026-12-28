@@ -92,7 +92,7 @@ test('a frame saved as an image asks only about its own shot', () => {
   assert.equal(maskExportQuestion(edit, 0), null);
   assert.equal(maskExportQuestion(edit, 47), null);
   assert.match(maskExportQuestion(edit, 48) ?? '', /may show in this image:[^]*Shot 2 \(desk\.mp4\), box 1/);
-  assert.match(maskExportQuestion(edit) ?? '', /may show in this MP4:/);
+  assert.match(maskExportQuestion(edit) ?? '', /may show in this video:/);
   assert.equal(maskExportQuestion(cut(), 0), null);
 });
 

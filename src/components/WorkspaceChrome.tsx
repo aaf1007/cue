@@ -3,6 +3,10 @@
 // so using them remounts nothing.
 import React, {useEffect, useRef, useState} from 'react';
 import type {EditDoc} from '../../shared/types.ts';
+import {resizeVideo} from '../../shared/resizeVideo.ts';
+import type {SourceRule} from '../../shared/sourcePrivacy.ts';
+import {aspect, formatForSize, validFormat, videoSize, type VideoFormat, type VideoSize} from '../../shared/videoFormat.ts';
+import {FormatSelect, PixelFields} from './VideoFormat.tsx';
 import {setSideWidth, type Side, type Workspace} from '../workspace.ts';
 import {
   IconBack, IconBlur, IconChat, IconChevron, IconClip, IconComment, IconFindText, IconImages, IconMotion, IconNotes, IconOverlays, IconPanel, IconPen, IconPosition, IconSafe, IconSounds, IconSpeaker, IconSpeed, IconText, IconTiming, IconTransform,
@@ -198,21 +202,42 @@ export const SafeGuides: React.FC = () => (
   </div>
 );
 
-// The frame's shape as a ratio, 1080×1920 → 9:16.
-const ratioOf = (w: number, h: number) => {
-  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
-  const g = w > 0 && h > 0 ? gcd(Math.round(w), Math.round(h)) : 0;
-  return g ? `${Math.round(w) / g}:${Math.round(h) / g}` : `${w}×${h}`;
+type FrameProps = {
+  edit: EditDoc;
+  rules: readonly SourceRule[];
+  showPixels?: boolean;
+  clipSize?: VideoSize;
+  onResize: (format: VideoFormat) => void;
+  guides: boolean;
+  onGuides: () => void;
 };
 
-export const FrameMenu: React.FC<{edit: EditDoc; guides: boolean; onGuides: () => void}> = ({edit, guides, onGuides}) => (
-  <Menu label="Frame" name={`Frame ${ratioOf(edit.width, edit.height)}`} title="Frame size and safe area" className="tb-btn tb-frame" button={<><i className="tb-ratio"/><span>{ratioOf(edit.width, edit.height)}</span><IconChevron/></>}>
-    {() => (
+function FrameOptions({edit, rules, clipSize, onResize, close}: FrameProps & {close: () => void}) {
+  const [format, choose] = useState<VideoFormat>(() => formatForSize(edit));
+  const result = resizeVideo(edit,format,rules);
+  const size = videoSize(format);
+  return <div className="frame-options">
+    <div className="card-note"><b>Canvas</b><span>{edit.width} × {edit.height} · {edit.fps} fps</span></div>
+    <FormatSelect label="Canvas format" value={format} onChange={choose}/>
+    <PixelFields size={size} onChange={choose}/>
+    {clipSize && validFormat(clipSize) && <button type="button" className="frame-match"
+      onClick={() => choose(formatForSize(clipSize))}>Match current clip · {clipSize.width} × {clipSize.height}</button>}
+    {validFormat(format) && result.problem && <span role="alert">{result.problem}</span>}
+    <button type="button" className="frame-apply" disabled={result.edit===edit}
+      onClick={() => {onResize(format);close();}}>Apply size</button>
+  </div>;
+}
+
+export const FrameMenu: React.FC<FrameProps> = props => (
+  <Menu label="Frame" name={'Frame '+aspect(props.edit)} title={props.showPixels ? 'Frame size' : 'Frame size and safe area'} className="tb-btn tb-frame"
+    button={<><i className="tb-ratio" style={{aspectRatio:props.edit.width+' / '+props.edit.height}}/>
+      <span>{props.showPixels ? props.edit.width+' × '+props.edit.height : aspect(props.edit)}</span><IconChevron/></>}>
+    {close => (
       <>
-        <div className="card-note"><b>{ratioOf(edit.width, edit.height)}</b><span>{edit.width} × {edit.height}</span></div>
-        <button type="button" className="card-row ws-guides-btn" role="switch" aria-checked={guides} aria-label="Safe-area guides" onClick={onGuides}>
+        <FrameOptions {...props} close={close}/>
+        {!props.showPixels && <button type="button" className="card-row ws-guides-btn" role="switch" aria-checked={props.guides} aria-label="Safe-area guides" onClick={props.onGuides}>
           <IconSafe/><span>Safe area</span><i className="switch"/>
-        </button>
+        </button>}
       </>
     )}
   </Menu>

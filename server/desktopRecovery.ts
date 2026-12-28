@@ -7,7 +7,7 @@ import type {
 } from '../shared/desktopLibrary.ts';
 import {sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
-import {totalFrames, type Clip, type EditDoc} from '../shared/types.ts';
+import {timelineFrames, type Clip, type EditDoc} from '../shared/types.ts';
 import {desktopLibrary, desktopSourceAliases, desktopVideoSources, setDesktopDamage, verifyDesktopMembership} from './desktopLibrary.ts';
 import {invalidatePrivatePreviews} from './desktopStorage.ts';
 import {withProjectWrite} from './desktopWrites.ts';
@@ -37,7 +37,7 @@ class RecoveryError extends Error {
 
 type Revision = NonNullable<DamagedVideo['revision']> & {text: string};
 type Inspection = Omit<DamagedVideo, 'id' | 'title' | 'revision'> & {revision?: Revision; digests: Map<string, string>};
-const secondsOf = (edit: EditDoc): number => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
+const secondsOf = (edit: EditDoc): number => timelineFrames(edit) / edit.fps;
 const digest = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
 
 async function optional<T>(result: Promise<T>): Promise<T | null> {

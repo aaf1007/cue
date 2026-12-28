@@ -110,7 +110,7 @@ export function StyleControls(props: Props): React.ReactElement {
     {name}
     <strong>Finished video · {pattern.shots.length} shots</strong>
     <p>Keep the measured timing and appearance. Choose which parts to reuse.</p>
-    <MatchControls firstCut requireValid value={pattern.choices ?? defaultMatch}
+    <MatchControls firstCut allowMontage requireValid value={pattern.choices ?? defaultMatch}
       onChange={choices => update({...style,pattern:{...pattern,choices}})}/>
     <p>Applying a style here preserves the current cut. Use Studio → Match to preview trims and silent inserts.</p>
     <label className="style-field">Preview text

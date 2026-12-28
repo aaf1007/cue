@@ -81,7 +81,8 @@
   user-select: none;
 }
 .cue-cut-head { position: absolute; inset: 0 1.25em auto; height: var(--cut-head); font-size: calc(var(--cue-size) * .94); }
-.cue-cut-head span { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cue-cut-head > .tb-frame { margin: 0 0 0 auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cue-cut-head .tb-frame .tb-ratio { display: none; }
 .cue-cut-head .cue-pill, .cue-range-tools .cue-pill:first-child { padding: 0 10px; background: none; box-shadow: none; }
 .cue-transport {
   position: absolute;
@@ -133,9 +134,10 @@
   .cue-range-tools .cue-pill:last-child svg { display: none; }
   .cue-playback { gap: 3px; }
   .cue-cut-head { inset-inline: 9px; font-size: 12px; }
-  .cue-cut-head span { display: none; }
+  .cue-cut-head .tb-frame span { display: none; }
+  .cue-cut-head .tb-frame .tb-ratio { display: block; }
+  .cue-cut-head .tb-frame { padding-inline: 4px; }
   .cue-cut-head .cue-pill { padding-inline: 6px; font-size: 12px; }
-  .cue-cut-head .cue-pill:last-child { margin-left: auto; }
 }
 @container stage (height < 560px) {
   .cue-agent .stage .player-wrap { inset-block: 46px 134px; }
@@ -144,6 +146,7 @@
   .cue-range-tools { margin-top: 4px; }
 }
 @container stage (width < 345px) {
+  .cue-cut-head .cue-pill svg { display: none; }
   .cue-range-tools .cue-pill { padding-inline: 5px; }
   .cue-range-tools .cue-pill svg { display: none; }
 }
@@ -272,7 +275,9 @@ html[data-desktop="mac"] { --tl-h: 25.7dvh; --tl-min: 196px; }
   .cue-video-bar .topbar-tools { flex: none; }
 }
 @media (max-width: 955px) {
-  [data-view="timeline"] .cue-video-bar .cue-path :is(button:first-child, span), .cue-video-bar .topbar-tools > :not(.tb-group) { display: none; }
+  [data-view="timeline"] .cue-video-bar .cue-path :is(button:first-child, span), .cue-video-bar .topbar-tools > :not(.tb-group, .tb-frame) { display: none; }
+  .cue-video-bar .tb-frame { margin: 0; padding: 0 4px; }
+  .cue-video-bar .tb-frame .tb-ratio { display: none; }
   .cue-video-bar .topbar-status { flex: 1 0 18px; }
 }
 @media (max-width: 780px) {

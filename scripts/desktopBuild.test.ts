@@ -246,6 +246,7 @@ test('Vite rejects an imported symlink into an unrelated directory', async () =>
 test('bundled CommonJS dependencies work in the moved ESM server without installing Vite', async () => {
   file('desktop/main.ts', 'import {app} from "electron"; app.quit()');
   file('server/index.ts', 'import say from "example"; if (process.env.DEV) await import("vite"); console.log(say());');
+  file('server/sceneWorker.ts', '');
   file('node_modules/example/index.js', 'module.exports = () => require("path").basename("a/ok")');
   const stage = path.join(root, 'stage');
   await buildNodeCode(root, stage, new Set());
@@ -291,6 +292,10 @@ test('the production server drops compiler code, development workers and Swift s
   const stage = path.join(root, 'stage');
   await buildNodeCode(project, stage, new Set());
   const server = readFileSync(path.join(stage, 'server/index.mjs'), 'utf8');
+  const worker = path.join(stage, 'server/sceneWorker.mjs');
+  const input = JSON.stringify({frames: 3, layers: [{id: 'dot', type: 'circle', r: 20, x: '20*t'}]});
+  const result = execFileSync(process.execPath, ['--permission', '--preserve-symlinks-main', worker], {input, encoding: 'utf8', env: {}});
+  assert.deepEqual(JSON.parse(result).layers[0].samples.x, [0, 10, 20]);
   assert.match(server, /from\s*"@remotion\/renderer"/);
   assert.doesNotMatch(server, /swiftc|import AVFoundation|import CoreImage|bundleWorker\.ts|\/Applications\/Google Chrome/);
   assert.equal(server.includes(project), false);

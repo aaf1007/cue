@@ -1,27 +1,37 @@
 import {type ReferencePattern} from '../shared/referencePattern.ts';
 import {spawn} from 'node:child_process';
-import type {ClipEffects, Effect, LookType, Transition} from '../shared/types.ts';
-import type {CaptionLayout} from './referenceCaption.ts';
-import {estimateMove, motionInterval, side} from './referenceMotion.ts';
+import type {Effect, LookType} from '../shared/types.ts';
+import {maxReferenceStills, validateStarts, type MeasuredReference, type Storyboard, type StoryboardShot} from '../shared/storyboard.ts';
+import {referenceText, type CaptionLayout} from './referenceCaption.ts';
+import {estimateCamera, motionInterval, side} from './referenceMotion.ts';
+import {boundaries, spatialChange, type Frame} from './referenceCuts.ts';
 import {measuredTransitions, regions} from './referenceTransitions.ts';
+import {composition, trackedSubjects, type Composition} from './referenceSubjects.ts';
+import {referenceAudio} from './referenceAudio.ts';
 
-// Measure the flattened video, never its metadata, soundtrack or subtitle tracks.
-// Keep coarse regions and every third luminance thumbnail during analysis.
+// Discard all pixels and audio samples before returning measurements.
 const stride = side * side * 3;
 const maxSamples = 9000;
 
-type Frame = {
-  brightness: number; chroma: number; warmth: number; change: number; changedArea: number;
-  regions: Uint8Array;
-};
-type MeasuredShot = {
-  fromFrame: number; frames: number; effects?: ClipEffects; transition?: Transition;
-  brightness: number; chroma: number; warmth: number; motion: number;
-};
-export type FinishedReference = {kind: 'file'; fps: number; shots: MeasuredShot[]; caption?: CaptionLayout; title?: CaptionLayout; textUnavailable?:true};
+type FileDetails = {kind:'file'; caption?:CaptionLayout; title?:CaptionLayout; textUnavailable?:true};
+export type FinishedReference = FileDetails & MeasuredReference;
+export type AnalyzedReference = FileDetails & Storyboard;
+
+// A pan can move many pixels while conserving almost all of the colors.
+// Compare 8 bins per channel without retaining the source histograms.
+const bin = (rgb: Buffer, i: number): number =>
+  ((rgb[i] >> 5) << 6) | ((rgb[i + 1] >> 5) << 3) | (rgb[i + 2] >> 5);
+
+function contrast(rgb: Buffer, i: number, j: number): number {
+  return Math.abs(.2126 * (rgb[i] - rgb[j]) + .7152 * (rgb[i + 1] - rgb[j + 1]) +
+    .0722 * (rgb[i + 2] - rgb[j + 2]));
+}
 
 function measure(rgb: Buffer, previous?: Buffer, luma?: Uint8Array): Frame {
   let brightness = 0, chroma = 0, warmth = 0, change = 0, changedArea = 0;
+  const histogram = new Int16Array(512);
+  const quadrants = [0, 0, 0, 0];
+  let stationary = 0, detail = 0;
   for (let i = 0; i < stride; i += 3) {
     const r = rgb[i], g = rgb[i + 1], b = rgb[i + 2];
     const pixel = .2126 * r + .7152 * g + .0722 * b;
@@ -29,52 +39,38 @@ function measure(rgb: Buffer, previous?: Buffer, luma?: Uint8Array): Frame {
     if (luma) luma[i / 3] = Math.round(pixel);
     chroma += Math.max(r, g, b) - Math.min(r, g, b);
     warmth += r - b;
+    if (i % (side * 3)) detail += contrast(rgb, i, i - 3);
+    if (i >= side * 3) detail += contrast(rgb, i, i - side * 3);
     if (previous) {
+      histogram[bin(rgb, i)]++;
+      histogram[bin(previous, i)]--;
       const delta = Math.abs(r - previous[i]) + Math.abs(g - previous[i + 1]) + Math.abs(b - previous[i + 2]);
       change += delta / 3;
       if (delta > 36) changedArea++;
+      if (delta <= 3) stationary++;
+      if (delta > 96) quadrants[(i >= stride / 2 ? 2 : 0) + (i / 3 % side >= side / 2 ? 1 : 0)]++;
     }
   }
   const pixels = side * side;
+  const paletteShift = histogram.reduce((sum, count) => sum + Math.abs(count), 0) / (2 * pixels);
+  const metrics = {change:change / pixels, changedArea:changedArea / pixels,
+    paletteShift, detail:detail / (2 * side * (side - 1))};
   return {brightness:brightness / pixels, chroma:chroma / pixels, warmth:warmth / pixels,
-    change:change / pixels, changedArea:changedArea / pixels, regions:regions(rgb)};
-}
-
-function boundaries(frames: Frame[], fps: number): number[] {
-  const cuts = [0];
-  const gap = Math.max(1, Math.round(.15 * fps));
-  for (let i = gap; i <= frames.length - gap; i++) {
-    const {change, changedArea} = frames[i];
-    // Look for a spatially broad spike against nearby movement. Compare two
-    // frames either side so duplicated samples of lower-FPS footage don't
-    // turn steady motion into apparent jump cuts.
-    const motion = Math.max(frames[i - 2]?.change ?? 0, frames[i - 1].change,
-      frames[i + 1]?.change ?? 0, frames[i + 2]?.change ?? 0);
-    if (changedArea < .25 || change < 17 || change < 2.25 * motion) continue;
-    const last = cuts.at(-1)!;
-    if (i - last >= gap) cuts.push(i);
-    else {
-      // A short flash that returns to the same scene is one effect, not two cuts.
-      const before = frames[last - 1], after = frames[i];
-      if (Math.abs(before.brightness - after.brightness) < 8 && Math.abs(before.chroma - after.chroma) < 8 &&
-          Math.abs(before.warmth - after.warmth) < 12) cuts.pop();
-      else if (change > frames[last].change) cuts[cuts.length - 1] = i;
-    }
-  }
-  cuts.push(frames.length);
-  return cuts;
+    distributed: stationary < .4 * pixels && Math.min(...quadrants) >= 2, regions:regions(rgb),
+    ...metrics, ...spatialChange(previous,rgb,metrics)};
 }
 
 // These are approximations to the observed colour, not recovered filter settings.
 // A neutral or nearly black/white shot gives too little evidence to replace a grade.
-function approximateLook({brightness, chroma, warmth}: MeasuredShot): Effect<LookType> | undefined {
+function approximateLook({brightness, chroma, warmth}: StoryboardShot): Effect<LookType> | undefined {
   if (brightness < 6 || brightness > 94) return;
   if (chroma <= 2) return {type:'mono'};
   if (Math.abs(warmth) >= 9) return {type:warmth > 0 ? 'warm' : 'cool', amount:Math.min(.85, Math.abs(warmth) / 40)};
   if (chroma >= 36) return {type:'vivid', amount:.5};
 }
 
-function describe(frames: Frame[], images: Uint8Array[], from: number, to: number): MeasuredShot {
+type Measurements = {frames:Frame[]; images:Uint8Array[]; compositions:Composition[]};
+function describe({frames,images,compositions}:Measurements, from:number, to:number, confidence:number):StoryboardShot {
   let light = 0, chroma = 0, warmth = 0, motion = 0;
   for (let i = from; i < to; i++) {
     const frame = frames[i];
@@ -85,19 +81,25 @@ function describe(frames: Frame[], images: Uint8Array[], from: number, to: numbe
   }
   const count = to - from;
   const percent = (sum: number) => Math.round(100 * sum / (255 * count));
-  const shot: MeasuredShot = {fromFrame:from, frames:count, brightness:percent(light),
+  const sampleFrame = Math.floor((from+to)/2);
+  const shot:StoryboardShot = {fromFrame:from, frames:count, brightness:percent(light),
+    sampleFrame,confidence,palette:compositions[sampleFrame].palette,
+    subjects:trackedSubjects(compositions,from,to),typeRegions:[],
     chroma:percent(chroma), warmth:percent(warmth), motion:percent(motion)};
   const look = approximateLook(shot);
-  const move = estimateMove(images, from, to);
+  const camera = estimateCamera(images, from, to);
+  const move = camera?.move;
+  if (camera) shot.camera = camera.track;
   if (look || move) shot.effects = {...(look && {look}), ...(move && {move})};
   return shot;
 }
 
-type Input = {file: string; duration: number; signal: AbortSignal};
+type Input = {file:string; duration:number; signal:AbortSignal; starts?:readonly number[]};
 
-export async function analyzeFinishedVideo({file, duration, signal}: Input): Promise<FinishedReference> {
+export async function analyzeFinishedVideo({file,duration,signal,starts}:Input):Promise<AnalyzedReference> {
   signal.throwIfAborted();
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('Missing video duration.');
+  if (starts !== undefined) validateStarts(starts,maxSamples);
   // Keep short-form timing precise and bound the number of samples for longer files.
   const fps = Math.min(30, maxSamples / duration);
   const child = spawn('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-threads', '2', '-filter_threads', '1',
@@ -113,6 +115,7 @@ export async function analyzeFinishedVideo({file, duration, signal}: Input): Pro
   let previous: Buffer | undefined;
   const frames: Frame[] = [];
   const images: Uint8Array[] = [];
+  const compositions:Composition[] = [];
   for await (const data of child.stdout) {
     const bytes = tail.length ? Buffer.concat([tail, data]) : data as Buffer;
     let offset = 0;
@@ -121,6 +124,7 @@ export async function analyzeFinishedVideo({file, duration, signal}: Input): Pro
       const luma = frames.length % motionInterval === 0 ? new Uint8Array(side * side) : undefined;
       if (luma) images.push(luma);
       frames.push(measure(frame, previous, luma));
+      compositions.push(composition(frame));
       previous = frame;
       offset += stride;
     }
@@ -129,30 +133,44 @@ export async function analyzeFinishedVideo({file, duration, signal}: Input): Pro
   const code = await finished;
   signal.throwIfAborted();
   if (code !== 0 || tail.length || !frames.length) throw new Error('Cannot analyze this video.');
-  const hard = boundaries(frames, fps);
+  if (starts !== undefined) validateStarts(starts,frames.length);
+  const confidence = new Map(boundaries(frames,fps).map(({frame,strong}) => [frame,strong ? .94 : .61]));
+  const hard = [0,...confidence.keys(),frames.length];
   const transitions = measuredTransitions(frames, fps, hard);
-  const cuts = [...new Set([...hard, ...transitions.keys()])].sort((a,b) => a - b);
+  const cuts = starts ? [...starts,frames.length] : [...new Set([...hard, ...transitions.keys()])].sort((a,b) => a - b);
+  const measured = {frames,images,compositions};
   const shots = cuts.slice(1).map((end, index) => {
     const from = cuts[index];
     const transition = transitions.get(from);
-    if (!transition) return describe(frames, images, from, end);
+    if (!transition || from + Math.round(transition.dur * fps) >= end) {
+      return describe(measured,from,end,confidence.get(from) ?? 1);
+    }
     // Include the incoming blend in the shot's length, but measure the new
     // image only after the previous shot and any black/white dip have gone.
-    const start = Math.min(end - 1, from + Math.round(transition.dur * fps));
-    return {...describe(frames, images, start, end), fromFrame:from, frames:end - from, transition};
+    const start = from + Math.round(transition.dur * fps);
+    return {...describe(measured,start,end,.82), fromFrame:from, frames:end - from, transition};
   });
-  return {kind:'file', fps, shots};
+  const sound = await referenceAudio({file,fps,frames:frames.length,signal});
+  return {kind:'file',fps,shots,...sound};
+}
+
+export async function analyzeReferenceStoryboard(input:Input):Promise<AnalyzedReference> {
+  const reference = await analyzeFinishedVideo(input);
+  const moments = reference.shots.map(shot => shot.sampleFrame/reference.fps);
+  const {byTime,...text} = await referenceText(input.file,sampleTimes(reference),input.signal,moments);
+  reference.shots.forEach((shot,i) => { shot.typeRegions = byTime?.get(moments[i]) ?? []; });
+  return {...reference,...text};
 }
 
 // Represent the beginning, middle and end. With few cuts, take multiple
 // moments within a shot to show changes to typography and composition.
 export function sampleTimes({shots, fps}: FinishedReference): number[] {
-  const count = Math.min(6, shots.length);
+  const count = Math.min(maxReferenceStills, shots.length);
   const times = new Set<number>();
   for (let i = 0; i < count; i++) {
     const shot = shots[Math.round(i * (shots.length - 1) / Math.max(1, count - 1))];
     const skip = Math.min(shot.frames - 1, Math.round((shot.transition?.dur ?? 0) * fps));
-    const samples = Math.min(shot.frames - skip, Math.floor(6 / count));
+    const samples = Math.min(shot.frames - skip, Math.floor(maxReferenceStills / count));
     for (let j = 0; j < samples; j++) {
       const offset = skip + Math.floor((j + .5) * (shot.frames - skip) / samples);
       times.add((shot.fromFrame + offset) / fps);

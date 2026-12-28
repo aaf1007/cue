@@ -1,5 +1,6 @@
 import {textWindow} from './texts.ts';
 import {clipSpans, clipsTotal, spanMap} from './timing.ts';
+import {transitionFrames} from './transitions.ts';
 import type {Clip, EditDoc, MediaInfo} from './types.ts';
 import {MAX_VISUALS_PER_CLIP, recordingSources, type Visual} from './visuals.ts';
 
@@ -20,8 +21,7 @@ export function scriptLines(edit:EditDoc) {
 export function referenceTimeline(edit: EditDoc, lengths: number[], referenceFps?: number) {
   const total = clipsTotal(edit);
   const sourceFrames = lengths.reduce((sum, frames) => sum + frames, 0);
-  const beats: {index:number; from:number; len:number}[] = [];
-  if (!sourceFrames || !total) return {cycle:total, beats};
+  if (!sourceFrames || !total) return {cycle:total, beats:[]};
   let cycle = total;
   if (edit.clips.length === 1 && lengths.length > 1 && referenceFps && referenceFps > 0) {
     const native = sourceFrames * edit.fps / referenceFps;
@@ -30,23 +30,69 @@ export function referenceTimeline(edit: EditDoc, lengths: number[], referenceFps
     const maxPasses = Math.max(1, Math.floor(MAX_VISUALS_PER_CLIP / Math.floor(lengths.length / 2)));
     cycle = Math.min(total, Math.max(native, total / maxPasses));
   }
-  // Round absolute positions once so fractional frame rates never drift.
+  return {cycle, beats:referenceBeats(lengths,total,cycle)};
+}
+
+// The preview, punch-ins and editable cuts must share the same frame grid.
+export function referenceBeats(lengths:readonly number[], total:number, cycle=total) {
+  const sourceFrames = lengths.reduce((sum,frames) => sum + frames,0);
+  const beats: {index:number; from:number; len:number}[] = [];
+  if (!sourceFrames || !total || !cycle) return beats;
+  // Multiply before dividing so exact half-frame boundaries round up.
   for (let pass = 0; pass < Math.ceil(total / cycle); pass++) {
     let at = 0;
     for (const [index, length] of lengths.entries()) {
-      const from = Math.round((pass + at / sourceFrames) * cycle);
+      const from = Math.round(pass * cycle + at * cycle / sourceFrames);
       if (from >= total) break;
       at += length;
-      const to = Math.min(total, Math.round((pass + at / sourceFrames) * cycle));
+      const to = Math.min(total, Math.round(pass * cycle + at * cycle / sourceFrames));
       if (to > from) beats.push({index, from, len:to - from});
     }
   }
-  return {cycle, beats};
+  return beats;
 }
 
-export function visualRhythm(edit:EditDoc, lengths:number[], options:{
-  referenceFps:number; punch:boolean; overlays:boolean; media:MediaInfo[];
-}): Clip[] {
+type AccentOptions = {punch:boolean; overlays:boolean; media:MediaInfo[]};
+
+function unusedRecordings(clips:Clip[], {overlays,media}:AccentOptions) {
+  if (!overlays) return [];
+  const used = recordingSources({clips});
+  return media.filter(item => !used.has(item.src) && !item.missing && !item.protected && item.duration >= .5);
+}
+
+function accent(from:number, frames:number, src?:string, start=0):Visual {
+  const window = {from,frames,auto:true as const};
+  if (!src) return {...window,kind:'punch'};
+  return {...window,kind:/screen|display|screencast/i.test(src) ? 'screen' : 'broll',src,in:start};
+}
+
+// First cuts already change shots on each beat. Let each new shot settle,
+// then accent its interior without covering the incoming transition or cut.
+export function montageVisuals(edit:EditDoc, windows:readonly {index:number;frames:number}[], options:AccentOptions):Clip[] {
+  const gap = Math.max(1,Math.round(edit.fps * .45));
+  const inserts = unusedRecordings(edit.clips,options).map(({src,duration}) =>
+    ({src,at:0,end:Math.floor(duration * edit.fps)}));
+  let count = 0, next = 0;
+  return edit.clips.map((clip,i) => {
+    if (!i || windows[i-1].index === windows[i].index) return clip;
+    const from = Math.max(gap,transitionFrames(edit,i));
+    const insert = !options.punch || count % 2 === 0 ? inserts[next] : undefined;
+    if (!insert && !options.punch) return clip;
+    const frames = Math.min(windows[i].frames - from - gap,
+      insert ? Math.min(insert.end-insert.at,Math.round(edit.fps * 4)) : Math.round(edit.fps * 2.5));
+    if (frames < gap) return clip;
+    const visual = accent(from,frames,insert?.src,insert ? insert.at/edit.fps : 0);
+    if (insert) {
+      next++;
+      // Cycle through unused takes, queuing only footage we haven't shown.
+      if (insert.end-insert.at-frames >= gap) inserts.push({...insert,at:insert.at+frames});
+    }
+    count++;
+    return {...clip,visuals:[visual]};
+  });
+}
+
+export function visualRhythm(edit:EditDoc, lengths:number[], options:AccentOptions & {referenceFps:number}): Clip[] {
   // Regenerate only the requested kinds. Manual inserts and unselected
   // layers survive a new match, including when the new example has no cuts.
   const clips = edit.clips.map((clip): Clip => {
@@ -55,9 +101,7 @@ export function visualRhythm(edit:EditDoc, lengths:number[], options:{
     const {visuals:_, ...rest} = clip;
     return visuals?.length ? {...rest,visuals} : rest;
   });
-  const used = recordingSources({clips});
-  const candidates = options.overlays ? options.media.filter(item =>
-    !used.has(item.src) && !item.missing && !item.protected && item.duration >= .5) : [];
+  const candidates = unusedRecordings(clips,options);
   if (lengths.length < 2 || (!options.punch && !candidates.length)) return clips;
   const {beats} = referenceTimeline(edit, lengths, options.referenceFps);
   const lines = scriptLines(edit);
@@ -95,12 +139,8 @@ export function visualRhythm(edit:EditDoc, lengths:number[], options:{
     const frames = Math.min(from + (boundary?.from ?? len) - frame, nextBeat - frame,
       Math.round(edit.fps * (media ? Math.min(media.duration, 4) : 2.5)));
     if (frames < gap) continue;
-    const window = {from:frame - from, frames,auto:true as const};
-    if (media) {
-      const screen = /screen|display|screencast/i.test(media.src);
-      items.push({...window,kind:screen ? 'screen' : 'broll',src:media.src,in:0});
-      insert++;
-    } else items.push({...window, kind:'punch'});
+    items.push(accent(frame-from,frames,media?.src));
+    if (media) insert++;
     byClip.set(clip, items);
     nextSlot = nextBeat + gap;
   }

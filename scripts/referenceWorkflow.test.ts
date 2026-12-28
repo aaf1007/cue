@@ -1,5 +1,5 @@
 import {localMatch} from '../server/localMatch.ts';
-import {validPattern} from '../shared/referencePattern.ts';
+import {measuredLine, validPattern} from '../shared/referencePattern.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
 import {recordingSources,validVisuals} from '../shared/visuals.ts';
 import {referenceTimeline} from '../shared/visualRhythm.ts';
@@ -12,7 +12,7 @@ import test from 'node:test';
 import {InvalidSuggestion, planEdit} from '../server/assistantPlan.ts';
 import {classifyText} from '../server/referenceCaption.ts';
 import {editorPrivacy} from '../src/desktop/editorPrivacy.ts';
-import {matchReference, styleReference} from '../server/assistantStyle.ts';
+import {matchReference, referenceSummary, styleReference} from '../server/assistantStyle.ts';
 import {defaultMatch, validMatch} from '../shared/referenceMatch.ts';
 import {emptyEdit, type EditDoc} from '../shared/types.ts';
 import type {FinishedReference} from '../server/finishedReference.ts';
@@ -24,6 +24,13 @@ const reference: FinishedReference = {kind:'file', fps:30,
   }))};
 const shot = {id:'voice',src:'raw/speaker.mov',in:0,out:38};
 const edit:EditDoc = {...emptyEdit(), clips:[shot], texts:[]};
+for (const kind of ['caption','title'] as const) {
+  test('matched '+kind+' size is independent of output resolution', () => {
+    const at = (size:number) => measuredLine({...edit,width:16*size,height:9*size},kind,{y:.4,height:.03});
+    assert.deepEqual(at(240),at(120));
+    assert.deepEqual(at(60),at(120));
+  });
+}
 const plan = (operations:unknown[]) => planEdit({before:edit, operations, selection:null, policy:'Hybrid', media:[],
   reference, match:defaultMatch});
 
@@ -65,6 +72,33 @@ test('a constant headline stays distinct from subtitles, even when both are pres
 
 const main = {src:shot.src,duration:38,width:1080,height:1920,hdr:false,rotation:0,thumb:null,proxy:null};
 const screen = {...main,src:'raw/Screen recording.mov',duration:10};
+
+test('style requests and saved matches do not inherit local storyboard data or nested metadata', () => {
+  const look = {type:'warm' as const,amount:.35,words:'Private words'};
+  const move = {type:'push-in' as const,debug:'Private label'};
+  const transition = {type:'dissolve' as const,dur:.25,src:'Private source'};
+  const local = {...reference,audio:'present' as const,onsets:[0,4,7],privateName:'Private file',
+    caption:{y:.45,height:.025,color:'#ffffaa',text:'Private line'},
+    shots:reference.shots.map((shot,i) => ({...shot,sampleFrame:shot.fromFrame+1,confidence:.86,
+      palette:['#123abc'],subjects:[],typeRegions:[],camera:{easing:'linear' as const,poses:[],confidence:.6},
+      effects:{look,move},...(i && {transition})}))};
+  const summary = referenceSummary(local);
+  assert.equal(summary.kind,'file');
+  assert.equal(summary.shotCount,reference.shots.length);
+  assert.deepEqual(summary.caption,{y:.45,height:.025,color:'#ffffaa'});
+  assert.equal(summary.shots[0].brightness,42);
+  assert.equal(summary.shots[0].fromFrame,0);
+  const original = {...edit,clips:[shot,{...shot,id:'second'}]};
+  const {after,pattern} = localMatch({edit:original,reference:local,media:[main],match:defaultMatch,heard:{}});
+  assert.ok(pattern && validPattern(pattern));
+  assert.deepEqual(after.clips[0].effects,{look:{type:'warm',amount:.35},move:{type:'push-in'}});
+  assert.deepEqual(after.clips[1].transition,{type:'dissolve',dur:.25});
+  for (const projected of [summary,pattern,after]) {
+    assert.doesNotMatch(JSON.stringify(projected),/Private|sampleFrame|palette|subjects|typeRegions|camera|confidence|onsets|"audio"/);
+  }
+  assert.equal(local.shots[0].effects.look.words,'Private words');
+  assert.equal(local.onsets.length,3);
+});
 
 for (const fps of [24,30,60]) test('a short reference repeats at its measured pace across the full take at '+fps+' fps', () => {
   const pattern = {kind:'file' as const,fps,shots:[{frames:fps},{frames:fps}]};

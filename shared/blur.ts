@@ -9,6 +9,11 @@
 // slip, split or speed change, unless the recording is slower than the video.
 import {clipFrames, clipSpeed, type Box, type Clip, type EditDoc} from './types.ts';
 
+// Masks are in canvas coordinates. Only a whole-frame mask is independent of the recording's crop.
+export const coversFrame = ({x, y, w, h}: Box): boolean => x <= 0 && y <= 0 && 1 - x - w <= 0 && 1 - y - h <= 0;
+export const hasPartialMask = ({blur}: Clip): boolean =>
+  blur !== undefined && (!Array.isArray(blur) || blur.some(box => !box || !coversFrame(box)));
+
 export const BLUR_SIDES = ['x', 'y', 'w', 'h'] as const;
 export type BlurSide = (typeof BLUR_SIDES)[number];
 export type Picture = Pick<EditDoc, 'width' | 'height'>;

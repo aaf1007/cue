@@ -1,5 +1,7 @@
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import {read} from '../workspace.ts';
+import type {ExportFormat} from '../../shared/exports.ts';
+import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 
 export const PLAYBACK_RATES = [0.5, 1, 1.5, 2] as const;
 export const ACCENTS = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green', 'gray'] as const;
@@ -15,9 +17,11 @@ export type Preferences = {
   allowFrames: boolean;
   allowTranscript: boolean;
   defaultStyleId: string | null;
+  defaultFormat?: VideoFormat;
   playbackRate: number;
   muted: boolean;
   quality: 'standard' | 'high';
+  exportFormat?: ExportFormat;
   music: boolean;
   notifications: boolean;
 };
@@ -45,10 +49,12 @@ function validated(value: unknown): Preferences {
     model: MODELS.find(model => model.id === data.model)?.id ?? defaults.model,
     allowFrames: flag(data.allowFrames, defaults.allowFrames),
     allowTranscript: flag(data.allowTranscript, defaults.allowTranscript),
+    ...(validFormat(data.defaultFormat) && {defaultFormat: data.defaultFormat}),
     defaultStyleId: typeof defaultStyleId === 'string' && /^[\w-][\w.:_-]{0,127}$/.test(defaultStyleId) ? defaultStyleId : null,
     playbackRate: PLAYBACK_RATES.find(rate => rate === data.playbackRate) ?? defaults.playbackRate,
     muted: flag(data.muted, defaults.muted),
     quality: quality === 'standard' || quality === 'high' ? quality : defaults.quality,
+    ...(data.exportFormat === 'mov' && {exportFormat: data.exportFormat}),
     music: flag(data.music, defaults.music),
     notifications: flag(data.notifications, defaults.notifications),
   };

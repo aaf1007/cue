@@ -1,4 +1,4 @@
-// One finished MP4 for a phone on the same network. It gets a server of its own, which has that file and nothing else, at an
+// One finished movie for a phone on the same network. It gets a server of its own, which has that file and nothing else, at an
 // address that can't be guessed, and stops when it is told to, after an hour, or with Studio. Studio's own server stays on
 // this Mac only.
 import {randomBytes, timingSafeEqual} from 'node:crypto';
@@ -44,10 +44,10 @@ export function lanAddress(all = networkInterfaces()): string | undefined {
 }
 
 const escaped = (words: string): string => words.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const page = (name: string): string => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escaped(name)}</title>
+const page = (name: string, movie: string): string => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escaped(name)}</title>
 <style>:root{color-scheme:dark}body{margin:0;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;box-sizing:border-box;background:#18181b;color:#fafafa;font:16px/1.45 -apple-system,system-ui,sans-serif;text-align:center}
 video{max-width:100%;max-height:68svh;border-radius:14px;background:#000}a{display:block;padding:14px 28px;border-radius:12px;background:#fafafa;color:#18181b;font-weight:600;text-decoration:none}p{margin:0;max-width:34ch;color:#a1a1aa;font-size:14px;overflow-wrap:anywhere}</style>
-<video src="video.mp4" controls playsinline preload="metadata"></video><a href="video.mp4?save" download="${escaped(name)}">Save the video</a><p>On an iPhone it goes to Downloads in Files. Open it there, then Share, Save Video puts it in Photos.</p></html>`;
+<video src="${movie}" controls playsinline preload="metadata"></video><a href="${movie}?save" download="${escaped(name)}">Save the video</a><p>On an iPhone it goes to Downloads in Files. Open it there, then Share, Save Video puts it in Photos.</p></html>`;
 
 type Open = {share: Share; server: http.Server; timer: NodeJS.Timeout; unsubscribe?: () => void};
 let open: Open | null = null;
@@ -69,6 +69,7 @@ export async function startShare(project: string, file: string, {host = lanAddre
   if (!host) throw new Error('This Mac is not on a network. Join the Wi-Fi your phone is on, then try again.');
   const token = randomBytes(18).toString('base64url');
   const name = exportName(file);
+  const movie = name.endsWith('.mov') ? 'video.mov' : 'video.mp4';
   const folder = path.dirname(await fs.realpath(projectPath(project, file)));
   const app = express();
   app.disable('x-powered-by');
@@ -81,9 +82,9 @@ export async function startShare(project: string, file: string, {host = lanAddre
   });
   app.get(`/${token}/`, (req, res) => {
     if (!req.path.endsWith('/')) return res.redirect(`/${token}/`); // its links are beside it
-    res.set('Content-Security-Policy', "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'").type('html').send(page(name));
+    res.set('Content-Security-Policy', "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'").type('html').send(page(name, movie));
   });
-  app.get(`/${token}/video.mp4`, async (req, res) => {
+  app.get(`/${token}/${movie}`, async (req, res) => {
     try {
       await assertShareableExport(project, file);
     } catch {

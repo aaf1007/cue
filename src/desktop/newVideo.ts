@@ -1,6 +1,7 @@
 import type {DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {StyleName} from '../../shared/types.ts';
 import type {DesktopStyle} from '../../shared/desktopStyle.ts';
+import {sizeHint, validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 import {isVideo} from '../newProject.ts';
 import type {desktopApi} from './api.ts';
 import {clipKey, currentSelection, filename} from './library.ts';
@@ -8,7 +9,7 @@ import {clipKey, currentSelection, filename} from './library.ts';
 export type VideoStyle = DesktopStyle | {id: string; title: string; style: StyleName};
 export type Footage = {media: DesktopMedia} | {file: File; stored?: {projectId: string; id: string}};
 export type VideoSelection = {project?: DesktopProject; footage: Footage[]};
-type Draft = VideoSelection & {title: string; brief: string; style?: VideoStyle};
+type Draft = VideoSelection & {title: string; brief: string; style?: VideoStyle; format?: VideoFormat};
 type DraftApi = Pick<typeof desktopApi, 'createProject' | 'importMedia' | 'createVideo' | 'media'>;
 
 export const footageName = (item: Footage): string =>
@@ -94,6 +95,8 @@ export async function createDraft(
   draft: Draft, api: DraftApi, checkpoint: (selection: VideoSelection) => void,
   beforeCreate?: (project:string, selected:ReadonlySet<string>) => Promise<void>,
 ): Promise<DesktopVideo> {
+  const format = draft.format ?? 'portrait';
+  if (!validFormat(format)) throw new FootageError(sizeHint);
   await checkSelection(draft, api);
   const project = draft.project ?? await api.createProject('New project');
   const footage = [...draft.footage];
@@ -123,7 +126,7 @@ export async function createDraft(
   await beforeCreate?.(project.id, mediaIds);
   return api.createVideo({
     projectId: project.id, title: draft.title.trim() || suggestedTitle(draft.brief, footage),
-    mediaIds: [...mediaIds], format: 'portrait', styleId: draft.style?.id ?? null,
+    mediaIds: [...mediaIds], format, styleId: draft.style?.id ?? null,
     ...(draft.style && 'version' in draft.style && {preset: draft.style}),
     ...(draft.style && {style: draft.style.style}), ...(draft.brief.trim() && {brief: draft.brief}),
   });

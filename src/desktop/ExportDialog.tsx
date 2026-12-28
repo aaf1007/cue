@@ -4,7 +4,7 @@ import {isRendering, type RenderStatus} from '../../shared/types.ts';
 import type {ExportQuestion} from '../components/ExportControls.tsx';
 import {IconCamera, IconClose, IconExport, IconHistory} from '../components/icons.tsx';
 import {ExportFiles} from './ExportFiles.tsx';
-import {exportDraft, exportMix, type DesktopExportDefaults, type ExportAudio, type ExportDraft} from './exportOptions.ts';
+import {changeExportFormat, exportDraft, exportMix, type DesktopExportDefaults, type ExportAudio, type ExportDraft} from './exportOptions.ts';
 import './export.css';
 
 type Props = {
@@ -34,7 +34,7 @@ export function DesktopExport(props: Props): React.ReactElement {
     setOpen(false);
   };
   const label = active && status ? stage + ' ' + Math.round(status.progress * 100) + '%'
-    : status?.stage === 'error' ? 'Retry export' : status?.stage === 'done' ? 'MP4 ready' : 'Export';
+    : status?.stage === 'error' ? 'Retry export' : status?.stage === 'done' ? (status.format ?? 'mp4').toUpperCase() + ' ready' : 'Export';
   return (
     <>
       <button type="button" data-render aria-haspopup="dialog" className="cue-pill cue-primary cue-export-button"
@@ -55,7 +55,7 @@ function ExportDialog({project, defaults, audio, empty, frame, saving, question,
   const busy = saving && !status && !question;
   const title = question ? 'Before you export' : history ? 'Past exports' : status?.stage === 'error' ? 'Export failed'
     : status?.stage === 'cancelled' ? 'Export cancelled' : status?.stage === 'done' ? 'Export complete'
-    : active ? 'Exporting MP4' : 'Export video';
+    : active ? 'Exporting ' + (status?.format ?? 'mp4').toUpperCase() : 'Export video';
   useLayoutEffect(() => {
     const dialog = modal.current!;
     dialog.showModal();
@@ -88,7 +88,7 @@ function ExportDialog({project, defaults, audio, empty, frame, saving, question,
         {status ? active ? <>
           <div role="status" className="cue-export-progress">
             <strong>{stage} · {Math.round(status.progress * 100)}%</strong>
-            <progress aria-label="MP4 export" value={status.progress} max={1}/>
+            <progress aria-label={(status.format ?? 'mp4').toUpperCase() + ' export'} value={status.progress} max={1}/>
             <p>You can keep editing. Changes won’t be added to this export.</p>
           </div>
           {cancelFailed && <p role="alert">Couldn’t cancel. Try again.</p>}
@@ -121,10 +121,11 @@ type SettingsProps = Pick<Props, 'defaults' | 'audio' | 'start' | 'saving'> & {
 
 function Settings({defaults, draft, setDraft, audio, start, saving}: SettingsProps): React.ReactElement {
   const mix = exportMix(audio, draft);
+  const format = draft.format ?? 'mp4';
   let filename = '';
   let error = '';
   try {
-    filename = desktopExportFilename(draft.filename);
+    filename = desktopExportFilename(draft.filename, format);
   } catch (problem) {
     if (!(problem instanceof DesktopExportError)) throw problem;
     error = problem.message;
@@ -143,6 +144,13 @@ function Settings({defaults, draft, setDraft, audio, start, saving}: SettingsPro
         <div className="cue-export-row">Destination
           <div>Library › {defaults.projectTitle} › {defaults.title} › Exports</div>
         </div>
+        <label className="cue-export-row">File format
+          <select aria-label="File format" value={format}
+            onChange={event => setDraft(changeExportFormat(draft, event.target.value === 'mov' ? 'mov' : 'mp4'))}>
+            <option value="mp4">MP4 · H.264</option>
+            <option value="mov">MOV · QuickTime H.264</option>
+          </select>
+        </label>
         <label className="cue-export-row">Quality
           <select aria-label="Quality" value={draft.quality}
             onChange={event => setDraft({...draft, quality: event.target.value === 'high' ? 'high' : 'standard'})}>
@@ -161,9 +169,9 @@ function Settings({defaults, draft, setDraft, audio, start, saving}: SettingsPro
         </div>
       </fieldset>
       <div className="cue-export-actions">
-        <small>You can save a copy elsewhere when the MP4 is ready.</small>
+        <small>You can save a copy elsewhere when the export is ready.</small>
         <button type="submit" className="cue-pill cue-primary" data-confirm-export disabled={!filename || saving}>
-          <IconExport/>{saving ? 'Saving…' : 'Export MP4'}
+          <IconExport/>{saving ? 'Saving…' : 'Export ' + format.toUpperCase()}
         </button>
       </div>
     </form>

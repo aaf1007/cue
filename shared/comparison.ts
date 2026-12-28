@@ -3,6 +3,8 @@ import {backdropWords} from './backdrop.ts';
 import {effectWords} from './effects.ts';
 import {motionWords, movingFrame} from './motion.ts';
 import {soundName} from './sounds.ts';
+import {sceneSpans, type ScheduledScene} from './motionTimeline.ts';
+import type {MotionScene, SceneLayer} from './scene.ts';
 import {clipSpans, motionPlan, textName, textSpan, textWindow} from './texts.ts';
 import type {Span} from './timing.ts';
 import {transitionFrames, transitionName} from './transitions.ts';
@@ -13,6 +15,24 @@ export const canon = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 
 export type ReviewMoment = {frame: number; label: string; range?: Span; drawingId?: string};
+
+// The fewest items to move to get the saved order. Items only one side has don't count as moves.
+export function movedIds(now: {id: string}[], next: {id: string}[]): Set<string> {
+  const places = new Map(next.map((item, index) => [item.id, index]));
+  const shared = now.map(item => item.id).filter(id => places.has(id));
+  const runs: string[][] = []; // the longest run already in order that ends on each item
+  for (const id of shared) {
+    let best: string[] = [];
+    for (const run of runs) {
+      if (run.length > best.length && places.get(run.at(-1)!)! < places.get(id)!) best = run;
+    }
+    runs.push([...best, id]);
+  }
+  const still = new Set(runs.reduce<string[]>((longest, run) => run.length > longest.length ? run : longest, []));
+  return new Set(shared.filter(id => !still.has(id)));
+}
+
+const shotKey = (clip?: Clip): string => canon(clip && {...clip, fit: clip.fit ?? 'fill'});
 
 function shotLabel(index: number, from?: Clip, to?: Clip): string {
   const name = (clip?: Clip) => clip?.src.split('/').at(-1) || '—';
@@ -27,6 +47,7 @@ function shotLabel(index: number, from?: Clip, to?: Clip): string {
   if (canon(from.transition) !== canon(to.transition)) details.push(to.transition ? transitionName(to.transition.type).toLowerCase() + ' transition' : 'plain cut');
   if (canon(from.backdrop) !== canon(to.backdrop)) details.push(backdropWords(to.backdrop));
   if (canon(from.effects) !== canon(to.effects)) details.push(effectWords(to.effects).toLowerCase() || 'no effects');
+  if ((from.fit ?? 'fill') !== (to.fit ?? 'fill')) details.push(to.fit === 'fit' ? 'Fit to canvas' : 'Fill canvas');
   if (canon(from.zoom) !== canon(to.zoom)) details.push((to.zoom?.scale ?? 1) + '× zoom');
   if (canon(from.blur) !== canon(to.blur)) details.push('blur changed');
   return 'Shot ' + (index + 1) + ' · ' + (details.join(' · ') || name(to));
@@ -69,6 +90,143 @@ function changedItems<T extends {id: string}>(before: T[] = [], after: T[] = [])
     .filter(({old, item}) => canon(old) !== canon(item));
 }
 
+type SceneChange = {
+  noun: 'scene' | 'layer';
+  verb: 'add' | 'remove' | 'move' | 'change';
+  label: string;
+  detail: string;
+  frame?: number;
+  range?: Span;
+};
+
+function sceneFocus(shot: ScheduledScene | undefined, at?: number): {frame: number; range: Span} | undefined {
+  if (!shot) return;
+  const {from, len, scene} = shot;
+  const local = at === undefined ? Math.floor(len / 2) : Math.min(len - 1, Math.round(at * (scene.frames - 1)));
+  return {frame: from + local, range: {from, len}};
+}
+
+// A graphics-only cut can start with an intentional gap before the first shot.
+export function openingScene(edit: EditDoc): ReviewMoment | undefined {
+  if (edit.clips.length || !edit.scenes?.length) return;
+  const [first] = sceneSpans(edit).sort((a, b) => a.from - b.from);
+  if (first) return {label: 'Scene · ' + first.scene.name, ...sceneFocus(first)!};
+}
+
+function changedPose(from: SceneLayer, to: SceneLayer): number | undefined {
+  if (canon(from.keys) !== canon(to.keys)) {
+    const previous = new Map(from.keys?.map(key => [key.at, key]));
+    const changed = to.keys?.find(key => canon(key) !== canon(previous.get(key.at)));
+    return changed?.at ?? from.keys?.find(key => !to.keys?.some(next => key.at === next.at))?.at;
+  }
+  for (const [channel, values] of Object.entries(to.samples ?? {})) {
+    const old = from.samples?.[channel as keyof typeof from.samples];
+    const index = values.findIndex((value, i) => value !== old?.[i]);
+    if (index >= 0) return index / Math.max(1, values.length - 1);
+  }
+}
+
+const graphicsFields: Record<string, string> = {
+  from: 'start frame', frames: 'duration in frames', clip: 'attached shot', src: 'picture',
+  keys: 'keyframes', samples: 'animation', params: 'parameters', seed: 'random seed',
+  scaleX: 'horizontal scale', scaleY: 'vertical scale', rotate: 'rotation', mask: 'clip path',
+  strokeWidth: 'stroke width', r: 'radius', rx: 'corners', d: 'path', draw: 'stroke reveal',
+};
+
+function graphicDetails(from: MotionScene | SceneLayer, to: MotionScene | SceneLayer): string {
+  const changes: string[] = [];
+  const prior = new Map(Object.entries(from));
+  const next = new Map(Object.entries(to));
+  for (const key of new Set([...prior.keys(), ...next.keys()])) {
+    if (key === 'layers' || key === 'source' || key === 'id') continue;
+    const a = prior.get(key);
+    const b = next.get(key);
+    if (canon(a) === canon(b)) continue;
+    if (key === 'locked' || key === 'hidden') {
+      if (!!a !== !!b) changes.push(key === 'locked' ? (b ? 'locked' : 'unlocked') : (b ? 'hidden' : 'shown'));
+      continue;
+    }
+    const name = graphicsFields[key] ?? key;
+    // Never put a file path, program, sampled curve or SVG data in a version label.
+    if (['clip', 'src', 'keys', 'samples', 'params', 'd', 'mask'].includes(key)) changes.push(name + ' changed');
+    else {
+      const display = (value: unknown) => value === undefined ? 'default' :
+        typeof value === 'number' ? String(+value.toFixed(4)) : String(value).slice(0, 60);
+      changes.push(name + ' from ' + display(a) + ' to ' + display(b));
+    }
+  }
+  return changes.join(' · ');
+}
+
+// Match nested layers by stable ID within a scene. A group that changed only
+// because one child moved should not appear as a second, unrelated edit.
+function indexLayers(scene: MotionScene) {
+  const byId = new Map<string, {layer: SceneLayer; parent?: string}>();
+  const children = new Map<string | undefined, SceneLayer[]>();
+  function visit(layers: SceneLayer[], parent?: string) {
+    children.set(parent, layers);
+    for (const layer of layers) {
+      byId.set(layer.id, {layer, parent});
+      if (layer.type === 'group') visit(layer.layers, layer.id);
+    }
+  }
+  visit(scene.layers);
+  return {byId, children};
+}
+
+export function sceneChanges(before: EditDoc, after: EditDoc): SceneChange[] {
+  if (!before.scenes?.length && !after.scenes?.length) return [];
+  const changes: SceneChange[] = [];
+  const shots = (edit: EditDoc) => new Map(sceneSpans(edit).map(shot => [shot.scene.id, shot]));
+  const prior = shots(before);
+  const next = shots(after);
+  const reordered = movedIds(before.scenes ?? [], after.scenes ?? []);
+  for (const id of reordered) {
+    const shot = next.get(id);
+    if (shot) changes.push({noun: 'scene', verb: 'move', label: 'Scene · ' + shot.scene.name,
+      detail: 'stacks in a different order', ...sceneFocus(shot)});
+  }
+  for (const {id, old, item} of changedItems(before.scenes, after.scenes)) {
+    const scene = item ?? old!;
+    const label = 'Scene · ' + scene.name;
+    const from = prior.get(id);
+    const to = next.get(id);
+    if (!old || !item) {
+      changes.push({noun: 'scene', verb: item ? 'add' : 'remove', label, detail: '', ...sceneFocus(to ?? from)});
+      continue;
+    }
+    const initial = changes.length;
+    const detail = graphicDetails(old, item);
+    if (detail) changes.push({noun: 'scene', verb: 'change', label, detail, ...sceneFocus(to)});
+    const was = indexLayers(old);
+    const now = indexLayers(item);
+    const moved = new Set<string>();
+    for (const [parent, siblings] of now.children) {
+      for (const id of movedIds(was.children.get(parent) ?? [], siblings)) moved.add(id);
+    }
+    for (const id of new Set([...was.byId.keys(), ...now.byId.keys()])) {
+      const a = was.byId.get(id);
+      const b = now.byId.get(id);
+      const {layer, parent} = b ?? a!;
+      const row = {noun: 'layer' as const, label: scene.name + ' · ' + (layer.name ?? layer.id)};
+      if (!a || !b) {
+        if (parent && !(b ? was : now).byId.has(parent)) continue;
+        changes.push({...row, verb: b ? 'add' : 'remove', detail: '', ...sceneFocus(b ? to : from)});
+        continue;
+      }
+      if (a.parent !== b.parent || moved.has(id)) {
+        changes.push({...row, verb: 'move', detail: a.parent !== b.parent ? 'changes group' : 'changes stacking order', ...sceneFocus(to)});
+      }
+      const detail = graphicDetails(a.layer, b.layer);
+      if (detail) changes.push({...row, verb: 'change', detail, ...sceneFocus(to, changedPose(a.layer, b.layer))});
+    }
+    if (initial === changes.length && old.source !== item.source) {
+      changes.push({noun: 'scene', verb: 'change', label, detail: 'program changed', ...sceneFocus(to)});
+    }
+  }
+  return changes;
+}
+
 // The same timeline frame is compared on both sides. Seeking to the moved
 // clip's id on each side would show the same shot twice after a reorder.
 export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
@@ -78,7 +236,7 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
   for (let i = 0; i < Math.max(original.length, changed.length); i++) {
     const from = original[i];
     const to = changed[i];
-    if (canon(from?.clip) === canon(to?.clip)) continue;
+    if (shotKey(from?.clip) === shotKey(to?.clip)) continue;
     if (to && canon(from?.clip.visuals) !== canon(to.clip.visuals)) {
       for (const item of to.clip.visuals ?? []) if (item.from < to.len) {
         const label = {punch:'Punch-in', screen:'Screen insert', broll:'Cutaway'}[item.kind];
@@ -125,6 +283,11 @@ export function reviewMoments(before: EditDoc, after: EditDoc): ReviewMoment[] {
     if (frame == null) continue;
     const label = [kind, ...change.details, name].join(' · ');
     moments.push({frame, label});
+  }
+  for (const {frame, range, verb, label, detail} of sceneChanges(before, after)) {
+    if (frame === undefined) continue;
+    const prefix = verb === 'remove' ? 'Remove ' : verb === 'add' ? 'Add ' : '';
+    moments.push({frame, range, label: prefix + label + (detail ? ' · ' + detail : '')});
   }
   for (const {id, old, item: sound} of changedItems(before.sounds, after.sounds)) {
     const target = {kind: 'sound' as const, id};

@@ -2,8 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {normalizeEdit, orderEdit, textName} from '../shared/texts.ts';
 import {focusFrame} from '../shared/assistant.ts';
-import {reviewMoments} from '../shared/comparison.ts';
-import {totalFrames, type EditDoc, type VersionList, type VersionSummary} from '../shared/types.ts';
+import {openingScene, reviewMoments} from '../shared/comparison.ts';
+import {timelineFrames, type EditDoc, type VersionList, type VersionSummary} from '../shared/types.ts';
 import {projectPath} from './paths.ts';
 import {validate} from './validate.ts';
 
@@ -49,7 +49,7 @@ export async function listVersions(project: string, current: EditDoc): Promise<V
       const before = previous;
       previous = edit;
       if (JSON.stringify(orderEdit(edit)) === currentText) continue;
-      const change = before && reviewMoments(before, edit)[0];
+      const change = before ? reviewMoments(before, edit)[0] : openingScene(edit);
       const first = edit.texts.find(t => !t.hidden && t.text.trim());
       const initial = first ? first.kind + ' · ' + textName(first) : edit.clips[0]?.src.split('/').at(-1) ?? 'Empty sequence';
       const music = JSON.stringify(before?.soundtrack) !== JSON.stringify(edit.soundtrack);
@@ -60,7 +60,8 @@ export async function listVersions(project: string, current: EditDoc): Promise<V
         stamp: Number(name.slice(5, -5)),
         clips: edit.clips.length,
         texts: edit.texts.length,
-        seconds: edit.clips.length ? totalFrames(edit) / edit.fps : 0,
+        ...(edit.scenes?.length && {scenes: edit.scenes.length}),
+        seconds: timelineFrames(edit) / edit.fps,
         summary: (change?.label ?? (before ? details : initial)).slice(0, 120),
         frame: change?.frame ?? start ?? 0,
       });

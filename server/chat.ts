@@ -8,7 +8,7 @@ import {EFFORTS, MODELS, ROLES, selectedShot, targetFrame, type AgentReply, type
 import {CARDS, type PictureFile} from '../shared/cards.ts';
 import {SOUNDS, findSound} from '../shared/sounds.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, TRANSITION_SECONDS} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, totalFrames, type EditDoc, type MediaInfo} from '../shared/types.ts';
+import {timelineFrames, BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, SOUND_NAMES, STYLE_NAMES, TEXT_MOTIONS, TRANSITION_TYPES, emptyEdit, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {normalizeEdit, orderEdit} from '../shared/texts.ts';
 import {DESKTOP, REPO, STUDIO, checkStub, projectPath} from './paths.ts';
 import {InvalidSuggestion, object, planEdit, string} from './assistantPlan.ts';
@@ -63,7 +63,7 @@ A card is laid over the video, with a design of its own, card: ${CARD_NAMES.map(
 ${desktop ? 'Do not add or replace picture files. Add cards only when asked.' :
   `A picture is one from the pictures list: {"kind":"picture","src":"pictures/...","clip":"..."}. w is its width, 0.5 when left out, and it has no scale. edge is its border: ${PICTURE_EDGES.join(', ')} (instant has text written on it, sticker suits one cut out). turn and behind work too. You can't make or find new pictures: Images in the library does that. Add cards and pictures only when asked, and give them a dur of about 3 seconds.`}
 behind true puts the text behind the person in its shot, which needs a person in it. null puts it in front again. Such words should be large and partly beside the person, so they can still be read.
-{"op":"clip","id":"existing clip id","set":{"in":0.2,"out":2.4}}. Fields in, out (source seconds), speed (0.25–8), zoom {scale,x,y}, muted, volume (linear 0–2), fadeIn, fadeOut (output seconds), blur (array of {x,y,w,h} fractions), transition, effects, backdrop. Preserve privacy masks.
+{"op":"clip","id":"existing clip id","set":{"in":0.2,"out":2.4}}. Fields in, out (source seconds), speed (0.25–8), fit ("fill" crops to canvas, "fit" contains the full picture before zoom), zoom {scale,x,y}, muted, volume (linear 0–2), fadeIn, fadeOut (output seconds), blur (array of {x,y,w,h} fractions), transition, effects, backdrop. Preserve privacy masks. Never change fit on a partially masked clip.
 transition {type, dur} is how a clip comes in from the one before it, over its own first moments, so the first clip has none and nothing moves in time. null is a plain cut. dur ${SHORTEST_TRANSITION}–${LONGEST_TRANSITION} seconds, ${TRANSITION_SECONDS} when left out. Types: ${TRANSITION_TYPES.join(', ')}. Most cuts are best plain: unless asked for more, keep transitions to a few that mark a change of place or time.
 effects {look, move, over} changes how a clip looks for as long as it plays: look is its colour (${LOOK_TYPES.join(', ')}), move a camera move (${MOVE_TYPES.join(', ')}), over a list of what lies on top (${OVER_TYPES.join(', ')}). Each is {"type":"warm","amount":0.6}, amount 0–1 and 1 when left out. What you send replaces all the clip has, so repeat what should stay. null takes them all off. Food looks best warm or untouched. Add effects only when asked, and keep neighbouring shots alike.
 backdrop {type, amount, color} is what is behind the person in a clip, who Studio finds by itself: ${BACKDROP_TYPES.join(', ')}. blur, grey and dark change the room as it was filmed, with amount 0–1. color {"type":"color","color":"#RRGGBB"} replaces it. null is the room as it was filmed. Only on request and only on shots with a person.
@@ -235,7 +235,7 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
   }
   reply.target = plan.target ?? reply.target;
   const changed = plan.after.clips.filter((clip, index) => clip !== data.edit.clips[index]);
-  const seconds = (edit: EditDoc) => edit.clips.length ? totalFrames(edit) / edit.fps : 0;
+  const seconds = (edit: EditDoc) => timelineFrames(edit) / edit.fps;
   const length = seconds(plan.after) - seconds(data.edit);
   const timeline = length === 0 ? 'Same length' : (length > 0 ? '+' : '−') + Math.abs(length).toFixed(2) + ' s';
   reply.suggestion = {

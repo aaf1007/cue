@@ -1,11 +1,11 @@
 // Only the recording, framing and marked source seconds cross between cuts. Never copy a clip, its
 // notes, or a mask's history of previous recordings into another video.
-import {blurAreaProblem, blurredFrames, boxOn, markedFrames, shownSeconds, showSeconds} from './blur.ts';
+import {blurAreaProblem, blurredFrames, boxOn, coversFrame, markedFrames, shownSeconds, showSeconds} from './blur.ts';
 import {clipAtFrame} from './timing.ts';
 import {transitionFrames} from './transitions.ts';
-import {clipFrames, type Box, type Clip, type EditDoc} from './types.ts';
+import {clipFrames, isClipFit, totalFrames, type Box, type Clip, type ClipFit, type EditDoc} from './types.ts';
 
-type Framing = {width: number; height: number; zoom: NonNullable<Clip['zoom']> | null};
+type Framing = {width: number; height: number; fit?: ClipFit; zoom: NonNullable<Clip['zoom']> | null};
 export type SourceRule = Framing & {
   src: string;
   aliases: string[];
@@ -56,9 +56,9 @@ function complete<T>(list: readonly T[], valid: (item: T) => boolean): boolean {
 
 export function validSourceRule(rule: SourceRule): boolean {
   return !!rule && !!sourceKey(rule.src) && complete(rule.aliases, alias => !!sourceKey(alias))
-    && validPicture(rule) && validZoom(rule.zoom) && validBox(rule, rule.box) && Number.isFinite(rule.box.from)
+    && (rule.fit === undefined || isClipFit(rule.fit)) && validPicture(rule) && validZoom(rule.zoom) && validBox(rule, rule.box) && Number.isFinite(rule.box.from)
     && (rule.identical === undefined || complete(rule.identical, src => rule.aliases.includes(src) && /^raw\//i.test(src)))
-    && Object.keys(rule).every(k => ['src', 'aliases', 'identical', 'width', 'height', 'zoom', 'box'].includes(k))
+    && Object.keys(rule).every(k => ['src', 'aliases', 'identical', 'width', 'height', 'fit', 'zoom', 'box'].includes(k))
     && (!rule.zoom || Object.keys(rule.zoom).every(k => ['scale', 'x', 'y'].includes(k)))
     && Object.keys(rule.box).every(k => ['x', 'y', 'w', 'h', 'from', 'to'].includes(k));
 }
@@ -76,7 +76,9 @@ export function protectedSource(rules: readonly SourceRule[], knownCopies?: Read
 
 function framing(edit: EditDoc, clip: Clip): Framing {
   const z = clip.zoom;
-  return {width: edit.width, height: edit.height, zoom: z && z.scale > 1 ? {scale: z.scale, x: z.x, y: z.y} : null};
+  // Absent fit denotes the original Fill crop, including for existing protection ledgers.
+  return {width: edit.width, height: edit.height, ...(clip.fit === 'fit' && {fit: clip.fit}),
+    zoom: z && z.scale > 1 ? {scale: z.scale, x: z.x, y: z.y} : null};
 }
 
 const broken = 'Cue can’t verify privacy masks. Check the recording, framing and blur times before continuing.';
@@ -102,8 +104,8 @@ export function sourceRulesForMedia(rules: readonly SourceRule[], sources: Itera
     const box = original ? {...rule.box} : {...rule.box, ...wholeFrame};
     const aliases = matches.filter(alias => alias !== src);
     const identical = aliases.filter(alias => identicalSource(rule, alias));
-    const {width, height, zoom} = rule;
-    return [{src, aliases, width, height, zoom, box, ...(identical.length ? {identical} : {})}];
+    const {width, height, fit, zoom} = rule;
+    return [{src, aliases, width, height, ...(fit && {fit}), zoom, box, ...(identical.length ? {identical} : {})}];
   });
 }
 
@@ -117,6 +119,7 @@ export function sourceRulesForEdit(edit: EditDoc): SourceRule[] {
   for (const clip of edit.clips) {
     if (!clip || !sourceKey(clip.src) || !Number.isFinite(clip.in) || clip.in < 0 || !Number.isFinite(clip.out) || clip.out <= clip.in
       || (clip.speed !== undefined && !(Number.isFinite(clip.speed) && clip.speed > 0)) || !validZoom(clip.zoom ?? null)
+      || (clip.fit !== undefined && !isClipFit(clip.fit))
       || !Number.isSafeInteger(clipFrames(clip, edit.fps)) || !Number.isSafeInteger(Math.ceil(clip.out * edit.fps))
       || (clip.blur !== undefined && !Array.isArray(clip.blur))) throw new SourcePrivacyError(broken);
     if (!clip.blur?.length) continue;
@@ -142,6 +145,7 @@ export function sourceRulesForEdit(edit: EditDoc): SourceRule[] {
 function samePicture(edit: EditDoc, clip: Clip, rule: SourceRule): boolean {
   const {width, height, zoom} = framing(edit, clip);
   return width === rule.width && height === rule.height && identicalSource(rule, clip.src)
+    && (clip.fit ?? 'fill') === (rule.fit ?? 'fill')
     && zoom?.scale === rule.zoom?.scale && zoom?.x === rule.zoom?.x && zoom?.y === rule.zoom?.y;
 }
 
@@ -177,6 +181,9 @@ type Conflict = {index: number; needed: Box & {from: number}; fullFrame: boolean
 function* conflicts(edit: EditDoc, rules: readonly SourceRule[], frame?: number): Generator<Conflict> {
   if (!validRules(rules)) throw new SourcePrivacyError(broken);
   const all = [...rules, ...sourceRulesForEdit(edit)];
+  if (frame !== undefined && (!Number.isSafeInteger(frame) || frame < 0 || frame >= totalFrames(edit))) {
+    throw new SourcePrivacyError(broken);
+  }
   if (!edit.clips.length) return;
   const hidden = protectedSource(all);
   for (const clip of edit.clips) {
@@ -185,7 +192,8 @@ function* conflicts(edit: EditDoc, rules: readonly SourceRule[], frame?: number)
     }
   }
   const active = frame === undefined ? null : clipAtFrame(edit, frame);
-  if (frame !== undefined && (!Number.isSafeInteger(frame) || !active)) throw new SourcePrivacyError(broken);
+  // Only standalone graphics can occupy a valid frame beyond the last recording.
+  if (frame !== undefined && !active) return;
   const bySource = new Map<string, SourceRule[]>();
   for (const rule of all) {
     for (const key of new Set([rule.src, ...rule.aliases].map(sourceKey))) {
@@ -207,7 +215,7 @@ function* conflicts(edit: EditDoc, rules: readonly SourceRule[], frame?: number)
       throw new SourcePrivacyError(broken);
     }
     for (const rule of matching ?? []) {
-      const fullFrame = !samePicture(edit, clip, rule) || covers(rule.box, wholeFrame);
+      const fullFrame = !samePicture(edit, clip, rule) || coversFrame(rule.box);
       const needed = fullFrame ? {...rule.box, ...wholeFrame} : rule.box;
       if (!covered(clip, edit.fps, needed, offset)) yield {index, needed, fullFrame};
     }

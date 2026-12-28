@@ -1,9 +1,10 @@
 import React from 'react';
+import {hasPartialMask} from '../../shared/blur.ts';
 import {updateClip} from '../../shared/captionTiming.ts';
 import {BlurTiming} from './BlurTiming.tsx';
 import {findSound, patchSound, removeSound} from '../../shared/sounds.ts';
 import {checkEdit, clipTexts, patchText, removeText, anchorText, clipAtFrame} from '../../shared/texts.ts';
-import {VOLUME_MAX, clipFadeIn, clipFadeOut, clipFrames, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo, type TextKind} from '../../shared/types.ts';
+import {CLIP_FITS, VOLUME_MAX, clipFadeIn, clipFadeOut, clipFrames, clipSpeed, clipVolume, type Clip, type EditDoc, type MediaInfo, type TextKind} from '../../shared/types.ts';
 import {plainName} from '../util.ts';
 import type {Sel, Update} from './EditView.tsx';
 import {SlipControl, SourcePicker, TrimStrip} from './ClipSource.tsx';
@@ -67,7 +68,10 @@ export const Inspector: React.FC<Props> = ({project, edit, media, mattes, select
   const clip = selection?.kind === 'clip' ? edit.clips.find((c) => c.id === selection.id) : undefined;
 
   const setClip = (patch: Partial<Clip>, group?: string) =>
-    update(e => clip ? updateClip(e, clip.id, c => ({...c, ...patch})) : e, group ? {group: `${clip?.id}:${group}`} : undefined);
+    update(e => clip ? updateClip(e, clip.id, c => {
+      if ('fit' in patch && hasPartialMask(c)) return c;
+      return {...c, ...patch};
+    }) : e, group ? {group: `${clip?.id}:${group}`} : undefined);
   // Volume and fades: a value back at its default (full volume, no fade) leaves the field out of the doc.
   const setAudio = (key: 'volume' | 'fadeIn' | 'fadeOut', v: number) => {
     const value = key === 'volume' ? Math.round(Math.min(VOLUME_MAX, Math.max(0, v)) * 100) / 100 : Math.round(Math.max(0, v) * 100) / 100;
@@ -141,6 +145,7 @@ export const Inspector: React.FC<Props> = ({project, edit, media, mattes, select
   const clipLen = clipFrames(clip, edit.fps) / edit.fps; // output seconds: the longest a fade can be
   const words = clipTexts(edit, clip.id);
   const length = ((clip.out - clip.in) / clipSpeed(clip)).toFixed(2);
+  const masked = hasPartialMask(clip);
   const zoom = clip.zoom;
   const focus = (patch: {x?: number; y?: number}, group: string) => setClip({zoom: {...zoom!, ...patch}}, group);
   const tabs: Record<ClipTab, React.ReactNode> = {
@@ -165,6 +170,23 @@ export const Inspector: React.FC<Props> = ({project, edit, media, mattes, select
     ),
     transform: (
       <>
+        <Section panel="clip" title="Framing">
+          <div className="field">
+            <div className="seg" role="group" aria-label="Clip framing" data-field="fit">
+              {CLIP_FITS.map(fit => {
+                const selected = (clip.fit ?? 'fill') === fit;
+                return <button key={fit} type="button" aria-pressed={selected} disabled={masked}
+                  title={fit === 'fit' ? 'Show the whole recording with black bars' : 'Crop the edges to fill the canvas'}
+                  onClick={() => {
+                    if (selected || masked) return;
+                    setClip({fit: fit === 'fit' ? fit : undefined});
+                  }}>{fit === 'fit' ? 'Fit' : 'Fill'}</button>;
+              })}
+            </div>
+            <span className="muted small">{masked ? 'A partial privacy mask locks framing. Moving the picture could reveal what it hides.'
+              : clip.fit === 'fit' ? 'Shows the whole video with black bars before zoom.' : 'Crops the edges to fill the canvas.'}</span>
+          </div>
+        </Section>
         <BackdropSection clip={clip} mattes={mattes} update={update} endGroup={endGroup} />
         <Section panel="clip" title="Zoom">
           <Num

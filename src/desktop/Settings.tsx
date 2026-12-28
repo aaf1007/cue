@@ -1,6 +1,8 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS} from '../../shared/assistant.ts';
 import {readableSize} from '../../shared/exports.ts';
+import {validFormat, type VideoFormat, type VideoSize} from '../../shared/videoFormat.ts';
+import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
 import type {Provider, ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
 import {req} from '../api.ts';
 import {IconCheck, IconClose, IconExport, IconKeyboard, IconSearch} from '../components/icons.tsx';
@@ -54,7 +56,7 @@ function matches(query: string, styles: VideoStyle[]): Page[] {
     Shortcuts: 'keyboard keys find setting ' + shortcutGroups(true).flatMap(g => g.shortcuts.map(s => s.action)).join(' '),
     'New videos': 'format portrait canvas size resolution starting default style project ' + styles.map(style => style.title).join(' '),
     Playback: 'preview speed rate start muted mute volume audio',
-    Export: 'video quality standard high mp4 include music sound audio',
+    Export: 'video quality standard high format mp4 mov quicktime include music sound audio',
     Storage: 'library location folder files disk space clear previews cache cached media legacy browser project import a copy',
     'About Cue': 'version desktop',
   };
@@ -132,6 +134,41 @@ function Caption({label, note}: CaptionProps): React.ReactElement {
 
 function Row({label, note, children}: CaptionProps & {children: React.ReactNode}): React.ReactElement {
   return <div className="cue-setting"><Caption label={label} note={note} />{children}</div>;
+}
+
+function DefaultFormat({value, change}: {value?: VideoFormat; change: (format?: VideoFormat) => void}) {
+  const [draft, setDraft] = useState<VideoSize>();
+  const format = draft ?? value ?? 'portrait';
+  const select = (next: VideoFormat) => {
+    if (typeof next === 'object') return setDraft(next);
+    setDraft(undefined);
+    change(next);
+  };
+  // Save the pair when editing ends. A valid prefix like 128 can become an invalid 1281.
+  const commit = () => {
+    if (!draft || !validFormat(draft)) return;
+    setDraft(undefined);
+    change(draft);
+  };
+  return <Group title="Video format">
+    <Row label="Default canvas" note="30 fps · You can change this per video.">
+      <span className="pref-choice">
+        <FormatSelect label="Default canvas" value={format} onChange={select}/>
+        <LineIcon path="m7 9 5-5 5 5M7 15l5 5 5-5" />
+      </span>
+    </Row>
+    {typeof format === 'object' && <div className="cue-setting"
+      onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) commit();}}
+      onKeyDown={event => {
+        if (event.key === 'Escape') setDraft(undefined);
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement) commit();
+      }}>
+      <PixelFields size={format} onChange={setDraft}/>
+    </div>}
+    {(value || draft) && <Row label="Automatic sizing" note="Use portrait for footage and landscape for launches.">
+      <button className="cue-pill" onClick={() => {setDraft(undefined);change();}}>Reset</button>
+    </Row>}
+  </Group>;
 }
 
 function Toggle({label, note, checked, change, describedBy}: CaptionProps & {
@@ -451,9 +488,7 @@ function Content({page, props}: {page: Page; props: SettingsProps}): React.React
       const choices = [{id: '', label: 'No style'}, ...styles.map(({id, title}) => ({id, label: title}))];
       const missing = prefs.defaultStyleId && !styles.some(item => item.id === prefs.defaultStyleId);
       return <>
-        <Group title="Video format">
-          <Row label="Portrait" note="9:16 · 30 fps"><span>1080 × 1920 px</span></Row>
-        </Group>
+        <DefaultFormat value={prefs.defaultFormat} change={defaultFormat => onChange({defaultFormat})}/>
         <Group title="Starting style">
           <Choice label="Style" options={choices} value={missing ? '' : prefs.defaultStyleId ?? ''}
             note="Applies when neither you nor the project has chosen a style."
@@ -467,12 +502,14 @@ function Content({page, props}: {page: Page; props: SettingsProps}): React.React
       <Choice label="Playback speed" options={PLAYBACK_RATES.map(rate => ({id: String(rate), label: rate + '×'}))}
         value={String(prefs.playbackRate)} change={rate => onChange({playbackRate: Number(rate)})} />
       <Toggle label="Start muted" checked={prefs.muted} change={muted => onChange({muted})}
-        note="Preview speed and mute settings have no effect on your MP4." />
+        note="Preview speed and mute settings have no effect on your export." />
     </Group>;
     case 'Export': return <Group title="Export defaults">
+      <Choice label="File format" value={prefs.exportFormat ?? 'mp4'} change={exportFormat => onChange({exportFormat})}
+        options={[{id: 'mp4', label: 'MP4'}, {id: 'mov', label: 'MOV (QuickTime)'}]} note="Both use H.264 video. You can change this for each export." />
       <Choice label="Video quality" value={prefs.quality} change={quality => onChange({quality})}
         options={[{id: 'standard', label: 'Standard'}, {id: 'high', label: 'High quality'}]} />
-      <Toggle label="Include music in MP4" note="Use the music track from the timeline."
+      <Toggle label="Include music in exports" note="Use the music track from the timeline."
         checked={prefs.music} change={music => onChange({music})} />
     </Group>;
     case 'About Cue':

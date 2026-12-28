@@ -1,6 +1,6 @@
 # Cue
 
-Cue is a local video editor for short, vertical videos. The Mac app and browser Studio share the same timeline and renderer. Each keeps its own library.
+Cue is a local video editor for footage and motion graphics. The Mac app and browser Studio share the same timeline and renderer. Each keeps its own library.
 
 ## Cue Desktop for Apple silicon
 
@@ -10,7 +10,7 @@ Open the disk image, drag **Cue** into **Applications**, then open Cue from ther
 
 [Release notes](https://github.com/aaf1007/cue/releases/tag/v0.1.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.1.0/SHA256SUMS-notarized.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz)
 
-The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). Reference matching, Script and Cover are available in newer source builds.
+The download matches [v0.1.0](https://github.com/aaf1007/cue/tree/v0.1.0). This branch adds reference matching, motion graphics, Script, Cover, custom canvas sizes and QuickTime export. Build from source to use them.
 
 Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Edit manually** to open the timeline. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
 
@@ -18,7 +18,14 @@ Open **Cue.app** and choose **New video**. Choose a project, add footage, then c
 - **Find a moment.** Search available words, audition a passage and adjust the range before inserting it. English speech recognition requires Apple silicon and macOS 26 or later. The first transcription may download an Apple language model. You can always set times by hand. Optional text to speech uses [uv](https://docs.astral.sh/uv/) and separate voice downloads.
 - **Draw on video.** Pause on a frame and choose **Draw** above the preview, or use **Overlays → Draw** in the timeline. Draw with the pen, stamp a star or click a stroke with the eraser. Use **Replay ink** to check the animation and **Done** to save. Double-click the drawing or its **Freehand** timeline block to revise it. Drag the block or its edges to adjust timing.
 - **Reuse a look.** Customize a starter in **Styles** and save a personal copy. A drawing can be bound to different caption words. If a word disappears, repair the drawing or remove it before export.
-- **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older MP4s separately. A new mask cannot change an existing file.
+- **Keep footage private.** A mask protects the source across videos in that project. Cue hides automatic posters and prevents sending frames or spoken words from that recording. Select just that recording in Library for **Search words locally**. This opens a text-only search. An uncovered use in another cut needs repair before export. Check older exports separately. A new mask cannot change an existing file.
+
+### Choose a canvas and export format
+
+- In **New video**, choose portrait, landscape, square, 4:5, 4:3, ultrawide or a 4K preset. **Custom size** takes even widths and heights from 2 to 8,192 pixels. Choose a starting size under **Settings → New videos**. Very large frames require more memory.
+- To resize an existing video, open **Frame** above the preview. Enter dimensions, swap width and height or choose **Match current clip**. Select **Apply size**. Undo restores the previous framing. Check the crop and overlays before exporting.
+- Select a shot and open **Transform**. **Fill** crops to cover the canvas. **Fit** shows the whole recording with black bars where needed, before zoom. Cue blocks framing changes that could uncover a masked area.
+- In **Export**, choose **MP4** or **MOV** under **File format**. Both use H.264 video and AAC when audio is enabled. Clear **Include audio** for a silent file. Change the default under **Settings → Export**. Existing settings keep MP4 by default. Each finished file has a preview and **Save a Copy** in **Past exports**.
 
 ### Mac updates
 
@@ -32,7 +39,7 @@ Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Au
 
 Sign in to Claude Code or Codex on your Mac. If Cue doesn’t see the account, choose **Settings → Agent → Check again**. Requests use the account for the selected provider.
 
-Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends immediately. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
+Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends a message immediately. When the arrow says **Review motion brief**, it opens Motion Studio for review first. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
 
 Try “Can you make me a day-in-my-life video?” or choose **Make a first cut**. You can play the result, change it or **Undo**. If a previous chat only gave advice on a first cut, **Make this cut** reuses your message.
 
@@ -48,7 +55,9 @@ Open **Message context** with the sliders next to Send to change what goes with 
 
 In **New video**, add the main take first. Add any screen recordings and B-roll as extra footage. Use **Match a finished video…** for the example. On an existing video, open **Studio → Match**. Cue can build a preview on this Mac without signing in to a provider.
 
-- **Keep my cuts** starts on. It locks the order, timing, speed and camera audio of your shots. A new edit starts from the first recording in full. With the lock off, a local first cut uses all selected recordings in order. Cue can shorten shot ends where the attached captions, sounds and visuals allow it. The opening shot of a montage never sets the length of an entire talking take.
+- **Keep my cuts** starts on. It locks the order, timing, speed and camera audio of your shots. A new edit starts from the first recording in full. **Trim in order** uses all selected recordings in order. On an existing edit, turning off **Keep my cuts** lets Cue shorten shot ends where the attached captions, sounds and visuals allow it.
+- For a local first cut, choose **Match shot rhythm** to cut your recordings to the example’s timing. Keep recording order for a chronological story or turn it off to alternate between takes. Cue balances screen time across the selected takes and skips ahead without looping footage. For short recordings without caption timing, it looks locally for clearer moments with less camera shake. If you run short, the preview fits the rhythm to the available time and reports extra cuts. Camera audio follows each shot, so listen for clipped words.
+- **Add ticks on cuts** adds editable Cue sounds to the first 128 reference cuts. The reference audio stays out of your video. Saving the style remembers these choices for new videos. Applying the style to an existing edit keeps your cuts locked.
 - Pick color, camera moves, transitions, captions, titles or punch-ins. **Silent inserts** uses additional selected footage. Screen recordings with “screen” or “display” in the name appear as an inset. Other clips fill the frame. Review these choices in **Script**.
 - On a long talking take, **Punch-ins** repeat the timing of a shorter example and follow nearby caption starts. The take and its audio play once. Scrub the aligned tracks to compare the result with the muted example. **Apply match** makes one undoable edit. **Save style** stores your selected settings, per-shot timing, looks and text measurements locally so a future video can use them without the file.
 - **Studio → Script** opens existing timed captions. On supported Macs, transcribe locally to add captions to a take. Select a line to jump to it, mark it in the editor or place a visual over it. Review changes before applying.
@@ -68,6 +77,18 @@ In `edit.json`, a clip can have a `visuals` array. Each entry has a `kind` of `p
 Finished videos give approximate results. Similar scenes, fast edits, complex motion and unusual text layouts can be missed. Cue can estimate caption placement, size and ink, but cannot recover the original font or filter settings from a finished file. Stills can help the agent suggest a closer font.
 
 You can also pick a saved Cue edit for its shot effects, transitions, timing and text styling. To reuse styling inside the current cut, select a caption and ask “Copy this caption’s typography to the others. Keep their positions and animation.” No reference file is needed.
+
+### Make motion graphics
+
+In a build from this branch, open **New video → Motion graphics**. Try “Turn the bars in my logo into a waveform, then a skyline.” Choose the format and duration. Add a mark, images, colors and approved copy under **Brand kit**. The animation can fill the entire timeline without any recordings.
+
+- **Preview locally** sketches a launch, waveform or route and supports simple color changes. For a new visual idea, choose a signed-in model and **Review agent request**. Read the prompt and inspect the images before sending. Cue checks the returned drawing instructions in an isolated process before adding them to the preview.
+- In a launch film, Cue holds the mark at the center and reserves the ending for the brand and approved copy. The agent can design every intervening shot. Cue fills any gaps with editable local artwork.
+- To match an example, import a **Style reference**. Check the shot boundaries, split or merge shots, and select the features to carry over. Reference images stay local unless you enable sharing and choose up to six stills. The result uses your assets. Fast camera moves and overlays can fool the detector.
+- For an existing cut, open **Studio → Motion → Overlay**. Set the start frame or enter words from the local transcript. The overlay follows its clip. **Append** puts new scenes after the current edit.
+- Select a shot or layer to adjust timing, keyframes and artwork. Lock anything you want to preserve. In **Revise**, try “Change only the background of shot seven to blue.” Check the reported differences, then apply the proposal as one undoable change. You can reopen, play and export saved graphics without contacting a model.
+
+The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows. The [recreation handoff](#recreate-a-launch-film-with-a-new-brand) explains what it would take to preserve every shot and animation when changing brands.
 
 ### Library, recovery and migration
 
@@ -175,7 +196,7 @@ The instructions below cover the browser version. Start on **Home** with your cl
 
 ### Run browser Studio locally
 
-The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for MP4 export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
+The tested setup is macOS, Node.js 26, npm, Google Chrome, FFmpeg and ffprobe. Chrome is used for video export and the browser checks. Set `STUDIO_CHROME` if Chrome is installed at a different path.
 
 Some features need more. Backgrounds, pictures and the QR code need macOS 14 and Apple's command line tools (`xcode-select --install`). Auto captions and dictation need those tools, macOS 26 and Apple silicon. Text to speech needs [uv](https://docs.astral.sh/uv/) (`brew install uv`).
 
@@ -218,9 +239,9 @@ In browser Studio, **Send frames** is on for a first cut. It sends up to 40 smal
 4. To blend one shot into the next, open **Transitions** on the left. It names the cut nearest the playhead, such as *Shot 3 → 4*. Point at a tile to see what it does and click it to use it. Studio then plays that cut once. Set its length there, and its direction if it has one, or choose **Apply to all**. A marker on the timeline shows each cut that has one. Click the marker to change it, or press **Delete** then to remove it. The next shot starts on its cut as before and plays under the transition, so the video keeps its length.
 5. To change how a text comes on and goes, select it and choose **Animation** beside the video. **In** is how it arrives, **Out** how it leaves. Point at a tile to see what it does and click it to use it. Studio then plays that part once. **Auto** is what the video's text style does by itself. **Shake** trembles the text for as long as it shows. The button under it gives the other texts of its kind the same animation. A popup only opens and closes its own way.
 6. Click a waveform, or select a clip and choose **Audio** beside the video. Set the volume and fades there. The speaker above the timeline affects monitoring only. Muting a clip affects export.
-7. To add a sound effect, open **Sounds** on the left. Press a tile to hear it, and its **+** to put it at the playhead. **Import sound** adds an MP3, PCM WAV or AAC M4A of your own, up to 10 minutes long. Each sound gets a block under the shots. Drag it to move it and pull its edges to trim it. It moves with the shot it starts on. Select it to set its volume, fades, start and length. Sound effects play in the preview and go into the MP4. Studio makes its built-in ones itself, so there is no licence to check.
-8. To add music, open **Sounds**, then **Music**, and choose **Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in MP4** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the MP4. **Remove** takes it out of the cut and deletes neither your file nor the copy.
-9. **Export** saves a timestamped MP4 in the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to the project for progress, **Open MP4** and **Download**. **Past exports**, in the menu beside **Export**, lists the finished ones, and Home and the project menu link to the last of them. The MP4 carries the camera audio and the sound effects, and the soundtrack only when **Include music in MP4** is on. If included music or a sound is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
+7. To add a sound effect, open **Sounds** on the left. Press a tile to hear it, and its **+** to put it at the playhead. **Import sound** adds an MP3, PCM WAV or AAC M4A of your own, up to 10 minutes long. Each sound gets a block under the shots. Drag it to move it and pull its edges to trim it. It moves with the shot it starts on. Select it to set its volume, fades, start and length. Sound effects play in the preview and export with the video. Studio makes its built-in ones itself, so there is no licence to check.
+8. To add music, open **Sounds**, then **Music**, and choose **Import music**. Studio copies one MP3, PCM WAV or AAC M4A into the project's `music` folder. Set where the music starts, its volume and its fades. It plays from the start of the cut with the camera audio and stops at its own end or the end of the cut, without looping. By default you hear it only in the preview, to time the cut to a song you add later in Instagram. Turn on **Include music in exports** to mix it into the export. Choosing another file turns this off again. **Mute music** silences it in both the preview and the export. **Remove** takes it out of the cut and deletes neither your file nor the copy.
+9. **Export** saves a timestamped MP4. For MOV, open the arrow beside **Export** and choose **Export QuickTime**. Both save to the project's `out` folder. You can keep editing, switch projects or reload the page while Studio runs. The export uses the cut you started with. Return to see progress and open or download the result. **Past exports**, in the menu beside **Export**, lists the finished ones, and Home and the project menu link to the last of them. Both formats carry camera audio and sound effects. The soundtrack is included only when **Include music in exports** is on. If included music or a sound is missing, the export stops and says so. Missing preview-only music doesn't stop it. Mixes made in other apps are separate.
 
 Edits autosave locally to `edit.json`, including after a pause while typing on the video. Click the clock next to **Export** to browse earlier cuts. Each entry describes what changed at that save and previews the affected shot or caption. Compare it with the current cut, then choose **Restore version**. One Undo brings back the previous cut. Studio keeps up to 60 edit files in `.studio/history`. They refer to your original recordings, so keep those files in place.
 
@@ -239,7 +260,7 @@ Unless a line says otherwise, these run on your Mac and upload nothing.
 
 ## Share an export
 
-In browser Studio, **Share**, beside **Export**, has three ways to pass on a finished MP4.
+In browser Studio, **Share**, beside **Export**, has three ways to pass on a finished MP4 or MOV.
 
 - **Send to a phone** shows a QR code. A phone on the same Wi-Fi can then watch and save the video. Anyone on that network who has the link can too, so don't use it on a public one. It stops after an hour, when you choose **Stop sharing**, or when Studio stops. If macOS asks whether Node may accept incoming connections, allow it.
 - **AirDrop, Messages…** opens the Mac's share sheet, in browsers that have it.
@@ -268,9 +289,15 @@ npm run check:source-tree
 npm run check:history
 ```
 
+After `npm run build:desktop`, run `node scripts/check-desktop-formats.mjs --export --screenshots` to check custom sizes, Fit, settings, undo, reopening and playable MP4 and MOV exports through 4K. The check inspects the file container, decoded frames and audio.
+
+For a local motion check, build the desktop app and run `node scripts/check-desktop-motion.mjs --screenshots --agent --export`. This uses a temporary library, a test provider and generated fixtures. It checks sharing approval, cancellation, undo, reopening and preview frames against an exported MP4. Set `CUE_DUSK` to a local reference to try the launch example.
+
+Run `node scripts/eval.ts` for the comparison workflow. Use `node scripts/eval.ts demo DIR` with a new directory outside the checkout to practice scoring offline. A full study requires approved inputs, pinned skills, a built desktop app and a signed-in account. Only `run DIR --live` calls the model. Review the sharing and usage implications first. Prepare the randomized scorecards with `review DIR`, import completed forms with `score DIR` and read the results with `report DIR`. Keep the study directory and recordings private.
+
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, direct edits, previews, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then exports MP4s and measures their sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, direct edits, previews, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then checks MP4 and MOV exports and measures sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. Cue loads the same bundled fonts in preview and export, including when offline.
 
@@ -281,3 +308,146 @@ The source check reads the Git index and rejects unexpected files, binary data a
 ```sh
 install -m 755 scripts/protect-push.sh "$(git rev-parse --git-path hooks)/pre-push"
 ```
+
+## Reference matching and motion graphics PRD
+
+**Proposed for Cue Desktop · December 27, 2026**
+
+A creator should be able to describe an original animation in plain language, preview it in their own video and change one detail without rebuilding the rest of the edit. The first milestone is reliable cut detection. The end-to-end test is a seven-second product launch made from a reference and a brand kit.
+
+<details>
+<summary>Read the product requirements, milestones and evaluation plan</summary>
+
+### What creators should be able to do
+
+At the start of this project, the agent’s [custom drawing operation](server/assistantPlan.ts) needed a caption, and [video export](server/render.ts) needed a clip. A creator who wanted an animated logo from scratch had no way to start. The proposal covers three entry points into the same editable timeline.
+
+| Starting point | Example request | Expected result |
+| --- | --- | --- |
+| A brief and brand assets | “Turn the bars in my logo into a waveform, then a skyline.” | A complete, editable animation that plays and exports without camera footage or a matching preset. |
+| An existing cut | “Draw a route across the map when I say Vancouver.” | An overlay attached to that moment. Moving the shot moves the route. With **Keep my cuts** on, shot order, timing, speed and camera audio stay intact. |
+| A finished reference | “Use this rhythm and motion with my product and colors.” | A new sequence using the creator’s assets. The creator can choose which timing, typography, movement and layout decisions to carry over. |
+
+Show the proposed shots beside the reference where available. Let the creator scrub, correct a boundary, lock a layer and request a revision by selecting it or naming it. Show what changed before applying the revision. Accepting a proposal makes one undoable edit. Cancelling leaves the saved cut intact.
+
+### Acceptance test with the Dusk launch film
+
+Give Cue the [Dusk reference](https://x.com/buildwithsid/status/2136469519929364884) from the [skill announcement](https://x.com/buildwithsid/status/2136831902099353830), the Cue mark, product screenshots, approved copy and brand colors. Start with an empty timeline and give one instruction.
+
+> Make a seven-second launch video for Cue in the style of this reference, using my brand kit.
+
+The following are proposed acceptance criteria. Keep them out of the generation prompt.
+
+1. **Pacing.** Export 210 frames at 30 fps. Match all eight opening cuts within one frame, with no extra cuts in the first second. Slow the cuts toward the end. Hold the complete, legible Cue name for at least half a second.
+2. **Art direction.** Keep the mark centered through the montage. Build at least three distinct scenes in which the mark plays a role in the product story, such as a playhead between two clips. Create fresh artwork and use approved copy from the kit. Exclude the reference’s pixels, audio, branding and text from the export.
+3. **Sound.** Place an original tick within one output frame of each opening cut. Let the ending settle. Keep the sounds individually editable.
+4. **Control.** Ask “Change only shot seven’s background to blue.” Check that the other shots, the logo, the timing and the audio are unchanged. Undo, redo, save and reopen. Compare preview and exported frames at every cut and on the final title for matching content, layout and timing.
+
+### Why start with detection
+
+At the [baseline revision](https://github.com/aaf1007/cue/tree/927879f3f0cc11efe70d504fd68a93a949f8cbae), the [analyzer](server/finishedReference.ts) samples at up to 30 fps. Its 150 ms spacing rule rounds to five frames at 30 fps, about 167 ms. Several opening shots last only three frames. The first second has nine shot starts on the 30 fps grid, counting frame zero.
+
+```text
+Reference     0   4   7  10  13  16  19  23  27
+Baseline      0              13      19      27
+```
+
+The baseline selected one reference still from that second. Reducing the spacing to 100 ms recovered all nine shots but counted a three-frame flash as two cuts. A local adaptive prototype recovered all nine and rejected the flash. It passed 28 reference tests and the controlled benchmark of 63 cuts and 18 transitions. These are experimental results on known examples. Performance on unseen footage remains unmeasured.
+
+### Milestones and exit criteria
+
+1. **Detect rapid cuts and start the evaluation suite.** Keep short shots when a large part of the picture changes abruptly and holds. Check whether the previous scene returns after a flash, whether successive frames align after a pan, or whether an intermediate frame blends its neighbors.
+   - Add a generated montage with the opening timings above, plus flash, pan and dissolve cases. Run `node --test scripts/finishedReference.test.ts` and `node scripts/benchmark-agent.ts --video`. Require all expected cuts, no extras and the existing transition tolerances.
+   - On separately annotated footage, pair detections with true cuts one-to-one within one frame at 30 fps. Target at least 95% precision and 95% recall. Report rapid montages, talking heads and screen recordings separately.
+2. **Describe each shot.** Build a local storyboard with time ranges, representative frames, subjects, layout, colors and type placement. Mark uncertain estimates and allow split, merge and correction. Every detected shot must be reviewable locally, even with sharing off. Reference stills remain opt-in with the current six-image limit per request.
+3. **Recover movement and timing.** Distinguish camera motion from object motion. Estimate position, scale, easing, transitions and sound onsets. Let creators choose what to match. On known animations, measure position error relative to frame size and timing error in frames. Verify that a fixed logo stays fixed as the background moves and that silent references work.
+4. **Generate editable scenes.** Let the agent write a custom animation when existing tools cannot express the request. Mix these scenes with footage, text, images and sound. Let scenes set the [timeline duration](shared/types.ts) even with no recordings. Pass all three creator workflows, including a novel animation and a targeted revision.
+5. **Inspect and refine.** Render the proposed edit, compare cut boundaries and key poses with the brief and reference, then revise only failing, unlocked elements. Stop on success, cancellation or a fixed retry budget. Show unresolved differences. Test with a deliberately misplaced logo and a locked neighboring shot.
+6. **Run the blind comparison.** Repeat the acceptance test and run the held-out briefs below. Report scores, failures and resource use together. A privacy violation, changed locked content or an edit that cannot reopen or export blocks release regardless of visual score.
+
+### Project and execution requirements
+
+- **Cue owns the project.** Store versioned scenes and layers with stable IDs, timing, source, editable parameters, asset references and random seeds. Preserve existing edits. The same saved scene must reproduce the same frame after seeking or reopening, without another generation request.
+- **Keep Remotion for preview and export.** Give both paths the same scene inputs through a rendering interface. Revisit a fork or replacement only when a reproducible rendering limitation blocks a requirement. A flattened reference cannot guarantee recovery of hidden layers, exact fonts or original animation code.
+- **Isolate generated code.** Run custom graphics outside the editor and host process with only approved assets and drawing APIs. Deny network, filesystem and host access. Enforce time and memory limits. Test blocked access, missing assets, hangs and cancellation. Preserve the last good edit and identify the affected scene on failure.
+- **Respect sharing choices.** Keep reference analysis local by default. Show exactly which measurements and stills will leave the device. Preserve source masks and existing approval rules through retries. Never send protected recordings or silently expand sharing. Keep source media, project files and renders out of Git.
+
+### Evaluation protocol
+
+Run the same Codex model in three separate environments. Pin the model, tool versions and settings for each evaluation.
+
+| Candidate | Setup |
+| --- | --- |
+| Original launch skill | Run the [pinned launch-video skill](https://github.com/SiddDevZ/launch-video-skill/tree/5c9de60baca51136548053dd3eb51c107647adef) directly in Codex, outside Cue. |
+| Remotion | Use a blank project with the [official Remotion skills](https://www.remotion.dev/docs/agents/skills), outside Cue. |
+| Cue | Use Cue’s agent, scene editor and export path with the same model. |
+
+Compare all three on logo launch films for Cue and a second brand. Compare Cue and Remotion on broader tasks such as an unfamiliar visual metaphor, recreating an original animation, revising one shot and adapting a landscape edit to portrait. Keep Dusk as a known regression example. Reserve separate briefs and references for the final evaluation.
+
+Use identical briefs, approved inputs, output settings, time limits and revision budgets. Record at least three independent runs per brief and candidate, including failures. Randomize playback order and conceal tool names. Have at least three reviewers score each dimension from 1 to 5. Show anonymized before-and-after results for the same revision request.
+
+| Dimension | Weight | Review question |
+| --- | ---: | --- |
+| Visual quality | 25% | Is the composition clear, legible and free of artifacts? |
+| Prompt adherence | 20% | Did the result follow the brief and preserve explicit constraints? |
+| Originality | 20% | Do the visual ideas feel specific to this product? |
+| Motion and timing | 15% | Do cuts, movement and sound feel intentional together? |
+| Brand or reference fidelity | 10% | Did the chosen style and brand details survive? |
+| Editability | 10% | Did the requested change work without disturbing other elements? |
+
+For each completed run, average the reviewers’ ratings per dimension, then apply the weights for a score out of five. Report scores by task alongside completion rate across **all** attempts. Track cut precision and recall, logo drift, sound alignment, unintended changes, time to first preview, export time, token use, cost and corrections. Inspect failures before attributing a difference to the renderer.
+
+**Open decisions.** Which hardware sets the preview and memory budgets? When does sampling at source frame rate improve timing enough to justify its cost? What improvement over each baseline would justify shipping generation beyond preview?
+
+</details>
+
+## Recreate a launch film with a new brand
+
+**Proposed in [issue #48](https://github.com/aaf1007/cue/issues/48).** A creator gives Cue a finished reference and a brand kit. They want to recognize each shot and movement when they play the two films side by side. The [style brief](#acceptance-test-with-the-dusk-launch-film) still lets Cue invent new scenes.
+
+<details>
+<summary>Implementation handoff, evidence and frame-by-frame checks</summary>
+
+> Recreate this launch film for Cue. Keep the same shots, framing, animation and sound cues. Replace Dusk’s branding and product content with Cue’s.
+
+Start with the [Dusk film](https://x.com/buildwithsid/status/2136469519929364884), a Cue mark, an editor screenshot, colors and approved copy on an empty timeline. Give only the brief above. The shot notes below are for evaluation. Keep them out of prompts, presets and production code.
+
+### What the comparison showed
+
+- **Automatic style runs.** Replaying three saved answers on [e45481d](https://github.com/aaf1007/cue/commit/e45481de3e777a5bf21b6c9ab97faed045905827) produced 210 frames at 30 fps per take. Each had 27 scheduled scenes and all eight opening cuts. Each answer supplied eight scenes. Cue filled 18 gaps with local artwork and reserved the end title. Seventeen scene definitions were identical across all three takes. All three showed a reel where a plane should fly beside a product panel. In take one, the scheduled cut at 4 seconds left the same editor image on screen. The ending stacked the name below the mark.
+- **Hand-directed target.** A separately authored, editable Cue project rendered 422 frames at 60 fps with new artwork and effects. All 26 boundaries showed visible changes on the expected frames. The 25 taps and clicks before the reveal landed within 2 ms of the source attacks. This measures timing only. The project demonstrates rendering capability. A fresh automatic run of the stricter brief is still needed.
+
+### Where to start
+
+1. **Separate the two requests.** Carry a recreation choice from [Motion Studio](src/desktop/MotionStudio.tsx) through the [brief](shared/motionBrief.ts) to the [director](server/motionDirector.ts). Preserve existing style behavior for older projects. Expose assumptions and uncertain shots before approval. A flattened movie leaves some layer boundaries and easing ambiguous.
+2. **Plan every shot.** Extend the [storyboard](shared/storyboard.ts) with each subject’s role, relative placement, path, visibility, type changes, camera motion and confidence. Use [local analysis](server/finishedReference.ts) to refine key moments at source timestamps. Map the original mark, product and copy to approved replacements. Preserve the motion and reading time when word lengths differ.
+3. **Compile the whole sequence.** Today `motionPrompt` invites new subjects and `launchSequence` fills omitted shots with [local artwork](server/launchArtwork.ts). In recreation, require a plan for every shot, including the ending. Surface unresolved shots instead of silently substituting a default. Keep stable, editable layers through the [isolated compiler](server/sceneCompiler.ts) and [Remotion renderer](remotion/Scene.tsx).
+4. **Schedule effects independently.** The [analyzer](server/referenceAudio.ts) already finds the opening and closing attacks and detects no attack at frame 306. The launch path in [`tickTrack`](server/motionFilm.ts) takes interior cut times, losing both ends and adding a click at 306. Use detected events to place original, editable effects. Group the closing texture separately and respect silent references.
+5. **Check the rendered result.** Extend [motion review](shared/motionReview.ts) and [export metrics](scripts/eval/metrics.ts) to compare visible transitions, key poses, motion direction and audio against the reference. Report missing and extra events. Retry only unlocked failures within a fixed budget. Leave the last good edit intact on cancel or failure.
+
+### Dusk checkpoints for review
+
+The reference is 1280 × 720 at 60 fps. These are zero-based scene starts. Frame 422 is the exclusive end. Convert timestamps to the output rate once.
+
+```text
+0 8 14 20 26 32 38 46 54 64 74 84 94 104 116 130 144 160 178 196 218 240 266 292 306 320 346
+```
+
+| Source frames | Check in the Cue version |
+| --- | --- |
+| 0–115 | The centered mark stays fixed as the environments change. Nine shots start in the first second. The first of eight soft taps lands at frame zero. Seventeen brighter clicks follow from frame 54. |
+| 116 and 160 | The mark belongs in the split-screen interface. Later, a plane travels up and right beside the Cue panel. |
+| 240 and 266–291 | A visible change at 240 leads into opposing text rows at 266. The rows travel about 141 source pixels in opposite directions. |
+| 292–345 | The letter grid flips fill at 296 within the shot. Letters drop out at 306 without a click. The list enters at 320 and advances at 332. |
+| 346–421 | A textured hit opens a dark card. The mark slides left while the name appears beside it. The directed Cue version reveals C, u and e at 354, 366 and 382 and settles by 385. |
+
+### Proposed acceptance checks
+
+- From one brief, render 422 frames at 60 fps. Pair all 26 visible boundaries and 25 pre-reveal attacks one-to-one within one output frame, with no extras. Check the final hit separately. Review the landmarks above side by side, including the mark’s position and the shape of each motion. A schedule alone cannot pass.
+- Change only shot seven’s background. Verify the other layers, shots and sounds are unchanged. Undo, redo, save, reopen and compare preview with MP4 and MOV exports at the checkpoints.
+- Keep measurements local by default. Share up to six chosen reference stills only with explicit consent. Preserve masks, locked cuts and review permissions on retries. Exclude source frames, audio, words and branding from the output. Keep media and study files outside Git.
+- Repeat with a previously unseen, authorized film and another kit. Annotate it independently before generating. Record failed attempts and have reviewers judge the motion and legibility blind. Keep this result separate from the style study.
+
+For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/finishedReference.test.ts` and `node scripts/benchmark-agent.ts --video`. The first includes the real opening when the file is supplied. The second covers synthetic cuts and transitions. Both are detector checks. Full recreation requires the rendered comparison above.
+
+</details>

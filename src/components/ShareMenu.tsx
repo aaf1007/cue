@@ -1,7 +1,7 @@
-// Share, beside Export: an exported MP4 for a phone on the same Wi-Fi, through the Mac's own share sheet (AirDrop, Messages),
+// Share, beside Export: an exported movie for a phone on the same Wi-Fi, through the Mac's own share sheet (AirDrop, Messages),
 // or in Finder. Nothing is uploaded.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {exportName, readableSize, type ExportFile, type Share} from '../../shared/exports.ts';
+import {exportName, movieMime, readableSize, type ExportFile, type Share} from '../../shared/exports.ts';
 import {api, mediaUrl} from '../api.ts';
 import {IconExport, IconFrames} from './icons.tsx';
 import {Menu} from './Menu.tsx';
@@ -9,7 +9,7 @@ import '../share.css';
 
 const when = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 const clock = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
-const sharesFiles = (): boolean => !!navigator.canShare?.({files: [new File([''], 'a.mp4', {type: 'video/mp4'})]});
+const sharesFiles = (file: string): boolean => !!navigator.canShare?.({files: [new File([''], exportName(file), {type: movieMime(file)})]});
 
 // Dark dots on white in both themes, with the empty edge a camera needs.
 const Code: React.FC<{rows: string[]}> = ({rows}) => (
@@ -66,7 +66,7 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
   // The browser opens the sheet only just after a press, and a long video can take longer than that to read.
   const sheet = () => attempt(async () => {
     const name = exportName(chosen);
-    if (ready.current?.name !== name) ready.current = new File([await (await fetch(mediaUrl(project, chosen))).blob()], name, {type: 'video/mp4'});
+    if (ready.current?.name !== name) ready.current = new File([await (await fetch(mediaUrl(project, chosen))).blob()], name, {type: movieMime(name)});
     await navigator.share({files: [ready.current]}).catch((error: Error) => {
       if (error.name === 'NotAllowedError') setSaid({text: 'The video is ready now. Press it once more.'});
       else if (error.name !== 'AbortError') throw error;
@@ -83,11 +83,11 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
           <select aria-label="Export to share" value={chosen} onChange={(e) => {
             setChosen(e.target.value);
             setSaid(null);
-          }}>{files.map(({file, at, size}) => <option key={file} value={file}>{when.format(at)} · {readableSize(size)}</option>)}</select>
+          }}>{files.map(({file, at, size}) => <option key={file} value={file}>{when.format(at)} · {file.slice(-3).toUpperCase()} · {readableSize(size)}</option>)}</select>
           <div className="share-phone">
             {review ? (
               <>
-                <p role="alert">Review before sharing. This MP4 may show hidden footage. Export the current cut before sharing.</p>
+                <p role="alert">Review before sharing. This video may show hidden footage. Export the current cut before sharing.</p>
                 {mine && <button type="button" disabled={busy} onClick={() => void attempt(async () => onShare((await api.stopShare()).share))}>Stop sharing</button>}
               </>
             ) : mine ? (
@@ -108,10 +108,10 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
               </>
             )}
           </div>
-          {!review && sharesFiles() ? <button type="button" className="card-row" disabled={busy} onClick={() => void sheet()}><IconExport /><span>AirDrop, Messages…</span></button> : null}
+          {!review && sharesFiles(chosen) ? <button type="button" className="card-row" disabled={busy} onClick={() => void sheet()}><IconExport /><span>AirDrop, Messages…</span></button> : null}
           <button type="button" className="card-row" onClick={() => void attempt(() => api.showInFinder(project, chosen))}><IconFrames /><span>Show in Finder</span></button>
         </>
-      ) : <p className="muted small">Nothing is exported yet. Export first, then share the MP4 from here.</p>}
+      ) : <p className="muted small">Nothing is exported yet. Export first, then share the video from here.</p>}
       {said ? <p role={said.bad ? 'alert' : 'status'} className={said.bad ? 'bin-error' : 'muted small'}>{said.text}</p> : null}
     </>
   );

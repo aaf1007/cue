@@ -1,20 +1,22 @@
 import {placeVisual, type Visual} from '../shared/visuals.ts';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {blurAreaProblem, blursAnyFrame} from '../shared/blur.ts';
+import {blurAreaProblem, blursAnyFrame, hasPartialMask} from '../shared/blur.ts';
 import {backdropWords, readBackdrop} from '../shared/backdrop.ts';
 import {updateClip} from '../shared/captionTiming.ts';
 import {commentName, findComment, orderComment, patchComment} from '../shared/comments.ts';
 import {CARDS, EDGE_NAMES, PICTURE, isLaid, type PictureFile} from '../shared/cards.ts';
 import {StyleError, styleNewClip, styleNewText} from '../shared/desktopStyle.ts';
 import {effectWords, readEffects} from '../shared/effects.ts';
+import {requireLocks} from '../shared/motionTimeline.ts';
+import {SceneError} from '../shared/scene.ts';
 import {MOTION_KEYS, motionWords} from '../shared/motion.ts';
 import {MAX_ANCHOR_WORDS, MotionError} from '../shared/motionDesign.ts';
 import {bindMotion, captionWords} from '../shared/originalMotion.ts';
 import {findSound, isStudioSound, lastSoundIn, orderSound, removeSound, soundName, soundSeconds, type SoundFile} from '../shared/sounds.ts';
 import {LOOK_KEYS, checkEdit, deleteClip, motionPlan, normalizeEdit, orderText, partsOf, patchText, removeText, splitClip, textName} from '../shared/texts.ts';
 import {LONGEST_TRANSITION, SHORTEST_TRANSITION, transitionName, withoutTransition} from '../shared/transitions.ts';
-import {BACKDROP_TYPES, CARD_NAMES, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, emptyEdit, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
+import {BACKDROP_TYPES, CARD_NAMES, CLIP_FITS, FONT_NAMES, LOOK_TYPES, MOVE_TYPES, OVER_TYPES, PICTURE_EDGES, STYLE_NAMES, TEXT_KINDS, TEXT_MOTIONS, TRANSITION_TYPES, VOLUME_MAX, clipFrames, emptyEdit, type Box, type Clip, type CardName, type Comment, type ClipEffects, type EditDoc, type MediaInfo, type PictureEdge, type Sound, type TextItem, type TextMotion, type Transition} from '../shared/types.ts';
 import type {AgentTarget, EditPolicy} from '../shared/assistant.ts';
 import {keepsCuts, type MatchChoices} from '../shared/referenceMatch.ts';
 import {matchReference, shotMatcher, textMatcher, textStyle, type MatchSource} from './assistantStyle.ts';
@@ -69,6 +71,7 @@ function checkClip(clip: Clip, max: number): void {
   number(clip.out, clip.in + 0.001, max, 'clip end');
   if (clip.speed !== undefined) number(clip.speed, 0.25, 8, 'speed');
   if (clip.muted !== undefined && typeof clip.muted !== 'boolean') throw new InvalidSuggestion('Invalid mute setting.');
+  if (clip.fit !== undefined) choice(clip.fit, CLIP_FITS, 'clip framing');
   if (clip.zoom != null) {
     allowedKeys(object(clip.zoom), ['scale', 'x', 'y']);
     number(clip.zoom.scale, 1, 5, 'zoom');
@@ -210,7 +213,7 @@ function offMargin(text: TextItem): TextItem {
   return text.x <= 0.12 ? {...text, align: 'left'} : text.x >= 0.88 ? {...text, align: 'right'} : text;
 }
 
-const CLIP_KEYS = ['in', 'out', 'speed', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition', 'effects', 'backdrop'];
+const CLIP_KEYS = ['in', 'out', 'speed', 'fit', 'zoom', 'muted', 'volume', 'fadeIn', 'fadeOut', 'blur', 'transition', 'effects', 'backdrop'];
 const TEXT_KEYS = ['text', 'clip', 'time', 'sub', 'bar', 'button', 'card', 'src', 'edge', 'start', 'dur', 'x', 'y', 'w', 'turn', 'scale', 'font', 'color', 'highlight', 'fill', 'align', 'hidden', 'behind', ...MOTION_KEYS];
 const SOUND_KEYS = ['src', 'clip', 'start', 'dur', 'in', 'volume', 'fadeIn', 'fadeOut', 'muted'];
 
@@ -232,7 +235,7 @@ export function planEdit(input: PlanInput): EditPlan | null {
   try {
     return applyOperations(input);
   } catch (error) {
-    if (error instanceof MotionError || error instanceof StyleError) throw new InvalidSuggestion(error.message);
+    if (error instanceof SceneError || error instanceof MotionError || error instanceof StyleError) throw new InvalidSuggestion(error.message);
     throw error;
   }
 }
@@ -251,6 +254,7 @@ function checkMatchParts(before:EditDoc, after:EditDoc, {parts}:MatchChoices):vo
       throw new InvalidSuggestion('This proposal changed an unchecked style part.');
     }
     guard('motion',old?.effects?.move,clip.effects?.move);
+    guard('motion',old?.fit ?? 'fill',clip.fit ?? 'fill');
     guard('motion',old?.zoom,clip.zoom);
     guard('transitions',old?.transition,clip.transition);
     for (const kind of ['punch','screen','broll'] as const) {
@@ -296,6 +300,8 @@ function applyOperations({before, operations, selection, policy, media, pictures
     if ([...edit.clips, ...edit.texts, ...(edit.sounds ?? []), ...(edit.comments ?? [])].some(item => item.id === id)) throw new InvalidSuggestion('Repeated id: ' + id);
     return id;
   };
+  // A proposal may split a clip or remove its masks before changing its framing.
+  const lockedFraming = new Set(before.clips.filter(hasPartialMask).map(clip => clip.id));
   const proposedDrawings: ProposedDrawing[] = [];
   // Later steps carry these same objects along, so a new box is still known after a trim or a split.
   const newBoxes = new Set<Box>();
@@ -425,6 +431,10 @@ function applyOperations({before, operations, selection, policy, media, pictures
         const fields = {...object(action.set)};
         allowedKeys(fields, CLIP_KEYS);
         const old = clipById(id);
+        if (fields.fit === (old.fit ?? 'fill')) {
+          delete fields.fit;
+          if (!Object.keys(fields).length) break;
+        }
         if (fields.transition != null) checkTransition(fields.transition);
         // Asked for on every shot, the first has nothing to come in over.
         if ('transition' in fields && old === edit.clips[0]) {
@@ -448,6 +458,13 @@ function applyOperations({before, operations, selection, policy, media, pictures
         if ('blur' in fields) {
           changed.blur = changed.blur?.map((box, i) => saved.find(b => isDeepStrictEqual(shown(b), shown(box)))
             ?? addBox(was(i) && !box.was ? {...box, was: was(i)} : box));
+        }
+        if (hasPartialMask(changed)) lockedFraming.add(id);
+        if ((old.fit ?? 'fill') !== (changed.fit ?? 'fill')) {
+          if (lockedFraming.has(id)) {
+            throw new InvalidSuggestion('Changing the framing could expose footage under a partial privacy mask.');
+          }
+          automatic = false;
         }
         // Changing which frames a mask covers requires the creator to check it.
         if ('blur' in fields || (old.blur?.length && ['in', 'out', 'speed', 'zoom'].some(key => key in fields))) automatic = false;
@@ -596,6 +613,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
           return copy;
         });
         if (next === edit) throw new InvalidSuggestion('The split must be inside the clip.');
+        if (lockedFraming.has(id)) lockedFraming.add(nextId);
         changes.push('Split ' + clipName(id) + ' in two');
         edit = next;
         break;
@@ -642,6 +660,7 @@ function applyOperations({before, operations, selection, policy, media, pictures
     throw new InvalidSuggestion('This proposal changed locked footage.');
   }
   if (match) checkMatchParts(before,edit,match);
+  requireLocks(before,edit);
   validate(edit);
   target = checkDrawings(edit, proposedDrawings) ?? target;
   const normalized = normalizeEdit(edit);
@@ -669,6 +688,7 @@ function describeFields(fields: Fields, clipName: (id: string) => string): strin
     if (key === 'muted') return value ? 'mute' : 'unmute';
     if (key === 'hidden') return value ? 'hide' : 'show';
     if (key === 'blur') return 'blur boxes';
+    if (key === 'fit') return value === 'fit' ? 'Fit to canvas' : 'Fill canvas';
     if (key === 'zoom') return value ? 'reframe' : 'reset the crop';
     if (key === 'transition') {
       const {type, dur} = (value ?? {}) as Partial<Transition>;

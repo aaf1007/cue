@@ -1,7 +1,7 @@
 // SRT and WebVTT files for the cut's captions. Out: the captions the video shows, as plain words. In: a
 // file checked and placed on the timeline's frames, for the creator to look over before it is added.
 import {addText, clipSpans, heldTexts, secondsFor, textWindow} from '../shared/texts.ts';
-import {totalFrames, type EditDoc} from '../shared/types.ts';
+import {hasContent, totalFrames, type EditDoc} from '../shared/types.ts';
 import {newId} from './util.ts';
 
 export type SubtitleFormat = 'srt' | 'vtt';
@@ -26,7 +26,7 @@ const byTime = (a: CaptionCue, b: CaptionCue): number => a.from - b.from || a.to
 // The captions drawn in the video, in order. One held from the caption before it (a split clip's copy)
 // doesn't pop again on screen, so it extends that cue.
 export function captionCues(edit: EditDoc): CaptionCue[] {
-  if (!edit.clips.length) return [];
+  if (!hasContent(edit)) return [];
   const spans = new Map(clipSpans(edit).map((span) => [span.clip.id, span]));
   const held = heldTexts(edit, spans);
   const total = totalFrames(edit);
@@ -162,7 +162,7 @@ export async function readSubtitleFile(file: Blob): Promise<ParsedSubtitles> {
 
 // The file's cues on the timeline's frames, cut to the video's length, and what the creator should know.
 export function placeSubtitles(parsed: ParsedSubtitles, edit: EditDoc): CaptionPlacement {
-  const total = edit.clips.length ? totalFrames(edit) : 0;
+  const total = hasContent(edit) ? totalFrames(edit) : 0;
   const frame = (ms: number): number => Math.round((ms * edit.fps) / 1000);
   const cues: CaptionCue[] = [];
   let late = 0;

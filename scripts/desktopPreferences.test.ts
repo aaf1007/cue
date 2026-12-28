@@ -81,6 +81,25 @@ for (const model of MODELS) {
   });
 }
 
+test('the default format persists and invalid dimensions are discarded independently', t => {
+  storage(t);
+  const prefs = {...DEFAULT_PREFERENCES,defaultFormat:{width:1400,height:800}};
+  writePreferences(prefs);
+  assert.deepEqual(readPreferences(),prefs);
+  writePreferences({...prefs,defaultFormat:{width:800,height:801}});
+  assert.deepEqual(readPreferences(),DEFAULT_PREFERENCES);
+});
+
+test('QuickTime is opt-in independently of the canvas and invalid containers fall back to MP4', t => {
+  storage(t, JSON.stringify({exportFormat:'avi',defaultFormat:'square'}));
+  const prefs = {...DEFAULT_PREFERENCES, defaultFormat:'square' as const};
+  assert.deepEqual(readPreferences(),prefs);
+  writePreferences({...prefs,exportFormat:'mov'});
+  assert.deepEqual(readPreferences(),{...prefs,exportFormat:'mov'});
+  writePreferences({...prefs,exportFormat:'mp4'});
+  assert.deepEqual(readPreferences(),prefs);
+});
+
 test('inaccessible storage is safe to read and actionable on write', t => {
   storage(t);
   Object.defineProperty(globalThis, 'localStorage', {get() { throw new DOMException('Blocked', 'SecurityError'); }});

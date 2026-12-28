@@ -3,11 +3,13 @@
 // place, so no retry overlaps it) until its work has stopped and cleaned up.
 import {randomUUID} from 'node:crypto';
 import {canCancelRender, isRendering, type RenderStatus} from '../shared/types.ts';
+import type {ExportFormat} from '../shared/exports.ts';
 import {desktopExportJobs, type DesktopExport} from './desktopExports.ts';
 
 type Notify = (status: RenderStatus) => void;
 // cancel reaches the renderer through its listeners, so it is dropped when the work ends. Only the status stays.
 type Job = {status: RenderStatus; cancel: (() => void) | null};
+export type RenderTarget = {desktop: DesktopExport; format?: never} | {desktop?: never; format?: ExportFormat};
 export type RenderTask = {
   signal: AbortSignal; // aborted when a cancel is accepted
   report: (progress: number) => void;
@@ -19,20 +21,23 @@ const latest = new Map<string, Job>();
 export const renderStatus = (project: string): RenderStatus | null =>
   latest.get(project)?.status ?? desktopExportJobs(project)[0]?.status ?? null;
 
-export function runRender(project: string, work: (task: RenderTask) => Promise<string>, notify: Notify, desktop?: DesktopExport): {
+export function runRender(project: string, work: (task: RenderTask) => Promise<string>, notify: Notify, target: RenderTarget = {}): {
   started: boolean; status: RenderStatus;
 } {
+  const {desktop} = target;
   const current = renderStatus(project);
   if (current && isRendering(current)) {
     desktop?.assertRepeats(current);
     return {started: false, status: current};
   }
   const id = randomUUID();
+  const format = desktop?.options.format ?? target.format;
+  const jobInfo = format === 'mov' ? {id, format} : {id};
   const abort = new AbortController();
   const job: Job = {
-    status: {id, progress: 0, stage: 'bundling'},
+    status: {...jobInfo, progress: 0, stage: 'bundling'},
     cancel: () => {
-      publish({id, progress: job.status.progress, stage: 'cancelling'});
+      publish({...jobInfo, progress: job.status.progress, stage: 'cancelling'});
       abort.abort();
     },
   };
@@ -48,18 +53,18 @@ export function runRender(project: string, work: (task: RenderTask) => Promise<s
     signal: abort.signal,
     report: progress => {
       // Frames in flight can report progress after a cancel, an error or even a retry.
-      if (canCancelRender(job.status)) publish({id, progress, stage: 'rendering'});
+      if (canCancelRender(job.status)) publish({...jobInfo, progress, stage: 'rendering'});
     },
     claimOutput: () => {
       abort.signal.throwIfAborted();
-      publish({id, progress: 1, stage: 'finishing'});
+      publish({...jobInfo, progress: 1, stage: 'finishing'});
     },
   }).then(
-    (out): RenderStatus => ({id, progress: 1, stage: 'done', out}),
-    (error: unknown): RenderStatus => ({id, progress: 0, stage: 'error', error: error instanceof Error ? error.message : String(error)}),
+    (out): RenderStatus => ({...jobInfo, progress: 1, stage: 'done', out}),
+    (error: unknown): RenderStatus => ({...jobInfo, progress: 0, stage: 'error', error: error instanceof Error ? error.message : String(error)}),
   ).then(result => {
     job.cancel = null;
-    publish(abort.signal.aborted ? {id, progress: 0, stage: 'cancelled'} : result);
+    publish(abort.signal.aborted ? {...jobInfo, progress: 0, stage: 'cancelled'} : result);
   });
   return {started: true, status: job.status};
 }

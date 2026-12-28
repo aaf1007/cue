@@ -1,3 +1,4 @@
+import {hasContent} from '../../shared/types.ts';
 import {recordingSources} from '../../shared/visuals.ts';
 // The library, left: footage, pictures, sounds and music, captions, text presets, overlays, effects, transitions and the
 // video's text style,
@@ -147,7 +148,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
       ))}
     </div>
   );
-  const newCaption = <button className="big-add" onClick={onAddCaption} disabled={!edit.clips.length} title="New caption at the playhead (T)">Add caption</button>;
+  const newCaption = <button className="big-add" onClick={onAddCaption} disabled={!hasContent(edit)} title="New caption at the playhead (T)">Add caption</button>;
   const captions = edit.texts.filter((t) => t.kind === 'caption').length;
 
   return (

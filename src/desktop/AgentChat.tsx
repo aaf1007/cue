@@ -14,7 +14,7 @@ import type {EditorHandle} from '../components/EditView.tsx';
 import {IconCheck, IconChevron, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
 import {
   ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkPreview, checkRestore, checkReview, checkWatch,
-  matchVideoMessage, mayApply, noSharing, recentTurns, sameCut, selectionAvailable, type Turn,
+  matchVideoMessage, mayApply, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
 } from './agentChat.ts';
 import {MessageContext, type MessageInput, type Outgoing} from './MessageContext.tsx';
 import {ChatDialog, ComparisonDialog, messageOf, providerName, revoke, type Comparison} from './AgentDialogs.tsx';
@@ -33,6 +33,7 @@ type Props = {
   startBrief?: boolean;
   onBriefOpened?: () => void;
   onManual: () => void;
+  onMotion?: (message:string)=>void;
   onMedia: () => void;
   onFind?: () => void;
   onStyles: () => void;
@@ -151,6 +152,8 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const current = editor?.project === video.id ? editor.current() : null;
   const ready = !!current && !!editor?.assistant && status === 'ready' && !busy;
   const canSend = ready && !tooLong && !!chat.draft.trim() && (!request || outgoing?.request.message === chat.draft);
+  const motion = !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
+    opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0});
   const selection = current ? editor?.assistant?.selection() ?? null : null;
   const previous = chat.turns.at(-1);
   const continuing = recentTurns({chat, model, range}) > 0;
@@ -421,6 +424,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   };
 
   const submit = (): void => {
+    if (motion) return props.onMotion?.(chat.draft);
     if (!canSend) return;
     if (request) {
       if (outgoing) void dispatch(request, outgoing);
@@ -499,8 +503,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       <div className={'cue-chat-thread' + (!active && !chat.turns.length ? ' is-empty' : '')} role="log" aria-label="Conversation">
         {!chat.turns.length && !active && <div className="cue-chat-start">
           {!video.mediaIds.length ? <>
-            <h2>Start with your footage</h2>
-            <p>Ask about your idea, or add a recording to make the first cut.</p>
+            <h2>{current?.edit.scenes?.length ? 'Refine your animation' : 'Start with an idea or footage'}</h2>
+            <p>Describe a graphic, add your logo or import a recording.</p>
+            {props.onMotion && <button className="cue-pill" onClick={()=>props.onMotion?.(chat.draft)}>Motion graphics</button>}
             <button className="cue-pill" onClick={props.onMedia}><IconPlus/>Add footage</button>
           </> : <>
             <h2>{current?.edit.clips.length ? 'What would you like to change?' : 'Ready for a first cut?'}</h2>
@@ -589,7 +594,8 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             event.preventDefault();
             cancel(active);
           }}><IconStop/></button> :
-          <button className="cue-icon cue-primary" type="submit" aria-label="Send message" title={'Send to ' + providerName(selected) + ' (Enter)'} disabled={!canSend}><IconSend size={18}/></button>}
+          <button className="cue-icon cue-primary" type="submit" aria-label={motion ? 'Review motion brief' : 'Send message'}
+            title={motion ? 'Review motion brief' : 'Send to ' + providerName(selected) + ' (Enter)'} disabled={!motion && !canSend}><IconSend size={18}/></button>}
       </div>
     </form>
     {history && <ChatDialog title="Previous chats" onClose={() => setHistory(false)}>

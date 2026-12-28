@@ -8,22 +8,36 @@ import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
+import {RenderInternals, stitchFramesToVideo} from '@remotion/renderer';
 import express from 'express';
 import type {MovieWriter} from '../server/render.ts';
 import type {EditDoc, RenderStatus} from '../shared/types.ts';
 import {desktopExportFilename, desktopExportOptions, exportEdit} from '../shared/desktopExports.ts';
+import type {ExportFormat} from '../shared/exports.ts';
 
 const cut: EditDoc = {
   version: 2, width: 1080, height: 1920, fps: 30, texts: [],
   clips: [{src: 'raw/take.mp4', id: 'one', in: 0, out: 1, volume: 0.4, fadeIn: 0.25}],
 };
 
-test('accept a single MP4 name and strictly validate the options, including false', () => {
+test('choose one movie extension and strictly validate the options, including false', () => {
   assert.equal(desktopExportFilename('  Démo 1.MP4 '), 'Démo 1.mp4');
   assert.equal(desktopExportFilename('Take 2'), 'Take 2.mp4');
+  assert.equal(desktopExportFilename('  Démo 1.MOV '), 'Démo 1.mp4');
+  assert.equal(desktopExportFilename('  Démo 1.MP4 ', 'mov'), 'Démo 1.mov');
+  assert.equal(desktopExportFilename('Take 2.MOV', 'mov'), 'Take 2.mov');
   assert.deepEqual(desktopExportOptions(undefined), {quality: 'standard', includeAudio: true, includeMusic: true});
+  assert.deepEqual(desktopExportOptions({format: 'mp4'}), desktopExportOptions());
   const input = {filename: 'Take', quality: 'high', includeAudio: false, includeMusic: false};
   assert.deepEqual(desktopExportOptions(input), {...input, filename: 'Take.mp4'});
+  assert.deepEqual(desktopExportOptions({...input, format: 'mov'}), {...input, format: 'mov', filename: 'Take.mov'});
+  for (const format of ['webm', 'MOV', '', '../mov', null, 1, ['mov']]) {
+    assert.throws(() => desktopExportOptions({format}));
+    assert.throws(() => desktopExportFilename('Take', format as ExportFormat));
+  }
+  for (const filename of ['.mov', 'a.partial.MOV', 'a.temp.mp4', 'a.part.mov', 'a.tmp.MOV', '../x.mov', 'é'.repeat(99) + '.mov']) {
+    assert.throws(() => desktopExportOptions({filename, format: 'mov'}), /name/i, filename);
+  }
   for (const filename of ['', ' ', '..', '.mp4', '.hidden', 'final.', 'a.part.mp4', 'a.TMP', '../cut', '/root', 'out/name', 'x\\y', 'a:b', 'a\n', 'a\u202eb', 'é'.repeat(100), null, 1]) {
     assert.throws(() => desktopExportOptions({filename}), /name/i, String(filename));
   }
@@ -79,7 +93,7 @@ await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
 for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
   'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged',
-  'correcting', 'still']) {
+  'correcting', 'still', 'fitted', 'animation', 'quicktime', 'movcrash', 'movlinked', 'movfailed', 'movcancel']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
@@ -105,6 +119,90 @@ async function begin(id: string, writer = write, options: unknown = {filename: '
   assert.ok(job.started);
   return {id: job.status.id, finished: ended.promise};
 }
+
+// Run the same final mux and fast-start pass as renderMedia without starting a browser.
+const stitch: MovieWriter = async ({outputLocation, muted, crf}) => {
+  const downloadMap = RenderInternals.makeDownloadMap(48000);
+  const imageSequenceName = path.join(downloadMap.assetDir, 'frame-%d.png');
+  try {
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x64:r=10:d=0.5',
+      '-start_number', '0', imageSequenceName]);
+    const assets = Array.from({length: 5}, (_, frame) => ({frame, audioAndVideoAssets: [], inlineAudioAssets: [], artifactAssets: []}));
+    await stitchFramesToVideo({
+      fps: 10, width: 64, height: 64, outputLocation, codec: 'h264', crf, muted, enforceAudioTrack: !muted,
+      assetsInfo: {assets, imageSequenceName, downloadMap, firstFrameIndex: 0, chunkLengthInSeconds: 0.5,
+        trimLeftOffset: 0, trimRightOffset: 0, forSeamlessAacConcatenation: false},
+    });
+  } finally {
+    await fs.rm(downloadMap.assetDir, {recursive: true, force: true});
+  }
+};
+
+test('QuickTime exports are fast-start H.264 with optional AAC and version separately from MP4', async () => {
+  const id = 'quicktime';
+  await fs.mkdir(projectPath(id, 'out'));
+  await fs.writeFile(projectPath(id, 'out/Story.mp4'), 'keep');
+  for (const includeAudio of [true, false]) {
+    const job = await begin(id, stitch, {filename: 'Story.mp4', format: 'mov', includeAudio});
+    const out = includeAudio ? 'out/Story.mov' : 'out/Story (2).mov';
+    const status = await job.finished;
+    assert.deepEqual(status, {id: job.id, format: 'mov', progress: 1, stage: 'done', out});
+    assert.deepEqual(desktopExportJobs(id)[0].status, status);
+    const file = projectPath(id, out);
+    const bytes = await fs.readFile(file);
+    assert.ok(bytes.indexOf('moov') > 0 && bytes.indexOf('moov') < bytes.indexOf('mdat'));
+    const {streams, format} = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-of', 'json',
+      '-show_entries', 'format_tags=major_brand:stream=codec_name,nb_frames', file], {encoding: 'utf8'}));
+    assert.equal(format.tags.major_brand, 'qt  ');
+    assert.deepEqual(streams.map((stream: {codec_name: string}) => stream.codec_name), includeAudio ? ['h264', 'aac'] : ['h264']);
+    assert.equal(streams[0].nb_frames, '5');
+    await assertShareableExport(id, out);
+  }
+  assert.equal(await fs.readFile(projectPath(id, 'out/Story.mp4'), 'utf8'), 'keep');
+  assert.deepEqual((await listExports(id)).map(row => row.file).sort(), ['out/Story (2).mov', 'out/Story.mov', 'out/Story.mp4']);
+  await registerSourcePrivacy(id, masked);
+  await assert.rejects(assertShareableExport(id, 'out/Story.mov'), /review/i);
+});
+
+test('MOV cancellation, progress and retry retain the format, even without a custom filename', async () => {
+  const id = 'movcancel';
+  const release = deferred<void>();
+  const ready = deferred<void>();
+  const job = await begin(id, async input => {
+    await write(input);
+    input.attempt.report(0.5, 1);
+    ready.resolve();
+    await release.promise;
+  }, {format: 'mov'});
+  await Promise.race([ready.promise, job.finished.then(s => assert.fail(JSON.stringify(s)))]);
+  assert.deepEqual(renderStatus(id), {id: job.id, format: 'mov', stage: 'rendering', progress: 0.5});
+  const request = (options: unknown) => startDesktopRender(id, cut, () => {}, {revision, options}, write);
+  assert.equal((await request({format: 'mov'})).started, false);
+  await assert.rejects(request({}), {name: 'DesktopExportConflict'});
+  assert.equal(cancelRender(id, job.id).status?.format, 'mov');
+  release.resolve();
+  assert.deepEqual(await job.finished, {id: job.id, format: 'mov', stage: 'cancelled', progress: 0});
+  assert.deepEqual(await listExports(id), []);
+  assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports')), [job.id + '.json']);
+  const retry = await (await begin(id, write, desktopExportJobs(id)[0].options)).finished;
+  assert.equal(retry.stage, 'done');
+  assert.match(retry.out, /^out\/movcancel-.*\.mov$/);
+});
+
+test('a failed MOV encode leaves no partial movie or stale scratch files', async t => {
+  t.mock.method(console, 'error', () => {});
+  const id = 'movfailed';
+  const job = await begin(id, async input => {
+    await write(input);
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-i', input.outputLocation, '-f', 'null', '-'], {stdio: 'ignore'});
+  }, {format: 'mov'});
+  const result = await job.finished;
+  assert.equal(result.stage, 'error');
+  assert.equal(result.format, 'mov');
+  assert.doesNotMatch(result.error, /\.studio|ffmpeg|video\.mov/);
+  assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports')), [job.id + '.json']);
+  assert.deepEqual(await listExports(id), []);
+});
 
 test('queue binds the authorized revision, uses a private copy through a restore, and keeps names unique', async () => {
   const edit = structuredClone(cut);
@@ -270,7 +368,7 @@ test('cancel releases snapshots, preserves history and allows manual retry', asy
 });
 
 // Export in another process and kill it. `sabotage` runs first and decides when `kill` happens.
-function crash(id: string, sabotage: string, edit = cut): void {
+function crash(id: string, sabotage: string, edit = cut, format: ExportFormat = 'mp4'): void {
   const text = JSON.stringify(edit);
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
     import fs from 'node:fs';
@@ -284,7 +382,7 @@ function crash(id: string, sabotage: string, edit = cut): void {
     ${sabotage}
     await startDesktopRender('${id}', ${text}, status => {
       if (status.stage === 'error') console.error(status.error);
-    }, {revision: '${editHash(text)}', options: {filename: 'Pending', includeMusic: false}}, writer);
+    }, {revision: '${editHash(text)}', options: {filename: 'Pending', format: '${format}', includeMusic: false}}, writer);
   `], {encoding: 'utf8', timeout: 20000, cwd: new URL('../', import.meta.url)});
   assert.equal(child.signal, 'SIGKILL', child.stderr);
 }
@@ -295,6 +393,39 @@ const killAfterUnlink = `const unlink = fs.unlinkSync; fs.unlinkSync = file => {
   unlink(file);
   if (file.endsWith('/video.mp4')) kill();
 };`;
+
+test('a kill during the MOV fast-start pass cleans only this job’s scratch files and preserves retry options', async () => {
+  const id = 'movcrash';
+  crash(id, `writer = async ({outputLocation}) => {
+    fs.writeFileSync(outputLocation + '.be556733-fac0-439d-9c7a-a21a37ecc6b1.remotion-in-progress', 'partial');
+    fs.writeFileSync(outputLocation + '.mine.remotion-in-progress', 'unrelated');
+    kill();
+  };`, cut, 'mov');
+  recoverDesktopExports(id);
+  const [job] = desktopExportJobs(id);
+  assert.equal(job.status.stage, 'error');
+  assert.equal(job.status.format, 'mov');
+  assert.equal(job.options.format, 'mov');
+  assert.equal(job.options.filename, 'Pending.mov');
+  assert.equal(job.options.includeMusic, false);
+  assert.deepEqual(renderStatus(id), job.status);
+  assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports/' + job.status.id)), ['video.mov.mine.remotion-in-progress']);
+  assert.deepEqual(await listExports(id), []);
+});
+
+test('a published MOV recovers after a kill and still verifies the bytes behind its privacy receipt', async () => {
+  const id = 'movlinked';
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(masked));
+  crash(id, killAfterLink, masked, 'mov');
+  recoverDesktopExports(id);
+  const [job] = desktopExportJobs(id);
+  assert.deepEqual(job.status, {id: job.status.id, stage: 'done', format: 'mov', progress: 1, out: 'out/Pending.mov'});
+  assert.deepEqual(await fs.readdir(projectPath(id, '.studio/exports')), [job.status.id + '.json']);
+  await registerSourcePrivacy(id, masked);
+  await assertShareableExport(id, job.status.out);
+  await fs.writeFile(projectPath(id, job.status.out), 'swapped');
+  await assert.rejects(assertShareableExport(id, job.status.out), /review/i);
+});
 
 test('a kill while writing the MP4 leaves a recoverable job, no active renderer or visible partial file', async () => {
   crash('crash', "writer = async ({outputLocation}) => { fs.writeFileSync(outputLocation, 'partial'); kill(); };");
@@ -420,11 +551,11 @@ test('while an export runs, only the same request shares its job and any other i
   const release = deferred<void>();
   const job = await begin(id, async input => { await release.promise; await write(input); });
   const request = (options: unknown, changes = {}) => startDesktopRender(id, cut, () => {}, {revision, options, ...changes}, write);
-  const repeat = await request({filename: ' Story.MP4 ', includeAudio: true});
+  const repeat = await request({filename: ' Story.MP4 ', includeAudio: true, format: 'mp4'});
   assert.equal(repeat.started, false);
   assert.equal(repeat.status.id, job.id);
   const conflict = {name: 'DesktopExportConflict', status: 409, message: /still running/};
-  for (const options of [undefined, {filename: 'Other'}, {filename: 'Story', quality: 'high'}, {filename: 'Story', includeMusic: false}]) {
+  for (const options of [undefined, {filename: 'Other'}, {filename: 'Story', format: 'mov'}, {filename: 'Story', quality: 'high'}, {filename: 'Story', includeMusic: false}]) {
     await assert.rejects(request(options), conflict);
   }
   await assert.rejects(request({filename: 'Story'}, {revision: 'newer'}), conflict);
@@ -611,4 +742,30 @@ test('the renderer cannot rewrite the original coverage used at publication', as
   });
   assert.equal((await job.finished).stage, 'error');
   assert.deepEqual(await listExports(id), []);
+});
+
+test('a verified animation-only export stays shareable when another recording is masked', async () => {
+  const id = 'animation';
+  const animation: EditDoc = {...cut,clips:[],scenes:[{version:1,id:'logo',name:'Logo',from:0,frames:60,
+    layers:[{type:'logo',id:'mark',size:100}]}]};
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(animation));
+  await registerSourcePrivacy(id, masked);
+  const result = await (await begin(id, write, {filename:'Animation'}, animation)).finished;
+  assert.equal(result.stage, 'done');
+  await assertShareableExport(id, result.out);
+  await fs.writeFile(projectPath(id, result.out), 'replacement');
+  await assert.rejects(assertShareableExport(id, result.out), /review/i);
+});
+
+test('a fitted export keeps its partial mask coverage until another crop needs protection', async () => {
+  const id = 'fitted';
+  const clip = {...cut.clips[0], blur: [{x: .3, y: .2, w: .4, h: .3}]};
+  const fitted: EditDoc = {...cut, clips: [{...clip, fit: 'fit'}]};
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(fitted));
+  await registerSourcePrivacy(id, fitted);
+  const result = await (await begin(id, write, {filename: 'fit'}, fitted)).finished;
+  assert.equal(result.stage, 'done');
+  await assertShareableExport(id, result.out);
+  await registerSourcePrivacy(id, {...cut, clips: [clip]});
+  await assert.rejects(assertShareableExport(id, result.out), /review/i);
 });

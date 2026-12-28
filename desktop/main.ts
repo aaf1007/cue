@@ -77,7 +77,7 @@ function openWindow(url: string): BrowserWindow {
   contents.on('will-redirect', event => event.preventDefault());
   contents.on('will-attach-webview', event => event.preventDefault());
   contents.setWindowOpenHandler(({url}) => {
-    // The editor's “Open MP4” links get a sandboxed player with no opener or page-supplied options.
+    // Export links get a sandboxed player with no opener or page-supplied options.
     if (editing && isExportURL(url)) openWindow(editorURL + 'play?src=' + encodeURIComponent(url));
     return {action: 'deny'};
   });

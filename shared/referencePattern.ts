@@ -1,5 +1,5 @@
-import {lookFor} from '../remotion/styles.ts';
-import {type EditDoc, LOOK_TYPES, MOVE_TYPES, TRANSITION_TYPES, type ClipEffects, type Transition} from './types.ts';
+import {lookFor, textCanvas} from '../remotion/styles.ts';
+import {type EditDoc, LOOK_TYPES, MOVE_TYPES, TRANSITION_TYPES, type ClipEffects, type Effect, type Transition} from './types.ts';
 import {validMatch, type MatchChoices, type ReferenceLayout} from './referenceMatch.ts';
 
 // Portable measurements. No source IDs, words, frames or file locations.
@@ -10,15 +10,41 @@ export type ReferencePattern = {
   caption?:ReferenceLayout; title?:ReferenceLayout;
 };
 
-export function extractPattern(input:ReferencePattern):ReferencePattern {
-  const {fps, caption, title} = input;
-  return {fps, caption, title, shots:input.shots.map(({frames, effects, transition}) =>
-    ({frames, transition, ...(effects && {effects:{look:effects.look,move:effects.move}})}))};
+function layout(line?:ReferenceLayout):ReferenceLayout | undefined {
+  if (!line) return;
+  const {y,height,color} = line;
+  return {y,height,...(color && {color})};
+}
+
+export function portableEffect<T extends string>({type,amount}:Effect<T>):Effect<T> {
+  return amount === undefined ? {type} : {type,amount};
+}
+
+type PatternShot = ReferencePattern['shots'][number];
+
+// Project nested settings too. A local analysis may contain additional
+// geometry and timing that was never approved for reuse or sharing.
+export function patternShot({frames,effects,transition}:PatternShot):PatternShot {
+  const shot:PatternShot = {frames};
+  if (transition) {
+    const {type,dur} = transition;
+    shot.transition = dur === undefined ? {type} : {type,dur};
+  }
+  if (effects?.look || effects?.move) {
+    shot.effects = {};
+    if (effects.look) shot.effects.look = portableEffect(effects.look);
+    if (effects.move) shot.effects.move = portableEffect(effects.move);
+  }
+  return shot;
+}
+
+export function extractPattern({fps,caption,title,shots}:ReferencePattern):ReferencePattern {
+  return {fps,caption:layout(caption),title:layout(title),shots:shots.map(patternShot)};
 }
 
 export function measuredLine(edit: EditDoc, kind: 'caption'|'title', layout:ReferenceLayout) {
   const pixels = Number(lookFor(edit.style)[kind].fontSize);
-  const ratio = layout.height * edit.height / (.92 * pixels);
+  const ratio = layout.height * textCanvas(edit.width, edit.height).height / (.92 * pixels);
   const scale = Number(Math.max(.25, Math.min(2.5, ratio)).toFixed(2));
   return {x:.5, y:layout.y, align:'center' as const, scale, ...(layout.color && {color:layout.color})};
 }

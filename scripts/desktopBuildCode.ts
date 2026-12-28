@@ -20,6 +20,7 @@ export async function buildNodeCode(root: string, stage: string, packages: Set<s
   for (const {entry, output, format, external} of [
     {entry: 'desktop/main.ts', output: 'main.cjs', format: 'cjs', external: ['electron']},
     {entry: 'server/index.ts', output: 'server/index.mjs', format: 'esm', external: ['@remotion/renderer', 'vite']},
+    {entry: 'server/sceneWorker.ts', output: 'server/sceneWorker.mjs', format: 'esm', external: []},
   ] as const) {
     const {metafile} = await build({
       absWorkingDir: root,
@@ -30,7 +31,7 @@ export async function buildNodeCode(root: string, stage: string, packages: Set<s
       external: [...external],
       define: {'process.env.NODE_ENV': '"production"', 'process.env.CUE_PREBUILT_TOOLS': '"1"'},
       // Express and its CommonJS dependencies still require Node built-ins from the ESM server.
-      banner: format === 'cjs' ? undefined : {js: 'import {createRequire} from "node:module"; const require = createRequire(import.meta.url);'},
+      banner: entry === 'server/index.ts' ? {js: 'import {createRequire} from "node:module"; const require = createRequire(import.meta.url);'} : undefined,
       plugins: [{
         name: 'cue-inputs',
         setup(builder) {

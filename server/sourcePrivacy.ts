@@ -67,7 +67,9 @@ export function onProtectionChange(listener: (owner: string) => void): () => voi
 const unavailable = 'Cue can’t verify this project’s privacy protections. Check the project files and available disk space, then try again.';
 const digest = (data: unknown): string => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ENOENT';
-const ruleKey = ({src, width, height, zoom, box}: SourceRule): string => digest({src, width, height, zoom, box});
+// Omit the historical Fill default to keep pre-Fit rule IDs and correction receipts valid.
+const ruleKey = ({src, width, height, fit, zoom, box}: SourceRule): string =>
+  digest({src, width, height, ...(fit === 'fit' && {fit}), zoom, box});
 const UNKNOWN = 'unknown';
 const isHash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 
@@ -430,7 +432,7 @@ function repeatsRetainedClaims(data: Ledger, pending: Pending): boolean {
   return pending.claims.every(({rule, origin}) => data.origins[ruleKey(rule)]?.includes(origin));
 }
 
-const shape = ({width, height, zoom, box}: SourceRule): MaskShape => ({width, height, zoom, box});
+const shape = ({width, height, fit, zoom, box}: SourceRule): MaskShape => ({width, height, ...(fit && {fit}), zoom, box});
 
 // The caller holds the project writer. Re-scan first so even an identical mark in an as-yet
 // unseen sibling or named cut is counted. No waiting for a human inside either lock.

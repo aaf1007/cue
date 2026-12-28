@@ -1,7 +1,7 @@
 // What restoring a saved version would do to the current cut, in plain words. Every change is
 // written from now to after the restore.
 import {focusFrame, type AgentTarget} from '../shared/assistant.ts';
-import {canon} from '../shared/comparison.ts';
+import {canon, movedIds, sceneChanges} from '../shared/comparison.ts';
 import {backdropWords} from '../shared/backdrop.ts';
 import {EDGE_NAMES, cardOf, pictureName} from '../shared/cards.ts';
 import {commentFrame, commentName} from '../shared/comments.ts';
@@ -10,10 +10,10 @@ import {MOTION_NAMES} from '../shared/motion.ts';
 import {soundName, soundSpan} from '../shared/sounds.ts';
 import {textName, textSpan, type Span} from '../shared/texts.ts';
 import {transitionName, transitionSeconds} from '../shared/transitions.ts';
-import {POPUP_WORDS, VOLUME_MAX, clipSpeed, totalFrames, type Clip, type Comment, type EditDoc, type Sound, type TextItem, type TextMotion} from '../shared/types.ts';
+import {hasContent, POPUP_WORDS, VOLUME_MAX, clipSpeed, totalFrames, type Clip, type Comment, type EditDoc, type Sound, type TextItem, type TextMotion} from '../shared/types.ts';
 
 type Verb = 'add' | 'remove' | 'move' | 'change';
-type Noun = 'shot' | 'text' | 'sound' | 'comment' | 'project detail';
+type Noun = 'shot' | 'scene' | 'layer' | 'text' | 'sound' | 'comment' | 'project detail';
 export type VersionJump = {inCurrent: boolean; frame: number; seconds: number};
 export type VersionChange = {verb: Verb; noun: Noun; label: string; detail: string; jump?: VersionJump};
 export type VersionGroup = {verb: Verb; title: string; changes: VersionChange[]};
@@ -29,7 +29,7 @@ type Lane<T> = {
   label: (item: T, index: number) => string;
   moved?: (from: number, to: number) => string; // unset: the order of its items says nothing
 };
-type ProjectDetails = Omit<EditDoc, 'clips' | 'texts' | 'sounds' | 'comments'>;
+type ProjectDetails = Omit<EditDoc, 'clips' | 'scenes' | 'texts' | 'sounds' | 'comments'>;
 type Levels = {volume?: number | null; muted?: boolean | null; fadeIn?: number | null; fadeOut?: number | null};
 // The music a newer editor can put under a cut. src is a generated path, so only the name is shown.
 type Track = Levels & {
@@ -41,11 +41,11 @@ type Track = Levels & {
 };
 
 const VERBS: [verb: Verb, name: string][] = [['add', 'Add'], ['remove', 'Remove'], ['move', 'Reorder'], ['change', 'Change']];
-const NOUNS: Noun[] = ['shot', 'text', 'sound', 'comment', 'project detail'];
+const NOUNS: Noun[] = ['shot', 'scene', 'layer', 'text', 'sound', 'comment', 'project detail'];
 
 // Unset means the same as these, so a switch turned on and off again is no change.
 const DEFAULTS: Record<string, unknown> = {
-  style: 'clean', speed: 1, muted: false, done: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
+  style: 'clean', fit: 'fill', speed: 1, muted: false, done: false, volume: 1, fadeIn: 0, fadeOut: 0, blur: [],
   hidden: false, behind: false, shake: false, turn: 0, edge: 'plain', start: 0, in: 0, scale: 1, bar: POPUP_WORDS.bar, button: POPUP_WORDS.button, includeInExport: false,
 };
 
@@ -84,6 +84,7 @@ const SHOTS: Lane<Clip> = {
     {name: 'transition', keys: ['transition'], show: ({transition}) => transition ? transitionName(transition.type).toLowerCase() + ', ' + seconds(transitionSeconds(transition)) : 'none'},
     {name: 'background', keys: ['backdrop'], show: clip => backdropWords(clip.backdrop).replace(/ background$/, '')},
     {name: 'effects', keys: ['effects'], show: clip => effectWords(clip.effects).toLowerCase() || 'none'},
+    {name: 'canvas fit', keys: ['fit'], show: clip => clip.fit === 'fit' ? 'Fit' : 'Fill'},
     {name: 'framing', keys: ['zoom'], show: clip => (clip.zoom?.scale ?? 1) + '× zoom'},
     {name: 'blur', keys: ['blur'], show: clip => clip.blur?.length ? count(clip.blur.length, 'area') : 'none'},
   ],
@@ -153,7 +154,7 @@ const TRACK_FIELDS: Field<Track>[] = [
   {name: 'file', keys: ['src', 'name', 'duration'], show: track => track.name, inLabel: true},
   {name: 'start', keys: ['start'], show: track => seconds(track.start ?? 0)},
   ...LEVELS,
-  {name: 'MP4 export', keys: ['includeInExport'], show: track => track.includeInExport ? 'included' : 'preview only'},
+  {name: 'Music export', keys: ['includeInExport'], show: track => track.includeInExport ? 'included' : 'preview only'},
 ];
 
 const valuesOf = (item: object): Record<string, unknown> => item as Record<string, unknown>;
@@ -192,25 +193,9 @@ function fieldChanges<T extends object>(from: T, to: T, fields: Field<T>[], curr
   });
 }
 
-// The fewest items to move to get the saved order. Items only one side has don't count as moves.
-function movedIds(now: {id: string}[], next: {id: string}[]): Set<string> {
-  const places = new Map(next.map((item, index) => [item.id, index]));
-  const shared = now.map(item => item.id).filter(id => places.has(id));
-  const runs: string[][] = []; // the longest run already in order that ends on each item
-  for (const id of shared) {
-    let best: string[] = [];
-    for (const run of runs) {
-      if (run.length > best.length && places.get(run.at(-1)!)! < places.get(id)!) best = run;
-    }
-    runs.push([...best, id]);
-  }
-  const still = new Set(runs.reduce<string[]>((longest, run) => run.length > longest.length ? run : longest, []));
-  return new Set(shared.filter(id => !still.has(id)));
-}
-
 function jumpTo(edit: EditDoc, kind: Lane<unknown>['kind'], id: string, inCurrent: boolean): VersionJump | undefined {
   const comment = kind === 'comment' ? edit.comments?.find(one => one.id === id) : undefined;
-  const at = !edit.clips.length ? undefined : kind === 'comment' ? comment && commentFrame(edit, comment) : focusFrame(edit, {kind, id});
+  const at = !hasContent(edit) ? undefined : kind === 'comment' ? comment && commentFrame(edit, comment) : focusFrame(edit, {kind, id});
   if (at == null) return undefined;
   const frame = Math.max(0, Math.min(at, totalFrames(edit) - 1));
   return {inCurrent, frame, seconds: frame / edit.fps};
@@ -256,14 +241,19 @@ function trackChanges(verb: Verb, current: EditDoc, saved: EditDoc): VersionChan
 }
 
 function projectChanges(current: EditDoc, saved: EditDoc): VersionChange[] {
-  const details = ({clips: _clips, texts: _texts, sounds: _sounds, comments: _comments, ...rest}: EditDoc): ProjectDetails => rest;
+  const details = ({clips: _clips, scenes: _scenes, texts: _texts, sounds: _sounds, comments: _comments, ...rest}: EditDoc): ProjectDetails => rest;
   return fieldChanges(details(current), details(saved), PROJECT_FIELDS, current, saved)
     .flatMap(({name, verb, detail}): VersionChange[] => (name === 'soundtrack' ? trackChanges(verb, current, saved) : undefined)
       ?? [{verb, noun: 'project detail', label: capital(name), detail: verb === 'change' ? detail : ''}]);
 }
 
 export function compareVersions(current: EditDoc, saved: EditDoc): VersionGroup[] {
-  const all = [...itemChanges(current, saved, SHOTS), ...itemChanges(current, saved, TEXTS), ...itemChanges(current, saved, SOUND_EFFECTS), ...itemChanges(current, saved, COMMENTS), ...projectChanges(current, saved)];
+  const graphics = sceneChanges(current, saved).map(({frame, range, ...change}): VersionChange => {
+    const inCurrent = change.verb === 'remove';
+    if (frame === undefined) return change;
+    return {...change, jump: {inCurrent, frame, seconds: frame / (inCurrent ? current : saved).fps}};
+  });
+  const all = [...itemChanges(current, saved, SHOTS), ...graphics, ...itemChanges(current, saved, TEXTS), ...itemChanges(current, saved, SOUND_EFFECTS), ...itemChanges(current, saved, COMMENTS), ...projectChanges(current, saved)];
   return VERBS.flatMap(([verb, name]): VersionGroup[] => {
     const changes = all.filter(change => change.verb === verb);
     if (!changes.length) return [];

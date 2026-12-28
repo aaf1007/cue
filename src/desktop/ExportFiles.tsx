@@ -32,7 +32,7 @@ function FinishedFile({project, item}: {project: string; item: ExportFile}): Rea
       <small>{when.format(item.at)} · {readableSize(item.size)}</small>
       {item.review ? <div role="alert" className="cue-export-warning">
         <strong>Review before sharing</strong>
-        <p>Privacy protections changed or couldn’t be verified. This MP4 may show hidden footage. Check it in Finder and export the current cut before sharing.</p>
+        <p>Privacy protections changed or couldn’t be verified. This video may show hidden footage. Check it in Finder and export the current cut before sharing.</p>
       </div> : preview && <ExportVideo name={name} src={mediaUrl(project, item.file)}
         onFail={() => {setPreview(false); setError('This file couldn’t play. Check it in Finder.');}}/>}
       {error && <p role="alert">{error}</p>}
@@ -63,7 +63,7 @@ export function ExportFiles({project, status, retry}: Props): React.ReactElement
         error => {if (here) setJobsError(message(error));},
       );
     }
-    // A completed job is never proof the MP4 can still be shared. Recheck across projects
+    // A completed job is never proof the file can still be shared. Recheck across projects
     // because a sibling video may protect the same recording.
     const check = (): void => {
       if (!needsFiles) return;
@@ -95,11 +95,11 @@ export function ExportFiles({project, status, retry}: Props): React.ReactElement
       {needsFiles && !files && !filesError && <p role="status">Checking exports…</p>}
       {filesError && <p role="alert">{filesError}</p>}
       {shown?.map(item => <FinishedFile key={item.file} item={item} project={project}/>)}
-      {shown?.length === 0 && <p>{status ? 'This MP4 is no longer in the video’s export folder.' : 'No finished MP4s yet.'}</p>}
+      {shown?.length === 0 && <p>{status ? 'This file is no longer in the video’s export folder.' : 'No finished exports yet.'}</p>}
       {jobsError && <p role="alert">Couldn’t read earlier jobs. {jobsError}</p>}
       {!status && failed?.map(({status: job, at, options}) =>
         <article className="cue-export-file" key={job.id}>
-          <strong>{options.filename ?? 'MP4'} · {job.stage === 'error' ? 'Failed' : 'Cancelled'}</strong>
+          <strong>{options.filename ?? (options.format ?? 'mp4').toUpperCase()} · {job.stage === 'error' ? 'Failed' : 'Cancelled'}</strong>
           <small>{when.format(at)} · {options.quality === 'high' ? 'High' : 'Standard'} quality</small>
           {job.stage === 'error' && <p>{job.error}</p>}
           {retry && <button className="cue-pill" onClick={() => retry(options)}>Retry with current cut</button>}
