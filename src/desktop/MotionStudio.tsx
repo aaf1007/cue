@@ -210,6 +210,13 @@ export function MotionStudio(props:Props):React.ReactElement {
     onClose();
   }
   useEffect(()=>cancel,[]);
+  const unsaved = !!proposal || busy || !!outgoing || !!text || !!thread && started;
+  useEffect(()=>{
+    if (!unsaved) return;
+    const warn = (event:BeforeUnloadEvent)=>event.preventDefault();
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[unsaved]);
   useEffect(()=>{
     if (outgoing && ((!allowFrames && outgoing.preview.frames.length) || reference && !board)) back();
   },[allowFrames,outgoing,reference,board]);
@@ -304,7 +311,9 @@ export function MotionStudio(props:Props):React.ReactElement {
 
   function send():void {
     if (!outgoing || ticket.current!==outgoing.preview.id) return;
-    void run(outgoing.advice?'Considering your question…':proposal?'Revising the selected shot…':'Designing your animation…',async signal=>{
+    const label = outgoing.advice ? 'Considering your question…' :
+      outgoing.scope ? 'Revising '+outgoing.scope+'…' : 'Designing your animation…';
+    void run(label,async signal=>{
       book.consume(video.id,outgoing.pending);
       const response=await desktopApi.send(outgoing.preview.id,signal);
       signal.throwIfAborted();
@@ -468,7 +477,7 @@ export function MotionStudio(props:Props):React.ReactElement {
             }}
             onBusy={setMeasuring} onSeek={seekReference}/>;
   const stage = <MotionStage project={video.id} edit={current} origins={proposal?.origins} brief={brief} before={edit} {...{media,player,start}} selected={selection}
-              onSelect={select} disabled={busy || !!outgoing}/>;
+              onSelect={select} followPlayhead={!!inline} disabled={busy || !!outgoing}/>;
   const checks = proposal?.origins?.filter(o=>o.kind==='fallback' || o.uncertain) ?? [];
   const fallback = checks.filter(o=>o.kind==='fallback').length;
   const localChanges = proposal?.inspection;
@@ -545,7 +554,7 @@ export function MotionStudio(props:Props):React.ReactElement {
         </div>
       </ChatDialog>}
       <MotionChat thread={thread} brief={brief} first={started ? undefined : initial} message={reply}
-      onMessage={setReply} scope={scope} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
+      onMessage={value=>{player.current?.pause();setReply(value);}} scope={scope} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
       disabled={disabled} status={proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
       primary={pick?'Update preview':answer?'Reply':ask?'Review question':aboutShot?'Review change':'Review draft'}
       local={ask || pick || answer || accepting ? undefined : aboutShot?'Try locally':'Preview locally'} onSubmit={submit} onLocal={()=>generate(false)}

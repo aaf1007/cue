@@ -1,5 +1,6 @@
 import React, {useLayoutEffect,useRef} from 'react';
 import {createPortal} from 'react-dom';
+import {EditProgress} from './EditProgress.tsx';
 import {IconClose,IconPlus,IconSettings,IconStop} from '../components/icons.tsx';
 import type {ModelId} from '../../shared/assistant.ts';
 import type {MotionBrief} from '../../shared/motionBrief.ts';
@@ -12,7 +13,7 @@ export type PausedBrief = {
 };
 
 export type MotionThread = {
-  resume?:PausedBrief; pause:(brief?:PausedBrief)=>void;
+  statusHost?:HTMLElement|null; resume?:PausedBrief; pause:(brief?:PausedBrief)=>void;
   book:ChatBook; chat:Chat; history:React.ReactNode; stage:HTMLElement;
   onModel:(model:ModelId)=>void; enableFrames:()=>void;
   navigation?:React.RefObject<((go:()=>void)=>void)|null>;
@@ -42,6 +43,7 @@ export function MotionChat(props:Props):React.ReactElement {
     if (!review && !busy) input.current?.focus({preventScroll:true});
   },[!!review,busy]);
   return <>
+    {thread.statusHost && <EditProgress host={thread.statusHost} step={progress} preview={!!props.draft}/>}
     {createPortal(<div className="draft-stage motion-player motion-studio">
       <div className="mc-stage">{props.stage}</div>
       {props.draft}

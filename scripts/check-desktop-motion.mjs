@@ -331,6 +331,7 @@ async function converse(built,shots) {
   const log = chat+' [role="log"]';
   const cut = '.mc-draft';
   const savedCut = await saved();
+  const canClose = 'dispatchEvent(new Event("beforeunload", {cancelable:true}))';
   const shot = n=>'.ms-strip [aria-label^="Shot '+n+',"]';
   const gate = path.join(root,'hold');
   const sentCount = async n => {
@@ -410,6 +411,16 @@ async function converse(built,shots) {
   assert.equal(generated[1].input.trim(),sent.trim());
   assert.equal(await page.evaluate('document.querySelectorAll(".ms-strip button").length'),shots);
   await capture('chat-draft');
+  assert.equal(await page.evaluate(canClose),false,'Warn before quitting with an unaccepted draft');
+  assert.ok(await page.evaluate(contains('.topbar-status','Preview')));
+  await page.press('.ms-screen [aria-label="Play video"]');
+  await page.waitFor('parseFloat('+q('.ms-top time')+'.innerText) > .65');
+  await page.press('.ms-screen [aria-label="Pause video"]');
+  await page.waitFor(exists('.ms-strip [aria-pressed=true][aria-current="time"]'));
+  const watching = await page.evaluate(q('.ms-strip [aria-current="time"] .ms-index')+'.innerText');
+  assert.notEqual(watching,'1');
+  await page.waitFor(contains('.mc-scope','Shot '+watching+' ·'));
+  await page.press(shot(1));
   await fill(input,'Keep these unsent words.');
   await page.press('.cue-nav-footer .cue-nav-link');
   await page.waitFor(exists('.mc-leave[open]'));
@@ -435,6 +446,7 @@ async function converse(built,shots) {
   await reply({text:'The mark reads clearly on a dark field.',background:'#b03030'},'hold');
   await button(outgoing,'Send to Codex');
   await sentCount(3);
+  await page.waitFor(contains('.topbar-status','Considering your question'));
   await page.press('.cue-nav-footer .cue-nav-link');
   await page.waitFor(exists('.mc-leave[open]'));
   await button('.mc-leave','Keep editing');
@@ -509,6 +521,7 @@ async function converse(built,shots) {
   await button(cut,'Keep draft');
   await page.waitFor('!'+exists(chat)+' && '+ready);
   assert.equal(await page.evaluate(q('.cue-composer textarea')+'.value'),'Maybe a different ending');
+  assert.equal(await page.evaluate(canClose),true,'Keeping the draft releases its quit warning');
   const {scenes} = await saved();
   assert.equal(scenes[6].background,'#217790');
   assert.equal(scenes[2].background,'#1452bb');

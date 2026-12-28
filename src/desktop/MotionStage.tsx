@@ -1,4 +1,4 @@
-import React, {memo, useEffect, useMemo, useRef, useState} from 'react';
+import React, {memo, useEffect, useEffectEvent, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {SceneFrame} from '../../remotion/Scene.tsx';
 import {cueMark} from '../../shared/cueMark.ts';
@@ -25,6 +25,7 @@ type Props = {
   start: number;
   player: React.RefObject<PlayerRef | null>;
   disabled: boolean;
+  followPlayhead?: boolean;
 };
 
 const Thumbnail = memo(function Thumbnail({shot, urls}: {shot: ScheduledScene; urls: Record<string, string>}) {
@@ -93,7 +94,7 @@ function ShotDetails({shot,edit,origin,brief}:{shot:ScheduledScene;edit:EditDoc;
   </div>;
 }
 
-export function MotionStage({project, edit, before, media, selected, origins, brief, onSelect, start, player, disabled}: Props) {
+export function MotionStage({project, edit, before, media, selected, origins, brief, onSelect, start, player, disabled, followPlayhead}: Props) {
   const [original, setOriginal] = useState(false);
   const [frame, setFrame] = useState(start);
   const [entry, setEntry] = useState(start);
@@ -109,13 +110,31 @@ export function MotionStage({project, edit, before, media, selected, origins, br
   const origin = origins?.find(o=>o.scene===selected?.scene);
   const focused = shots.find(shot => shot.scene.id === selected?.scene);
 
+  // A paused picture can become the subject of “this shot”. Let playback
+  // run uninterrupted and preserve a layer picked in the visible shot.
+  const follow = useEffectEvent(()=>{
+    const instance = player.current;
+    if (!followPlayhead || !instance || disabled || prior || instance.isPlaying()) return;
+    const at = instance.getCurrentFrame();
+    const visible = shots.filter(shot=>shot.from<=at && at<shot.from+shot.len);
+    if (visible.some(shot=>shot.scene.id===selected?.scene)) return;
+    const scene = visible.length===1 ? visible[0].scene.id : undefined;
+    if (scene || selected) onSelect(scene ? {scene} : undefined);
+  });
+
   useEffect(() => {
     const instance = player.current;
     if (!instance) return;
     const update = () => setFrame(instance.getCurrentFrame());
     update();
     instance.addEventListener('frameupdate', update);
-    return () => instance.removeEventListener('frameupdate', update);
+    instance.addEventListener('pause', follow);
+    instance.addEventListener('seeked', follow);
+    return () => {
+      instance.removeEventListener('frameupdate', update);
+      instance.removeEventListener('pause', follow);
+      instance.removeEventListener('seeked', follow);
+    };
   }, [player, prior, project, available]);
 
   useEffect(() => {
@@ -178,7 +197,7 @@ export function MotionStage({project, edit, before, media, selected, origins, br
     {shots.length > 0 && <div className="ms-shots">
       <div className="ms-caption">
         <strong>{shots.length} {shots.length === 1 ? 'shot' : 'shots'}</strong>
-        <span>{prior ? 'Choose a shot to return to the proposal' : 'Pause and click a layer to edit it'}</span>
+        <span>{prior ? 'Choose a shot to return to the proposal' : followPlayhead ? 'Pause on a shot or click a layer to discuss it' : 'Pause and click a layer to edit it'}</span>
       </div>
       {origin && focused && brief && !prior && <ShotDetails shot={focused} edit={edit} origin={origin} brief={brief}/>}
       <div ref={strip} role="group" aria-label="Motion shots" className="ms-strip" onKeyDown={navigateStrip}>

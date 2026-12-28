@@ -5,8 +5,9 @@ import './editProgress.css';
 
 type Props = {
   host:HTMLElement; stage?:HTMLElement|null; step?:string; problem?:string; preview:boolean;
-  last?:Turn; current:boolean; stop?:()=>void; review:()=>void; undo:()=>void;
-};
+  stop?:()=>void;
+} & ({current:boolean; last?:Turn; review:()=>void; undo:()=>void} |
+  {current?:never; last?:never; review?:never; undo?:never});
 
 // The title bar refers to the picture being watched. Keep a disk failure visible
 // even when the current picture is an unsaved suggestion.

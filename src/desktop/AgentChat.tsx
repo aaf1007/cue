@@ -656,7 +656,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   });
   if (props.renderMotion && props.stage && !hidden) return <aside className="chat cue-panel cue-chat cue-motion-thread motion-studio" aria-label="Video conversation">
     {warning && <p className="cue-chat-error" role="alert">{warning}</p>}
-    {props.renderMotion({chat,book,resume,pause,history:historyItems,stage:props.stage,onModel:props.onModel,enableFrames:()=>props.onEnableSharing('frames')})}
+    {props.renderMotion({chat,book,resume,pause,statusHost:props.statusHost,history:historyItems,stage:props.stage,onModel:props.onModel,enableFrames:()=>props.onEnableSharing('frames')})}
   </aside>;
   const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
