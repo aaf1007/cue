@@ -1,4 +1,4 @@
-import type {DesktopReply, DesktopRequest} from '../../shared/desktopAgent.ts';
+import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {EditDoc} from '../../shared/types.ts';
 import {checkDirection, delegation, DirectionConflict, validDirection, type Direction, type DirectionMode} from '../../shared/direction.ts';
@@ -37,6 +37,20 @@ export function activeDirection({mode,locks}:VideoDirection, ids:string[], only?
 
 export function awaiting({decisions}:VideoDirection):Decision | undefined {
   return decisions.findLast(d => d.answer === undefined);
+}
+
+export const answerPrompt = (question:string):string => 'My answer to '+JSON.stringify(question)+' — ';
+
+function answerFor(current:Decision, request:DesktopRequest, preview?:Pick<RequestPreview,'omitted'>):string | undefined {
+  if (request.direction?.mode!=='direct' || request.direction.only) return;
+  const prompt = answerPrompt(current.question);
+  if (request.message.includes(prompt)) return request.message.replace(prompt,'').trim() || undefined;
+  // An unrelated message after an intervening turn, or one sent without
+  // the question in verified history, cannot resolve a pending decision.
+  const previous = request.history.at(-1);
+  if (!request.sharing.history || preview?.omitted?.some(item=>item.kind==='History') ||
+      previous?.role!=='assistant' || !previous.text.endsWith(current.question)) return;
+  return request.message;
 }
 
 // The mode, answers and locks belong to a video, independently of which chat
@@ -136,20 +150,23 @@ export class DirectionBook {
     if (brand && edit.scenes?.some(scene=>scene.layers.some(layer=>layer.type==='text' && !layer.hidden &&
       layer.id==='title' && layer.name==='Brand' && layer.text===brand))) return brand;
   }
-  record(request:DesktopRequest, reply:DesktopReply, answering?:string):void {
+  discardQuestion(id:string,turn:string):void {
+    const {decisions} = this.read(id);
+    const kept = decisions.filter(d=>d.turn!==turn || d.answer!==undefined);
+    if (decisions.length!==kept.length) this.update(id,{decisions:kept});
+  }
+  record(request:DesktopRequest, reply:DesktopReply, preview?:Pick<RequestPreview,'omitted'>):void {
     if (!request.direction || reply.regenerate || !reply.directionNotes) return;
     const {project:id,message,turn} = request;
     const saved = this.read(id);
     const current = awaiting(saved);
-    const delegated = delegation(message);
-    // A pinned instruction or a new brief does not answer an unrelated
-    // creative question, even when the two arrive in the same chat.
-    const answers = !request.direction.only && (delegated || (current && answering===current.turn));
-    const decisions = saved.decisions.map(d => answers && d === current ?
-      {...d,answer:delegated ? message.split('\n')[0].replace(/\.$/,'') : message.slice(0,1000),
+    const delegated = request.direction.only ? undefined : delegation(message);
+    const answer = delegated ? message.split('\n')[0].replace(/\.$/,'') : current && answerFor(current,request,preview);
+    const decisions = saved.decisions.map(d => answer && d === current ?
+      {...d,answer:answer.slice(0,1000),
         delegated:!!delegated,explanation:delegated ? reply.text.slice(0,1000) : undefined} : d);
     const {question,assumptions} = reply.directionNotes;
-    if (question && !delegated && (answers || current?.question!==question)) decisions.push({turn,question});
+    if (question && !delegated && (answer || current?.question!==question)) decisions.push({turn,question});
     this.update(id,{decisions:decisions.slice(-100),assumptions:assumptions.length ? assumptions : saved.assumptions,
       mode:delegated === 'rest' ? 'quick' : saved.mode});
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {delegation, delegateMessage} from '../shared/direction.ts';
 import {emptyEdit} from '../shared/types.ts';
-import {activeDirection, awaiting, DirectionBook} from '../src/desktop/directionBook.ts';
+import {activeDirection, answerPrompt, awaiting, DirectionBook} from '../src/desktop/directionBook.ts';
 import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 
@@ -99,16 +99,47 @@ test('a pinned revision and a committed opening leave the pending sound question
   const pitch = {...reply,directionNotes:{question:'Keep the train sound?',assumptions:['No dialogue']}};
   book.record(request,pitch);
   const edit = {...reply,directionNotes:{assumptions:[]}};
-  book.record({...request,turn:'pin',message:'More time',direction:{mode:'direct',locks:[],only:'clip2'}},edit,'one');
+  const follow:DesktopRequest = {...request,sharing:{...request.sharing,history:true},
+    history:[{role:'assistant',text:pitch.directionNotes.question}]};
+  book.record({...follow,turn:'pin',message:'More time',direction:{mode:'direct',locks:[],only:'clip2'}},edit);
   book.record({...request,turn:'other',message:'Change the title'},edit);
   book.keepOpening(video.id,'pin','B','first');
   const next = new DirectionBook(storage);
   assert.equal(awaiting(next.read(video.id))?.question,'Keep the train sound?');
   assert.equal(next.read(video.id).decisions.at(-1)?.answer,'Opening B');
   assert.deepEqual(next.read(video.id).locks,['first']);
-  next.record({...request,turn:'two',message:'Yes, keep it.'},edit,'one');
+  next.record({...follow,turn:'two',message:'Yes, keep it.'},edit);
   assert.equal(awaiting(next.read(video.id)),undefined);
   assert.equal(next.read(video.id).decisions[0].answer,'Yes, keep it.');
+});
+
+test('only a verified follow-up or a quoted answer resolves the question',()=>{
+  const book = new DirectionBook(store());
+  const pitch = {...reply,directionNotes:{question:'Hold the last note?',assumptions:[]}};
+  const edit = {...reply,directionNotes:{assumptions:[]}};
+  book.record(request,pitch);
+  const follow:DesktopRequest = {...request,turn:'two',message:'Change the title',sharing:{...request.sharing,history:true},
+    history:[{role:'assistant',text:pitch.directionNotes.question}]};
+  book.record(follow,edit,{omitted:[{kind:'History',reason:'Footage changed.'}]});
+  book.record({...follow,history:[...follow.history,{role:'assistant',text:'Title changed.'}]},edit);
+  const prefix = answerPrompt(pitch.directionNotes.question);
+  book.record({...request,turn:'three',message:prefix},edit);
+  assert.equal(awaiting(book.read(video.id))?.turn,'one');
+  book.record({...request,turn:'four',message:prefix+'Yes, let it fade.'},edit);
+  book.discardQuestion(video.id,'one');
+  assert.equal(book.read(video.id).decisions[0].answer,'Yes, let it fade.');
+});
+
+test('discarding a proposal retires just its open question, including after relaunch',()=>{
+  const storage = store();
+  const book = new DirectionBook(storage);
+  book.record(request,{...reply,directionNotes:{question:'Opening?',assumptions:[]}});
+  book.record({...request,turn:'two'},{...reply,directionNotes:{question:'Music?',assumptions:[]}});
+  book.toggleLock(video.id,'title');
+  book.discardQuestion(video.id,'two');
+  const saved = new DirectionBook(storage).read(video.id);
+  assert.deepEqual(saved.decisions,[{turn:'one',question:'Opening?'}]);
+  assert.deepEqual(saved.locks,['title']);
 });
 
 test('delegation includes only the displayed question and keeps the explanation local', () => {

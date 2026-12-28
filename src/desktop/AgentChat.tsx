@@ -28,7 +28,7 @@ import {desktopApi} from './api.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {Decisions} from './Decisions.tsx';
 import {checkDirection, delegateMessage} from '../../shared/direction.ts';
-import {activeDirection, awaiting} from './directionBook.ts';
+import {activeDirection, answerPrompt, awaiting} from './directionBook.ts';
 import {useEditing} from './EditingContext.tsx';
 import './agentChat.css';
 
@@ -167,7 +167,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const [check, checkAgain] = useReducer(count => count + 1, 0);
   const [decisions,setDecisions] = useState(false);
   const question = direction.mode==='direct' ? awaiting(direction) : undefined;
-  const replyPrompt = question && 'My answer to '+JSON.stringify(question.question)+' — ';
+  const replyPrompt = question && answerPrompt(question.question);
   const [history, setHistory] = useState(false);
   const [request, setRequest] = useState<MessageInput>();
   const [attachment,attach] = useState<Attachment>();
@@ -267,6 +267,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     job.controller.abort();
     if (job.id) revoke(job.id);
     book.cancel(job.request);
+    director.discardQuestion(job.request.project,job.request.turn);
     setSending(jobs => jobs.filter(entry => entry !== job));
     report('Request stopped. Your draft is still here.', {key:JSON.stringify([job.request.project, job.request.conversation])});
   };
@@ -467,9 +468,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       const item = book.receive(request, reply, {preview,playback:preview.playback, nextDraft:job.nextDraft});
       if (!lifetime.aborted) {
         if (reply.localCue) setCue({turn:item.turn,text:reply.localCue});
-        const answering = question && (replyPrompt && request.message.includes(replyPrompt) ||
-          request.history.some(line=>line.role==='assistant' && line.text.includes(question.question)));
-        director.record(request,reply,answering ? question.turn : undefined);
+        director.record(request,reply,preview);
       }
       if (!lifetime.aborted && mayApply(request, reply)) await review(item, 'apply', {automatic:job});
       else if (!lifetime.aborted && props.stage && item.plan && !range && playableTurn(item)) await review(item,'compare',{automatic:job});
@@ -631,6 +630,11 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       'Inspecting footage on this Mac…' : 'Preparing your message…'));
   const revised = new Set(chat.turns.filter(t=>t.status==='applied' || t.status==='proposed').map(t=>t.revise?.turn));
   const fresh = (item:Turn) => !!current && sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range});
+  const dismiss = (item:Turn) => {
+    if (draft?.item.turn===item.turn) {resetContext();setComparison(undefined);}
+    book.mark(item,'dismissed');
+    director.discardQuestion(video.id,item.turn);
+  };
   const delegate = (action:'choice'|'rest') => {
     const text = delegateMessage(action,question?.question);
     if (chat.draft || request || !ready) return append(text);
@@ -692,10 +696,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
             localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
             viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
             onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
-            onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>{
-              if (draft?.item.turn===item.turn) {resetContext();setComparison(undefined);}
-              book.mark(item,'dismissed');
-            }}
+            onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>dismiss(item)}
             onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
         })}
         {!busy && !blocked && direction.mode==='direct' && (question || draft || previous && current && hasContent(current.edit)) && <div className="cue-question">
@@ -838,7 +839,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         resetContext();
         setComparison({...draft,item:book.updatePreview(draft.item,changes)});
       }}
-      onDiscard={()=>{resetContext();book.mark(draft.item,'dismissed');setComparison(undefined);}}
+      onDiscard={()=>dismiss(draft.item)}
       onKeep={lockOpening=>void review(draft.item,'apply',{viewed:draft,lockOpening})}
       onRefine={()=>box.current?.focus()} onAsk={(message,clip)=>{
         selectDraft(clip);
