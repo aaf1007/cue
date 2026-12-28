@@ -72,7 +72,7 @@ export function validateDesktopStyle(value: unknown): asserts value is DesktopSt
     !Number.isSafeInteger(s.version) || s.version < 1 || !STYLE_NAMES.includes(s.style) ||
     (isStarter(s.id) && (s.style !== s.id || s.version !== 1))) throw new StyleError('Invalid style identity or version.');
   if (typeof s.title !== 'string' || !s.title.trim() || s.title.length > 64 || unsafe.test(s.title))
-    throw new StyleError('Give your style a name of up to 64 characters without paths or links.');
+    throw new StyleError('Give your look a name of up to 64 characters without paths or links.');
   if (typeof s.instructions !== 'string' || s.instructions.length > 2000 || unsafe.test(s.instructions.replace(/[\r\n\t]/g, ' ')))
     throw new StyleError('Keep instructions under 2,001 characters and omit paths and links.');
   if (!FONT_NAMES.includes(s.font) || !hex(s.color) || !hex(s.highlight) || !TEXT_MOTIONS.includes(s.enter) ||

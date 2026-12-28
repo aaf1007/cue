@@ -7,8 +7,10 @@ const SkillLibrary = lazy(async () => ({default:(await import('./SkillLibrary.ts
 type Editing = {book:DirectionBook; library:InstalledSkill[]; loading:boolean; manage:()=>void};
 const EditingContext = createContext<Editing | null>(null);
 
-export function EditingProvider({children,initialSkills}:{children:React.ReactNode;initialSkills?:InstalledSkill[]}):React.ReactElement {
-  const [book] = useState(()=>new DirectionBook());
+export function EditingProvider({children,initialSkills,direction}:{
+  children:React.ReactNode; initialSkills?:InstalledSkill[]; direction?:DirectionBook;
+}):React.ReactElement {
+  const [book] = useState(()=>direction ?? new DirectionBook());
   const [skills,setSkills] = useState<InstalledSkill[] | undefined>(initialSkills);
   const [failed,setFailed] = useState(false);
   const [retry,setRetry] = useState(0);

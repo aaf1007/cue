@@ -186,7 +186,7 @@ try {
   await enterPixels('Height', '480');
   await click('Done');
   assert.deepEqual(await evaluate('saved().defaultFormat'), {width: 854, height: 480});
-  await set('Style','s-1');
+  await set('Saved look','s-1');
   await click('Playback');
   await set('Playback speed','1.5');
   await click('Start muted');

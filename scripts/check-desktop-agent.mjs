@@ -540,8 +540,8 @@ async function reuseDrawing(origin, {exportCuts}) {
     input.dispatchEvent(new Event('change', {bubbles:true}));
   })()`);
   await page.waitFor('!!' + q('[aria-label="Saved timing"]'));
-  await fill('[aria-label="Style name"]', styleName);
-  await button('.style-bar', 'Save style');
+  await fill('[aria-label="Look name"]', styleName);
+  await button('.style-bar', 'Save look');
   await page.waitFor('!!' + stored);
   const raw = await page.evaluate(stored);
   const [style] = JSON.parse(raw);
@@ -572,7 +572,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   await select('[aria-label="Target caption"]',plain.edit.texts[0].id);
   await button('.style-words','New');
   await button('.style-words','words');
-  await button('.style-bar','Apply style');
+  await button('.style-bar','Apply look');
   await page.waitFor(ready + ' && __studio.edit.preset?.title === ' + JSON.stringify(styleName));
   const changed = await snapshot(sibling);
   const [caption] = changed.edit.texts;

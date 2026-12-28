@@ -93,17 +93,18 @@ export function StyleGallery({styles, videos = [], posters, query, clear, custom
   const personal = filtered.filter(s => !isStarter(s.id));
   const groups = [personal, filtered.filter(s => isStarter(s.id))];
   return <div className="style-gallery">
-    {!filtered.length && <div className="style-empty"><h2>No styles found</h2><button className="cue-pill" onClick={clear}>Clear search</button></div>}
+    <p className="looks-intro">Keep titles, captions and colors consistent across videos. Customize an example or compare two looks on the same frame. For editing decisions like pacing and shot selection, choose Skills.</p>
+    {!filtered.length && <div className="style-empty"><h2>No looks found</h2><button className="cue-pill" onClick={clear}>Clear search</button></div>}
     {groups.map((items,index) => items.length > 0 && <section key={index}>
       <div className="style-row">
-        <h2>{index ? 'Starter styles' : 'My styles'}</h2>
+        <h2>{index ? 'Example looks' : 'My looks'}</h2>
         {(!index || !personal.length) && <button className="cue-pill" onClick={() => compare(items[0])}>
           <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M8 2v12"/></svg>
           Compare
         </button>}
       </div>
       <div className="style-grid">{items.map(style => <article key={style.id}>
-        <button className="style-cover" aria-label={'Customize '+style.title} onClick={() => customize(style)}>
+        <button className="style-cover" title="Preview and customize this look before using it" aria-label={'Customize '+style.title} onClick={() => customize(style)}>
           <Cover style={style} poster={posters?.get(style.id)}/><span>{style.title}</span>
           {style.pattern && <small title={videos.filter(v => v.styleId === style.id).map(v => v.title).join(', ')}>
             {style.pattern.shots.length} shots · {videos.filter(v => v.styleId === style.id).length} videos created
@@ -115,14 +116,14 @@ export function StyleGallery({styles, videos = [], posters, query, clear, custom
         }}>•••</button>
       </article>)}</div>
     </section>)}
-    <dialog className="style-menu" aria-label="Style options" ref={dialog}>
+    <dialog className="style-menu" aria-label="Look options" ref={dialog}>
       {selected && <>
         <div className="style-row"><strong>{selected.title}</strong>
           <button aria-label="Close" className="cue-icon" onClick={() => dialog.current?.close()}><IconClose/></button>
         </div>
         <button onClick={() => customize(selected)}>Customize</button>
         <button onClick={() => duplicate(selected)}>Duplicate</button>
-        <button onClick={() => compare(selected)}>Compare styles</button>
+        <button onClick={() => compare(selected)}>Compare looks</button>
       </>}
     </dialog>
   </div>;

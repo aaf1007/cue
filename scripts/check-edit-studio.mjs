@@ -63,9 +63,9 @@ try {
   await page.waitFor(q('input[aria-label="Compare at time"]') + '.valueAsNumber === 75 && Math.abs(' +
     q('.match-players figure video') + '.currentTime - .5) < .04');
   console.log('ok    The muted reference loops with the same shot timing during playback and scrubbing');
-  await page.press('[aria-label="Style name"]');
+  await page.press('[aria-label="Look name"]');
   await page.type('Local sample');
-  await button('Save style');
+  await button('Save look');
   await page.waitFor(q('.studio-save') + '?.innerText.includes("Saved")');
   await button('Apply match');
   await page.waitFor(clean+' && __studio.edit.clips.length === 1');

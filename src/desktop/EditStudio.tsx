@@ -191,9 +191,9 @@ export function EditStudio(props:Props):React.ReactElement {
             <strong>Save these measurements</strong>
             <p>Keep the timing and appearance in Saved looks. No source footage or words are saved.</p>
             {saved ? <p role="status">Added “{saved}” to Saved looks</p> : <>
-              <input aria-label="Style name" type="text" placeholder="Style name" maxLength={64} value={styleName}
+              <input aria-label="Look name" type="text" placeholder="Look name" maxLength={64} value={styleName}
                 onChange={e => setStyleName(e.target.value)}/>
-              <button className="cue-pill" disabled={busy || !styleName.trim()} onClick={save}>Save style</button></>}
+              <button className="cue-pill" disabled={busy || !styleName.trim()} onClick={save}>Save look</button></>}
           </div>}
         </section>
       </div> : <section className="studio-setup">
@@ -202,7 +202,7 @@ export function EditStudio(props:Props):React.ReactElement {
         <StyleReferencePicker project={video.projectId} usedSources={recordingSources(edit)}
           enabled={!progress && !applying} local allowFrames={false} cuts={cuts} value={reference}
           onChange={value => setSetup({...setup,reference:value})} importing={importing} onImport={setImporting} needsReference={false}/>
-        {!reference && hasPattern && <p>Using saved style “{edit.preset?.title}”</p>}
+        {!reference && hasPattern && <p>Using saved look “{edit.preset?.title}”</p>}
         <MatchControls value={match} onChange={value => setSetup({...setup,match:value})} firstCut={first}
           allowMontage={!hasContent(edit)} disabled={busy}/>
         {first && <p>{main.length > 1 ? main.length + (match.montage ? ' recordings selected' : ' recordings in order') :

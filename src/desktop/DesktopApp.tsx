@@ -1,3 +1,4 @@
+import {DirectionBook} from './directionBook.ts';
 import {HelpTips} from './HelpTips.tsx';
 import {EditingProvider} from './EditingContext.tsx';
 import {type MatchSetup} from '../../shared/referenceMatch.ts';
@@ -65,6 +66,7 @@ export function DesktopApp(): React.ReactElement {
   const [pendingMatch,setPendingMatch] = useState<{video:string; setup:MatchSetup}>();
   const [briefVideo, setBriefVideo] = useState<{id:string; model:Preferences['model']}>();
   const [book, setBook] = useState(readStyles);
+  const [direction] = useState(()=>new DirectionBook());
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
   const available = useMemo(() => data && usableLibrary(data.library), [data?.library]);
@@ -294,6 +296,7 @@ export function DesktopApp(): React.ReactElement {
   async function applyStyle(next: NonNullable<EditorSnapshot['edit']>): Promise<void> {
     const handle = editor.current;
     if (!snapshot || handle?.project !== videoId || !handle.assistant) throw new Error('Reopen the video to apply this style.');
+    direction.check(videoId,snapshot.edit,next);
     await handle.assistant.apply(snapshot.edit, next);
     open(videoId, lastEdit);
   }
@@ -301,7 +304,7 @@ export function DesktopApp(): React.ReactElement {
   return <div className="cue-desktop" data-view={view} data-collapsed={collapsed}
     data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
     <HelpTips/>
-    <EditingProvider>
+    <EditingProvider direction={direction}>
     <Navigation {...{library, summaries, view, collapsed}} activeId={active ? videoId : ''} showRecents={prefs.showRecents}
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>

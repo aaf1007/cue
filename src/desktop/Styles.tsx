@@ -57,7 +57,7 @@ export function Styles({ref, styles, videos, posters, video, edit, media, initia
   const shot = clipId === undefined ? shots[0] : shots.find(s => s.clip.id === clipId);
   const home = !draft && !pair;
   const canApply = !!current;
-  const useLabel = canApply ? 'Apply style' : 'Use style';
+  const useLabel = canApply ? 'Apply look' : 'Use look';
 
   function leave(action: () => void): void {
     if (!draft?.dirty) return action();
@@ -132,7 +132,7 @@ export function Styles({ref, styles, videos, posters, video, edit, media, initia
     try {
       const next = applyDesktopStyle(current, style, target);
       await onApply(next);
-      setNotice('Style applied. Undo in the editor.');
+      setNotice('Look applied. Undo in the editor.');
     } catch (cause) {
       setError(reason(cause));
     } finally {
@@ -176,27 +176,27 @@ export function Styles({ref, styles, videos, posters, video, edit, media, initia
     }
   }, [current, target, draft]);
   const problem = clockProblem || preview.problem;
-  const back = <button className="cue-icon" disabled={busy} aria-label="Back to styles"
+  const back = <button className="cue-icon" disabled={busy} aria-label="Back to saved looks"
     onClick={() => leave(gallery)}><IconBack/></button>;
 
   return <>
     <header className="cue-bar style-bar">
       {home ? <>
         {onBack && video && <button className="cue-icon" aria-label="Back to video" onClick={onBack}><IconBack/></button>}
-        <strong>Styles</strong>
-        <label className="style-search"><IconSearch/><input type="search" aria-label="Search styles" placeholder="Search styles"
+        <strong>Saved looks</strong>
+        <label className="style-search"><IconSearch/><input type="search" aria-label="Search looks" placeholder="Search looks"
           spellCheck={false} value={query} onChange={e => setQuery(e.target.value)}/></label>
-        <button className="cue-pill cue-primary" aria-label="New style" onClick={() => customize({
+        <button className="cue-pill cue-primary" aria-label="New look" onClick={() => customize({
           ...copy(STARTER_STYLES[1]), title:'', instructions:'', highlight:'#ffda30', y:.65, scale:1,
-        },true)}><IconPlus/><span>New style</span></button>
+        },true)}><IconPlus/><span>New look</span></button>
       </> : <>
-        {back}<strong>Styles</strong><span className="style-crumb">/</span>
-        <strong className="style-title">{pair ? 'Compare' : draft?.style.title || 'New style'}</strong>
+        {back}<strong>Saved looks</strong><span className="style-crumb">/</span>
+        <strong className="style-title">{pair ? 'Compare' : draft?.style.title || 'New look'}</strong>
         {draft && <>
-          <button className="cue-icon" disabled={busy} aria-label="Duplicate style" title="Duplicate style"
+          <button className="cue-icon" disabled={busy} aria-label="Duplicate look" title="Duplicate look"
             onClick={() => customize(copy(draft.style),true)}><IconCopy/></button>
           {draft.dirty ? <button className="cue-pill cue-primary" disabled={busy} onClick={() => void save(draft.style)}>
-            <IconCheck/>{busy ? 'Saving…':'Save style'}
+            <IconCheck/>{busy ? 'Saving…':'Save look'}
           </button> : <button className="cue-pill cue-primary" disabled={busy || !!missingWords || !!problem}
             onClick={() => void useStyle(draft.style)}>{useLabel}</button>}
         </>}
@@ -219,7 +219,7 @@ export function Styles({ref, styles, videos, posters, video, edit, media, initia
             {current && !shots.length && <small>Footage unavailable or protected</small>}
           </div>
           {pair && <div className="style-pair">{pair.map((style,i) =>
-            <select key={i} aria-label={'Style '+(i+1)} value={style.id}
+            <select key={i} aria-label={'Look '+(i+1)} value={style.id}
               onChange={e => setPair(pair.map((s,j) => i === j ? styles.find(entry => entry.id === e.target.value)! : s))}>
               {styles.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
             </select>)}</div>}
