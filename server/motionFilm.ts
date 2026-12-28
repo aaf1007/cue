@@ -6,7 +6,7 @@ import type {Storyboard, StoryboardShot} from '../shared/storyboard.ts';
 import {clipAtFrame, secondsFor} from '../shared/timing.ts';
 import {timelineFrames, type EditDoc, type Sound} from '../shared/types.ts';
 
-export type FilmInput = {edit:EditDoc; brief:MotionBrief; storyboard?:Storyboard; ratios?:Record<string,number>};
+export type FilmInput = {edit:EditDoc; brief:MotionBrief; storyboard?:Storyboard; ratios?:Record<string,number>; logoColor?:string};
 export type FilmShot = Pick<MotionScene,'id'|'from'|'frames'|'clip'|'height'|'width'> & {
   start:number; index:number; reference?:StoryboardShot;
 };
@@ -118,7 +118,7 @@ export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   scene.background = background ?? '#12151b';
   const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:ink ?? brief.accent,keys:enter};
   if (background && brief.logo) scene.layers.push({id:'paper',name:'Logo backing',type:'circle',x,y:mark.y,
-    r:unit*.11,fill:logoSurface(brief.accent,background),keys:enter});
+    r:unit*.11,fill:logoSurface(input.logoColor ?? brief.accent,background),keys:enter});
   scene.layers.push(mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:ink ?? '#fffaf1'});
   if (brief.copy.trim()) scene.layers.push({id:'copy',type:'text',name:'Closing line',text:brief.copy,x,y:base+unit*.196,
     size:Math.max(1,Math.min(unit*.045,x*1.64/brief.copy.length)),fill:ink ?? '#e2dfd8',weight:500});
@@ -153,7 +153,7 @@ export function launchShot(input:FilmInput,shot:FilmShot,picture?:string):Motion
   scene.layers = [environment];
   const size = Math.max(1,unit*.134);
   if (brief.logo) scene.layers.push({id:'paper',name:'Logo backing',type:'circle',x,y,
-    r:size*.72,fill:logoSurface(brief.accent,artwork.background)});
+    r:size*.72,fill:logoSurface(input.logoColor ?? brief.accent,artwork.background)});
   scene.layers.push({...logo(brief,size,ratios),x,y,fill:artwork.ink});
   return scene;
 }

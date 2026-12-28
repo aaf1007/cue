@@ -237,7 +237,7 @@ async function compileShot(input:FilmInput,shot:FilmShot,row:Row,signal:AbortSig
         height:unit*.63,rx:unit*.04});
     }
     if (plate) layers.push({...plate,id:freeId('brand-plate'),name:'Logo backing',
-      fill:logoSurface(input.brief.accent,surface ?? (typeof background==='string'?background:''))});
+      fill:logoSurface(input.logoColor ?? input.brief.accent,surface ?? (typeof background==='string'?background:''))});
     if (mark) layers.push(ink && mark.type!=='image' ? {...mark,fill:ink} : mark);
     // An uncut reference or very short reveal has a single editable shot.
     for (const layer of base.layers) if (layer.id==='title' || layer.id==='copy') layers.push(ink ? {...layer,fill:ink} : layer);

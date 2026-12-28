@@ -174,33 +174,53 @@ export function cutOut(project: string, src: string): Promise<PictureFile & {box
 
 const run = promisify(execFile);
 
+// Transparent padding often occupies most of a logo. Only visible pixels
+// should influence the contrast of the plate behind it.
+function visibleColor(pixels: Buffer): string | undefined {
+  let alpha = 0, red = 0, green = 0, blue = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const weight = pixels[i + 3];
+    alpha += weight;
+    red += pixels[i] * weight;
+    green += pixels[i + 1] * weight;
+    blue += pixels[i + 2] * weight;
+  }
+  if (!alpha) return;
+  return '#' + [red, green, blue].map(sum => Math.round(sum / alpha).toString(16).padStart(2, '0')).join('');
+}
+
 // Imported pictures are single, locally encoded PNGs or JPEGs. A matching
 // filename or signature alone cannot tell whether the frame still decodes.
-export async function readablePicture(project: string, src: string, signal?: AbortSignal): Promise<boolean> {
+export async function inspectPicture(project: string, src: string,
+  {signal, measureColor}: {signal?: AbortSignal; measureColor?: boolean} = {}): Promise<{color?: string} | undefined> {
   signal?.throwIfAborted();
-  if (!isPictureSrc(src)) return false;
+  if (!isPictureSrc(src)) return;
   const root = await fs.realpath(projectPath(project));
   const file = await fs.realpath(projectPath(project, src)).catch(() => '');
-  if (file !== path.join(root, src)) return false;
+  if (file !== path.join(root, src)) return;
   const info = await fs.stat(file).catch(() => null);
-  if (!info?.isFile() || !info.size || info.size > MOST) return false;
+  if (!info?.isFile() || !info.size || info.size > MOST) return;
   const data = await fs.readFile(file, {signal}).catch(() => Buffer.alloc(0));
   signal?.throwIfAborted();
   // Some decoders accept a truncated last scan and supply the end marker.
   const png = src.endsWith('.png');
   const trailer = png ? '0000000049454e44ae426082' : 'ffd9';
-  if (data.subarray(-trailer.length / 2).toString('hex') !== trailer) return false;
+  if (data.subarray(-trailer.length / 2).toString('hex') !== trailer) return;
 
+  const output = measureColor ? ['-vf', 'scale=64:64:flags=area,format=rgba', '-f', 'rawvideo', '-'] : ['-f', 'null', '-'];
   const decoding = run('ffmpeg', [
     '-nostdin', '-v', 'error', '-xerror', '-abort_on', 'empty_output', '-err_detect', 'crccheck+explode',
     '-protocol_whitelist', 'pipe', '-max_pixels', String(8192 ** 2), '-f', png ? 'png_pipe' : 'jpeg_pipe', '-i', 'pipe:0',
-    '-frames:v', '1', '-f', 'null', '-',
-  ], {timeout: 10000, signal});
+    '-frames:v', '1', ...output,
+  ], {timeout: 10000, signal, encoding: 'buffer'});
   decoding.child.stdin?.on('error', () => decoding.child.kill());
   decoding.child.stdin?.end(data);
-  const decoded = await decoding.then(({stderr}) => !stderr.trim(), () => false);
+  const decoded = await decoding.catch(() => undefined);
   signal?.throwIfAborted();
-  return decoded;
+  if (!decoded || decoded.stderr.toString().trim()) return;
+  if (!measureColor) return {};
+  if (decoded.stdout.length !== 64 * 64 * 4) return;
+  return {color: visibleColor(decoded.stdout)};
 }
 
 // Where to find each picture the video shows. One that is gone stops an export rather than leave a hole in it.
@@ -213,7 +233,7 @@ export async function pictureUrls(project: string, edit: EditDoc, origin: string
     if (at && at.from < total) sources.add(text.src);
   }
   for (const src of sources) {
-    if (!await readablePicture(project, src)) {
+    if (!await inspectPicture(project, src)) {
       throw new Error(`The picture “${pictureName(src)}” is missing or can’t be read. Take it off the timeline or choose another one, then export.`);
     }
     urls[src] = mediaUrl(project, src, origin);

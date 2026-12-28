@@ -1,4 +1,4 @@
-import {listPictures, readablePicture} from './pictures.ts';
+import {inspectPicture, listPictures} from './pictures.ts';
 import {cachedSpeech} from './speech.ts';
 import type {Sample} from './assistantProvider.ts';
 import {mediaOwner, projectPath} from './paths.ts';
@@ -22,13 +22,17 @@ export async function filmInput(req:Pick<DesktopRequest,'project'|'motion'>, sna
   const {edit,reference} = snapshot;
   const pictures = [motion.logo,...motion.pictures].filter((item):item is string=>!!item);
   const ratios:Record<string,number> = {};
+  let logoColor:string|undefined;
   if (pictures.length) {
     const known = await listPictures(project);
     for (const src of new Set(pictures)) {
       const file = known.find(picture=>picture.src===src);
-      if (!file || !await readablePicture(project,src,signal)) {
+      const measureColor = src===motion.logo && !!reference && motion.parts.includes('palette');
+      const picture = file && await inspectPicture(project,src,{signal,measureColor});
+      if (!picture) {
         throw new SceneError('A selected brand image is missing or unreadable. Choose it again.');
       }
+      if (measureColor) logoColor = picture.color;
       ratios[src]=file.ratio ?? 1;
     }
   }
@@ -43,7 +47,7 @@ export async function filmInput(req:Pick<DesktopRequest,'project'|'motion'>, sna
     if (at===undefined) throw new SceneError('Could not find those words. Transcribe the take in Script or choose a frame.');
     brief = {...brief,at};
   }
-  return {edit,brief,ratios,...(reference && {storyboard:toStoryboard(reference)})};
+  return {edit,brief,ratios,...(logoColor && {logoColor}),...(reference && {storyboard:toStoryboard(reference)})};
 }
 
 export async function prepareArtwork(req:DesktopRequest, snapshot:Sources, signal:AbortSignal):

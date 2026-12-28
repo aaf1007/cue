@@ -14,10 +14,31 @@ after(() => fs.rm(root, {recursive: true, force: true}));
 process.env.STUDIO_REPO = root;
 process.env.STUDIO_STATE = path.join(root, 'state');
 const {filmInput} = await import('../server/desktopMotion.ts');
+const {localFilm} = await import('../server/motionFilm.ts');
+const {compileFilm, motionPrompt} = await import('../server/motionDirector.ts');
 const {pictureUrls} = await import('../server/pictures.ts');
 const project = 'artwork';
 const folder = path.join(root, 'videos', project);
 await fs.mkdir(path.join(folder, 'pictures'), {recursive: true});
+
+for (const color of ['#ffffff','#000000']) test('a transparent '+color+' logo stays visible on a matching reference',async()=>{
+  const logo = 'pictures/transparent-'+color.slice(1)+'ab.png';
+  const rgba = Buffer.alloc(64*64*4);
+  for (let y=8;y<56;y++) for (let x=24;x<40;x++) rgba.writeUInt32BE(color==='#ffffff'?0xffffffff:0x000000ff,4*(64*y+x));
+  execFileSync('ffmpeg',['-v','error','-f','rawvideo','-pix_fmt','rgba','-s','64x64','-i','pipe:0','-frames:v','1',path.join(folder,logo)],{input:rgba});
+  const motion = {...defaultMotion('Make a Cue launch film. Match the reference colors.'),logo};
+  const reference = {kind:'file' as const,fps:30,shots:[{fromFrame:0,frames:210,brightness:1,chroma:0,warmth:0,motion:0,palette:[color]}]};
+  const input = await filmInput({project,motion},{edit:{...emptyEdit(),texts:[]},protected:()=>false,reference});
+  const custom = await compileFilm(input,{scenes:[{background:color,layers:[{id:'dot',type:'circle',r:1}]}]},AbortSignal.timeout(5000));
+  for (const result of [localFilm(input),custom]) {
+    const layers = result.after.scenes![0].layers;
+    const backing = layers.find(layer=>layer.name==='Logo backing');
+    assert.equal(backing?.fill,color==='#ffffff'?'#101216':'#fff8e9');
+    assert.equal(layers.find(layer=>layer.id==='mark')?.type,'image');
+  }
+  assert.ok(!motionPrompt(input).includes('logoColor'));
+  assert.equal(input.brief.accent,motion.accent);
+});
 
 for (const extension of ['png', 'jpg']) test(extension + ' must decode before proposing artwork or resolving render URLs', async () => {
   const src = 'pictures/mark-abcdef12.' + extension;
