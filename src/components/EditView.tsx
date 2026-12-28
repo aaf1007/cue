@@ -1661,7 +1661,6 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
           ) : (
             <div className="player-empty">
               <p className={assistantBusy ? 'working' : ''}>{assistantBusy ? 'Working on it…' : media.length ? 'Nothing in the cut yet' : 'No footage yet'}</p>
-              {desktop?.onMotion && !assistantBusy && <button className="cue-pill" onClick={() => desktop.onMotion?.()}>Create motion graphics</button>}
               {assistantBusy ? null : desktop?.agent ? (
                 media.length ? <button className="cue-pill cue-primary" onClick={() => ask('Make a first cut', {frames:false, firstCut:true})}>Make a first cut</button> :
                   <button className="cue-pill cue-primary" onClick={desktop.onMedia}>Add footage</button>

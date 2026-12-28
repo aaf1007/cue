@@ -8,7 +8,6 @@ import {plainFirstCut} from '../../shared/editRequest.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
 import {coverageLabel} from '../../shared/coverage.ts';
-import {checkDirection} from '../../shared/direction.ts';
 import {hasContent, type EditDoc} from '../../shared/types.ts';
 import {api, onEvent} from '../api.ts';
 import {AssistantText} from '../components/AssistantText.tsx';
@@ -332,10 +331,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         live.assistant.focus(item.target);
         return;
       }
-      if (!undo) {
-        if (director.unreadable(video.id)) throw new ChatError('Review your saved locks before applying changes.');
-        checkDirection(before, after, activeDirection(director.read(video.id), before.clips.map(c=>c.id), item.direction?.only));
-      }
+      if (!undo) director.check(video.id,before,after,item.direction?.only);
       if (action === 'compare') {
         live.assistant.pause();
         setComparison({item, example, media:disk.media, before, after, protections:JSON.stringify(localRules)});

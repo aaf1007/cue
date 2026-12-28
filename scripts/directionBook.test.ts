@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {emptyEdit} from '../shared/types.ts';
 import {activeDirection, awaiting, DirectionBook} from '../src/desktop/directionBook.ts';
 import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
@@ -68,6 +69,7 @@ test('a damaged direction cannot silently lose locks', () => {
   book.toggleLock('v1','opening');
   assert.equal(book.unreadable('v1'),true);
   assert.equal(storage.getItem('cue.direction.v1'),'{');
+  assert.throws(()=>book.check('v1',emptyEdit(),emptyEdit()),/saved locks/);
   book.reset('v1');
   assert.equal(new DirectionBook(storage).unreadable('v1'),false);
 });

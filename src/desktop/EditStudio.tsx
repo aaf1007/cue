@@ -1,3 +1,4 @@
+import {useEditing} from './EditingContext.tsx';
 import type {ModelId} from '../../shared/assistant.ts';
 import {MotionStudio} from './MotionStudio.tsx';
 import React, {useEffect, useRef, useState} from 'react';
@@ -30,6 +31,7 @@ type Props = {
 
 export function EditStudio(props:Props):React.ReactElement {
   const {video, edit, rows, handle, initial, cuts, onSaveStyle, onClose, setRange} = props;
+  const {book} = useEditing();
   const [tab,setTab] = useState(props.tab);
   const [draft,setDraft] = useState(edit);
   const [leaving,setLeaving] = useState<StudioTab|'close'>();
@@ -112,6 +114,7 @@ export function EditStudio(props:Props):React.ReactElement {
       if (problem) throw new Error(problem);
       const available = new Set(disk.media.filter(row => !row.missing).map(item => item.src));
       if ([...recordingSources(after)].some(src => !available.has(src))) throw new Error('Relink missing footage first.');
+      book.check(video.id,edit,after);
       await handle.assistant.apply(edit,after,undefined,controller.signal);
       onClose();
     } catch (error) {
@@ -186,16 +189,16 @@ export function EditStudio(props:Props):React.ReactElement {
           </div>
           {example && preview.pattern && <div className="studio-save">
             <strong>Save these measurements</strong>
-            <p>Keep timing and appearance in Styles. No source footage or words are saved.</p>
-            {saved ? <p role="status">Saved “{saved}” in Styles</p> : <>
+            <p>Keep the timing and appearance in Saved looks. No source footage or words are saved.</p>
+            {saved ? <p role="status">Added “{saved}” to Saved looks</p> : <>
               <input aria-label="Style name" type="text" placeholder="Style name" maxLength={64} value={styleName}
                 onChange={e => setStyleName(e.target.value)}/>
               <button className="cue-pill" disabled={busy || !styleName.trim()} onClick={save}>Save style</button></>}
           </div>}
         </section>
       </div> : <section className="studio-setup">
-        <h3>Match a finished video</h3>
-        <p>Preview a local edit before applying it. Nothing is sent to an agent.</p>
+        <h3>What should we borrow?</h3>
+        <p>Add a reference for timing, color or titles. This preview runs on your Mac. Your reference stays off the timeline.</p>
         <StyleReferencePicker project={video.projectId} usedSources={recordingSources(edit)}
           enabled={!progress && !applying} local allowFrames={false} cuts={cuts} value={reference}
           onChange={value => setSetup({...setup,reference:value})} importing={importing} onImport={setImporting} needsReference={false}/>

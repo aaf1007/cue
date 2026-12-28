@@ -1,3 +1,8 @@
+import {useEditing} from './EditingContext.tsx';
+import {activeDirection, type RequestChoice} from './directionBook.ts';
+import {SkillPicker} from './DirectionControls.tsx';
+import {selectSkills} from '../../shared/skillRouting.ts';
+import {checkPreview} from './agentChat.ts';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
@@ -30,7 +35,7 @@ type Props = {
   applying:boolean; issue:string; onClose:()=>void; onApply:(after:EditDoc)=>Promise<void>;
 };
 type Proposal = MotionProposal & {request?: MotionRequest; inspection?:MotionReview};
-type Outgoing = {input:MotionRequest; preview:RequestPreview};
+type Outgoing = {input:MotionRequest; preview:RequestPreview; pending?:RequestChoice};
 type Mood = MotionBrief['mode'];
 const examples = [
   ['Launch','Make a seven-second launch video for Cue in the style of this reference, using my brand kit.'],
@@ -63,6 +68,7 @@ function AgentPreview({outgoing,send,back,disabled}:{
   return <section className="motion-outgoing" aria-label="Review motion request">
     <h3>Review before sending</h3>
     <p>{name.provider} · {name.label} · {frames.length || 'No'} reference stills</p>
+    {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}</p>)}
     <p>Only the text and images shown here will be sent. Your recordings and brand image files stay on this Mac.</p>
     {!!frames.length && <div className="motion-stills">{frames.map(frame=>
       <figure key={frame.description}><img src={frame.url} alt={frame.description}/><figcaption>{frame.description}</figcaption></figure>)}</div>}
@@ -76,6 +82,10 @@ function AgentPreview({outgoing,send,back,disabled}:{
 
 export function MotionStudio(props:Props):React.ReactElement {
   const {edit,video,base,media,start,allowFrames,onClose,applying} = props;
+  const {book,library,loading} = useEditing();
+  const pending = book.next(video.id);
+  const pinned = book.projectLead(video.projectId);
+  const choice = pending?.choice ?? {lead:pinned};
   const [brief,setBrief] = useState(()=>startingBrief(props));
   const [reference,setReference] = useState(props.reference);
   const [board,setBoard] = useState<Storyboard>();
@@ -99,7 +109,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const usedSources = useMemo(()=>recordingSources(edit),[edit]);
   const busy = !!progress || applying;
   const blocked = busy || measuring || !!proposal || !!outgoing;
-  const ready = !blocked && !!brief.message.trim() && (!reference || !!board) &&
+  const ready = !loading && !book.unreadable(video.id) && !blocked && !!brief.message.trim() && (!reference || !!board) &&
     (brief.format==='project' || validFormat(brief.format)) &&
     (brief.mode!=='revise' || !!target) && (!brief.stills.length || allowFrames);
   const patch = (changes:Partial<MotionBrief>)=>setBrief(previous=>({...previous,...changes}));
@@ -182,18 +192,22 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
       const request:DesktopRequest = {project:video.id,base,selection:null,turn:crypto.randomUUID(),conversation:crypto.randomUUID(),
         policy:'Review',history:[],model,effort:modelEffort(model),message:brief.message,motion:input.brief,
+        skills:selectSkills(library,brief.message,choice),
+        direction:activeDirection(book.read(video.id),edit.clips.map(clip=>clip.id)),
         sharing:{details:true,history:false,transcript:false,frames:false,notes:false},
         ...(reference && {reference:{kind:'file',id:reference,frames:!!brief.stills.length}})};
       const preview = await desktopApi.prepare(request,signal);
       if (signal.aborted) return revoke(preview.id);
       ticket.current=preview.id;
-      setOutgoing({input,preview});
+      checkPreview(request,preview);
+      setOutgoing({input,preview,pending});
     });
   }
 
   function send():void {
     if (!outgoing || ticket.current!==outgoing.preview.id) return;
     void run('Designing your animation…',async signal=>{
+      book.consume(video.id,outgoing.pending);
       const reply=await desktopApi.send(outgoing.preview.id,signal);
       signal.throwIfAborted();
       ticket.current=null;setOutgoing(undefined);
@@ -280,7 +294,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const discrepancy = [...proposal?.warnings??[],...localChanges?.unresolved??[]];
   const work = busy || leaving;
   return <div className="cue-studio-host">
-    <ChatDialog className="motion-studio" title="Motion graphics" busy={applying} onClose={close}>
+    <ChatDialog className="motion-studio" title="Animate your video" busy={applying} onClose={close}>
       {leaving && <div className="motion-status studio-actions" role="alert">Discard your unapplied changes?
         <button className="cue-pill" autoFocus onClick={()=>setLeaving(false)}>Keep editing</button>
         <button className="cue-pill" onClick={()=>{cancel();onClose();}}>Discard changes</button>
@@ -328,10 +342,12 @@ export function MotionStudio(props:Props):React.ReactElement {
             onChange={(id,value,storyboard)=>{setReference(id);setBrief(value);setBoard(storyboard);}}
             onBusy={setMeasuring} onSeek={seconds=>player.current?.seekTo(Math.min(timelineFrames(current)-1,Math.round(seconds*current.fps)))}/>
           <section className="motion-generate">
+            <SkillPicker message={brief.message} choice={choice} pinned={pinned} disabled={blocked}
+              onPin={lead=>book.pin(video.projectId,lead)} onChange={choice=>book.choose(video.id,{choice})}/>
             <ModelPicker label="Motion model" value={model} disabled={blocked} onChange={setModel}/>
             <button className="cue-pill cue-primary" disabled={!ready} onClick={()=>generate(true)}>Review agent request</button>
             <button className="cue-pill" disabled={!ready} onClick={()=>generate(false)}>Preview locally</button>
-            <small>Local sketches support launches, waveforms, routes and color changes. The agent can draw new designs.</small>
+            <small>Choose a model to use editing skills. Local sketches use built-in shapes and movement.</small>
           </section>
         </section>
         <div className="motion-canvas">

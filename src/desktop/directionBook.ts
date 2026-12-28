@@ -1,6 +1,7 @@
 import type {DesktopReply, DesktopRequest} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
-import {delegation, validDirection, type Direction, type DirectionMode} from '../../shared/direction.ts';
+import type {EditDoc} from '../../shared/types.ts';
+import {checkDirection, delegation, DirectionConflict, validDirection, type Direction, type DirectionMode} from '../../shared/direction.ts';
 import type {SkillChoice} from '../../shared/skillRouting.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -87,6 +88,10 @@ export class DirectionBook {
     this.videos.set(id,next);
     this.write(videoKey(id),next);
     this.changed();
+  }
+  check(id:string, before:EditDoc, after:EditDoc, only?:string):void {
+    if (this.unreadable(id)) throw new DirectionConflict('Review your saved locks before applying changes.');
+    checkDirection(before,after,activeDirection(this.read(id),before.clips.map(c=>c.id),only));
   }
   toggleLock(id:string, clip:string):void {
     const {locks} = this.read(id);

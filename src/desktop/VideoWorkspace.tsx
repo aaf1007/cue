@@ -14,6 +14,7 @@ import {KeyboardGuide} from '../components/KeyboardGuide.tsx';
 import {TopbarSlots} from '../components/slots.ts';
 import {SideResizer} from '../components/WorkspaceChrome.tsx';
 import {useWorkspaceState, workspaceClasses, WorkspaceContext} from '../workspace.ts';
+import {useEditing} from './EditingContext.tsx';
 import {AgentChat} from './AgentChat.tsx';
 import {desktopApi} from './api.ts';
 import type {DesktopExportDefaults} from './exportOptions.ts';
@@ -50,6 +51,7 @@ const ignoreContext = (): void => {}; // The desktop composer builds an explicit
 
 export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
   onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
+  const {book:director} = useEditing();
   const ws = useWorkspaceState();
   const chat = useRef<ChatHandle>(null);
   const fallback = useRef<EditorHandle | null>(null);
@@ -151,7 +153,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       <div className="topbar-status" ref={setStatus}/>
       <div className="topbar-tools" ref={setTools}/>
       <button className="cue-pill studio-open" disabled={!edit || busy} onClick={() => void openFootage('Match',setup)}
-        title="Create motion graphics, match a reference, edit the script or design a cover">Studio</button>
+        title="Borrow a look or rhythm, animate a title, edit the script or design a cover">Studio</button>
       <div className="topbar-slot" ref={setActions}>
         {agent ? <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" title="Edit timeline" onClick={switchView}>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
@@ -193,7 +195,9 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
           onApply={async (next, focus) => {
             const handle = editor.current;
             if (!handle?.assistant || handle.project !== video.id) throw new Error('Reopen the video before adding this moment.');
-            await handle.assistant.apply(footage.edit, styleNewItems(footage.edit, next));
+            const after = styleNewItems(footage.edit,next);
+            director.check(video.id,footage.edit,after);
+            await handle.assistant.apply(footage.edit,after);
             handle.assistant.focus(focus);
           }}/>}
     </div>

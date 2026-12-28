@@ -18,6 +18,7 @@ const fixture = `
   import './src/styles.css';
   import './src/desktop/shell.css';
   import './src/desktop/desktop.css';
+  import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {VideoWorkspace} from './src/desktop/VideoWorkspace.tsx';
   import {DEFAULT_PREFERENCES} from './src/desktop/preferences.ts';
   import {EditView} from './src/components/EditView.tsx';
@@ -84,10 +85,12 @@ const fixture = `
     const active = view === 'agent' || view === 'timeline';
     return <div className="cue-desktop" data-view={view}>
       <div className="cue-surface" hidden={!active}>
+        <EditingProvider initialSkills={[]}>
         <VideoWorkspace video={video} project={{id: 'interviews', title: 'Interviews', createdAt: 0}} editor={editor}
           prefs={DEFAULT_PREFERENCES} active={active} agent={view === 'agent'} configure={none}
           onMode={next => show({project, view: next})} onRefresh={async () => {}} onIssue={none}
           onLibrary={none} onRename={none} onStyles={none}/>
+        </EditingProvider>
       </div>
     </div>;
   }
