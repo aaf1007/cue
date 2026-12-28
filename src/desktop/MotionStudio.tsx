@@ -138,7 +138,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const accepting = !!inline && acceptsSuggestion(text);
   const suggestion = accepting && advice?.model===model ? advice : undefined;
   const ask = !accepting && motionQuestion(text || (!proposal ? brief.message : ''));
-  const pick = question && choiceReply(question,text);
+  const pick = question && !suggestion && choiceReply(question,text);
   const aboutShot = !!proposal || brief.mode==='revise';
   const referenceShot = inline && !aboutShot && board && ask
     ? referenceQuestionShot(text || brief.message,board,viewedShot) : undefined;
@@ -502,6 +502,8 @@ export function MotionStudio(props:Props):React.ReactElement {
       if (typed || words===text) setReply('');
       const follow = motionPitch(next,board);
       const confirmation = next.brand!==brief.brand ? 'I’ll use '+next.brand+' for the name.' :
+        next.copy!==brief.copy && next.copy ? 'I’ll close on “'+next.copy+'” under the name.' :
+        follow.writingLine ? 'I’ll make room for a line.' :
         pitch.part==='palette' ? next.parts.includes('palette') ? 'I’ll use the measured colors from each shot.' : 'I’ll use your brand colors from the kit.' :
         pitch.part==='timing' ? next.parts.includes('timing') ? 'I’ll cut on the same beats.' : 'I’ll give the new shots their own timing.' :
         words==='Name only' ? 'I’ll close on the name and leave out the tagline.' : 'I’ll leave the title as a placeholder for now.';

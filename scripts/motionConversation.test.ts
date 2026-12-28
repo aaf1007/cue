@@ -57,6 +57,7 @@ const sound:MotionChoice = {kind:'sound',levels:new Map(),A:'Full level',B:'Soft
 for (const [message, action] of [
   ['Softer', 'B'],['make them quieter','B'],['Go with the first one','A'],['Your call.','decide'],
   ['Handle the rest','rest'],['Softer, and change shot three',undefined],['Why softer?',undefined],['Do not go with B',undefined],
+  ['Yeah!','decide'],['Do that','decide'],['Sounds good.','decide'],['Okay, but also change shot four',undefined],
 ] as const) test('only unambiguous answers change a draft locally · '+message,()=>{
   assert.equal(choiceReply(sound,message),action);
 });
@@ -117,4 +118,28 @@ test('short replies refine the active question and never match a compound reques
 test('swatches show distinct measured colors in shot order',()=>{
   const shots = ['#123456','#133658','not a color','#ffff00','#123456','#ff5500'].map(color=>({...board.shots[0],palette:[color]}));
   assert.deepEqual(referenceColors({...board,shots}),['#123456','#ffff00','#ff5500']);
+});
+
+test('the closing question distinguishes an answer, display copy and a separate instruction',()=>{
+  const close = motionPitch(brief);
+  assert.equal(pitchReply(brief,close,'yeah'),'Name only');
+  const next = refineMotionBrief(brief,pitchReply(brief,close,'no')!);
+  const writing = motionPitch(next);
+  assert.ok(writing.writingLine);
+  assert.equal(pitchReply(next,writing,'Name only'),'Name only');
+  for (const text of ['Why?', 'Change shot seven','Yes', 'Make the ending red']) {
+    assert.equal(pitchReply(next,writing,text),undefined);
+  }
+  const finished = refineMotionBrief(next,pitchReply(next,writing,'Cut by feel.')!);
+  assert.equal(finished.copy,'Cut by feel.');
+  assert.equal(finished.brand,'Cue');
+  assert.equal(motionPitch(finished).question,undefined);
+});
+
+test('deferring the brand keeps later answers out of the title and allows an explicit name',()=>{
+  const deferred = refineMotionBrief(defaultMotion('Make a launch film.'),'Decide on a name later');
+  for (const reply of ['Use new timing','Match its colors','Add a line','Name only']) {
+    assert.equal(refineMotionBrief(deferred,reply).brand,brandPlaceholder);
+  }
+  assert.equal(refineMotionBrief(deferred,'Call it Lightwave').brand,'Lightwave');
 });

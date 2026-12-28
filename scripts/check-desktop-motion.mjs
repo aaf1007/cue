@@ -380,7 +380,14 @@ async function converse(built,shots) {
   await wait('I’ll cut on the same beats');
   assert.equal((await page.evaluate(q(log)+'.innerText')).split('I found '+shots+' shots').length,2);
   await capture('refinements');
-  await fill(input,'End with “Cut by feel.”');
+  await fill(input,'No');
+  await page.key('Enter');
+  await wait('What should the line under the name say?');
+  await fill(input,'Cut by feel.');
+  await page.key('Enter');
+  await wait('I’ll close on “Cut by feel.”');
+  await capture('copy');
+  await fill(input,'Let the last frame breathe.');
   await button('.sb-share','Motion detail · 128');
   await button(actions,'Review draft');
   await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
@@ -398,7 +405,7 @@ async function converse(built,shots) {
   assert.deepEqual(await requests(),[]);
   await capture('chat-review');
   await button(outgoing,'Back to chat');
-  await page.waitFor(value(input,'End with “Cut by feel.”'));
+  await page.waitFor(value(input,'Let the last frame breathe.'));
   await button(actions,'Review draft');
   await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
   await writeFile(gate,'wait');
@@ -407,7 +414,7 @@ async function converse(built,shots) {
   await sentCount(1);
   await button('.mc-progress','Stop');
   await rm(gate);
-  await page.waitFor(value(input,'End with “Cut by feel.”'));
+  await page.waitFor(value(input,'Let the last frame breathe.'));
   await button(actions,'Review draft');
   await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
   assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),15);
