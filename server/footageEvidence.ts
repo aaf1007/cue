@@ -16,10 +16,13 @@ type Scene = {at: number; labels?: string[]; score?: number};
 const remembered = new Map<string, FootageEvidence>();
 const LIMIT = 1000;
 
-// The middles of equal parts: one frame of a blink, a few of a short take and up to twelve of a long one.
+// Include a possible opening and ending even on a long take. Stay a few frames away from the edges.
 export function sampleTimes(duration: number): number[] {
   const count = duration < 1 ? 1 : Math.min(12, Math.max(3, Math.ceil(duration / 10)));
-  return Array.from({length: count}, (_, i) => Number(((i + 0.5) * duration / count).toFixed(3)));
+  if (count === 1) return [duration / 2];
+  const inset = Math.min(0.75, duration / (2 * count));
+  const step = (duration - inset * 2) / (count - 1);
+  return Array.from({length: count}, (_, i) => Number((inset + i * step).toFixed(3)));
 }
 
 function identity(file: string): string | undefined {

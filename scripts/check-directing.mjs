@@ -8,6 +8,10 @@ import {cueRequest,desktopSample,makeCueRoot,pressText,startCue,verifyNumberedSh
 import {runOfflineCheck} from './check-offline-render.mjs';
 import {exportDesktopCut} from './desktop-motion.mjs';
 
+const aerial = process.argv.includes('--aerial');
+const shareLabels = process.argv.includes('--share-labels');
+if (shareLabels && !aerial) throw new Error('Use --aerial with --share-labels to verify subject labels.');
+if (aerial && process.argv.includes('--export')) throw new Error('Use the numbered footage for frame and audio verification.');
 const root = await makeCueRoot();
 const staged = !process.argv.includes('--packaged');
 const shots = await mkdtemp(path.join(tmpdir(),'cue-directing-'));
@@ -29,13 +33,27 @@ const post = (url,body)=>cueRequest(page,'/api/desktop/skills'+url,{method:'POST
 const pitch = {text:'Let the last shot pay off the opening.',question:'Let the last shot ring out?',teaserShot:3,
   assumptions:['Keep the camera sound.'],operations:[1,2,3].map((n,i)=>({op:'addClip',id:'take'+n,src:'source'+n,in:0,out:[2,1,1][i]}))};
 const screen = '.draft-screen .canvas';
+
+// A moving 4K recording and two distinctly different landscape shots.
+// The fake provider only knows source numbers. The local pitch must
+// identify the pictures independently of the prompt and filenames.
+function scenery(file,n) {
+  const png = path.join(root,n+'.png');
+  if (n) execFileSync('sips',['-s','format','png','/System/Library/Desktop Pictures/.thumbnails/Big Sur '+
+    (n===1?'Road':'Coastline')+'.heic','--out',png],{stdio:'ignore'});
+  const source = n ? ['-loop','1','-i',png] : ['-ss','15','-i','/System/Library/Wallpapers/.default/Golden Gate.mov'];
+  execFileSync('ffmpeg',['-nostdin','-v','error',...source,'-t','2.8','-an','-vf','scale=960:540,setsar=1,fps=30',
+    '-pix_fmt','yuv420p','-c:v','libx264',file]);
+  return file;
+}
 try {
   await mkdir(bin,{recursive:true});
   const cli = await readFile(new URL('./desktop-agent-cli.mjs',import.meta.url),'utf8');
   await writeFile(path.join(bin,'claude'),'#!'+process.execPath+'\n'+cli,{mode:0o700,flag:'wx'});
-  const main = desktopSample(root);
+  const main = aerial ? undefined : desktopSample(root);
   const recordings = [0,5,14].map((start,n)=>{
     const file = path.join(root,'Private-'+n+'.mp4');
+    if (aerial) return scenery(file,n);
     execFileSync('ffmpeg',['-nostdin','-v','error',...(start ? ['-ss',String(start)] : []),'-i',main,'-t','2.8','-c','copy',file]);
     return file;
   });
@@ -65,7 +83,8 @@ try {
   await page.press('.nv-options button[aria-label^="Editing mode"]');
   await page.press('.direction-menu:popover-open button:nth-of-type(2)');
   await page.press('[aria-label="Describe your video"]');
-  await page.type('Make a quiet cinematic story.');
+  await page.type(aerial?'Make a quiet cinematic story in 16:9.':'Make a quiet cinematic story.');
+  if (shareLabels) await page.press('.nv-disclosure input');
   await wait('quiet-story');
   await capture('new');
   await page.press('.nv-create');
@@ -79,7 +98,22 @@ try {
   assert.equal(await page.evaluate('!!'+q('.cue-export-button')+'?.offsetWidth'),false);
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),[]);
   assert.match((await calls())[0].input,/Preserve pauses/);
-  assert.doesNotMatch((await calls())[0].input,/Private-|observations":/);
+  const initial = (await calls())[0].input;
+  assert.doesNotMatch(initial,/Private-|Golden Gate|Coastline|\.mp4/);
+  if (aerial) {
+    await wait('3 recognized');
+    const text = await page.evaluate(q('.cue-chat-answer')+'.innerText');
+    assert.match(text,/bridge/i);
+    assert.match(text,/ocean/i);
+    if (shareLabels) {
+      const sources = JSON.parse(initial.trim().split('\n').at(-1)).edit.sources;
+      for (const [i,subject] of ['bridge','road','ocean'].entries()) {
+        assert.ok(sources[i].observations.some(o=>o.labels.includes(subject)),subject);
+      }
+    }
+    console.log('ok    Local bridge and ocean pitch, labels '+(shareLabels?'included by request':'kept on device'));
+  }
+  if (!shareLabels) assert.doesNotMatch(initial,/observations":|\bbridge\b|\bocean\b/i);
   assert.deepEqual((await calls())[0].images,[]);
   assert.equal(JSON.parse((await calls())[0].input.trim().split('\n').at(-1)).edit.sources.length,3);
   await click(preview,'Opening B');
@@ -208,6 +242,10 @@ try {
     assert.equal(output,'out/Offline export.mp4');
     verifyNumberedShots(path.join(root,'videos',video.id,output),timing);
     console.log('ok    Same saved cut reopened and exported with outbound IP blocked in the standalone worker');
+  }
+  for (const call of (await calls()).slice(1)) {
+    assert.deepEqual(call.images,[]);
+    assert.doesNotMatch(call.input,/observations":|\bbridge\b|\bocean\b/i);
   }
   assert.equal((await calls()).length,count);
   assert.deepEqual(page?.errors ?? [],[]);

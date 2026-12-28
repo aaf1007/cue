@@ -38,6 +38,7 @@ test('samples cover a blink, a short take and a long one without leaving the rec
   for (const [duration, count] of [[0.04, 1], [1, 3], [12, 3], [60, 6], [7200, 12]]) {
     const times = sampleTimes(duration);
     assert.equal(times.length, count);
+    assert.ok(times[0] <= 1 && times.at(-1)! >= duration-1, 'Include the opening and ending of every take');
     assert.ok(times.every((at, i) => at >= 0 && at < duration && at > (times[i - 1] ?? -1)));
   }
 });

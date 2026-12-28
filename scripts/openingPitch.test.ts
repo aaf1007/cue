@@ -21,7 +21,20 @@ test('the alternate is a contrasting moment in the proposed cut, with no label i
   assert.equal(openingPitch(edit,coverage,aliases,3)?.teaserShot,3);
   const camera = structuredClone(coverage);
   camera.takes[0].evidence.samples[1].labels = ['structure','outdoor','rocks','bridge'];
-  assert.match(openingPitch(edit,camera,aliases)?.localCue!,/rocks, bridge/);
+  camera.takes[1].evidence.samples[1].labels = ['outdoor','land','hill','road','sky'];
+  camera.takes[2].evidence.samples[1].labels = ['rocks','structure','outdoor','sky','water','ocean'];
+  const aerial = openingPitch(edit,camera,aliases)!;
+  assert.match(aerial.localCue!,/bridge.*ocean.*shot 3.*1.5s/);
+  assert.doesNotMatch(aerial.localCue!,/rocks|water/);
+  assert.doesNotMatch(aerial.question,/bridge|ocean/);
+});
+
+test('the same subjects in a different order do not invent a visual reveal',()=>{
+  const same = structuredClone(coverage);
+  same.takes.forEach((take,i)=>{take.evidence.samples[1].labels = i ? ['cup','coffee'] : ['coffee','cup'];});
+  const pitch = openingPitch(edit,same,aliases)!;
+  assert.match(pitch.localCue!,/coffee/);
+  assert.doesNotMatch(pitch.localCue!,/shot [23]/i);
 });
 
 test('local observations never describe a hidden shot, a sample outside a cut or a later part of the teaser source',()=>{
