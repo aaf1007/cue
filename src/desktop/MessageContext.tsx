@@ -1,6 +1,6 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {coverageLabel, summarizeCoverage} from '../../shared/coverage.ts';
-import type {StudioModel} from '../../shared/assistant.ts';
+import {effortName, type StudioModel} from '../../shared/assistant.ts';
 import {plainExchange, type DesktopReference, type DesktopRequest, type RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
@@ -205,6 +205,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       </fieldset>
       {problem ? <p className="cue-chat-error" role="alert">{problem}</p> : preview ?
         <section className="cue-outgoing" aria-label="Outgoing content">
+          <p className="cue-chat-caption">{model.label}{preview.effort && ' · '+effortName(preview.effort)+' effort'}</p>
           {preview.coverage && <details className="cue-request-more">
             <summary>On this Mac · {coverageLabel(summarizeCoverage(preview.coverage))}</summary>
             <p className="cue-chat-caption">{sceneLabels ? 'Sharing estimated labels and sample times.' : 'Labels stay on this Mac.'} Labels can be wrong.</p>

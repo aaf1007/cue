@@ -6,7 +6,7 @@ import {checkPreview} from './agentChat.ts';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
-import {MODELS, type ModelId} from '../../shared/assistant.ts';
+import {effortName, MODELS, type ModelId} from '../../shared/assistant.ts';
 import {pictureName} from '../../shared/cards.ts';
 import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -69,7 +69,7 @@ function AgentPreview({outgoing,send,back,disabled}:{
   const name = MODELS.find(option=>option.id===model)!;
   return <section className="motion-outgoing" aria-label="Review motion request">
     <h3>Review before sending</h3>
-    <p>{name.provider} · {name.label} · {frames.length || 'No'} reference stills</p>
+    <p>{name.provider} · {name.label}{outgoing.preview.effort && ' · '+effortName(outgoing.preview.effort)+' effort'} · {frames.length || 'No'} reference stills</p>
     {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
       {skill.omitted.length>0 && <span title={skill.omitted.join('\n')}> · Guides only · {skill.omitted.length} files omitted</span>}</p>)}
     <p>Only the text and images shown here will be sent. Your recordings and brand image files stay on this Mac.</p>

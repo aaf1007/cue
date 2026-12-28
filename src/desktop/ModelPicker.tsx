@@ -23,7 +23,6 @@ const statusNames: Record<ProviderStatus, string> = {
 const efforts = [{id: undefined, label: 'Default'}, ...EFFORTS];
 
 export function modelEffort(id: ModelId): Effort | undefined {
-  if (MODELS.find(model => model.id === id)?.provider !== 'Claude') return;
   const saved = read('studio.effort.' + id);
   return EFFORTS.find(option => option.id === saved)?.id;
 }
@@ -38,7 +37,7 @@ export function ModelPicker({value, onChange, disabled, label = 'Model', agents,
   const model = MODELS.find(option => option.id === value)!;
   const effort = modelEffort(value);
   const effortLabel = efforts.find(option => option.id === effort)!.label;
-  const showEffort = page === 'effort' && model.provider === 'Claude';
+  const showEffort = page === 'effort';
   const title = model.provider + ' ' + model.label + (effort ? ' · ' + effortLabel : '');
 
   useEffect(() => {
@@ -56,7 +55,7 @@ export function ModelPicker({value, onChange, disabled, label = 'Model', agents,
   useLayoutEffect(() => {
     if (!open) return;
     if (disabled) return menu.current?.hidePopover();
-    const focus = page === 'back' && model.provider === 'Claude' ? '[aria-haspopup]' : '[aria-checked="true"]';
+    const focus = page === 'back' ? '[aria-haspopup]' : '[aria-checked="true"]';
     menu.current?.querySelector<HTMLButtonElement>(focus)?.focus();
   }, [open, disabled, page, model]);
 
@@ -99,7 +98,7 @@ export function ModelPicker({value, onChange, disabled, label = 'Model', agents,
       <span>{compact ? model.label : title}</span><IconChevron size={13}/>
     </button>
     <div ref={menu} id={id} popover="auto" role="menu" className="card cue-model-menu"
-      aria-label={showEffort ? 'Effort' : label} onKeyDown={navigate} onToggle={event => {
+      aria-label={showEffort ? 'Effort' : label} onKeyDown={navigate} onBeforeToggle={event => {
         setOpen(event.newState === 'open');
         setPage('models');
         setAvailability(undefined);
@@ -131,10 +130,10 @@ export function ModelPicker({value, onChange, disabled, label = 'Model', agents,
               </button>)}
           </div>;
         })}
-        {model.provider === 'Claude' && <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu"
+        <button type="button" role="menuitem" tabIndex={-1} aria-haspopup="menu"
           onClick={() => setPage('effort')}>
           Effort <span>{effortLabel}</span><IconChevron size={14} className="cue-model-forward"/>
-        </button>}
+        </button>
       </>}
     </div>
   </>;

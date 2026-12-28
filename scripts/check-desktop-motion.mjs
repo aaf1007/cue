@@ -139,7 +139,27 @@ async function agentPreview(original,shots) {
   ]}]};
   await page.press('button[aria-label="Motion model"]');
   await page.press('.cue-model-menu:popover-open button[value="gpt-6.3-astra"]');
+  if (unseen) {
+    const trigger = 'button[aria-label="Motion model"]';
+    const menu = '.cue-model-menu:popover-open';
+    await page.press(trigger);
+    await page.press(menu+' [aria-haspopup="menu"]');
+    await page.waitFor(q(menu)+'?.ariaLabel==="Effort"');
+    await page.waitFor('document.activeElement.matches(".cue-model-menu:popover-open [aria-checked=true]")');
+    await page.key('End');
+    await page.waitFor('document.activeElement.innerText==="Extra high"');
+    await page.key('Enter');
+    await page.waitFor(q(trigger)+'.innerText.includes("Extra high")');
+    await page.press(trigger);
+    await page.press(menu+' button[value="claude-opus-5-6"]');
+    await page.waitFor(q(trigger)+'.value==="claude-opus-5-6"');
+    assert.doesNotMatch(await page.evaluate(q(trigger)+'.innerText'),/Extra high/);
+    await page.press(trigger);
+    await page.press(menu+' button[value="gpt-6.3-astra"]');
+    await page.waitFor(q(trigger)+'.innerText.includes("Extra high")');
+  }
   const text = await review();
+  if (unseen) assert.match(await page.evaluate(q(outgoing)+'.innerText'),/Extra high/);
   assert.ok(text.includes(prompt));
   if (direct) {
     assert.match(text,/Quick draft/);
@@ -200,6 +220,8 @@ async function agentPreview(original,shots) {
   const calls = await requests();
   assert.equal(calls.length,2);
   assert.equal(calls[1].input.trim(),sent.trim());
+  if (unseen) assert.equal(calls[1].args[calls[1].args.indexOf('--effort')+1],'xhigh');
+  else assert.ok(!calls[1].args.includes('--effort'));
   assert.deepEqual(calls[1].images,stills);
   assert.deepEqual(await page.evaluate('__studio.edit'),original);
   await page.waitFor(exists('.ms-strip [aria-label*="Wind rose"]'));

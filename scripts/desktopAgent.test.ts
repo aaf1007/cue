@@ -1671,12 +1671,13 @@ test('removing the active lead during generation disqualifies the proposed edit 
   await assertStale(req,reply);
 });
 
-test('desktop effort is bound to the Claude request and cannot override provider flags', async () => {
+for (const [provider,model] of [['codex','gpt-6.3-astra'],['claude','claude-opus-5-6']] as const)
+test('desktop effort is bound to the '+provider+' request and cannot override provider flags', async () => {
   const body = await draft((await video((await project()).id)).id);
-  assert.equal((await post('requests',{...body,effort:'high'})).status,400);
-  const req: DesktopRequest = {...body,model:'claude-opus-5-6',effort:'xhigh'};
+  const req: DesktopRequest = {...body,model,effort:'xhigh'};
   assert.equal((await post('requests',{...req,effort:'--dangerously-skip-permissions'})).status,400);
-  await install({provider:'claude'});
+  assert.equal((await post('requests',{...req,effort:'unrecognized'})).status,400);
+  await install({provider});
   const local = await preview(req);
   assert.equal(local.effort,'xhigh');
   await api(dispatch(local.id));

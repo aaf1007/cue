@@ -77,8 +77,7 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 function readRequest(input: unknown): DesktopRequest {
   const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
   requireInput(value.skills === undefined || validSkills(value.skills));
-  requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort) &&
-    MODELS.some(m => m.id === value.model && m.provider === 'Claude'));
+  requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort));
   requireInput(value.direction === undefined || validDirection(value.direction));
   const {project, conversation, turn, message, base, selection, guidance, history = [], range, policy = 'Review'} = value;
   requireInput(typeof project === 'string' && typeof base === 'string' && /^[a-f0-9]{12}$/.test(base));
