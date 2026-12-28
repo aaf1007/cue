@@ -63,7 +63,7 @@ function document(text: string) {
   return {name, id, description, license: scalar('license') || undefined, tools, access, instructions};
 }
 
-function references(file: string, text: string): string[] {
+function references(file: string, text: string, {skipScripts=false}={}): string[] {
   const found = new Set<string>();
   function add(value: string): void {
     if (/^(?:https?:\/\/|mailto:|#)/i.test(value)) return;
@@ -76,7 +76,10 @@ function references(file: string, text: string): string[] {
     if (!path || /^(?:\/|~|[a-z]+:)/i.test(path) || path.includes('\\')) throw new SkillImportError('Keep references inside the skill folder.');
     path = posix.join(posix.dirname(file), path);
     checkPath(path);
-    if (/^(?:scripts?|bin)\//i.test(path) || scriptFile.test(path)) throw new SkillImportError(execution);
+    if (/^(?:scripts?|bin)\//i.test(path) || scriptFile.test(path)) {
+      if (skipScripts) return;
+      throw new SkillImportError(execution);
+    }
     if (/\.(?:md|txt)$/i.test(path) && !licenseFile.test(path)) found.add(path);
   }
   // Inline and reference-style Markdown links, then guidance paths in prose
@@ -90,16 +93,14 @@ function references(file: string, text: string): string[] {
   return [...found];
 }
 
-function checkInstructions(text: string): void {
+function needsCode(text: string): boolean {
   const command = /\b(?:npm|pnpm|yarn|pip3?)\s+(?:run|install|exec)\b|\bnpx\s+\S/i;
   const invocation = /\b(?:run|execute|node|python[\d.]*|bash|sh|zsh|deno|bun|ruby)\s+[`"']?(?=([\w./-]+)\b)/gi;
-  if (command.test(text) || /\bscripts?\/[\w./-]+/i.test(text) ||
-    [...text.matchAll(invocation)].some(match => scriptFile.test(match[1]))) {
-    throw new SkillImportError(execution);
-  }
   if (/\b(?:bypass|ignore|override|disable)\b[^.\n]{0,60}\b(?:sharing|privacy|permissions|masks|protections|approval)\b/i.test(text)) {
     throw new SkillImportError(permissions);
   }
+  return command.test(text) || /\bscripts?\/[\w./-]+/i.test(text) ||
+    [...text.matchAll(invocation)].some(match => scriptFile.test(match[1]));
 }
 
 export async function importSkill(input: SkillImport): Promise<SkillPackage> {
@@ -110,13 +111,20 @@ export async function readGuidance({files, source, commit}: Source): Promise<Ski
   const read = files.get('SKILL.md');
   if (!read) throw new SkillImportError('Choose the folder containing SKILL.md.');
   const main = document(await read());
-  const pending = new Map([['SKILL.md', main.instructions]]);
+  // A workflow that invokes a renderer is never installed. Its separately
+  // linked written guides can stand alone after the same checks and review.
+  const guidesOnly = needsCode(main.instructions);
+  const pending = new Map([['SKILL.md',main.instructions]]);
   let instructions = '';
   for (const [file, text] of pending) {
-    instructions += file === 'SKILL.md' ? text : '\n\n## ' + file + '\n' + text;
-    if (Buffer.byteLength(instructions) > 32 * 1024) throw new SkillImportError('Keep combined guidance under 32 KB.');
-    checkInstructions(text);
-    for (const path of references(file, text)) {
+    const excluded = guidesOnly && file==='SKILL.md';
+    if (!excluded) {
+      if (file!=='SKILL.md' && needsCode(text)) throw new SkillImportError(execution);
+      instructions += file === 'SKILL.md' ? text : '\n\n## ' + file + '\n' + text;
+      if (Buffer.byteLength(instructions) > 32 * 1024) throw new SkillImportError('Keep combined guidance under 32 KB.');
+    }
+    for (const path of references(file, text,{skipScripts:excluded})) {
+      if (!excluded && guidesOnly && path==='SKILL.md') throw new SkillImportError(execution);
       if (pending.has(path)) continue;
       const readReference = files.get(path);
       if (!readReference) throw new SkillImportError('Missing or unsupported guidance file: ' + path);
@@ -125,6 +133,11 @@ export async function readGuidance({files, source, commit}: Source): Promise<Ski
       if (!guidance) throw new SkillImportError('Empty guidance file: ' + path);
       pending.set(path, guidance);
     }
+  }
+  if (guidesOnly) {
+    pending.delete('SKILL.md');
+    if (!pending.size) throw new SkillImportError(execution);
+    instructions = instructions.trim();
   }
   const paths = [...files.keys()].sort();
   const included = new Set(pending.keys());

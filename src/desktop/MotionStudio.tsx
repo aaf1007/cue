@@ -68,7 +68,8 @@ function AgentPreview({outgoing,send,back,disabled}:{
   return <section className="motion-outgoing" aria-label="Review motion request">
     <h3>Review before sending</h3>
     <p>{name.provider} · {name.label} · {frames.length || 'No'} reference stills</p>
-    {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}</p>)}
+    {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
+      {skill.omitted.length>0 && <span title={skill.omitted.join('\n')}> · Guides only · {skill.omitted.length} files omitted</span>}</p>)}
     <p>Only the text and images shown here will be sent. Your recordings and brand image files stay on this Mac.</p>
     {!!frames.length && <div className="motion-stills">{frames.map(frame=>
       <figure key={frame.description}><img src={frame.url} alt={frame.description}/><figcaption>{frame.description}</figcaption></figure>)}</div>}

@@ -282,14 +282,18 @@ function ReviewSkill({review: {skill, base, origin, token}, current}: {review: R
 
 function Facts({skill}: {skill: SkillPackage}): React.ReactElement {
   return <>
+    {skill.omitted.includes('SKILL.md') && <p className="cue-skills-warning">
+      Written guides only. This package needs external code. Cue skips the main workflow, installation, scripts and rendering steps.
+      Only the listed guides can influence editing decisions.
+    </p>}
     <p>{skill.description}</p>
     <dl>
       <div><dt>Source</dt><dd>{skill.source}</dd></div>
       <div><dt>Version</dt><dd><code>{skill.version}</code></dd></div>
       <div><dt>Licence</dt><dd>{skill.license ?? NO_LICENCE}</dd></div>
-      <div><dt>Included files <Help about="included files">The only files Cue read. Their guidance makes up the full instructions below.</Help></dt>
+      <div><dt>Included files <Help about="included files">The written guides used for this skill. Review the complete instructions below.</Help></dt>
         <dd><Values items={skill.files}/></dd></div>
-      <div><dt>Left-out files <Help about="left-out files">Cue doesn’t read, run or save these. Scripts and files the guidance doesn’t mention are left out.</Help></dt>
+      <div><dt>Left-out files <Help about="left-out files">These files stay out of the instructions. Cue never runs installation or package scripts.</Help></dt>
         <dd><Values items={skill.omitted}/></dd></div>
       <div><dt>Declared tools <Help about="declared tools">The skill’s author listed these. Installing it doesn’t turn on any tool.</Help></dt>
         <dd><Values items={skill.tools}/></dd></div>
