@@ -98,6 +98,27 @@ async function artwork():Promise<EditDoc> {
   return after;
 }
 
+for (const named of [false,true]) test('resizing preserves the original design anchor of '+(named?'a selected layer':'a shot')+' on a resized canvas',async()=>{
+  const {after:edit} = await compileFilm({edit:{...blank,width:1080,height:1920},brief:{...defaultMotion('A wheel'),format:'project'}},
+    {scenes:[{name:'Wheel',layers:[{id:'rotor',type:'circle',r:120,x:540,y:960,rotate:'t*360'}]}]},signal);
+  edit.width = 720;
+  edit.height = 1280;
+  const before = structuredClone(edit);
+  const input = revision(edit,'Make the final wheel larger without clipping it.',named?'rotor':undefined);
+  assert.deepEqual(context(input).canvas,{width:1080,height:1920,fps:edit.fps});
+  const answer = (set:object) => named ? {layer:set} : {patches:[{id:'rotor',set}]};
+  const {after,changes} = await compileFilm(input,answer({x:360,y:640,scale:1.4}),signal);
+  const expected = structuredClone(edit);
+  expected.scenes![0].layers[0].scale=1.4;
+  assert.deepEqual(after,expected);
+  assert.doesNotMatch(changes.join(' '),/\b[xy] →/);
+  assert.deepEqual(edit,before);
+  const move = revision(edit,'Make the wheel larger and move it up to x 360, y 640.',named?'rotor':undefined);
+  const shifted = await compileFilm(move,answer({x:360,y:640,scale:1.4}),signal);
+  assert.equal(shifted.after.scenes![0].layers[0].x,360);
+  assert.equal(shifted.after.scenes![0].layers[0].y,640);
+});
+
 test('gradient patches keep other channels, survive parameter edits and clear when a solid is chosen',async()=>{
   const edit = await artwork();
   const input = revision(edit,'Shade the wing.','wing');

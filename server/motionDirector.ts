@@ -35,6 +35,10 @@ function selectedScene({edit,brief}:FilmInput) {
   return selection;
 }
 
+function designSize(scene:MotionScene) {
+  return {width:scene.width ?? 1920,height:scene.height ?? 1080};
+}
+
 function layerInfo(layer:SceneLayer, aliases:Map<string,string>):Row {
   const {id,type,name,x,y,scale,scaleX,scaleY,draw,rotate,fill,stroke,strokeWidth,mask,opacity,locked,hidden,keys,samples} = layer;
   const samplePoses = samples && Object.fromEntries(Object.entries(samples).map(([channel,values])=>
@@ -52,11 +56,12 @@ function layerInfo(layer:SceneLayer, aliases:Map<string,string>):Row {
 // Selected stills are checked and attached separately, after approval.
 export function motionPrompt(input:FilmInput):string {
   const {edit,brief,storyboard,ratios} = input;
-  const size = motionSize(edit,brief);
   const kit = approved(input);
   const assets = Array.from(kit,([id,src])=>({id,aspect:ratios?.[src]}));
   const launch = isLaunchFilm(brief);
   const revision = brief.mode==='revise' ? selectedScene(input) : undefined;
+  // Resizing the video leaves the SVG viewBox of an existing shot intact.
+  const size = revision ? designSize(revision.scene) : motionSize(edit,brief);
   const schedule = revision ? [] : filmShots(input);
   const measured = storyboard && !revision && brief.parts.length ? {
     fps:storyboard.fps,
@@ -85,6 +90,7 @@ export function motionPrompt(input:FilmInput):string {
     'Use distinctive forms, hierarchy, negative space and a motion idea specific to the brief. Use a restrained number of visual motifs. Do not add decorative captions, stock icons or unapproved slogans.',
   ];
   if (revision) {
+    direction.push('Canvas dimensions are the original drawing coordinates of this scene. Leave x and y out of size changes unless the user also asks to reposition the artwork.');
     direction.push('samplePoses lists first, middle and last values for formula-driven channels. Use concrete numbers for patches.');
     direction.push('Set gradient to a complete linear or radial fill on a shape, text or logo. Setting fill alone removes its gradient.');
     direction.push(keyframeEdge(brief.message)
@@ -335,6 +341,25 @@ function patchGroup(scene:MotionScene, group:Extract<SceneLayer,{type:'group'}>,
   return {layers,summary};
 }
 
+// When a size change repeats the current position in output pixels, keep
+// its design coordinates. A nested layer uses its parent’s local coordinates.
+function revisionPatch(input:FilmInput,scene:MotionScene,id:string,raw:unknown):Row {
+  const set = fields(raw,patchKeys);
+  const {edit,brief:{message}} = input;
+  const {width,height} = designSize(scene);
+  if (width===edit.width || width*edit.height!==height*edit.width ||
+      !/\b(?:larger|smaller|bigger|enlarge|shrink|resize|scale)\b/i.test(message) ||
+      /\b(?:move|shift|position|reposition|place|center|align|left|right|up|down|x|y)\b/i.test(message)) return set;
+  const layer = scene.layers.find(item=>item.id===id);
+  if (!layer) return set;
+  const changes = {...set};
+  for (const [axis,design,output] of [['x',width,edit.width],['y',height,edit.height]] as const) {
+    const value = set[axis];
+    if (typeof value==='number' && layer[axis]!==undefined && value*design===layer[axis]*output) delete changes[axis];
+  }
+  return changes;
+}
+
 async function revise(input:FilmInput,value:unknown,signal:AbortSignal):Promise<MotionProposal> {
   const {edit,brief} = input;
   const {scene,layer,requested} = selectedScene(input);
@@ -348,8 +373,9 @@ async function revise(input:FilmInput,value:unknown,signal:AbortSignal):Promise<
       const {layers,summary} = patchGroup(scene,layer,children,edge);
       return replaceScene(edit,{...scene,layers},summary);
     }
-    const layers = patch(scene.layers,layer.id,answer.layer,edge);
-    return replaceScene(edit,{...scene,layers},[label+(layer.name??layer.id)+' · '+changedFields(answer.layer)]);
+    const set = revisionPatch(input,scene,layer.id,answer.layer);
+    const layers = patch(scene.layers,layer.id,set,edge);
+    return replaceScene(edit,{...scene,layers},[label+(layer.name??layer.id)+' · '+changedFields(set)]);
   }
   const background = backgroundRequest(brief.message);
   const paint = background==='only' || background==='mixed';
@@ -372,8 +398,9 @@ async function revise(input:FilmInput,value:unknown,signal:AbortSignal):Promise<
     const remaining = new Set(allowed.map(item=>item.id));
     let layers=scene.layers;
     for(const raw of answer.patches) {
-      const {id,set} = fields(raw,['id','set']);
+      const {id,set:values} = fields(raw,['id','set']);
       if (typeof id!=='string' || !remaining.delete(id)) throw new SceneError('Change only the requested layers, each once.');
+      const set = revisionPatch(input,scene,id,values);
       const next = patch(layers,id,set,edge);
       if (isDeepStrictEqual(layers,next)) throw new SceneError('The layer “'+id+'” already has those settings.');
       layers = next;
