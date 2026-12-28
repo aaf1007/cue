@@ -399,3 +399,54 @@ For each completed run, average the reviewers’ ratings per dimension, then app
 **Open decisions.** Which hardware sets the preview and memory budgets? When does sampling at source frame rate improve timing enough to justify its cost? What improvement over each baseline would justify shipping generation beyond preview?
 
 </details>
+
+## Recreate a launch film with a new brand
+
+**Proposed follow-up.** A creator gives Cue a finished reference and a brand kit. They want to recognize each shot and movement when they play the two films side by side. The [style brief](#acceptance-test-with-the-dusk-launch-film) still lets Cue invent new scenes.
+
+<details>
+<summary>Implementation handoff, evidence and frame-by-frame checks</summary>
+
+> Recreate this launch film for Cue. Keep the same shots, framing, animation and sound cues. Replace Dusk’s branding and product content with Cue’s.
+
+Start with the [Dusk film](https://x.com/buildwithsid/status/2136469519929364884), a Cue mark, an editor screenshot, colors and approved copy on an empty timeline. Give only the brief above. The shot notes below are for evaluation. Keep them out of prompts, presets and production code.
+
+### What the comparison showed
+
+- **Automatic style runs.** Replaying three saved answers on [e45481d](https://github.com/aaf1007/cue/commit/e45481de3e777a5bf21b6c9ab97faed045905827) produced 210 frames at 30 fps per take. Each had 27 scheduled scenes and all eight opening cuts. Each answer supplied eight scenes. Cue filled 18 gaps with local artwork and reserved the end title. Seventeen scene definitions were identical across all three takes. All three showed a reel where a plane should fly beside a product panel. In take one, the scheduled cut at 4 seconds left the same editor image on screen. The ending stacked the name below the mark.
+- **Hand-directed target.** A separately authored, editable Cue project rendered 422 frames at 60 fps with new artwork and effects. All 26 boundaries showed visible changes on the expected frames. The 25 taps and clicks before the reveal landed within 2 ms of the source attacks. This measures timing only. The project demonstrates rendering capability. A fresh automatic run of the stricter brief is still needed.
+
+### Where to start
+
+1. **Separate the two requests.** Carry a recreation choice from [Motion Studio](src/desktop/MotionStudio.tsx) through the [brief](shared/motionBrief.ts) to the [director](server/motionDirector.ts). Preserve existing style behavior for older projects. Expose assumptions and uncertain shots before approval. A flattened movie leaves some layer boundaries and easing ambiguous.
+2. **Plan every shot.** Extend the [storyboard](shared/storyboard.ts) with each subject’s role, relative placement, path, visibility, type changes, camera motion and confidence. Use [local analysis](server/finishedReference.ts) to refine key moments at source timestamps. Map the original mark, product and copy to approved replacements. Preserve the motion and reading time when word lengths differ.
+3. **Compile the whole sequence.** Today `motionPrompt` invites new subjects and `launchSequence` fills omitted shots with [local artwork](server/launchArtwork.ts). In recreation, require a plan for every shot, including the ending. Surface unresolved shots instead of silently substituting a default. Keep stable, editable layers through the [isolated compiler](server/sceneCompiler.ts) and [Remotion renderer](remotion/Scene.tsx).
+4. **Schedule effects independently.** The [analyzer](server/referenceAudio.ts) already finds the opening and closing attacks and detects no attack at frame 306. The launch path in [`tickTrack`](server/motionFilm.ts) takes interior cut times, losing both ends and adding a click at 306. Use detected events to place original, editable effects. Group the closing texture separately and respect silent references.
+5. **Check the rendered result.** Extend [motion review](shared/motionReview.ts) and [export metrics](scripts/eval/metrics.ts) to compare visible transitions, key poses, motion direction and audio against the reference. Report missing and extra events. Retry only unlocked failures within a fixed budget. Leave the last good edit intact on cancel or failure.
+
+### Dusk checkpoints for review
+
+The reference is 1280 × 720 at 60 fps. These are zero-based scene starts. Frame 422 is the exclusive end. Convert timestamps to the output rate once.
+
+```text
+0 8 14 20 26 32 38 46 54 64 74 84 94 104 116 130 144 160 178 196 218 240 266 292 306 320 346
+```
+
+| Source frames | Check in the Cue version |
+| --- | --- |
+| 0–115 | The centered mark stays fixed as the environments change. Nine shots start in the first second. The first of eight soft taps lands at frame zero. Seventeen brighter clicks follow from frame 54. |
+| 116 and 160 | The mark belongs in the split-screen interface. Later, a plane travels up and right beside the Cue panel. |
+| 240 and 266–291 | A visible change at 240 leads into opposing text rows at 266. The rows travel about 141 source pixels in opposite directions. |
+| 292–345 | The letter grid flips fill at 296 within the shot. Letters drop out at 306 without a click. The list enters at 320 and advances at 332. |
+| 346–421 | A textured hit opens a dark card. The mark slides left while the name appears beside it. The directed Cue version reveals C, u and e at 354, 366 and 382 and settles by 385. |
+
+### Proposed acceptance checks
+
+- From one brief, render 422 frames at 60 fps. Pair all 26 visible boundaries and 25 pre-reveal attacks one-to-one within one output frame, with no extras. Check the final hit separately. Review the landmarks above side by side, including the mark’s position and the shape of each motion. A schedule alone cannot pass.
+- Change only shot seven’s background. Verify the other layers, shots and sounds are unchanged. Undo, redo, save, reopen and compare preview with MP4 and MOV exports at the checkpoints.
+- Keep measurements local by default. Share up to six chosen reference stills only with explicit consent. Preserve masks, locked cuts and review permissions on retries. Exclude source frames, audio, words and branding from the output. Keep media and study files outside Git.
+- Repeat with a previously unseen, authorized film and another kit. Annotate it independently before generating. Record failed attempts and have reviewers judge the motion and legibility blind. Keep this result separate from the style study.
+
+For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/finishedReference.test.ts` and `node scripts/benchmark-agent.ts --video`. The first includes the real opening when the file is supplied. The second covers synthetic cuts and transitions. Both are detector checks. Full recreation requires the rendered comparison above.
+
+</details>
