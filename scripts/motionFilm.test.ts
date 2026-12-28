@@ -5,7 +5,7 @@ import {validate} from '../server/validate.ts';
 import {scenePose} from '../shared/scene.ts';
 import {playedSounds} from '../shared/sounds.ts';
 import {allLayers, sceneSpans, validateTimeline} from '../shared/motionTimeline.ts';
-import {defaultMotion, readMotionBrief, resolveTarget, speechFrame, suggestedMotionParts} from '../shared/motionBrief.ts';
+import {backgroundRequest, defaultMotion, readMotionBrief, resolveTarget, speechFrame, suggestedMotionParts} from '../shared/motionBrief.ts';
 import {maxReferenceStills,toStoryboard} from '../shared/storyboard.ts';
 import {filmShots, localFilm} from '../server/motionFilm.ts';
 
@@ -109,11 +109,13 @@ test('compose an editable, accurately timed release film with a legible hold and
   assert.deepEqual(blank.clips,[]);
 });
 
-test('isolated change by name, preserving the mark and neighboring locks', () => {
+for (const message of [
+  'Change only shot seven’s background to blue.', 'Make shot seven blue.',
+  'Could you make the seventh shot blue?', 'Set scene #7 to #2563eb.',
+]) test('isolated change preserving the mark and neighboring locks · '+message, () => {
   const original = make().after;
   original.scenes![5].locked = true;
   original.scenes![6].layers.find(layer=>layer.id==='mark')!.locked = true;
-  const message = 'Change only shot seven’s background to blue.';
   assert.equal(resolveTarget(original,message)?.scene,original.scenes![6].id);
   const changed = localFilm({edit:original,brief:{...brief,mode:'revise',message}}).after;
   assert.equal(changed.scenes![6].background,'#2563eb');
@@ -121,6 +123,14 @@ test('isolated change by name, preserving the mark and neighboring locks', () =>
   expected.scenes![6].background='#2563eb';
   assert.deepEqual(changed,expected);
   assert.throws(() => localFilm({edit:original,brief:{...brief,mode:'revise',message:'Set shot 6 background to red'}}), /lock/i);
+});
+
+test('a request for a layer or a compound change never takes the whole-shot color shortcut',()=>{
+  assert.equal(backgroundRequest('Make this shot red.'),'only');
+  for (const text of ['Make shot 7 longer','Change the logo in shot 7 to black.','Make this shot wider and blue.',
+    'Set shot 7 to blue and the logo to red.', 'Make the seventh shot’s logo cream.', 'Do not make shot seven blue.']) {
+    assert.equal(backgroundRequest(text),'none',text);
+  }
 });
 
 test('attach a route to the word under the playhead and keep the source, masks and audio intact', () => {

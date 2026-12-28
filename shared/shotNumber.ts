@@ -24,6 +24,11 @@ const ordered = new RegExp(String.raw`\b(${rank}) ${label}\b`,'g');
 const several = new RegExp(String.raw`\b${label}s ${number}\b|\b${label} #?${number}(?: (?:and|or|to|through|&) |; )${number}\b`);
 const kept = new RegExp(String.raw`\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|(?:do not|don't) (?:change|touch)) (?:the )?(?:${label} #?(${number})|(${rank}) ${label})\b(?!['’]s)`,'g');
 
+const single = new RegExp(`^(?:(?:the )?${label} (?:number )?#?${number}|(?:the )?(?:${rank}|final|last|middle|this) ${label})$`);
+export function wholeShotLabel(text:string):boolean {
+  return single.test(normalize(text));
+}
+
 function normalize(text:string):string {
   return text.toLowerCase().replaceAll('’',"'").replace(/(\d)[-–—](?=\d)/g,'$1 through ').replace(/[-–—\s]+/g,' ');
 }

@@ -531,7 +531,7 @@ async function converse(built,shots) {
   await page.waitFor(contains('.mc-scope','Shot 13 ·'));
   await button(actions,'Try locally');
   await page.waitFor(value(input,''));
-  await fill(input,'Make shot seven’s background #217790.');
+  await fill(input,'Make shot seven #217790.');
   await button(actions,'Try locally');
   await wait('#217790');
   await capture('chat-revise');

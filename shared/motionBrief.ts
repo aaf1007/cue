@@ -1,5 +1,5 @@
 import {demoForBrand,isLaunch} from './launchRequest.ts';
-import {numberedShot,preservesShot} from './shotNumber.ts';
+import {numberedShot,preservesShot,wholeShotLabel} from './shotNumber.ts';
 import type {SpokenWord} from './captions.ts';
 import {maxReferenceStills} from './storyboard.ts';
 import {isPictureSrc} from './cards.ts';
@@ -207,7 +207,16 @@ function requestedChanges(message:string):string {
     .filter(Boolean).join('; ');
 }
 
+export const motionColors:Readonly<Record<string,string>> = {
+  blue:'#2563eb',red:'#dc2626',orange:'#f97316',pink:'#ec4899',green:'#16a34a',teal:'#0d9488',yellow:'#facc15',
+  white:'#ffffff',black:'#000000',cream:'#f7edd4',violet:'#6d28d9',purple:'#9333ea',navy:'#131f47',
+};
+
 export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
+  // “Make shot seven blue” means its backdrop. Keep requests that mention
+  // any layer or a second operation on the normal selection path.
+  const paint = /^(?:(?:can|could|would) you )?(?:please )?(?:make|turn|change|set) (.+?) (?:to )?(#[0-9a-f]{6}|[a-z]+)[.!?]?$/i.exec(message.trim());
+  if (paint && wholeShotLabel(paint[1]) && (paint[2].startsWith('#') || Object.hasOwn(motionColors,paint[2].toLowerCase()))) return 'only';
   if (!/\b(?:background|backdrop)\b/i.test(message)) return 'none';
   if (/\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|do not (?:change|touch)|don['’]t (?:change|touch))\s+(?:(?:the|its|current|original)\s+)*(?:background|backdrop)\b|\b(?:background|backdrop)\s+(?:unchanged|untouched|intact|as is)\b/i.test(message)) return 'keep';
   const changes = requestedChanges(message);

@@ -1,4 +1,4 @@
-import {backgroundRequest, isLaunchFilm, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
+import {backgroundRequest, isLaunchFilm, motionColors, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, requireLocks, sceneSpans, updateLayer, validateTimeline} from '../shared/motionTimeline.ts';
 import {distributePictures, launchArtwork, logoSurface} from './launchArtwork.ts';
 import {SceneError, sceneAssets, solidFill, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
@@ -11,10 +11,6 @@ export type FilmShot = Pick<MotionScene,'id'|'from'|'frames'|'clip'|'height'|'wi
   start:number; index:number; reference?:StoryboardShot;
 };
 
-const colors:Record<string,string> = {
-  blue:'#2563eb',red:'#dc2626',orange:'#f97316',pink:'#ec4899',green:'#16a34a',teal:'#0d9488',yellow:'#facc15',
-  white:'#ffffff',black:'#000000',cream:'#f7edd4',violet:'#6d28d9',purple:'#9333ea',navy:'#131f47',
-};
 const locked = () => {throw new SceneError('Unlock this shot or layer before changing it.');};
 const many = (n:number, fn:(i:number)=>SceneLayer):SceneLayer[] => Array.from({length:n},(_,i)=>fn(i));
 const center = (scene:MotionScene) => ({x:(scene.width ?? 1920)/2,y:(scene.height ?? 1080)/2});
@@ -325,10 +321,10 @@ export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {
   if (background==='mixed') throw new SceneError('Use the agent to change the background and layers together.');
   if (background==='keep' && !/\b(?:set|paint|recolou?r|make|turn|change)\b/i.test(message)) return;
   const paint = message.toLowerCase().match(/#[0-9a-f]{6}\b|\b[a-z]+\b/g) ?? [];
-  const choices = paint.filter(word=>word.startsWith('#') || Object.hasOwn(colors,word));
+  const choices = paint.filter(word=>word.startsWith('#') || Object.hasOwn(motionColors,word));
   if (choices.length>1) throw new SceneError('Use the agent to work with more than one color.');
   const [choice] = choices;
-  const color = choice ? colors[choice] ?? choice : /\baccent\b/i.test(message) ? brief.accent : undefined;
+  const color = choice ? motionColors[choice] ?? choice : /\baccent\b/i.test(message) ? brief.accent : undefined;
   if (!color) return;
   const target = resolveTarget(edit,message,brief.target);
   const scene = edit.scenes?.find(item=>item.id===target?.scene);
