@@ -14,6 +14,7 @@ const fixture = `
   import './src/styles.css';
   import './src/assistant.css';
   import './src/desktop/shell.css';
+  import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {AgentChat} from './src/desktop/AgentChat.tsx';
   import {api} from './src/api.ts';
   import {desktopApi} from './src/desktop/api.ts';
@@ -50,11 +51,11 @@ const fixture = `
   window.render=changes=>{
     Object.assign(props,changes);
     root.render(<div className="cue-desktop" style={{display:'grid',gridTemplate:'1fr / 1fr',padding:12}}>
-      <AgentChat ref={ref} {...props}/>
+      <EditingProvider initialSkills={[]}><AgentChat ref={ref} {...props}/></EditingProvider>
     </div>);
   };
   window.changeDefaults = changes => flushSync(()=>render(changes));
-  const preview = (id,req)=>({id,model:req.model,prompt:'Exact outgoing text — '+req.message+(req.sharing.details?' with selection':''),
+  const preview = (id,req)=>({id,model:req.model,effort:req.effort,prompt:'Exact outgoing text — '+req.message+(req.sharing.details?' with selection':''),
     sourceCount:req.sharing.details ? props.video.mediaIds.length : undefined,
     frames:req.reference?.frames?[{reference:true,description:'Style reference at 0.73s',url:document.createElement('canvas').toDataURL('image/jpeg')}]:
       req.sharing.frames?[{description:'Selected frame',url:document.createElement('canvas').toDataURL('image/jpeg')}]:[],
@@ -246,9 +247,9 @@ try {
   // Switching videos remounts the editor. Neither the range nor the selection survives.
   await evaluate('state.selection=null;render({video:state.two,range:undefined})');
   await wait(draft+'.value==="A different story"');
-  await evaluate(`const model=document.querySelector('[aria-label="Model"]');
-    model.value="claude-opus-5-5";model.dispatchEvent(new Event("change",{bubbles:true}))`);
-  await wait('document.querySelector(".cue-chat-select span").innerText.includes("Claude")');
+  await click('Model');
+  await evaluate('document.querySelector(`[role="menuitemradio"][value="claude-opus-5-5"]`).click()');
+  await wait('document.querySelector(".cue-model-trigger").innerText.includes("Opus 5.5")');
   assert.equal(await evaluate('state.sendSignal.aborted || revoked.includes(sent.at(-1))'),false,'sibling cancelled the paid request');
   await evaluate('state.reply()');
   await wait('Object.values(localStorage).some(value=>value.includes("The laugh stays in."))');
@@ -426,7 +427,7 @@ try {
   const reference = label('Style reference');
   const cannotSend = label('Send message') + '.disabled';
   const beforeMatch = await evaluate('requests.length');
-  await click('Match a video');
+  await click('Add reference');
   await text('Choose a style reference');
   assert.ok(await evaluate(cannotSend));
   assert.ok(await evaluate(label('Clip list') + '.checked'));

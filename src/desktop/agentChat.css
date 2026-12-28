@@ -171,6 +171,8 @@ html[data-theme="dark"] .cue-desktop .cue-chat { background: var(--cue-glass); }
   & .cue-chat-target button:enabled:hover { background: var(--fill-hover); }
   & .cue-chat-target span { margin-left: auto; }
   & .cue-composer-tools { gap: 4px; }
+  & .cue-direction-bar { display: flex; gap: 2px; margin: -4px 0 5px; align-items: center; }
+  & .cue-direction-bar .direction-trigger:first-child { flex: none; }
   & .cue-context-button {
     display: inline-flex;
     align-items: center;

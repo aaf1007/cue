@@ -1,4 +1,5 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
+import {coverageLabel, summarizeCoverage} from '../../shared/coverage.ts';
 import type {StudioModel} from '../../shared/assistant.ts';
 import {plainExchange, type DesktopReference, type DesktopRequest, type RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -28,6 +29,7 @@ type RequestProps = {
 // Optional inline controls. The normal send path needs no intermediate UI.
 export function MessageContext({input, chat, ready, setReady, references = [], model, onEnableSharing, onCollapse, onClose}: RequestProps): React.ReactElement {
   const [sharing, setSharing] = useState(input.sharing);
+  const [sceneLabels, setSceneLabels] = useState(!!input.sceneLabels);
   const [match, setMatch] = useState(defaultMatch);
   const [reference, setReference] = useState<DesktopReference>();
   const [importing, setImporting] = useState(false);
@@ -51,7 +53,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       return;
     }
     const abort = new AbortController();
-    const request = chatRequest({...input, chat, sharing, reference, match});
+    const request = chatRequest({...input, chat, sharing, sceneLabels, reference, match});
     let token: string | undefined;
     let timer: number | undefined;
     let pending: Promise<RequestPreview> | undefined;
@@ -99,9 +101,9 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       abort.abort();
       if (token) revoke(token);
     };
-  }, [input, chat, sharing, reference, match, missing, importing, needsReference, setReady]);
+  }, [input, chat, sharing, sceneLabels, reference, match, missing, importing, needsReference, setReady]);
 
-  const recent = plainExchange({...input, sharing, reference}) ? recentTurns(input) : 0;
+  const recent = plainExchange({...input, sharing, sceneLabels, reference}) ? recentTurns(input) : 0;
   const choices: [keyof Sharing, string, boolean?][] = [
     ['details', input.firstCut ? 'Clip list' : 'Timeline'],
     ['frames', 'Still frames'],
@@ -112,6 +114,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
   const change = (key: keyof Sharing, checked: boolean): void => {
     if (key === 'details' && !checked) {
       setReference(undefined);
+      setSceneLabels(false);
       setChoosing(false);
     }
     if (checked && ((key === 'frames' && !input.allowFrames) || (key === 'transcript' && !input.allowTranscript))) {
@@ -119,7 +122,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       setSharing({...sharing, [key]:true, history:false});
       return;
     }
-    setSharing(allowedSharing({...input, reference}, {...sharing, [key]:checked}));
+    setSharing(allowedSharing({...input, sceneLabels, reference}, {...sharing, [key]:checked}));
   };
   const choice = ([key, label, disabled]: typeof choices[number]): React.ReactElement =>
     <label key={key}><input type="checkbox" checked={sharing[key]} aria-label={label}
@@ -133,8 +136,13 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
     }}>
       <button type="button" className="cue-context-reset" disabled={importing} onClick={onClose}>Reset</button>
       <fieldset>
-        <legend>Include with this message</legend>
+        <legend>What Cue sees</legend>
         <div className="cue-choices">{choices.slice(0,3).map(choice)}{recent > 0 && choice(['history', 'Recent chat'])}</div>
+        {sharing.details && input.firstCut && input.direction && !input.range && <div className="cue-choices">
+          <label><input type="checkbox" checked={sceneLabels} aria-label="Scene labels" disabled={importing}
+            onChange={event=>{setSceneLabels(event.target.checked); setSharing({...sharing,history:false});}}/>
+            Scene labels · text only, this message</label>
+        </div>}
         {recent > 0 && sharing.history && <p className="cue-chat-caption">
           Includes the last {recent === 1 ? 'message and reply' : recent + ' messages and replies'} with this model.
         </p>}
@@ -190,6 +198,20 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       </fieldset>
       {problem ? <p className="cue-chat-error" role="alert">{problem}</p> : preview ?
         <section className="cue-outgoing" aria-label="Outgoing content">
+          {preview.coverage && <details className="cue-request-more">
+            <summary>On this Mac · {coverageLabel(summarizeCoverage(preview.coverage))}</summary>
+            <p className="cue-chat-caption">{sceneLabels ? 'Sharing estimated labels and sample times.' : 'Labels stay on this Mac.'} Labels can be wrong.</p>
+            {preview.coverage.takes.map(({alias,evidence},index)=><p key={alias} className="cue-chat-caption">
+              <b>Clip {index+1} · </b>{evidence.status==='visual' ? evidence.samples.filter(s=>s.labels.length)
+                .map(s=>s.at.toFixed(1)+'s '+s.labels.join(', ')).join(' · ') :
+                evidence.samples.length ? 'Timing only · no clear subject' : 'Timing only · couldn’t inspect frames'}
+            </p>)}
+          </details>}
+          {preview.skills?.map(skill=><details className="cue-request-more" key={skill.id}>
+            <summary>{skill.name} · {skill.role} · {skill.version.slice(0,7)}</summary>
+            <p className="cue-chat-caption">{skill.reason}. Only written guidance is included.</p>
+            {skill.omitted.length>0 && <p className="cue-chat-caption">Skipped {skill.omitted.join(', ')}</p>}
+          </details>)}
           {!!preview.omitted?.length && <div className="cue-omissions" role="status">
             <b>Not included</b>
             <ul>{preview.omitted.map(({kind, reason}, index) =>
