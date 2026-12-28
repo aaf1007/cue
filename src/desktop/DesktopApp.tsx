@@ -1,3 +1,4 @@
+import {HelpTips} from './HelpTips.tsx';
 import {EditingProvider} from './EditingContext.tsx';
 import {type MatchSetup} from '../../shared/referenceMatch.ts';
 import React, {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
@@ -299,6 +300,7 @@ export function DesktopApp(): React.ReactElement {
 
   return <div className="cue-desktop" data-view={view} data-collapsed={collapsed}
     data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
+    <HelpTips/>
     <EditingProvider>
     <Navigation {...{library, summaries, view, collapsed}} activeId={active ? videoId : ''} showRecents={prefs.showRecents}
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}

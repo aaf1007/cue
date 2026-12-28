@@ -295,7 +295,7 @@ async function switches(page) {
     for (let i=0; i<(smoke ? 2 : 10); i++) {
       await page.press(other);
       await page.waitFor(`(${visibleProxy})()`);
-      await page.press('[aria-label="Edit timeline"]');
+      await page.press('.cue-video-bar [aria-label="Show tracks"]');
       await page.waitFor('document.querySelector(".timeline")?.offsetWidth > 0');
       await page.press('[aria-label="Back to Agent"]');
       await page.waitFor('document.querySelector(".cue-agent")?.offsetWidth > 0');

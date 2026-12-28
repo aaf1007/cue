@@ -93,7 +93,7 @@ async function crashWhileTyping(video, text) {
   const saved = await disk(video);
   const base = await page.evaluate('__studio.savedHash');
   assert.equal(await page.evaluate(draft(video)), null);
-  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.cue-video-bar [aria-label="Show tracks"]');
   await page.waitFor('document.querySelector(".timeline")?.offsetWidth > 0');
   await page.send('Inspector.enable');
   await page.key('t');

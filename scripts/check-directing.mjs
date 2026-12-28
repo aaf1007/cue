@@ -47,6 +47,15 @@ try {
   const gate = path.join(root,'pause');
   await writeFile(gate,'');
   await writeFile(path.join(root,'reply.json'),JSON.stringify({reply:pitch,gate:'pause'}));
+  const add = await page.point('.nv-add');
+  await page.mouse('mouseMoved',add.x,add.y);
+  const help = q('.cue-help-tip:popover-open');
+  await page.waitFor(help+'?.innerText.includes("Add recordings")');
+  await page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+  assert.ok(await page.evaluate('((el)=>{const r=el.getBoundingClientRect();return el.checkVisibility() && r.width>100 && r.height>15 && r.top>0 && r.bottom<innerHeight})('+help+')'));
+  await capture('help');
+  await page.key('Escape');
+  await page.waitFor('!'+help);
   await page.choose('.nv-add',recordings);
   await wait('Private-2.mp4');
   await page.press('.nv-options button[aria-label^="Editing mode"]');
@@ -101,6 +110,11 @@ try {
   await page.waitFor(q('.cue-work-state')+'?.innerText.includes("Applied") && !!'+q('.cue-export-button')+'?.offsetWidth');
   await page.waitFor('[...document.querySelectorAll(".shot-picture")].filter(el=>el.checkVisibility() && el.querySelector("video")?.readyState>=2).length>=3');
   await capture('kept');
+  const tracks = '.cue-video-bar [aria-label="Show tracks"]';
+  await page.key('Tab');
+  await page.evaluate(q(tracks)+'.focus()');
+  await page.waitFor(help+'?.innerText.includes("trim and reorder")');
+  await page.key('Escape');
   await page.press('[aria-label="Decisions and locks"]');
   await page.waitFor(q('.cue-decisions')+'?.innerText.includes("Opening B")');
   await capture('choices');

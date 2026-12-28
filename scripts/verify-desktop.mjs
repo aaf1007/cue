@@ -111,7 +111,7 @@ async function exercise() {
     await page.waitFor('__studio.frame === 30');
     await page.evaluate('window.testPlayer = __studio.player');
     await writeFile(path.join(root,'preview.png'), await page.screenshot());
-    await page.press('[aria-label="Edit timeline"]');
+    await page.press('.cue-video-bar [aria-label="Show tracks"]');
     await page.waitFor('!!document.querySelector("[data-clip-id=hook]")');
     assert.equal(await page.evaluate('testPlayer === __studio.player && __studio.frame === 30'), true);
     console.log('ok    Reopened the same edit with motion');

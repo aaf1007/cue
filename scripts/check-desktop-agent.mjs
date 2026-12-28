@@ -378,7 +378,7 @@ async function motion(origin) {
 }
 
 const mute = {text:'I muted the selected shot.', title:'Mute the shot', operations:[{op:'clip', id:'clip1', set:{muted:true}}]};
-const timeline = '[aria-label="Edit timeline"]';
+const timeline = '.cue-video-bar [aria-label="Show tracks"]';
 const agent = '[aria-label="Back to Agent"]';
 
 async function smallEdits(origin) {

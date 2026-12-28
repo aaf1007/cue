@@ -1,0 +1,7 @@
+.cue-desktop .cue-help-tip[popover] {
+  position: fixed; inset: auto; margin: 0; padding: 7px 10px; pointer-events: none; user-select: none;
+  width: max-content; max-width: min(315px,100vw - 16px); max-height: min(165px,100vh - 16px); overflow: hidden;
+  color: var(--text); background: var(--raised); box-shadow: var(--shadow-pop); border: 1px solid var(--line);
+  border-radius: 9px; font: 460 12px/1.42 var(--ui-font); text-align: left; white-space: pre-line;
+  overflow-wrap: anywhere; letter-spacing: normal;
+}

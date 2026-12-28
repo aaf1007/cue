@@ -614,8 +614,8 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         Saved looks{current?.edit.preset && ' · 1'}
       </button>
       <div className="cue-chat-tools">
-        <button className="cue-icon" onClick={() => setHistory(true)} title="Previous chats" aria-label="Previous chats"><IconHistory size={18}/></button>
-        <button className="cue-icon" onClick={() => open()} title="New chat" aria-label="New chat"><IconCompose size={17}/></button>
+        <button className="cue-icon" onClick={() => setHistory(true)} title="Reopen another conversation about this video" aria-label="Previous chats"><IconHistory size={18}/></button>
+        <button className="cue-icon" onClick={() => open()} title="Start a fresh conversation. This cut, decisions and locks stay with the video." aria-label="New chat"><IconCompose size={17}/></button>
       </div>
     </div>
     {(warning || director.warning) && <div role="alert" className="cue-chat-error">{warning || director.warning}</div>}
@@ -676,7 +676,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         {!active && status !== 'ready' && <Setup model={selected} status={status} onCheck={checkAgain} onManual={props.onManual}/>}
         {working && <div role="status">{working}</div>}
         {problem?.message && <div role="alert" className="cue-chat-error">{problem.message}
-          {problem.repair && <div className="cue-chat-actions"><button className="cue-pill" onClick={props.onManual}>Edit timeline</button></div>}
+          {problem.repair && <div className="cue-chat-actions"><button className="cue-pill" onClick={props.onManual} title="Open the tracks to correct the privacy mask">Show tracks</button></div>}
         </div>}
       </div>
     </div>
@@ -741,7 +741,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); submit();}
         }}/>
       <div className="cue-composer-tools">
-        <button type="button" className="cue-icon" aria-label="Add media" title="Add media" onClick={props.onMedia}><IconPlus size={17}/></button>
+        <button type="button" className="cue-icon" aria-label="Add media" title="Choose footage for this video or import more" onClick={props.onMedia}><IconPlus size={17}/></button>
         <ModelPicker value={selected.id} onChange={props.onModel} agents={agents} disabled={busy} compact onEffortChange={resetContext}/>
         {!active && <button type="button" className="cue-context-button" aria-label="Message context"
           aria-expanded={expanded} disabled={!ready || tooLong}

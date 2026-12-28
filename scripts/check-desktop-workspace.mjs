@@ -186,7 +186,7 @@ async function run() {
   await page.evaluate(`document.querySelector('${sidebarHandle}').focus()`);
   await page.key('ArrowLeft');
   assert.equal(await sidebarWidth(), 276);
-  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.cue-video-bar [aria-label="Show tracks"]');
   await page.waitFor('!!document.querySelector(".timeline")');
   assert.equal(await page.evaluate('document.querySelector(".cue-sidebar-resize")'), null);
   const sameState = async () => {
@@ -218,7 +218,7 @@ async function run() {
   await page.key('z',4);
   await page.waitFor('__studio.edit.preset?.id!=="serif" && '+clean);
   console.log('ok    Auditioned a manual moment, selected a range, commented, switched views with the same player, applied a style and undid it');
-  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.cue-video-bar [aria-label="Show tracks"]');
   await page.press('.tl-add-text');
   await page.waitFor("document.activeElement?.dataset?.typing?.endsWith(':text')");
   await page.type('A new caption');

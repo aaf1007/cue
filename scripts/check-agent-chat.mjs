@@ -281,7 +281,7 @@ try {
   await wait('!!state.readTurn');
   await evaluate('state.savedRules=state.rules;state.holdTurn=false;state.readTurn();state.readTurn=null');
   await text('protected footage');
-  await click('Edit timeline');
+  await click('Show tracks');
   assert.deepEqual(await evaluate('actions.splice(0)'),['manual']);
   assert.equal(await evaluate('state.players'),0);
   await evaluate('state.savedRules=[]');
