@@ -124,13 +124,13 @@ function route(action: (req: Request) => Promise<unknown>) {
   };
 }
 
-export function registerSkillLibrary(app: Express): void {
+export function registerSkillLibrary(app: Express) {
   const reviews = new Map<string, Review>();
   const endpoint = '/api/desktop/skills';
   app.get(endpoint, route(installedSkills));
-  app.post(endpoint + '/preview', route(async req => {
+  async function preview(read: () => Promise<SkillPackage>) {
     const versions = new Map((await load()).map(({current}) => [current.id, current.version]));
-    const skill = await importSkill(req.body);
+    const skill = await read();
     const now = Date.now();
     for (const [token, review] of reviews) {
       if (review.expires <= now || reviews.size >= 16) reviews.delete(token);
@@ -138,7 +138,8 @@ export function registerSkillLibrary(app: Express): void {
     const token = randomUUID();
     reviews.set(token, {skill, base: versions.get(skill.id), expires: now + 5 * 60_000});
     return {token, skill};
-  }));
+  }
+  app.post(endpoint + '/preview', route(req => preview(() => importSkill(req.body))));
   app.post(endpoint, route(async req => {
     const {action, token, replace, id} = req.body ?? {};
     if (action === 'install') {
@@ -157,4 +158,5 @@ export function registerSkillLibrary(app: Express): void {
     }
     return change(entries => manage(entries, action, id));
   }));
+  return preview;
 }

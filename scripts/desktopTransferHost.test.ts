@@ -12,6 +12,8 @@ const request = {type:'choose-browser-project', id:randomUUID()};
 
 test('the chooser accepts a nonce only, never a supplied path or dialog options', () => {
   assert.ok(isChooserRequest(request));
+  assert.ok(isChooserRequest({...request, type:'choose-skill-folder'}));
+  assert.equal(isChooserRequest({...request, type:'choose-skill-folder', directory}), false);
   for (const invalid of [null, {}, {activeExports:1}, {...request, id:'123'}, {...request, directory},
     {...request, defaultPath:directory}, {...request, type:'browser-project'}]) {
     assert.equal(isChooserRequest(invalid), false);

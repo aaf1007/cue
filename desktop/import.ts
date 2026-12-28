@@ -1,12 +1,12 @@
 import path from 'node:path';
 import type {OpenDialogReturnValue, SaveDialogOptions} from 'electron';
 
-type ChooserRequest = {type:'choose-browser-project'; id:string};
+type ChooserRequest = {type:'choose-browser-project' | 'choose-skill-folder'; id:string};
 type ChooserReply = {type:'browser-project'; id:string; directory?:string | null};
 
 export function isChooserRequest(message: unknown): message is ChooserRequest {
   return !!message && typeof message === 'object' && Object.keys(message).length === 2 &&
-    'type' in message && message.type === 'choose-browser-project' && 'id' in message &&
+    'type' in message && (message.type === 'choose-browser-project' || message.type === 'choose-skill-folder') && 'id' in message &&
     typeof message.id === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(message.id);
 }
 

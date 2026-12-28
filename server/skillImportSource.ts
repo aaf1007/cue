@@ -2,7 +2,7 @@ import type {SkillImport} from '../shared/skillLibrary.ts';
 
 export class SkillImportError extends Error {}
 
-type Source = {
+export type Source = {
   source: string;
   commit?: string;
   // Nothing in this manifest is a local filesystem path. Fetch only guidance
@@ -11,7 +11,7 @@ type Source = {
 };
 
 const fileLimit = 256;
-const textLimit = 128 * 1024;
+export const textLimit = 128 * 1024;
 const packageLimit = 512 * 1024;
 const invalidPath = /[\\:%\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
 export const licenseFile = /^(?:license|licence|copying)(?:\.(?:md|txt))?$/i;
@@ -34,7 +34,7 @@ function checkText(text: string): string {
   return text;
 }
 
-function manifest(source: string, commit?: string) {
+export function manifest(source: string, commit?: string) {
   const files: Source['files'] = new Map();
   const names = new Set<string>();
   let bytes = 0;

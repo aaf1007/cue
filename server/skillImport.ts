@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {posix} from 'node:path';
 import type {SkillImport, SkillPackage} from '../shared/skillLibrary.ts';
-import {checkPath, licenseFile, SkillImportError, skillSource} from './skillImportSource.ts';
+import {checkPath, licenseFile, SkillImportError, skillSource, type Source} from './skillImportSource.ts';
 
 const malformed = 'Use a SKILL.md with name and description between --- lines, followed by instructions.';
 const execution = 'This skill depends on running code. Choose a guidance-only version without scripts or commands.';
@@ -103,7 +103,10 @@ function checkInstructions(text: string): void {
 }
 
 export async function importSkill(input: SkillImport): Promise<SkillPackage> {
-  const {files, source, commit} = await skillSource(input);
+  return readGuidance(await skillSource(input));
+}
+
+export async function readGuidance({files, source, commit}: Source): Promise<SkillPackage> {
   const read = files.get('SKILL.md');
   if (!read) throw new SkillImportError('Choose the folder containing SKILL.md.');
   const main = document(await read());
