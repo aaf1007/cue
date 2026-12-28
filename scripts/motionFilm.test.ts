@@ -25,6 +25,21 @@ test('merging cuts on the same output frame keeps later shots paired with their 
   assert.deepEqual(result.map(shot=>[shot.start,shot.reference?.fromFrame]),[[0,0],[3,30]]);
 });
 
+for (const [message,brand] of [
+  ['Make a seven-second launch video for Northwind Labs in the style of this reference.', 'Northwind Labs'],
+  ['Make a logo reveal for “café du jour” with my photos.', 'café du jour'],
+  ['Animate a product trailer for Mōri & Co. Use blue.','Mōri & Co'],
+  ['Use this launch film. Brand: Field Notes. End on the logo.','Field Notes'],
+  ['Make a launch video for YouTube Shorts.', 'Your brand'],
+  ['Make a launch film for my new app.', 'Your brand'],
+  ['A launch film for two seconds with a slow ending.', 'Your brand'],
+  ['Make a Cue launch film.', 'Cue'],
+  ['Create a Northwind Labs launch video.', 'Northwind Labs'],
+  ['Make a launch film for my app called Limón.', 'Limón'],
+] as const) test('prefill the editable brand from “'+message+'”',()=>{
+  assert.equal(defaultMotion(message).brand,brand);
+});
+
 test('compose an editable, accurately timed release film with a legible hold and distinct original ticks', () => {
   const result = make();
   const {after} = result;

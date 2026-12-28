@@ -12,7 +12,7 @@ import type {DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts'
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
-import {defaultMotion, motionPreferences, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
+import {brandPlaceholder, defaultMotion, motionPreferences, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import type {MotionReview} from '../../shared/motionReview.ts';
 import type {MotionScene} from '../../shared/scene.ts';
@@ -114,15 +114,16 @@ export function MotionStudio(props:Props):React.ReactElement {
   const busy = !!progress || applying;
   const blocked = busy || measuring || !!proposal || !!outgoing;
   const ready = !loading && !book.unreadable(video.id) && !blocked && !!brief.message.trim() && (!reference || !!board) &&
-    (brief.format==='project' || validFormat(brief.format)) &&
+    !!brief.brand.trim() && (brief.format==='project' || validFormat(brief.format)) &&
     (brief.mode!=='revise' || !!target) && (!brief.stills.length || allowFrames);
   const patch = (changes:Partial<MotionBrief>)=>setBrief(previous=>({...previous,...changes}));
-  const overrides = useRef({seconds:false,format:false});
+  const overrides = useRef({seconds:false,format:false,brand:false});
   const setFormat = (format:VideoFormat|'project') => { overrides.current.format=true; patch({format}); };
   const describe = (message:string) => {
     const defaults = motionPreferences(message);
     if (overrides.current.seconds || brief.mode==='revise') delete defaults.seconds;
     if (overrides.current.format || brief.mode!=='compose') delete defaults.format;
+    if (!overrides.current.brand && brief.mode==='compose') patch({brand:defaultMotion(message).brand});
     patch({message,...defaults});
   };
   const setMode = (mode:Mood) => patch({mode,...(mode==='revise' && {message:''})});
@@ -308,8 +309,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const brandKit = <details open={!target} className="motion-kit">
       <summary>Brand kit</summary>
       <fieldset disabled={blocked}>
-        <div className="motion-fields"><label>Brand<input value={brief.brand} maxLength={64} onChange={e=>patch({brand:e.target.value})}/></label>
+        <div className="motion-fields"><label>Brand<input value={brief.brand} maxLength={64} onChange={e=>{overrides.current.brand=true;patch({brand:e.target.value});}}/></label>
           <label>Accent<input type="color" value={brief.accent} onChange={e=>patch({accent:e.target.value})}/></label></div>
+        {brief.brand===brandPlaceholder && <small>“Your brand” is a placeholder for the end title. Enter the name you want viewers to see.</small>}
         <label>Approved copy<input value={brief.copy} maxLength={120} placeholder="Optional closing line" onChange={e=>patch({copy:e.target.value})}/></label>
         <label>Brand notes<textarea value={brief.brandNotes??''} maxLength={2000} rows={2}
           placeholder="Product, palette and how to use your images" onChange={e=>patch({brandNotes:e.target.value})}/></label>

@@ -14,12 +14,14 @@ const agent = process.argv.includes('--agent');
 const screenshots = process.argv.includes('--screenshots');
 const direct = process.argv.includes('--direct');
 const kit = process.env.CUE_QA_KIT;
-const opening = [0,4,7,10,13,16,19,23,27];
+const unseen = process.argv.includes('--unseen');
+const brand = unseen ? 'Northwind Labs' : 'Cue';
+const opening = unseen ? [0,6,10,15,19,23,27,32,38] : [0,4,7,10,13,16,19,23,27];
 const ready = '!!window.__studio?.edit && !__studio.dirty && !__studio.saving';
 const dialog = '.motion-studio';
 const brief = '[aria-label="Describe the motion"]';
 const summary = '.motion-summary';
-const prompt = 'Make a seven-second launch video for Cue in the style of this reference, using my brand kit.';
+const prompt = 'Make a seven-second launch video for '+brand+' in the style of this reference, using my brand kit.';
 const q = sel => 'document.querySelector('+JSON.stringify(sel)+')';
 const exists = sel => '!!'+q(sel);
 const value = (sel,v) => q(sel)+'?.value === '+JSON.stringify(v);
@@ -32,8 +34,9 @@ function fixture() {
   const reference = path.join(root,'Reference.mp4');
   const logo = path.join(root,'Product mark.png');
   const screen = path.join(root,'Screen.png');
-  const starts = [...opening,32,40,52,69,93,128,170];
+  const starts = unseen ? [...opening,48,63,88,112,135,152,180] : [...opening,32,40,52,69,93,128,170];
   const colors = ['#4027bd','#f58a12','#037667','#69a2ff','#df2a79','#303128','#01f7ba','#ff304a'];
+  if (unseen) colors.reverse();
   const parts = starts.map((frame,index) => {
     const duration = (starts[index+1]??210)-frame;
     const rgb = Buffer.from(colors[index%colors.length].slice(1),'hex');
@@ -110,6 +113,7 @@ const review = async () => {
 async function directChoices(original) {
   const options = '.motion-options';
   await page.waitFor(exists(options));
+  assert.ok(await page.evaluate(q(options)+'.innerText.includes('+JSON.stringify(brand)+')'));
   await capture('brand');
   const art = '.ms-screen [data-motion-layer="mark"]';
   await button(options,'Just the logo');
@@ -144,6 +148,7 @@ async function agentPreview(original,shots) {
   assert.ok(!/pictures\/|\/Users\/|\.mp4|data:image|\.png|raw\//.test(text));
   const data = JSON.parse(text.split('\n').at(-1));
   assert.equal(data.measured.shots.length,shots);
+  assert.equal(data.brand,brand);
   assert.ok(!data.measured.shots.some(item=>item.palette));
   assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),0);
   await button(outgoing,'Back to brief');
@@ -269,6 +274,14 @@ async function compose() {
   await page.press('[aria-label="Next reference shot"]');
   await page.waitFor(value('[aria-label="Reference shot"]','1'));
   await capture('storyboard');
+  const field = '.motion-kit .motion-fields input:first-of-type';
+  assert.equal(await page.evaluate(q(field)+'.value'),brand);
+  if (unseen) {
+    await fill(field,'Northwind Studio');
+    await fill(brief,prompt+' Hold the title.');
+    assert.equal(await page.evaluate(q(field)+'.value'),'Northwind Studio');
+    await fill(field,brand);
+  }
   await fill('.motion-kit input[placeholder="Optional closing line"]','Cut by feel.');
   await page.choose('.motion-kit .studio-actions button:first-child',kit?path.join(kit,'cue-mark.png'):built.logo);
   await page.waitFor(q('.motion-kit select')+'?.value.startsWith("pictures/")');
@@ -298,7 +311,7 @@ async function compose() {
   }
   assert.deepEqual(after.scenes.slice(0,9).map(scene=>scene.from),opening);
   assert.ok(after.scenes.at(-1).frames>=15);
-  assert.ok(after.scenes.at(-1).layers.some(layer=>layer.text==='Cue'));
+  assert.ok(after.scenes.at(-1).layers.some(layer=>layer.text===brand));
   assert.ok(after.scenes.at(-1).layers.some(layer=>layer.text==='Cut by feel.'));
   assert.equal(after.scenes.at(-1).from+after.scenes.at(-1).frames,210);
   assert.deepEqual(after.sounds.slice(0,8).map(sound=>Math.round(sound.start*30)),opening.slice(1));

@@ -99,9 +99,30 @@ export function motionPreferences(message:string):Partial<Pick<MotionBrief,'form
   return {...(duration && {seconds:Math.min(60,Math.max(.1,duration))}), ...(format && {format})};
 }
 
+// Only prefill names in a clear brand position. A destination or generic
+// description in “make a trailer for …” is not an approved end title.
+export const brandPlaceholder = 'Your brand';
+function motionBrand(message:string):string|undefined {
+  const named = /\b(?:brand(?: name)?\s*(?:[:=]|is\b)|(?:app|product|brand|company)\s+(?:named|called))\s*/i.exec(message);
+  const prefix = named ?? /\b(?:launch(?: video| film| trailer)?|trailer|brand reveal|logo reveal|promo video)\s+for\s+/i.exec(message);
+  if (!prefix) {
+    const leading = /(?:^|\b(?:a|an|the)\s+)(\p{Lu}[\p{L}\d-]*(?: +\p{Lu}[\p{L}\d-]*){0,2}) +launch\b/u.exec(message);
+    return leading && !/^(A|The|New|Product|Brand|Video|App|Logo|Quick|Short|Make|Create|Design|My)$/i.test(leading[1])
+      ? leading[1] : undefined;
+  }
+  const rest = message.slice(prefix.index+prefix[0].length).trimStart();
+  const quoted = /^["“]([^"”\u0000-\u001f]{1,64})["”]/.exec(rest);
+  if (quoted) return quoted[1].trim() || undefined;
+  const name = rest.split(/[,.!?;:\n]|\s+(?:in|with|on|for|using|that|like|to|and then|based on|from|at|without)\b/i,1)[0].trim();
+  if (!name || name.length>64 || /[\u0000-\u001f]/.test(name)) return;
+  if (!named && (!/^\p{Lu}/u.test(name) || /^(?:your|my|our|the|a|an|instagram|youtube|tiktok|reels|shorts|linkedin|social media)\b/i.test(name))) return;
+  return name;
+}
+
 export function defaultMotion(message:string):MotionBrief {
+  const brand = motionBrand(message) ?? (isLaunch(message) ? brandPlaceholder : 'Cue');
   return {message,mode:'compose',format:'project',seconds:7,...motionPreferences(message),
-    at:0,brand:'Cue',copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
+    at:0,brand,copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
 }
 
 export const isLaunch = (message:string):boolean =>
