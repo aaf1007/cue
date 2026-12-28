@@ -1,7 +1,8 @@
+import type {SkillSelection, SkillUse} from './skillRouting.ts';
 import type {FootageEvidence} from './footageEvidence.ts';
 import type {Direction} from './direction.ts';
 import type {MotionBrief, MotionProposal} from './motionBrief.ts';
-import type {AgentReply, AgentTarget, EditPolicy, ModelId} from './assistant.ts';
+import type {AgentReply, AgentTarget, EditPolicy, Effort, ModelId} from './assistant.ts';
 import type {MatchChoices, MatchSummary} from './referenceMatch.ts';
 
 // The renderer syncs both settings on startup and on every change. Each
@@ -17,6 +18,8 @@ export type DesktopRequest = {
   base: string;
   selection: AgentTarget | null;
   model: ModelId;
+  effort?: Effort;
+  skills?: SkillSelection;
   policy: EditPolicy;
   history: {role: 'user' | 'assistant'; text: string}[];
   sharing: {frames: boolean; transcript: boolean; details: boolean; notes: boolean; history: boolean};
@@ -48,6 +51,8 @@ export type FootageCoverage = {
 };
 
 export type RequestPreview = {
+  skills?: SkillUse[];
+  effort?: Effort;
   coverage?: FootageCoverage; // For local review only. The outgoing prompt is separate.
   id: string;
   prompt: string;

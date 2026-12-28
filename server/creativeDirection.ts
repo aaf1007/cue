@@ -14,7 +14,7 @@ export function creativeDirection(req: DesktopRequest, aliases: Map<string,strin
   const locked = locks.flatMap(id => aliases.get(id) ?? []);
   const target = only && aliases.get(only);
   const instructions = [
-    'Use Cue’s built-in direction workflow. Respect explicit creator decisions, locks, the brief and authorized evidence. Review the result for framing, timing, legibility, audio continuity and unsupported assumptions. Never claim to have watched a render.',
+    'Use the selected creative guidance or Cue’s built-in direction workflow. Respect explicit creator decisions, locks, the brief and authorized evidence. Review the result for framing, timing, legibility, audio continuity and unsupported assumptions. Never claim to have watched a render.',
     locked.length && 'Preserve these shots exactly including position, timing, sound and all overlapping layers: '+locked.join(', ')+'. Explain conflicting requests without editing.',
     target && 'Edit only '+target+' and its attached layers. Preserve every other shot and all unrelated audio.',
   ];

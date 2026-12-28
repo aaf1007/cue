@@ -1,3 +1,5 @@
+import {selectSkills} from '../shared/skillRouting.ts';
+import type {InstalledSkill} from '../shared/skillLibrary.ts';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -66,6 +68,9 @@ const app = express();
 app.use(express.json());
 await registerDesktopLibrary(app);
 registerDesktopAgent(app);
+const {registerSkillLibrary} = await import('../server/skillLibrary.ts');
+app.use('/api/desktop/skills', (_req,res,next) => { res.set('Cache-Control','no-store'); next(); });
+registerSkillLibrary(app);
 app.use('/api/desktop/videos/:id/mask-corrections', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -1577,4 +1582,76 @@ test('first-cut coverage separates eligible, missing and protected recordings be
   assert.match(shared.prompt,/uncertain scene labels/);
   assert.deepEqual(shared.frames,[]);
   assert.doesNotMatch(shared.prompt,/Secret|source2/);
+});
+
+async function addSkill(name: string, advice: string): Promise<InstalledSkill[]> {
+  const text = '---\nname: ' + name + '\ndescription: Shape the creative direction.\nallowed-tools: Read Bash\naccess: transcript\n---\n' + advice;
+  const {token} = await api<{token:string}>('skills/preview',{folder:'PrivateFolder',files:[{path:'SKILL.md',text},{path:'ignore.js'}]});
+  return api('skills',{action:'install',token});
+}
+
+test('only reviewed guidance reaches a single planner, with one lead and no extra context or tools', async () => {
+  const {body} = await footage();
+  await addSkill('Cinematic','Hold the last scene.');
+  const library = await addSkill('Pacing','Vary the beats.');
+  const message = 'Cinematic pacing';
+  const skills = selectSkills(library,message,{lead:'cinematic'});
+  const req = {...body, message, skills, sharing:none};
+  const local = await preview(req);
+  assert.deepEqual(local.skills?.map(({role,id}) => [role,id]), [['lead','cinematic'],['specialist','pacing']]);
+  assert.match(local.prompt,/Hold the last scene/);
+  assert.match(local.prompt,/Vary the beats/);
+  assert.doesNotMatch(local.prompt,/Secret|PrivateFolder|ignore\.js|Read Bash/);
+  assert.deepEqual(contextOf(local), {request:message});
+  assert.deepEqual(local.frames,[]);
+  assert.equal((await post('requests',{...req,skills:{...skills,instructions:'unsafe'}})).status,400);
+  await install();
+  await api(dispatch(local.id));
+  assert.deepEqual((await calls()).map(item=>item.input),['',local.prompt]);
+  await api('skills',{action:'remove',id:'cinematic'});
+  const updated = await api<InstalledSkill[]>('skills',{action:'disable',id:'pacing'});
+  const cleared = await preview({...req,turn:randomUUID(),skills:selectSkills(updated,message,{})});
+  assert.doesNotMatch(cleared.prompt,/Vary the beats|Hold the last scene/);
+  assert.equal(cleared.skills,undefined);
+});
+
+test('a skill disabled during login revokes its preview before the prompt is sent', async () => {
+  const {body} = await footage();
+  const library = await addSkill('Whisper','Try a quieter ending.');
+  const skills = selectSkills(library,body.message,{lead:'whisper'});
+  const release = path.join(root,randomUUID());
+  await install({status:untilReleased(release,'console.error("Logged in using ChatGPT")')});
+  const {id} = await preview({...body,skills});
+  const sending = post(dispatch(id));
+  await waitForCalls(1);
+  try {
+    await api('skills',{action:'disable',id:'whisper'});
+  } finally {
+    await fs.writeFile(release,'');
+  }
+  const result = await sending;
+  assert.equal(result.status,409);
+  assert.match(await result.text(),/skills changed/);
+  assert.deepEqual((await calls()).map(call => call.input),['']);
+});
+
+test('removing the active lead during generation disqualifies the proposed edit and receipt', async () => {
+  const {body} = await footage();
+  const library = await addSkill('Travel','Start with the destination.');
+  const req = {...body,skills:selectSkills(library,body.message,{lead:'travel'})};
+  const reply = await whileWaiting(req, () => api('skills',{action:'remove',id:'travel'}));
+  await assertStale(req,reply);
+});
+
+test('desktop effort is bound to the Claude request and cannot override provider flags', async () => {
+  const body = await draft((await video((await project()).id)).id);
+  assert.equal((await post('requests',{...body,effort:'high'})).status,400);
+  const req: DesktopRequest = {...body,model:'claude-opus-5-6',effort:'xhigh'};
+  assert.equal((await post('requests',{...req,effort:'--dangerously-skip-permissions'})).status,400);
+  await install({provider:'claude'});
+  const local = await preview(req);
+  assert.equal(local.effort,'xhigh');
+  await api(dispatch(local.id));
+  const [,sent] = await calls();
+  assert.equal(sent.args[sent.args.indexOf('--effort')+1],'xhigh');
 });

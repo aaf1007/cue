@@ -1,3 +1,5 @@
+import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
+import {validSkills} from '../shared/skillRouting.ts';
 import {inspectFootage} from './footageEvidence.ts';
 import {checkDirection, DirectionConflict, validDirection} from '../shared/direction.ts';
 import {creativeDirection, directionNotes, guided} from './creativeDirection.ts';
@@ -12,7 +14,7 @@ import {existsSync, renameSync, statSync} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {Express, Request, Response} from 'express';
-import {FRAMES, MODELS, selectedShot, targetFrame, type AgentReply, type ShotFocus, type StudioModel} from '../shared/assistant.ts';
+import {EFFORTS, FRAMES, MODELS, selectedShot, targetFrame, type AgentReply, type ShotFocus, type StudioModel} from '../shared/assistant.ts';
 import {requestPolicy} from '../shared/editRequest.ts';
 import type {DesktopMedia} from '../shared/desktopLibrary.ts';
 import type {SpokenWord} from '../shared/captions.ts';
@@ -70,7 +72,10 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels', 'skills', 'effort']);
+  requireInput(value.skills === undefined || validSkills(value.skills));
+  requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort) &&
+    MODELS.some(m => m.id === value.model && m.provider === 'Claude'));
   requireInput(value.direction === undefined || validDirection(value.direction));
   const {project, conversation, turn, message, base, selection, guidance, history = [], range, policy = 'Review'} = value;
   requireInput(typeof project === 'string' && typeof base === 'string' && /^[a-f0-9]{12}$/.test(base));
@@ -164,6 +169,7 @@ function fileIdentity(file: string): string | undefined {
 }
 
 type Snapshot = {
+  skills?: SkillContext;
   edit: EditDoc; media: MediaInfo[]; rules: SourceRule[]; protected: (src: unknown) => boolean;
   files: string; protections: number; scope: string; missing: number;
   reference?: StyleReference;
@@ -246,6 +252,7 @@ function turnExists({project, turn}: DesktopRequest): boolean {
 async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = req.motion?.starts): Promise<Snapshot> {
   const {project, selection, range} = req;
   try { requireDesktopVideo(project); } catch { throw new RequestError(400, 'Open a video first.'); }
+  const skills = await skillContext(req);
   const initial = identities(req, []);
   const cut = req.reference?.kind === 'cut' ? req.reference.id : undefined;
   const cutKey = cut && referenceIdentity(cut);
@@ -332,10 +339,11 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   // but affects the request only if it changes which sources may be shared.
   const relevant = sourceRulesForMedia(rules, media.map(m => m.src));
   const scope = digest(JSON.stringify([video.projectId, video.mediaIds, relevant,
-    ...(req.motion ? [files,protections,req.motion.starts] : []), media.map(m => [
+    ...(req.motion ? [files,protections,req.motion.starts] : skills ?
+      [skills.roles.map(({id,version,role}) => [id,version,role])] : []), media.map(m => [
     m.src, m.duration, fileIdentity(projectPath(project, m.src)), hidden(m.src) || !!(m.proxy && hidden(m.proxy)),
   ]), ...(referenceKey ? [referenceKey] : [])]));
-  return {edit, media, missing: Math.max(0,video.mediaIds.length - available.length), protected: hidden, files, protections, scope, rules, reference, referenceFile};
+  return {skills, edit, media, missing: Math.max(0,video.mediaIds.length - available.length), protected: hidden, files, protections, scope, rules, reference, referenceFile};
 }
 
 async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void> {
@@ -766,7 +774,7 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   signal.throwIfAborted();
   const conversation = await conversationFor(req, true);
   const output = await runProvider({
-    model, prompt, samples, signal,
+    model, effort:req.effort, prompt, samples, signal,
     beforeDispatch: async () => {
       await revalidate(req, snapshot);
       signal.throwIfAborted();
@@ -824,6 +832,7 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
 function failure(res: Response, error: unknown): void {
   if (res.destroyed) return;
   if (error instanceof RequestError) res.status(error.status).json({error: error.message});
+  else if (error instanceof SkillSelectionError) res.status(409).json({error:error.message});
   else if (error instanceof DirectionConflict || error instanceof SceneError || error instanceof InvalidStoryboard || error instanceof ShotRhythmError) {
     res.status(422).json({error:error.message});
   } else if (error instanceof ProviderFailure) res.status(502).json({error: error.message});
@@ -1020,6 +1029,7 @@ export function registerDesktopAgent(app: Express): void {
       const snapshot = await snapshotFor(req, abort.signal);
       abort.signal.throwIfAborted();
       const prepared = await prepare(req, snapshot, conversation, abort.signal);
+      if (snapshot.skills) prepared.prompt = snapshot.skills.instructions + prepared.prompt;
       await revalidate(req, snapshot);
       abort.signal.throwIfAborted();
       const model = MODELS.find(m => m.id === req.model)!;
@@ -1034,7 +1044,8 @@ export function registerDesktopAgent(app: Express): void {
       const playback = snapshot.reference && sourceRevision ?
         {sourceRevision,lengths:snapshot.reference.shots.map(shot => shot.frames),referenceFps:snapshot.reference.fps} : undefined;
       const sourceCount = req.sharing.details ? prepared.aliases.source.size : undefined;
-      res.json({id, model: model.id, expiresAt, frames, analysis, playback, sourceCount, coverage:prepared.coverage, prompt: prepared.prompt, omitted: prepared.omitted} satisfies RequestPreview);
+      res.json({id, model:model.id, effort:req.effort, skills:snapshot.skills?.roles, expiresAt, frames, analysis,
+        playback, sourceCount, coverage:prepared.coverage, prompt:prepared.prompt, omitted:prepared.omitted} satisfies RequestPreview);
     } catch (error) {
       failure(res, error);
     } finally {
