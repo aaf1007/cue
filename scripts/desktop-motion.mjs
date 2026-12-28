@@ -235,7 +235,9 @@ const crop = {width: 1080, height: 512, top: 960};
 function measure({crop, layers, targets, draw}) {
   const frame = document.querySelector('.player-wrap [data-overlay]').getBoundingClientRect();
   const scale = frame.width / crop.width;
-  const clip = {x: frame.left, y: frame.top + crop.top * scale,
+  // The centered player can start at a fractional CSS pixel. Snap the screenshot
+  // to its painted edge before scaling, or the light panel can add a white column.
+  const clip = {x: Math.round(frame.left), y: Math.round(frame.top + crop.top * scale),
     width: frame.width, height: crop.height * scale, scale: 1 / (scale * devicePixelRatio)};
   const spans = document.querySelectorAll('.player-wrap [data-text-part=text] > span > span');
   const words = Array.from(spans, span => {
@@ -307,15 +309,16 @@ async function compareExport(page, root, file) {
   const video = JSON.parse(execFileSync(binary('ffprobe'), ['-v', 'error', '-of', 'json', '-select_streams', 'v:0',
     '-show_entries', 'stream=width,height,avg_frame_rate,nb_frames', file])).streams[0];
   assert.deepEqual([video.width, video.height, video.avg_frame_rate, video.nb_frames], [1080, 1920, '30/1', '84']);
-  // Chromium rounds screenshot crop coordinates to screen pixels before
-  // scaling. At an arbitrary Fit zoom that can shift the entire comparison
-  // by several export pixels. Capture at exactly two output pixels per CSS pixel.
+  // Exercise the light surround on every Mac so the white caption check catches edge bleed.
+  await page.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-color-scheme', value: 'light'}]});
   const overlay = 'document.querySelector(".player-wrap [data-overlay]").getBoundingClientRect()';
   // Collapse the tracks so their height stays fixed when resizing the window.
   await page.press('[aria-label="Hide timeline"]');
   await page.viewport(1920, 1200);
   await page.waitFor('innerHeight === 1200 && !!document.querySelector(".tl-closed")');
-  const chromeHeight = await page.evaluate('innerHeight - ' + overlay + '.height');
+  // The CSS canvas resizes synchronously. Its player overlay follows in ResizeObserver.
+  // Size from the container, then wait for exactly two output pixels per CSS pixel.
+  const chromeHeight = await page.evaluate('innerHeight - document.querySelector(".player-wrap .canvas").getBoundingClientRect().height');
   await page.viewport(1920, Math.round(chromeHeight + video.height / 2));
   await page.waitFor(overlay + '.width === ' + video.width / 2 + ' && ' + overlay + '.height === ' + video.height / 2,
     {what:'the caption preview at half resolution'});

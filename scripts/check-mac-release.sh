@@ -27,6 +27,11 @@ developer_team() {
 
 verify_ticket "$image" com.aaf1007.cue.dmg
 team=$(developer_team "$image")
+# Updates must keep the Developer ID team that signed the original v0.1.0 download.
+if [ "$team" != F2MNUMQCAY ]; then
+  echo 'Unexpected Cue signing team.' >&2
+  exit 1
+fi
 /usr/sbin/spctl --assess -vv --type open --context context:primary-signature "$image"
 /usr/bin/hdiutil verify "$image"
 
@@ -57,6 +62,10 @@ if [ "$#" -eq 1 ]; then exit 0; fi
 # Build the update from the exact app that passed the installer checks.
 manifest="$app/Contents/Resources/app/package.json"
 channel=$(/usr/bin/plutil -extract cueUpdates raw "$manifest")
+if [ "${CUE_RELEASE_CHANNEL:-$channel}" != "$channel" ]; then
+  echo 'The installed update channel does not match the requested release.' >&2
+  exit 1
+fi
 if { [ "$channel" != stable ] && [ "$channel" != preview ]; } ||
    [ "$(/usr/bin/plutil -extract version raw "$manifest")" != "$version" ]; then
   echo 'Expected an update-enabled release with matching app and runtime versions.' >&2

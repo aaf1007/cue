@@ -1,0 +1,105 @@
+name: Release Cue
+run-name: Release Cue ${{ inputs.version }} (${{ inputs.channel }})
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: choice
+        options: [preview, stable]
+        required: true
+      version:
+        description: Exact version in package.json, for example 0.1.1
+        type: string
+        required: true
+
+permissions:
+  contents: read
+concurrency: cue-release
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main' && github.repository == 'aaf1007/cue'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: node scripts/release-github.mjs preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+
+  test:
+    needs: validate
+    uses: ./.github/workflows/mac.yml
+
+  sign:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 150
+    environment: mac-signing
+    outputs:
+      manifest: ${{ steps.sign.outputs.manifest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run package:desktop
+      - run: bash scripts/release-media.sh
+      - name: Sign and notarize the app, installer and update
+        id: sign
+        run: bash scripts/release-mac.sh "$CHANNEL"
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      - name: Test the signed app with a temporary library
+        run: npm run verify:desktop -- --app "$PWD/dist/release/bundle/Cue.app"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/release/assets/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: dist/release/assets
+      - name: Upload a draft, verify GitHub digests and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          MANIFEST_SHA256: ${{ needs.sign.outputs.manifest }}
+        run: node scripts/release-github.mjs publish
