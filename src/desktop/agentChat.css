@@ -335,3 +335,15 @@ html[data-theme="dark"] .cue-desktop .cue-chat { background: var(--cue-glass); }
 @media (prefers-reduced-motion: reduce) {
   .cue-desktop .cue-chat .cue-chat-pending span { animation: none; }
 }
+.cue-chat .cue-decisions {
+  & h3 { font-size: 14px; font-weight: 590; margin: 20px 0 6px; }
+  & section { border-top: 1px solid var(--line); padding: 11px 0; }
+  & p { color: var(--muted); font-size: 13px; margin: 3px 0; }
+}
+.cue-desktop .cue-chat .cue-choices-button {
+  display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; background: transparent;
+  padding: 4px 6px; border-radius: 8px; font-size: 12px; color: var(--muted);
+  &:hover { background: var(--hover); color: var(--text); }
+}
+.cue-chat .cue-question { border-left: 2px solid var(--accent-line); padding: 0 12px; }
+.cue-chat .cue-question p { margin: 4px 0; }

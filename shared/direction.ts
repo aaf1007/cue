@@ -75,7 +75,16 @@ export function checkDirection(before: EditDoc, after: EditDoc, {locks, only}: P
   }
 }
 
+// A choice can outlive its chat. Only attach that question when the
+// creator clicks a delegation action, with the exact text visible in chat.
+export function delegateMessage(action:'choice'|'rest',question?:string):string {
+  const request = action==='choice' ? 'You decide' : 'Handle the rest';
+  return question ? request+'.\n\nRegarding '+JSON.stringify(question) : request;
+}
+
 export function delegation(message: string): 'choice' | 'rest' | undefined {
+  const quoted = /^(You decide|Handle the rest)\.\n\nRegarding ("(?:[^"\\\n]|\\.)*")$/.exec(message);
+  if (quoted) return quoted[1]==='You decide' ? 'choice' : 'rest';
   const words = message.trim().toLowerCase().replace(/[.!?]+$/, '');
   if (/^(?:please )?(?:you )?(?:handle|decide|finish|do|take care of) the rest(?: of (?:the|this) (?:edit|cut|video))?$/.test(words)) return 'rest';
   if (/^(?:you decide|your call|you choose|decide for me)$/.test(words)) return 'choice';

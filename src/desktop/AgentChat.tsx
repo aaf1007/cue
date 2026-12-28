@@ -16,7 +16,7 @@ import {api, onEvent} from '../api.ts';
 import {AssistantText} from '../components/AssistantText.tsx';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import type {EditorHandle} from '../components/EditView.tsx';
-import {IconCheck, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
+import {IconCheck, IconClose, IconCompose, IconHistory, IconNotes, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
 import {
   ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkPreview, checkRestore, checkReview, checkWatch,
   matchVideoMessage, mayApply, previewEdit, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
@@ -25,7 +25,9 @@ import {MessageContext, type MessageInput, type Outgoing} from './MessageContext
 import {ChatDialog, ComparisonDialog, messageOf, providerName, revoke, type Comparison} from './AgentDialogs.tsx';
 import {desktopApi} from './api.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
-import {activeDirection} from './directionBook.ts';
+import {Decisions} from './Decisions.tsx';
+import {delegateMessage} from '../../shared/direction.ts';
+import {activeDirection, awaiting} from './directionBook.ts';
 import {useEditing} from './EditingContext.tsx';
 import './agentChat.css';
 
@@ -153,6 +155,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const tooLong = chat.draft.length > messageLimit;
   const [agents, setAgents] = useState<ProviderAvailability>();
   const [check, checkAgain] = useReducer(count => count + 1, 0);
+  const [decisions,setDecisions] = useState(false);
+  const question = direction.mode==='direct' ? awaiting(direction) : undefined;
+  const replyPrompt = question && 'My answer to '+JSON.stringify(question.question)+' — ';
   const [history, setHistory] = useState(false);
   const [request, setRequest] = useState<MessageInput>();
   const [pin, setPin] = useState<{video:string;chat:string;message:string}>();
@@ -224,6 +229,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     setWorking('');
     resetContext();
     setHistory(false);
+    setDecisions(false);
     return () => lifetime.abort();
   }, [context, protectionsChanged, permissionChanged]);
   useLayoutEffect(()=>{
@@ -380,8 +386,14 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       if (automatic) automatic.committing = true;
       setWorking(undo ? 'Undoing…' : 'Applying changes…');
       await live.assistant.apply(before, after, target, signal);
-      if (options.lockOpening && after.clips.length && !director.read(video.id).locks.includes(after.clips[0].id)) {
-        director.toggleLock(video.id,after.clips[0].id);
+      if (!undo && options.lockOpening!==undefined && !hasContent(before) && after.clips.length) {
+        const first = after.clips[0];
+        let revision = item.revise;
+        for (const ancestor of chat.turns.toReversed()) {
+          if (!revision || revision.opening) break;
+          if (ancestor.turn===revision.turn) revision = ancestor.revise;
+        }
+        director.keepOpening(video.id,item.turn,item.opening || revision?.opening || 'A',options.lockOpening ? first.id : undefined);
       }
       const saved = live.current();
       // Watch and Undo refer to the saved result, not the cut that preceded it.
@@ -432,7 +444,11 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       const reply = await desktopApi.send(preview.id, job.controller.signal);
       if (job.controller.signal.aborted) return;
       const item = book.receive(request, reply, {preview,playback:preview.playback, nextDraft:job.nextDraft});
-      if (!lifetime.aborted) director.record(request,reply);
+      if (!lifetime.aborted) {
+        const answering = question && (replyPrompt && request.message.includes(replyPrompt) ||
+          request.history.some(line=>line.role==='assistant' && line.text.includes(question.question)));
+        director.record(request,reply,answering ? question.turn : undefined);
+      }
       if (!lifetime.aborted && mayApply(request, reply)) await review(item, 'apply', {automatic:job});
       else if (!lifetime.aborted && props.stage && item.plan && !request.reference && !range &&
         (request.direction?.mode==='direct' || request.revise)) await review(item,'compare',{automatic:job});
@@ -570,6 +586,11 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       'Inspecting footage on this Mac…' : 'Preparing your message…'));
   const revised = new Set(chat.turns.filter(t=>t.status==='applied' || t.status==='proposed').map(t=>t.revise?.turn));
   const fresh = (item:Turn) => !!current && sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range});
+  const delegate = (action:'choice'|'rest') => {
+    const text = delegateMessage(action,question?.question);
+    if (chat.draft || request || !ready) return append(text);
+    void compose(text,'send');
+  };
   const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
   return <aside className="chat cue-panel cue-chat" hidden={hidden} aria-label="Video conversation">
@@ -603,7 +624,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     </div>}
     <div ref={list} className="cue-chat-scroll">
       <div className={'cue-chat-thread' + (!active && !chat.turns.length ? ' is-empty' : '')} role="log" aria-label="Conversation">
-        {!chat.turns.length && !active && <div className="cue-chat-start">
+        {!chat.turns.length && !active && !question && <div className="cue-chat-start">
           {!video.mediaIds.length ? <>
             <h2>{current?.edit.scenes?.length ? 'Refine your animation' : 'Start with an idea or footage'}</h2>
             <p>Describe an animated title or logo below, or add a recording to edit.</p>
@@ -631,6 +652,18 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             }}
             onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
         })}
+        {!busy && !blocked && direction.mode==='direct' && (question || draft || previous && current && hasContent(current.edit)) && <div className="cue-question">
+          {question && previous?.turn!==question.turn && <p>{question.question}</p>}
+          <div className="cue-chat-actions">
+            {question && replyPrompt && !chat.draft.includes(replyPrompt) && <button type="button"
+              title="Quote this question in your draft and type your answer" onClick={()=>append(replyPrompt)}>Answer</button>}
+            {question && <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
+              title="Send this question to Cue to decide it and stay in Direct with me" onClick={()=>delegate('choice')}>You decide</button>}
+            <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
+              title="Ask Cue to finish in Quick draft. Keep your locks and any open preview."
+              onClick={()=>delegate('rest')}>Handle the rest</button>
+          </div>
+        </div>}
         {missedCut && <div className="cue-chat-actions">
           <button className="cue-pill cue-watch" disabled={!ready} onClick={startCut}>
             <IconPlay size={13}/>Make this cut
@@ -669,6 +702,10 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             director.choose(video.id,{only});
             append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
           } : undefined}/>
+        <button type="button" className="cue-choices-button" aria-label="Decisions and locks" disabled={blocked}
+          title="Reopen a choice, review assumptions or unlock a shot" onClick={()=>setDecisions(true)}>
+          <IconNotes size={15}/>{direction.decisions.length || direction.locks.length || ''}
+        </button>
       </div>
       {pending?.only && !chat.pinClip && <div className="cue-chat-target">
         <button type="button" onClick={()=>focus({kind:'clip',id:pending.only!})}>{shotMoved ? 'Return to original shot' : 'This shot only'}</button>
@@ -725,6 +762,11 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             title={motion ? 'Review motion brief' : 'Send to ' + providerName(selected) + ' (Enter)'} disabled={!motion && !canSend}><IconSend size={18}/></button>}
       </div>
     </form>
+    {decisions && <Decisions video={video.id} edit={current?.edit} busy={busy} onClose={()=>{
+      setDecisions(false);
+      resetContext();
+      requestAnimationFrame(()=>box.current?.focus());
+    }} onUse={append}/>}
     {history && <ChatDialog title="Previous chats" onClose={() => setHistory(false)}>
       <div className="cue-chat-history">
         {chats.length === 1 && <p>No other chats for this video yet.</p>}

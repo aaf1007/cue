@@ -5,7 +5,7 @@ import {checkDirection, delegation, DirectionConflict, validDirection, type Dire
 import type {SkillChoice} from '../../shared/skillRouting.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
-export type Decision = {turn:string; question:string; answer?:string; delegated?:boolean};
+export type Decision = {turn:string; question:string; answer?:string; delegated?:boolean; explanation?:string};
 export type VideoDirection = Pick<Direction, 'mode' | 'locks'> & {
   decisions: Decision[];
   assumptions: string[];
@@ -20,6 +20,7 @@ function readDirection(text:string): VideoDirection {
   const {mode, locks, decisions, assumptions} = JSON.parse(text);
   if (!validDirection({mode,locks}) || !Array.isArray(assumptions) || !assumptions.every(v=>typeof v==='string') ||
     !Array.isArray(decisions) || !decisions.every(d => d && typeof d.turn === 'string' && typeof d.question === 'string' &&
+      (d.explanation === undefined || typeof d.explanation === 'string') &&
       (d.answer === undefined || typeof d.answer === 'string') && (d.delegated === undefined || typeof d.delegated === 'boolean'))) {
     throw new Error('Unreadable direction.');
   }
@@ -125,18 +126,29 @@ export class DirectionBook {
     if (pin && choice?.lead) this.pin(video.projectId,choice.lead);
     if (choice || sceneLabels) this.choose(video.id,{choice,sceneLabels});
   }
-  record(request:DesktopRequest, reply:DesktopReply):void {
+  record(request:DesktopRequest, reply:DesktopReply, answering?:string):void {
     if (!request.direction || reply.regenerate || !reply.directionNotes) return;
     const {project:id,message,turn} = request;
     const saved = this.read(id);
     const current = awaiting(saved);
     const delegated = delegation(message);
-    const decisions = saved.decisions.map(d => d === current ?
-      {...d, answer:message.slice(0,1000),delegated:!!delegated} : d);
+    // A pinned instruction or a new brief does not answer an unrelated
+    // creative question, even when the two arrive in the same chat.
+    const answers = !request.direction.only && (delegated || (current && answering===current.turn));
+    const decisions = saved.decisions.map(d => answers && d === current ?
+      {...d,answer:delegated ? message.split('\n')[0].replace(/\.$/,'') : message.slice(0,1000),
+        delegated:!!delegated,explanation:delegated ? reply.text.slice(0,1000) : undefined} : d);
     const {question,assumptions} = reply.directionNotes;
-    if (question && !delegated) decisions.push({turn,question});
+    if (question && !delegated && (answers || current?.question!==question)) decisions.push({turn,question});
     this.update(id,{decisions:decisions.slice(-100),assumptions:assumptions.length ? assumptions : saved.assumptions,
       mode:delegated === 'rest' ? 'quick' : saved.mode});
+  }
+  keepOpening(id:string, turn:string, option:'A'|'B', lock?:string):void {
+    const {decisions,locks} = this.read(id);
+    const key = turn+'-opening';
+    const decision = {turn:key,question:'Which opening should we keep?',answer:'Opening '+option};
+    this.update(id,{decisions:[...decisions.filter(d=>d.turn!==key),decision].slice(-100),
+      locks:lock && !locks.includes(lock) ? [...locks,lock] : locks});
   }
   reopen(id:string, turn:string):void {
     const {decisions} = this.read(id);

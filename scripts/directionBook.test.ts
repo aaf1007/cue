@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {delegation, delegateMessage} from '../shared/direction.ts';
 import {emptyEdit} from '../shared/types.ts';
 import {activeDirection, awaiting, DirectionBook} from '../src/desktop/directionBook.ts';
 import type {DesktopVideo} from '../shared/desktopLibrary.ts';
@@ -72,4 +73,40 @@ test('a damaged direction cannot silently lose locks', () => {
   assert.throws(()=>book.check('v1',emptyEdit(),emptyEdit()),/saved locks/);
   book.reset('v1');
   assert.equal(new DirectionBook(storage).unreadable('v1'),false);
+});
+
+test('a pinned revision and a committed opening leave the pending sound question alone', () => {
+  const storage = store();
+  const book = new DirectionBook(storage);
+  book.start(video,{mode:'direct'});
+  const pitch = {...reply,directionNotes:{question:'Keep the train sound?',assumptions:['No dialogue']}};
+  book.record(request,pitch);
+  const edit = {...reply,directionNotes:{assumptions:[]}};
+  book.record({...request,turn:'pin',message:'More time',direction:{mode:'direct',locks:[],only:'clip2'}},edit,'one');
+  book.record({...request,turn:'other',message:'Change the title'},edit);
+  book.keepOpening(video.id,'pin','B','first');
+  const next = new DirectionBook(storage);
+  assert.equal(awaiting(next.read(video.id))?.question,'Keep the train sound?');
+  assert.equal(next.read(video.id).decisions.at(-1)?.answer,'Opening B');
+  assert.deepEqual(next.read(video.id).locks,['first']);
+  next.record({...request,turn:'two',message:'Yes, keep it.'},edit,'one');
+  assert.equal(awaiting(next.read(video.id)),undefined);
+  assert.equal(next.read(video.id).decisions[0].answer,'Yes, keep it.');
+});
+
+test('delegation includes only the displayed question and keeps the explanation local', () => {
+  const book = new DirectionBook(store());
+  book.start(video,{mode:'direct'});
+  const question = 'Reveal the "ending"\nnow?';
+  const pitch = {...reply,directionNotes:{question,assumptions:[]}};
+  book.record(request,pitch);
+  for (const action of ['choice','rest'] as const) {
+    const message = delegateMessage(action,question);
+    assert.equal(delegation(message),action);
+    assert.equal(delegation(message+'\nOnly after my approval'),undefined);
+    assert.doesNotMatch(message,/Open on the train/);
+  }
+  book.record({...request,turn:'next',message:delegateMessage('choice',question)},pitch);
+  assert.equal(book.read(video.id).decisions[0].explanation,pitch.text);
+  assert.equal(awaiting(book.read(video.id)),undefined);
 });

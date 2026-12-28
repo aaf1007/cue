@@ -25,7 +25,7 @@ const model = async reply=>writeFile(path.join(root,'reply.json'),JSON.stringify
 const calls = async()=> (await readFile(path.join(root,'calls.jsonl'),'utf8')).trim().split('\n').map(line=>JSON.parse(line)).filter(c=>!c.status);
 const wait = text=>page.waitFor('document.body.innerText.includes('+JSON.stringify(text)+')',{timeout:12000,what:text});
 const post = (url,body)=>cueRequest(page,'/api/desktop/skills'+url,{method:'POST',body});
-const pitch = {text:'Let the last shot pay off the opening.',question:'Reveal the blue shot early?',teaserShot:3,
+const pitch = {text:'Let the last shot pay off the opening.',question:'Let the last shot ring out?',teaserShot:3,
   assumptions:['Keep the camera sound.'],operations:[1,2,3].map((n,i)=>({op:'addClip',id:'take'+n,src:'source'+n,in:0,out:[2,1,1][i]}))};
 const screen = '.draft-screen .canvas';
 try {
@@ -99,7 +99,28 @@ try {
   assert.equal(await page.evaluate('__studio.undoDepth'),1);
   assert.deepEqual(page.errors,[]);
   await page.waitFor(q('.cue-work-state')+'?.innerText.includes("Applied") && !!'+q('.cue-export-button')+'?.offsetWidth');
+  await page.waitFor('[...document.querySelectorAll(".shot-picture")].filter(el=>el.checkVisibility() && el.querySelector("video")?.readyState>=2).length>=3');
   await capture('kept');
+  await page.press('[aria-label="Decisions and locks"]');
+  await page.waitFor(q('.cue-decisions')+'?.innerText.includes("Opening B")');
+  await capture('choices');
+  await page.key('Escape');
+  await page.press('[aria-label="New chat"]');
+  await page.waitFor('!'+q('.cue-chat-answer')+' && '+q('.cue-question')+'?.innerText.includes("ring out")');
+  await model({text:'Keep the last note of camera sound.'});
+  await click('.cue-question','You decide');
+  await wait('Keep the last note of camera sound.');
+  const choice = (await calls()).at(-1).input;
+  assert.match(choice,/Let the last shot ring out/);
+  assert.doesNotMatch(choice,/Preserve pauses|Let this shot breathe|Let the last shot pay off/);
+  await page.waitFor('!!'+q('[aria-label="Editing mode · Direct with me"]'));
+  await model({text:'All set. The locked teaser and the camera audio stay.'});
+  await click('.cue-question','Handle the rest');
+  await wait('All set.');
+  await page.waitFor('!!'+q('[aria-label="Editing mode · Quick draft"]'));
+  assert.match((await calls()).at(-1).input,/Preserve these shots exactly.*clip1/);
+  assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+  assert.deepEqual(page.errors,[]);
   console.log('ok    Three recordings, automatic lead, A/B playback, scoped pin revision and one Keep');
 } catch (error) {
   if (page) {
