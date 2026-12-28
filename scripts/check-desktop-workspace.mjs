@@ -88,7 +88,7 @@ async function run() {
   await resizeSidebar(300);
   await button(nav,'Library');
   await page.waitFor(view('library'));
-  await button(nav,'Styles');
+  await button(nav,'Saved looks');
   await page.waitFor('document.querySelectorAll(".style-cover").length === 6');
   await shot('styles');
   await page.press('.cue-nav-footer .cue-nav-link');
@@ -201,7 +201,7 @@ async function run() {
   await page.press('[aria-label="Saved versions"]');
   await page.waitFor('!!document.querySelector(".versions")');
   await page.press('[aria-label="Close versions"]');
-  await button(nav,'Styles');
+  await button(nav,'Saved looks');
   await page.press('[aria-label="Customize Serif"]');
   await page.waitFor('document.querySelector(".style-studio video")?.readyState >= 2');
   await shot('style-edit');

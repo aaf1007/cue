@@ -530,7 +530,7 @@ async function reuseDrawing(origin, {exportCuts}) {
     return file;
   };
   const firstFile = exportCuts && await render(origin);
-  await button('.cue-nav-list', 'Styles');
+  await button('.cue-nav-list', 'Saved looks');
   await page.press('[aria-label="Customize Bold"]');
   const drawing = '[aria-label="Drawing from caption"]';
   await page.waitFor('!!' + q(drawing));
@@ -566,7 +566,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   await send(plan,reply);
   await compare({reply,current:'0 clips',proposed:'1 clip · 4.00 s'});
   const plain = await apply(sibling,before);
-  await button('.cue-nav-list', 'Styles');
+  await button('.cue-nav-list', 'Saved looks');
   await page.press('[aria-label="Customize ' + styleName + '"]');
   await page.waitFor('!!' + q('[aria-label="Target caption"]'));
   await select('[aria-label="Target caption"]',plain.edit.texts[0].id);

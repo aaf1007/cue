@@ -1,8 +1,9 @@
+import {useEditing} from './EditingContext.tsx';
 import React, {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary} from '../../shared/desktopLibrary.ts';
 import {cueMark} from '../../shared/cueMark.ts';
 import type {ProjectSummary} from '../../shared/types.ts';
-import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch} from '../components/icons.tsx';
+import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch, IconSpark} from '../components/icons.tsx';
 import {read, write} from '../workspace.ts';
 import {navigationItems, searchNavigation, type VideoLink} from './navigation.ts';
 import './shell.css';
@@ -273,6 +274,7 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
     <Video key={video.id} video={video} recent={recent} current={view === 'agent' && activeId === video.id}
       onOpen={open} onRename={rename} />;
 
+  const editing = useEditing();
   const sidebar = <nav className="cue-sidebar cue-nav" aria-label="Cue"
     onKeyDown={event => { if (!event.metaKey && !event.ctrlKey) event.stopPropagation(); }}>
     <div className="cue-nav-list">
@@ -282,8 +284,10 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
       </button>
       <button type="button" className="cue-nav-link" aria-current={view === 'library' ? 'page' : undefined}
         onClick={() => { setDrawer(false); onLibrary(); }}><SymbolIcon name="library" />Library</button>
-      <button type="button" className="cue-nav-link" aria-current={view === 'styles' ? 'page' : undefined}
-        onClick={() => { setDrawer(false); onStyles(); }}><SymbolIcon name="styles" />Styles</button>
+      <button type="button" title="Save and reuse typography, colors and visual treatments" className="cue-nav-link" aria-current={view === 'styles' ? 'page' : undefined}
+        onClick={() => { setDrawer(false); onStyles(); }}><SymbolIcon name="styles" />Saved looks</button>
+      <button type="button" className="cue-nav-link" title="Import editing instructions and choose which skills Cue can use"
+        aria-haspopup="dialog" onClick={() => {setDrawer(false);editing.manage();}}><IconSpark size={19}/>Skills</button>
       {showRecents && items.recent.length > 0 && <section aria-label="Recent">
         <h2>Recent</h2>
         {items.recent.map(video => row(video, true))}

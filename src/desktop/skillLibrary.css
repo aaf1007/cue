@@ -1,0 +1,97 @@
+.cue-modal.cue-skills {
+  width: min(600px, calc(100vw - 24px));
+  max-height: min(720px, 90dvh);
+  padding: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.45;
+  letter-spacing: -.012em;
+  overflow-wrap: anywhere;
+
+  &[open] { display: flex; flex-direction: column; }
+  & > header { display: flex; align-items: center; gap: 8px; padding: 14px 14px 12px 20px; }
+  & > header:has(> [aria-label="Back"]) { padding-left: 12px; }
+  & h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; line-height: 1.3; outline: none; }
+  & .cue-icon { width: 30px; height: 30px; }
+  & .cue-pill { height: 32px; font-size: 13px; }
+  & .cue-skills-danger { color: var(--danger); }
+  & .cue-pill.cue-skills-danger:enabled:hover { color: var(--danger); background: var(--danger-soft); }
+  & h3 { margin: 18px 0 8px; font-size: 13px; font-weight: 600; }
+  & p { margin: 0 0 12px; }
+  & small { color: var(--muted); font-size: 12px; }
+  & [role="status"] { color: var(--text); font-weight: 500; }
+  & [role="status"]:empty { margin: 0; }
+  & progress { display: block; width: 100%; margin-block: 4px 8px; accent-color: var(--accent); }
+  & :is(pre, summary):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+
+  & .cue-skills-body { flex: 0 1 auto; min-height: 0; padding: 4px 20px 20px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  & .cue-skills-empty { padding: 22px; border: 1px dashed var(--line-strong); border-radius: 14px; text-align: center; }
+  & .cue-skills-warning { padding: 9px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--text); }
+
+  & .cue-skills-body > ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  & .cue-skills-body > ul > li { display: flex; align-items: center; gap: 12px; padding-right: 14px; }
+  & .cue-skills-body > ul > li + li { border-top: 1px solid var(--line); }
+  & .cue-skills-body > ul > li > button {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: auto; padding: 10px 6px 10px 14px;
+    border: none; border-radius: 0; background: none; color: var(--text); font: inherit; letter-spacing: inherit; text-align: left; white-space: normal;
+  }
+  & .cue-skills-body > ul > li > button:hover { background: var(--hover); }
+  & .cue-skills-body > ul > li > button:focus-visible { outline-offset: -3px; border-radius: 14px; }
+  & li > button > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  & li > button > svg { flex: none; color: var(--muted); transform: rotate(-90deg); }
+  & li strong { font-weight: 600; }
+  & li > button > span > span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--muted); }
+  & li > button small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & li[data-off="true"] strong { color: var(--muted); }
+
+  & section > :is(form, div) { display: flex; align-items: center; gap: 8px; }
+  & section > div { margin-top: 8px; }
+  & section input { flex: 1; height: 32px; border-radius: 10px; font-size: 13px; }
+
+  & dl { margin: 0 0 12px; padding: 2px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--fill); }
+  & dl > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; padding: 7px 0; }
+  & dl > div + div { border-top: 1px solid var(--line); }
+  & dt { color: var(--muted); }
+  & dd { margin: 0; user-select: text; }
+  & dd ul { margin: 0; padding: 0; list-style: none; }
+  & code { font: 12px/1.5 ui-monospace, Menlo, monospace; }
+  & summary { width: fit-content; border-radius: 6px; cursor: default; }
+  & pre {
+    max-height: 300px; margin: 0; padding: 12px 14px; overflow: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--fill);
+    font: 12px/1.55 ui-monospace, Menlo, monospace; letter-spacing: 0; white-space: pre-wrap; user-select: text;
+  }
+  & pre:not(:last-child) { margin-bottom: 18px; }
+  & pre > * { display: block; margin-inline: -14px; padding-inline: 14px; }
+  & pre > i { padding-block: 3px; color: var(--muted); font-family: var(--ui-font); }
+  & :is(ins, del) { color: var(--text); text-decoration: none; }
+  & :is(pre, dd) ins { background: color-mix(in srgb, var(--ok) 15%, transparent); }
+  & :is(pre, dd) del { background: var(--danger-soft); }
+  & dd :is(ins, del) { padding: 1px 5px; border-radius: 5px; box-decoration-break: clone; }
+
+  & > footer { flex: none; flex-wrap: wrap; align-items: center; margin: 0; padding: 12px 20px; border-top: 1px solid var(--line); }
+  & > footer > .cue-skills-danger:first-child:not(:last-child) { margin-right: auto; }
+  & footer form { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  & footer form > label { flex: 1 1 240px; display: flex; align-items: flex-start; gap: 9px; margin: 0; color: var(--text); }
+  & footer form > label > input { width: 16px; height: 16px; margin-top: 2px; border-radius: 5px; }
+  & footer form > div { display: flex; gap: 8px; margin-left: auto; }
+
+  & .cue-skills-help { display: inline-block; anchor-scope: --cue-help; }
+  & .cue-skills-help > button {
+    display: inline-grid; place-items: center; width: 16px; height: 16px; min-height: 0; padding: 0; border: 1px solid var(--control);
+    border-radius: 50%; background: none; color: var(--muted); font: 600 10px/1 var(--ui-font); anchor-name: --cue-help;
+  }
+  & .cue-skills-help > button:is(:hover, :focus-visible) { color: var(--text); border-color: currentColor; }
+  & [role="tooltip"] {
+    position-anchor: --cue-help; inset: auto; bottom: calc(anchor(top) + 6px); left: clamp(8px, anchor(left) - 12px, 100vw - 248px);
+    position-try-fallbacks: flip-block; position-visibility: anchors-visible; width: 240px; margin: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop); font: 12.5px/1.4 var(--ui-font); pointer-events: none;
+  }
+}
+@media (max-width: 480px) {
+  .cue-modal.cue-skills {
+    & dl > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    & section > form { flex-wrap: wrap; }
+    & section input { flex-basis: 100%; }
+    & > footer { padding-inline: 14px; }
+  }
+}

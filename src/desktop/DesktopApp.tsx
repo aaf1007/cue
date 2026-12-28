@@ -1,3 +1,4 @@
+import {EditingProvider} from './EditingContext.tsx';
 import {type MatchSetup} from '../../shared/referenceMatch.ts';
 import React, {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -298,6 +299,7 @@ export function DesktopApp(): React.ReactElement {
 
   return <div className="cue-desktop" data-view={view} data-collapsed={collapsed}
     data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
+    <EditingProvider>
     <Navigation {...{library, summaries, view, collapsed}} activeId={active ? videoId : ''} showRecents={prefs.showRecents}
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
@@ -335,6 +337,7 @@ export function DesktopApp(): React.ReactElement {
         reload();
       }}/>}
     </Suspense>
+    </EditingProvider>
     {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
     <ExportTray videos={available.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
     {!issue && sharingFailed && <div className="cue-app-notice" role="alert">

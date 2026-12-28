@@ -11,6 +11,7 @@ const source = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
   import './src/theme.css';
+  import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {Navigation} from './src/desktop/Navigation.tsx';
   import './src/styles.css';
   import './src/keyboard.css';
@@ -31,7 +32,7 @@ const source = `
   window.render = changes => {
     Object.assign(props, changes);
     root.render(<div className="cue-desktop" data-view={props.view} data-collapsed={props.collapsed}>
-      <Navigation {...props}/>
+      <EditingProvider initialSkills={[]}><Navigation {...props}/></EditingProvider>
       <div className="cue-workspace" style={{display:'contents'}}>
         <header className="cue-bar"><span>Off Script</span><span style={{flex:1}}>The first ten users</span>
           <button className="cue-pill">Edit timeline</button><button className="cue-pill cue-primary">Export</button>

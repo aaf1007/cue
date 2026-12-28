@@ -11,6 +11,7 @@ const fixture = `
   import {createRoot} from 'react-dom/client';
   import './src/theme.css';
   import './src/styles.css';
+  import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {Navigation} from './src/desktop/Navigation.tsx';
   import {Styles} from './src/desktop/Styles.tsx';
   import {loadStyles, saveStyle} from './src/desktop/styleBook.ts';
@@ -28,7 +29,7 @@ const fixture = `
     onApply(e){state.history.push(e)},onNew(id){state.created=id},onBack(){state.back++}};
   state.props=props;
   function render(){root.render(<div className="cue-desktop" data-view="styles">
-    <Navigation view="styles" library={{projects:[],videos:[]}} summaries={[]} activeId="" collapsed={false} showRecents />
+    <EditingProvider initialSkills={[]}><Navigation view="styles" library={{projects:[],videos:[]}} summaries={[]} activeId="" collapsed={false} showRecents /></EditingProvider>
     <Styles {...props} styles={state.styles} key={state.reset}/>
   </div>)}
   render();
