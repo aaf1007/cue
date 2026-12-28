@@ -1010,6 +1010,34 @@ async function assertStale(body: DesktopRequest, reply: DesktopReply): Promise<v
   for (const after of [true, false]) await assert.rejects(fs.stat(turnFile(body.project, body.turn, after)), {code: 'ENOENT'});
 }
 
+test('replacing a preview used for scene labels invalidates the reviewed request before login', {
+  skip:process.platform!=='darwin' && 'Vision needs a Mac',
+}, async t=>{
+  const {makeProxies,listMedia} = await import('../server/media.ts');
+  const {owner,source} = await footage();
+  // Simulate an original that only Vision fails to decode.
+  const tool = path.join(root,'tools/mac/caption-layout');
+  await fs.mkdir(path.dirname(tool),{recursive:true});
+  await fs.writeFile(tool, `#!${process.execPath}
+console.log(JSON.stringify(process.argv[2].includes('/proxies/') ? [{at:0.5,labels:['bridge']}] : []));`, {mode:0o755});
+  t.after(()=>fs.rm(tool));
+  const cut = await video(owner.id,[source.mediaId]);
+  await makeProxies(owner.id,()=>{},source.src);
+  const copy = (await listMedia(owner.id))[0].proxy!;
+  assert.ok(copy);
+  const body: DesktopRequest = {...await draft(cut.id),direction:{mode:'direct',locks:[]},
+    sceneLabels:true,sharing:{...none,details:true}};
+  await install();
+  const first = await preview(body);
+  assert.match(first.prompt,/bridge/);
+  const cached = await preview(body);
+  assert.deepEqual(cached.coverage,first.coverage);
+  assert.doesNotMatch(JSON.stringify(cached),/FileSecret|proxies|mp4/);
+  await fs.writeFile(projectPath(owner.id,copy),otherSample);
+  assert.equal((await post(dispatch(cached.id))).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
 test('finishing the selected original’s preview during a turn preserves the paid proposal', async () => {
   const {makeProxies, listMedia} = await import('../server/media.ts');
   const {body, owner, source} = await footage();

@@ -3,7 +3,7 @@ import {canon} from '../shared/comparison.ts';
 import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
 import {validSkills} from '../shared/skillRouting.ts';
 import {openingPitch} from './openingPitch.ts';
-import {inspectFootage} from './footageEvidence.ts';
+import {inspectFootage, previewsCurrent, type SampledPreviews} from './footageEvidence.ts';
 import {checkDirection, DirectionConflict, validDirection} from '../shared/direction.ts';
 import {creativeDirection, directionNotes, effectiveLocks, guided} from './creativeDirection.ts';
 import {coverFrames} from './coverFrames.ts';
@@ -181,6 +181,7 @@ function fileIdentity(file: string): string | undefined {
 }
 
 type Snapshot = {
+  sampled: SampledPreviews;
   original?: EditDoc;
   footage: string;
   selection: DesktopRequest['selection'];
@@ -392,14 +393,14 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
     }
     if (proposed) checkDirection(edit,proposed,{locks:req.direction.locks});
   }
-  return {skills,footage,selection:focus,original:proposed && edit,edit:current,media,
+  return {sampled:new Map(),skills,footage,selection:focus,original:proposed && edit,edit:current,media,
     missing:Math.max(0,video.mediaIds.length-available.length),protected:hidden,files,protections,scope,rules,reference,referenceFile};
 }
 
 async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void> {
   const current = await snapshotFor(req);
   if (current.files !== snapshot.files || current.protections !== snapshot.protections ||
-      current.scope !== snapshot.scope || turnExists(req)) {
+      current.scope !== snapshot.scope || !previewsCurrent(req.project,current.media,snapshot.sampled) || turnExists(req)) {
     throw new RequestError(409, changed);
   }
 }
@@ -475,7 +476,7 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
   const {edit, rules, selection} = snapshot;
   const eligible = snapshot.media.filter(m => !snapshot.protected(m.src) && (!m.proxy || !snapshot.protected(m.proxy)));
   const inspected = req.direction && sharing.details && !hasContent(edit)
-    ? await inspectFootage(req.project, eligible, signal) : undefined;
+    ? await inspectFootage(req.project, eligible, signal, snapshot.sampled) : undefined;
   const media = inspected ? eligible.filter(m => inspected.get(m.src)?.status !== 'unavailable') : eligible;
   const source = aliasesFor(media.map(m => m.src), 'source');
   const selected = selectedClips(edit, range);
@@ -760,7 +761,7 @@ type Pending = Prepared & {
 async function stillCurrent({req, snapshot}: Pending): Promise<boolean> {
   try {
     const current = await snapshotFor(req);
-    return current.scope === snapshot.scope;
+    return current.scope === snapshot.scope && previewsCurrent(req.project,current.media,snapshot.sampled);
   } catch {
     // Missing footage, an unreadable cut or unverifiable protections all
     // disqualify edits and history, but the original chat can keep the text.

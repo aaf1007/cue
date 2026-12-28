@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import fs from 'node:fs/promises';
+import {statSync} from 'node:fs';
 import {promisify} from 'node:util';
 import type {FootageEvidence} from '../shared/footageEvidence.ts';
 import type {MediaInfo} from '../shared/types.ts';
@@ -9,6 +9,7 @@ import {CAPTION_LAYOUT} from './referenceCaption.ts';
 
 const run = promisify(execFile);
 type Recording = MediaInfo & {unverified?: boolean};
+export type SampledPreviews = Map<string, string>;
 type Scene = {at: number; labels?: string[]; score?: number};
 
 // Kept for this session only. Changing a recording changes its key.
@@ -21,10 +22,25 @@ export function sampleTimes(duration: number): number[] {
   return Array.from({length: count}, (_, i) => Number(((i + 0.5) * duration / count).toFixed(3)));
 }
 
-async function identity(file: string): Promise<string | undefined> {
-  const info = await fs.stat(file, {bigint: true}).catch(() => undefined);
-  if (!info?.isFile() || !info.size) return;
-  return [file, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+function identity(file: string): string | undefined {
+  try {
+    const info = statSync(file, {bigint: true, throwIfNoEntry: false});
+    if (!info?.isFile() || !info.size) return;
+    return [file, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
+  } catch {
+    return;
+  }
+}
+
+// Keep these dependencies server-side. Only a recording's alias and
+// explicitly shared labels may appear in a prompt.
+export function previewsCurrent(project: string, media: readonly Recording[], sampled: SampledPreviews): boolean {
+  if (!sampled.size) return true;
+  const available = new Set(media.map(item => item.proxy));
+  for (const [rel, stamp] of sampled) {
+    if (!available.has(rel) || identity(projectPath(project, rel)) !== stamp) return false;
+  }
+  return true;
 }
 
 // Something Vision can't open may still play in Cue. A damaged file does not.
@@ -47,7 +63,7 @@ function evidence(scenes: Scene[]): FootageEvidence {
   return result;
 }
 
-async function inspect(project: string, media: Recording, vision: () => Promise<boolean>, signal: AbortSignal): Promise<FootageEvidence> {
+async function inspect(project: string, media: Recording, vision: () => Promise<boolean>, signal: AbortSignal, sampled?: SampledPreviews): Promise<FootageEvidence> {
   const unavailable: FootageEvidence = {status: 'unavailable', samples: []};
   if (media.missing || media.protected || media.unverified || !(media.duration > 0 && Number.isFinite(media.duration))) return unavailable;
   let file: string;
@@ -56,36 +72,45 @@ async function inspect(project: string, media: Recording, vision: () => Promise<
   } catch {
     return unavailable; // a linked file, or one outside the library
   }
-  const before = await identity(file);
+  const before = identity(file);
   if (!before) return unavailable;
-  const key = before + ':' + media.duration;
-  const known = remembered.get(key);
-  if (known) return structuredClone(known);
-
-  let scenes: Scene[] = [];
-  // macOS can't open every format Cue takes (.webm, .mkv). The preview copy keeps the recording's own times.
+  // Only bind a preview when Vision actually needed it. A new playback
+  // copy cannot invalidate observations made from the original.
   for (const rel of [media.src, media.proxy]) {
-    if (!rel || scenes.length || !await vision()) continue;
+    if (!rel) continue;
+    const preview = rel !== media.src;
     try {
-      const args = [projectPath(project, rel), '--scenes', ...sampleTimes(media.duration).map(String)];
-      scenes = JSON.parse(await macTool(CAPTION_LAYOUT, args, {signal, timeout: 20_000}));
+      const input = preview ? projectPath(project, rel) : file;
+      const stamp = preview ? identity(input) : before;
+      if (!stamp) continue;
+      const key = JSON.stringify([before, media.duration, stamp]);
+      const known = remembered.get(key);
+      if (known) {
+        if (preview) sampled?.set(rel, stamp);
+        return structuredClone(known);
+      }
+      if (!await vision()) break;
+      const args = [input, '--scenes', ...sampleTimes(media.duration).map(String)];
+      const scenes: Scene[] = JSON.parse(await macTool(CAPTION_LAYOUT, args, {signal, timeout: 20_000}));
+      if (!scenes.length) continue;
+      if (preview) sampled?.set(rel, stamp);
+      if (identity(file) !== before || (preview && identity(input) !== stamp)) return unavailable;
+      const result = evidence(scenes);
+      if (scenes.every(scene => scene.labels)) {
+        if (remembered.size >= LIMIT) remembered.delete(remembered.keys().next().value!);
+        remembered.set(key, structuredClone(result));
+      }
+      return result;
     } catch {
       signal.throwIfAborted();
     }
   }
-  if (!scenes.length) return await playable(file, signal) ? {status: 'timing', samples: []} : unavailable;
-  const result = evidence(scenes);
-  // A failure is tried again next time, and so is a recording replaced while it was read.
-  if (scenes.every(scene => scene.labels) && await identity(file) === before) {
-    if (remembered.size >= LIMIT) remembered.delete(remembered.keys().next().value!);
-    remembered.set(key, structuredClone(result));
-  }
-  return result;
+  return await playable(file, signal) ? {status: 'timing', samples: []} : unavailable;
 }
 
 // Looks at every recording on this Mac and gives each one a result, in the order given. No frame, label or
 // name leaves the Mac from here. Callers pass only what they may use: a protected recording is never opened.
-export async function inspectFootage(project: string, media: readonly Recording[], signal: AbortSignal): Promise<Map<string, FootageEvidence>> {
+export async function inspectFootage(project: string, media: readonly Recording[], signal: AbortSignal, sampled?: SampledPreviews): Promise<Map<string, FootageEvidence>> {
   signal.throwIfAborted();
   const found = new Map<string, FootageEvidence>(media.map(({src}) => [src, {status: 'unavailable', samples: []}]));
   // Asked once, so a Mac that can't build or run the helper isn't asked again for each recording.
@@ -96,7 +121,7 @@ export async function inspectFootage(project: string, media: readonly Recording[
   const worker = async (): Promise<void> => {
     for (const item of queue) {
       signal.throwIfAborted();
-      found.set(item.src, await inspect(project, item, vision, signal));
+      found.set(item.src, await inspect(project, item, vision, signal, sampled));
     }
   };
   await Promise.all([worker(), worker(), worker()]);

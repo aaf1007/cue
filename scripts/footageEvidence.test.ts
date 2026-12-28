@@ -77,8 +77,17 @@ test('a format macOS cannot open is seen through its preview, and has timing alo
   ffmpeg('-i', path.join(raw, 'take.webm'), path.join(raw, '../proxies/take.mp4'));
   const alone = await inspectFootage(project, [take('take.webm', 3)], signal());
   assert.deepEqual(alone.get('raw/take.webm'), {status: 'timing', samples: []});
-  const seen = await inspectFootage(project, [take('take.webm', 3, {proxy: 'proxies/take.mp4'})], signal());
-  assert.equal(seen.get('raw/take.webm')!.status, 'visual');
+  const withPreview = take('take.webm', 3, {proxy: 'proxies/take.mp4'});
+  const labels = async () => (await inspectFootage(project, [withPreview], signal())).get('raw/take.webm')!.samples.flatMap(s => s.labels);
+  assert.ok((await labels()).includes('road'));
+  film('replacement.mp4', [[coast, 3]]);
+  await rename(path.join(raw, 'replacement.mp4'), path.join(raw, '../proxies/take.mp4'));
+  const updated = await labels();
+  assert.ok(updated.includes('ocean') && !updated.includes('road'));
+  const without = await inspectFootage(project, [take('take.webm', 3)], signal());
+  assert.deepEqual(without, alone);
+  await rm(path.join(raw, '../proxies/take.mp4'));
+  assert.deepEqual(await inspectFootage(project, [withPreview], signal()), alone);
 });
 
 test('a recording replaced at the same path is looked at again', {skip: real}, async () => {
