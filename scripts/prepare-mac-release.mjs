@@ -6,11 +6,12 @@ import path from 'node:path';
 import {checkBuildInput, DesktopBuildError} from './desktopBuild.ts';
 import {checkStage} from './desktopBuildRuntime.ts';
 
-const [sourceDir, mediaDir, destination, signer, ...extra] = process.argv.slice(2);
+const [sourceDir, mediaDir, destination, signer, channel, ...extra] = process.argv.slice(2);
 const local = signer === '--local';
 if (process.platform !== 'darwin' || process.arch !== 'arm64' || extra.length ||
+    (channel !== undefined && (local || channel !== '--preview')) ||
     !destination || (!local && !/^[a-f0-9]{40}$/i.test(signer ?? ''))) {
-  throw new DesktopBuildError('Usage: node scripts/prepare-mac-release.mjs <sources> <media tools> <new directory> <Developer ID SHA-1 or --local>');
+  throw new DesktopBuildError('Usage: node scripts/prepare-mac-release.mjs <sources> <media tools> <new directory> <Developer ID SHA-1 or --local> [--preview]');
 }
 const read = (command, ...args) => execFileSync(path.isAbsolute(command) ? command : '/usr/bin/' + command, args, {encoding:'utf8'}).trim();
 const run = (command, ...args) => execFileSync('/usr/bin/' + command, args, {stdio:'inherit'});
@@ -39,6 +40,13 @@ const resources = path.join(app, resourcePath);
 const compositor = path.join(resources, 'node_modules/@remotion/compositor-darwin-arm64');
 run('ditto', '--noextattr', '--norsrc', '--noacl', original, app);
 run('plutil', '-replace', 'LSMinimumSystemVersion', '-string', '26.0', path.join(app, 'Contents/Info.plist'));
+if (!local) {
+  const manifest = checkBuildInput(resources, 'package.json');
+  const data = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  if (data.version !== version) throw new DesktopBuildError('Cue runtime and bundle versions must match.');
+  data.cueUpdates = channel === '--preview' ? 'preview' : 'stable';
+  fs.writeFileSync(manifest, JSON.stringify(data, null, 2) + '\n');
+}
 
 const licenses = path.join(resources, 'licenses');
 fs.rmSync(path.join(licenses, '@seankit'), {recursive:true});
@@ -103,9 +111,10 @@ const jit = path.join(root, 'node_modules/@electron/osx-sign/entitlements/defaul
 const audio = path.join(work, 'main.plist');
 fs.copyFileSync(jit, audio);
 run('plutil', '-insert', 'com\\.apple\\.security\\.device\\.audio-input', '-bool', 'true', audio);
-const sign = (file, entitlements) => {
+const sign = (file, entitlements, identifier) => {
   const flags = local ? ['--sign', '-', '--timestamp=none'] : ['--sign', signer, '--timestamp', '--options', 'runtime'];
   if (entitlements) flags.push('--entitlements', entitlements);
+  if (identifier) flags.push('--identifier', identifier);
   run('codesign', '--force', ...flags, file);
 };
 for (const entry of fs.readdirSync(resources, {recursive:true, withFileTypes:true})) {
@@ -124,7 +133,9 @@ for (const name of fs.readdirSync(frameworks)) {
   if (name.endsWith('.framework')) sign(path.join(frameworks, name));
   if (name.endsWith('.app')) sign(path.join(frameworks, name), jit);
 }
-sign(path.join(app, 'Contents/MacOS/Cue Runtime'), audio);
+// Squirrel checks the incoming app against the running process. Our launcher
+// execs a separate binary, so its signing identifier must match the outer app.
+sign(path.join(app, 'Contents/MacOS/Cue Runtime'), audio, 'com.aaf1007.cue');
 sign(app, audio);
 run('codesign', '--verify', '--deep', '--strict', app);
 for (const dir of [compositor, path.join(resources, 'tools')]) {

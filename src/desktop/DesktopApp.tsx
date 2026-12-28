@@ -61,6 +61,7 @@ export function DesktopApp(): React.ReactElement {
   const [sharingRevision, syncSharing] = React.useReducer((revision: number) => revision + 1, 0);
   const [sharingFailed, setSharingFailed] = useState(false);
   const [pendingMatch,setPendingMatch] = useState<{video:string; setup:MatchSetup}>();
+  const [briefVideo, setBriefVideo] = useState<{id:string; model:Preferences['model']}>();
   const [book, setBook] = useState(readStyles);
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
@@ -182,6 +183,7 @@ export function DesktopApp(): React.ReactElement {
   function navigate(next: Screen, id = videoId, prepare?: () => void): void {
     function go(): void {
       if (editor.current && id !== videoId && !editor.current.canLeave()) return;
+      setBriefVideo(undefined);
       editor.current?.assistant?.pause();
       if (next === 'settings' && view !== 'settings') setBack(view);
       if (next !== 'styles' && next !== 'settings') setPreview(undefined);
@@ -207,7 +209,7 @@ export function DesktopApp(): React.ReactElement {
     }
     navigate(mode, id);
   }
-  function created(item: DesktopVideo, manual: boolean, setup?:MatchSetup): void {
+  function created(item: DesktopVideo, manual: boolean, setup?:MatchSetup, sendTo?:Preferences['model']): void {
     if (setup) setPendingMatch({video:item.id,setup});
     setData(previous => previous && {...previous, library: {...previous.library,
       videos: [item, ...previous.library.videos.filter(row => row.id !== item.id)]}});
@@ -217,6 +219,9 @@ export function DesktopApp(): React.ReactElement {
     const showingDraft = current.location?.view === 'new';
     if (sameDraft && showingDraft && (!editor.current || editor.current.canLeave())) {
       setDraft(undefined);
+      if (sendTo && !manual && !setup && current.mode === 'agent' && item.mediaIds.length && item.brief?.trim()) {
+        setBriefVideo({id:item.id,model:sendTo});
+      }
       setLocation({view: manual ? 'timeline' : current.mode, videoId: item.id});
     } else {
       if (sameDraft) setDraft(showingDraft ? {} : undefined);
@@ -298,11 +303,12 @@ export function DesktopApp(): React.ReactElement {
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
     {draft && <div className="cue-surface" hidden={view !== 'new'}>
       <NewVideo key={draftVersion} library={available} entry={draft} styles={styles} defaultStyleId={prefs.defaultStyleId} defaultFormat={prefs.defaultFormat}
-        model={prefs.model} onModel={model => configure({model})} onCreated={created} onRefresh={refresh}/>
+        sendBrief={prefs.view === 'agent'} model={prefs.model} onModel={model => configure({model})} onCreated={created} onRefresh={refresh}/>
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
       {video && project && <div className="cue-surface" hidden={!active}>
         <VideoWorkspace {...{video, project, editor, prefs, active, configure, references}}
+          startBrief={briefVideo?.id === video.id && briefVideo.model === prefs.model} onBriefOpened={() => setBriefVideo(undefined)}
           setup={pendingMatch?.video === video.id ? pendingMatch.setup : undefined} onSetup={() => setPendingMatch(undefined)}
           onSaveStyle={style => setBook({styles:saveStyle(style)})} agent={active ? view === 'agent' : lastEdit === 'agent'}
           onLibrary={() => showLibrary(project.id)} onRename={() => rename('video', video.id)}

@@ -559,6 +559,26 @@ test('legacy cuts keep their missing filenames when an upload would otherwise bi
   }
 });
 
+test('preview uses the first camera audio track even when a larger spatial track is preferred', async () => {
+  const {makeProxies} = await import('../server/media.ts');
+  const p = await project();
+  // Stand in for a phone's unsupported spatial track with a decodable six-channel track.
+  const movie = execFileSync('ffmpeg', ['-nostdin', '-v', 'error',
+    '-f', 'lavfi', '-i', 'color=s=64x96:d=1:r=30',
+    '-f', 'lavfi', '-i', 'anullsrc=cl=stereo:d=1',
+    '-f', 'lavfi', '-i', 'anullsrc=cl=5.1:d=1',
+    '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-c:a', 'aac',
+    '-disposition:a:0', '0', '-disposition:a:1', 'default', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mov', 'pipe:1']);
+  const item = await importDesktopMedia(p.id, 'Phone.mov', Readable.from([movie]));
+  const cut = await video(p.id, [item.mediaId]);
+  await makeProxies(cut.id, () => {}, item.src);
+  const [row] = await videoMedia(cut.id);
+  assert.ok(row.proxy);
+  const audio = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name,channels',
+    '-of', 'json', projectPath(cut.id, row.proxy)], {encoding: 'utf8'});
+  assert.deepEqual(JSON.parse(audio).streams, [{codec_name: 'aac', channels: 2}]);
+});
+
 test('sibling proxy requests generate one shared proxy and thumbnail', async () => {
   const {makeProxies} = await import('../server/media.ts');
   const p = await project();

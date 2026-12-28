@@ -119,7 +119,7 @@ export function desktopControls(page) {
       await press(selector);
       for (let i=0; !chooser && i<100; i++) await sleep(30);
       assert.ok(chooser?.backendNodeId, 'No file chooser opened for ' + selector);
-      await page.send('DOM.setFileInputFiles',{files:[file],backendNodeId:chooser.backendNodeId});
+      await page.send('DOM.setFileInputFiles',{files:Array.isArray(file) ? file : [file],backendNodeId:chooser.backendNodeId});
     } finally {
       stop();
       await page.send('Page.setInterceptFileChooserDialog',{enabled:false});

@@ -29,9 +29,17 @@ export function sharesFrames({sharing, reference}: Pick<DesktopRequest, 'sharing
   return sharing.frames || (reference?.kind === 'file' && reference.frames);
 }
 
+// Continuations can only repeat ordinary exchanges already seen by this model.
+// Any additional material requires the separate, explicit history permissions.
+export const recentTurnLimit = 3;
+export function plainExchange({sharing, range, reference}: Pick<DesktopRequest, 'sharing' | 'range' | 'reference'>): boolean {
+  return sharing.details && !sharing.frames && !sharing.transcript && !sharing.notes && !reference && !range;
+}
+
 export type RequestPreview = {
   id: string;
   prompt: string;
+  sourceCount?: number; // Aliases in the reviewed clip list, after privacy and reference filtering.
   frames: {description: string; url: string; reference?: true}[];
   analysis?: MatchSummary;
   playback?: {sourceRevision:string; lengths:number[]; referenceFps?:number};
@@ -41,4 +49,4 @@ export type RequestPreview = {
 };
 
 // A stale answer stays in its chat, without a target or actionable suggestion.
-export type DesktopReply = AgentReply & {regenerate?: string; motion?:MotionProposal};
+export type DesktopReply = AgentReply & {regenerate?: string; recentTurns?: number; motion?: MotionProposal};

@@ -5,12 +5,27 @@ import type {DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {sourceRulesForEdit} from '../shared/sourcePrivacy.ts';
-import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApplySmall, noSharing} from '../src/desktop/agentChat.ts';
+import {ChatBook, chatRequest, checkPreview, checkRestore, checkReview, checkWatch, mayApply, noSharing, opensMotionStudio} from '../src/desktop/agentChat.ts';
+
+for (const [message, hasFootage, opens] of [
+  ['How should I animate my logo?', false, false],
+  ['Review my launch video', true, false],
+  ['Make a first cut', false, false],
+  ['Make a quick montage from my clips', true, false],
+  ['Tighten the opening', true, false],
+  ['A ribbon unfurls into a comet', false, true],
+  ['Preview a logo reveal', true, true],
+  ['Make a Cue launch film from this reference', false, true],
+] as const) {
+  test('Route the draft “' + message + '” to ' + (opens ? 'motion review' : 'chat'), () => {
+    assert.equal(opensMotionStudio(message, {hasFootage}), opens);
+  });
+}
 
 const video: DesktopVideo = {id:'v1', projectId:'p', mediaIds:[], brief:'First cut', createdAt:1, title:'Duplicate'};
 const sibling = {...video, id:'v2', brief:'Other story'};
 const selection = {kind:'clip', id:'same'} as const;
-const input = {model:'gpt-6-luna', policy:'Hybrid', selection, base:'first', range:{from:5, to:45},
+const input = {model:'gpt-6-luna', selection, base:'first', range:{from:5, to:45},
   allowFrames:true, allowTranscript:true, sharing:noSharing, guidance:'Style notes'} as const;
 const replyFor = (req: DesktopRequest): AgentReply => ({
   type:'studio_reply', role:'Director', text:'A tighter cut',
@@ -92,7 +107,7 @@ test('a regenerate reply saves only its safe text and explanation in the origina
   assert.equal(item.status, undefined);
   assert.equal(item.plan, undefined);
   assert.equal(item.target, undefined);
-  assert.equal(mayApplySmall(sent, late), false);
+  assert.equal(mayApply(sent, late), false);
 });
 
 test('storage failure keeps new work available locally and retry can save it', () => {
@@ -192,9 +207,27 @@ const book = new ChatBook(memory());
 const request = chatRequest({...input, video, chat:book.forVideo(video).chats[0]});
 const reply = replyFor(request);
 const preview = {model:request.model, id:crypto.randomUUID(), prompt:'Actual text', expiresAt:Date.now()+60000, frames:[]};
+test('the normal composer always edits even after a previous advice-only reply', () => {
+  const store = memory();
+  const local = new ChatBook(store);
+  const chat = local.forVideo(video).chats[0];
+  const old = {...request,policy:'Ask' as const,conversation:chat.id};
+  local.receive(old,replyFor(old));
+  const reopened = new ChatBook(store);
+  const previous = reopened.forVideo(video).chats[0];
+  assert.equal(previous.turns[0].policy,'Ask');
+  const fresh = chatRequest({...input, video, chat:{...previous,draft:'Can u make me a diml video'}, selection:null,
+    range:undefined, sharing:{...noSharing,details:true}});
+  assert.equal(fresh.policy,'Edit');
+  const answer = replyFor(fresh);
+  assert.equal(mayApply(fresh,answer), true);
+  assert.equal(mayApply(fresh,{...answer,suggestion:{...answer.suggestion!,automatic:false}}), false);
+  reopened.receive(fresh,answer);
+  assert.equal(new ChatBook(store).forVideo(video).chats[0].turns.at(-1)?.status,'proposed');
+});
 test('a current preview and eligible small edit are accepted', () => {
   checkPreview(request, preview);
-  assert.ok(mayApplySmall(request, reply));
+  assert.ok(mayApply(request, reply));
 });
 for (const [name, change] of Object.entries({
   'provider mismatch': {model:'claude-opus-5-5' as const}, expired:{expiresAt:0},
@@ -225,16 +258,17 @@ test('file and footage permissions stay independent and matching cannot use auto
   const footageOnly = chatRequest({...options, sharing:{...noSharing, frames:true}});
   assert.equal(footageOnly.reference, undefined);
   assert.throws(() => checkPreview(footageOnly, {...preview, frames:[example]}));
-  assert.equal(mayApplySmall(approved, replyFor(approved)), false);
+  assert.equal(mayApply(approved, replyFor(approved)), false);
   local.receive(approved, replyFor(approved));
   assert.equal(chatRequest({...input, video, chat:local.forVideo(video).chats[0]}).reference, undefined);
 });
 for (const [name, change] of Object.entries({
   'other video':{project:sibling.id}, 'other turn':{turn:crypto.randomUUID()},
-  'no selection':{selection:null}, 'different selection':{selection:{...selection,id:'else'}},
+  'legacy small edit without selection':{policy:'Hybrid' as const,selection:null},
+  'legacy small edit with different target':{policy:'Hybrid' as const,selection:{...selection,id:'else'}},
   'review required':{policy:'Review' as const}, 'advice only':{policy:'Ask' as const},
 })) {
-  test('no automatic apply for ' + name, () => assert.equal(mayApplySmall({...request, ...change}, reply), false));
+  test('no automatic apply for ' + name, () => assert.equal(mayApply({...request, ...change}, reply), false));
 }
 test('advice only or a reply naming a sibling cannot leave an actionable proposal', () => {
   for (const change of [{policy:'Ask' as const}, {project:sibling.id}, {turn:crypto.randomUUID()}]) {

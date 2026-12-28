@@ -26,11 +26,29 @@ Open **Cue.app** and choose **New video**. Choose a project, add footage, then c
 - Select a shot and open **Transform**. **Fill** crops to cover the canvas. **Fit** shows the whole recording with black bars where needed, before zoom. Cue blocks framing changes that could uncover a masked area.
 - In **Export**, choose **MP4** or **MOV** under **File format**. Both use H.264 video and AAC when audio is enabled. Clear **Include audio** for a silent file. Change the default under **Settings → Export**. Existing settings keep MP4 by default. Each finished file has a preview and **Save a Copy** in **Past exports**.
 
+### Mac updates
+
+Cue 0.1.0 needs one manual upgrade. When the first update-enabled release is available, quit Cue and drag the new app into Applications to replace your copy.
+
+After that, Cue checks GitHub 30 seconds after launch and every six hours while open. It downloads eligible updates in the background. Quit normally to install an update, then reopen Cue. Your library stays in place. Checks send no filenames, footage or chat content.
+
+Choose **Cue → Check for Updates…** for a manual check. Uncheck **Cue → Automatically Download Updates** to stop future background checks and downloads. Preview builds also receive prereleases. Local development builds skip updates.
+
 ### Optional chat
 
-Install and sign in to Claude Code or Codex separately. Choose **Settings → Agent** and **Check again**. Usage goes through the account for the selected provider. **Ask first** lets you review changes before applying them. **Advice only** leaves the cut alone. **Apply small edits** is limited to eligible edits on the selection. Structural edits and new drawings still require review.
+Sign in to Claude Code or Codex on your Mac. If Cue doesn’t see the account, choose **Settings → Agent → Check again**. Requests use the account for the selected provider.
 
-Frame and transcript sharing start off. Enable either in **Settings → Agent → Footage sharing**, then choose what to include for each request. Review the message, context and stills before sending. The preview shows what Cue supplies to the command-line tool. The tool may include its own instructions. Stopping a request cannot recall information already sent.
+Add your recordings, describe what you want and choose **Create video and send** with your agent. In an open chat, **Enter** or the arrow sends immediately. **Shift+Enter** adds a line. You can draft the next message while Cue works. Opening an old draft never sends it.
+
+Try “Can you make me a day-in-my-life video?” or choose **Make a first cut**. You can play the result, change it or **Undo**. If a previous chat only gave advice on a first cut, **Make this cut** reuses your message.
+
+Ask for more changes in the same chat, even with nothing selected. A question such as “Where could I cut faster?” leaves the timeline alone. Say “Preview a shorter opening” to see it before applying. Cue also asks you to review changes such as removing shots, adding drawings or matching a reference.
+
+Open **Message context** with the sliders next to Send to change what goes with your message or see the exact outgoing text and images. **Clip list** includes selected recordings by number and duration, style settings and any shot times picked on your Mac. **Timeline** also includes current edits and your selection. Protected recordings and the chosen style reference stay out of the clip list. If the provider returns only tips for a simple first cut, Cue can assemble a rough cut locally.
+
+**Recent chat** lets a follow-up use up to three ordinary text exchanges from this conversation with the same model and footage. Uncheck it to send without that context. Messages with attachments, notes, a selected range or a reference are excluded from automatic follow-ups. Start a **New chat** for a fresh conversation.
+
+**Still frames** and **Transcript** start off for each message. Choosing one also enables the corresponding switch under **Settings → Agent → Footage sharing**. The command-line tool may supply additional instructions. Stopping a request cannot recall information already sent.
 
 ### Match a finished video
 
@@ -51,7 +69,7 @@ In `edit.json`, a clip can have a `visuals` array. Each entry has a `kind` of `p
 #### Ask the agent for a match
 
 1. In an empty Agent chat, choose **Match a video**, or write what to match. For example, “Copy the pacing and caption placement. Keep my footage, words and colors.”
-2. Open **Review request** and check **Edit details**. For a first cut, check **Source aliases & durations**. Under **Style reference**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
+2. Open **Message context** if it isn’t already expanded and leave **Clip list** or **Timeline** checked. Under **Style reference, notes and history**, choose a video from this project or click **Import video…**. The file stays in the project’s Library. Cue excludes it from the footage, audio and transcripts the agent can use in this request.
 3. Check the estimated shots and median shot length. Cue also looks for colors, smooth camera moves, dissolves, dips to black or white and recurring centered captions. It measures these on your Mac. Turn on **Reference stills** to share up to six images, which can show faces and words. Leave it off to share just the measurements from the example.
 4. Review the proposed changes before applying them. Turn off **Keep my cuts** to ask for trims. With it on, Cue checks the complete proposed timeline for changes to your locked shots, including changes spread across several steps.
 
@@ -153,7 +171,13 @@ node scripts/make-mac-dmg.mjs dist/preview/Cue.app dist/preview --local
 
 Local test images end in `-local.dmg`. Keep these off GitHub. For distribution, use a fresh output directory and pass the Developer ID Application identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image.
 
-Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. Run it again on a fresh download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg --update-zip`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. It then archives the app from the disk image and checks the unpacked copy against the runtime’s signing requirement. Run the check without `--update-zip` on a fresh installer download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+
+#### Publish an update
+
+1. Before building, increase the package version using three numbers, for example `0.1.1`. Keep the bundle ID and Developer ID team unchanged. For a GitHub prerelease, append `--preview` to the signed `prepare-mac-release.mjs` command. Stable builds only accept stable releases.
+2. Create a draft GitHub release with the matching tag, for example `v0.1.1`. Upload the verified `Cue-0.1.1-arm64.zip` alongside the DMG, media sources and checksums. Include the ZIP in the checksums. Keep its exact name. Select **Set as a pre-release** for preview builds.
+3. Publish when all assets are present. Cue reads the public GitHub release list and passes the ZIP URL, size and SHA-256 digest to the Mac updater. Check the upgrade from a previous update-enabled installation, including the version after reopening. A push or merge alone leaves installed copies unchanged.
 
 The app includes notices under `Contents/Resources/app/licenses` and `Contents/Resources/app/browser`. Before redistributing, review [Remotion eligibility](https://www.remotion.dev/docs/license/faq), [terms for video creation tools](https://www.remotion.dev/docs/license/pricing), [FFmpeg distribution guidance](https://ffmpeg.org/legal.html), codec rights and the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security). Keep the corresponding media sources and checksums available with the download.
 
@@ -245,11 +269,9 @@ There is no link for people outside your network. That would mean uploading the 
 
 ## Browser chat
 
-Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. The controls under the message box set how edits are applied and who answers: the model, its effort and its role. The microphone there writes down what you say, on your Mac.
+Sign in to the Claude Code or Codex CLI locally to use that provider. Manual editing works without a model. Choose a model, effort and role under the message box. The microphone writes down what you say on your Mac.
 
-- **Apply small edits** applies small changes to the current selection. Review changes to the structure of the cut before applying them.
-- **Ask first** stages all edits for approval. Preview the original and proposed versions at the same timecode.
-- **Advice only** changes nothing in the cut. The **Team review** role makes two read-only calls with the chosen model, one for pacing and one for typography.
+Ask for an edit to change the timeline directly. Ask a question to get feedback or say “Preview” to compare a proposed edit with the current version. **Team review** makes two read-only calls with the chosen model, one for pacing and one for typography.
 
 Each request includes the message, recent conversation, and the current project’s edit, notes, file names and durations. The **+** beside the message box is **Send frames**, which opts a single message into sharing up to 18 small stills of the cut. It is already on for a first cut, unless you turned it off. Studio skips recordings with blur masks in the current cut. Check your material before sharing. No audio or complete recordings go to the chat provider.
 
@@ -274,7 +296,7 @@ Run `node scripts/eval.ts` for the comparison workflow. Use `node scripts/eval.t
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
-`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, edit approvals, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then checks MP4 and MOV exports and measures sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
+`npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, direct edits, previews, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then checks MP4 and MOV exports and measures sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. Cue loads the same bundled fonts in preview and export, including when offline.
 

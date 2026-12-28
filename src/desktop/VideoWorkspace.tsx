@@ -30,13 +30,14 @@ export type DesktopControls = {
   range?: FrameRange; muted: boolean; rate: number;
   setRange: (value?: FrameRange) => void;
   onPreview: (change: Partial<Preferences>) => void;
-  onChange: () => void; onMedia: () => void; onFind: () => void; onTimeline: () => void; onChat: () => void;
+  onChange: () => void; onMedia: () => void; onTimeline: () => void; onChat: () => void;
   onMotion?: (scene?:string)=>void;
   onRefresh: () => Promise<void>;
 };
 type Props = {
   video: DesktopVideo; project: DesktopProject; prefs: Preferences; active: boolean; agent: boolean;
   setup?:MatchSetup; onSetup:()=>void; onSaveStyle:(style:DesktopStyle)=>void;
+  startBrief: boolean; onBriefOpened: () => void;
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   editor: React.RefObject<EditorHandle | null>;
   configure: (change: Partial<Preferences>) => void;
@@ -47,7 +48,7 @@ type MotionSelection = {scene?:string; message?:string};
 type FootageAction = {motion?:MotionSelection; kind: 'find' | 'media' | StudioTab; setup?:MatchSetup; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
 const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
 
-export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle,
+export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
   onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
   const ws = useWorkspaceState();
   const chat = useRef<ChatHandle>(null);
@@ -128,16 +129,16 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   const workspace = agent && ws.side !== 'versions' && ws.side !== 'comments' ? 'side-chat' : workspaceClasses(ws);
   const showMedia = (): void => {void openFootage('media');};
   const find = (): void => {void openFootage('find');};
-  const ask = (message: string): void => {
+  const ask: ChatHandle['send'] = (message, options) => {
     ws.showChat();
-    chat.current?.send(message);
+    chat.current?.send(message, options);
   };
   const desktop: DesktopControls = {
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
     exportOptions:{title: video.title, projectTitle: project.title, format:prefs.exportFormat, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
     onMotion:scene => void openFootage('Motion',undefined,{scene}),
-    onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onFind:find, onRefresh,
+    onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onRefresh,
   };
 
   return <WorkspaceContext.Provider value={ws}>
@@ -171,7 +172,9 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
         </main>
       </TopbarSlots.Provider>
       <AgentChat onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
-        model={prefs.model} policy={prefs.policy} onModel={model => configure({model})} onPolicy={policy => configure({policy})}
+        startBrief={startBrief} onBriefOpened={onBriefOpened}
+        model={prefs.model} onModel={model => configure({model})}
+        onEnableSharing={choice => configure(choice === 'frames' ? {allowFrames:true} : {allowTranscript:true})}
         onManual={() => onMode('timeline')} onMedia={showMedia} onFind={find} onStyles={onStyles}
         range={selected} setRange={desktop.setRange} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
         allowTranscript={prefs.allowTranscript} revision={revision}/>

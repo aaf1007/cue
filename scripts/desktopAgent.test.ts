@@ -331,7 +331,7 @@ test('a selected range restricts cached speech and frames independently of edit 
 test('the editing instructions respect the selected sharing scope and approval mode', async () => {
   const {body} = await footage();
   const minimal = await preview(body);
-  assert.match(minimal.prompt, /Edit details/);
+  assert.match(minimal.prompt, /Timeline/);
   assert.doesNotMatch(minimal.prompt, /"op":"copyStyle"|"op":"order"/);
   const sharing = {...none, details:true};
   const scoped = await preview({...body, range:{from:0, to:15}, sharing});
@@ -483,6 +483,153 @@ for (const policy of ['Review', 'Hybrid', 'Ask'] as const) {
     assert.equal(saved.clips[0].id, 'ClipSecret');
   });
 }
+
+test('a conversational DIML request creates one undoable cut with no selection, frames or transcript', async () => {
+  const owner = await project();
+  const source = await importDesktopMedia(owner.id, 'Morning.mp4', Readable.from([sample]));
+  const second = await importDesktopMedia(owner.id, 'Afternoon.mp4', Readable.from([otherSample]));
+  const cut = await video(owner.id, [second.mediaId, source.mediaId]);
+  const body: DesktopRequest = {...await draft(cut.id), model:'claude-opus-5-6', policy:'Edit',
+    message:'Can u make me a diml video', sharing:{...none,details:true}};
+  await install({provider:'claude', reply:{text:'Two short shots.', operations:[
+    {op:'addClip', id:'a', src:'source1', in:0.2, out:1.9},
+    {op:'addClip', id:'b', src:'source2', in:0.4, out:1.6},
+    {op:'addText', id:'headline', set:{kind:'title',text:'A day in my life',clip:'a',dur:1.5}},
+  ]}});
+  const local = await preview(body);
+  assert.match(local.prompt, /polite.*request/i);
+  assert.match(local.prompt, /addClip/);
+  assert.doesNotMatch(local.prompt, /Questions get an empty|Advice only|Ask first|Morning.mp4|Afternoon.mp4/);
+  assert.equal(local.sourceCount, 2);
+  assert.deepEqual(local.frames, []);
+  const reply = await api<DesktopReply>(dispatch(local.id));
+  assert.equal(reply.suggestion?.automatic, true);
+  const before = JSON.parse(await fs.readFile(turnFile(cut.id, body.turn), 'utf8'));
+  const after: EditDoc = JSON.parse(await fs.readFile(turnFile(cut.id, body.turn, true), 'utf8'));
+  assert.deepEqual(before.clips, []);
+  assert.deepEqual(after.clips.map(c => [c.src,c.in,c.out]), [[second.src,0.2,1.9],[source.src,0.4,1.6]]);
+  assert.equal(after.texts[0].clip, after.clips[0].id);
+  assert.equal((await calls()).filter(call => call.input).length, 1);
+});
+
+test('a generic first cut still gets a local rough cut if the provider returns only tips', async () => {
+  const {owner, source, protect} = await footage();
+  const second = await importDesktopMedia(owner.id, 'Second.mp4', Readable.from([otherSample]));
+  await importDesktopMedia(owner.id, 'Other video.mp4', Readable.from([sample]));
+  const cut = await video(owner.id, [source.mediaId, second.mediaId]);
+  await protect();
+  const request: DesktopRequest = {...await draft(cut.id), policy:'Edit', message:'Can u make me a diml video?',
+    sharing:{...none,details:true}};
+  await install({reply:{text:'Try importing more clips.',operations:[]}});
+  const reply = await api<DesktopReply>(dispatch((await preview(request)).id));
+  assert.equal(reply.suggestion?.automatic, true);
+  assert.match(reply.text, /rough cut/i);
+  assert.doesNotMatch(reply.text, /importing/);
+  const after: EditDoc = JSON.parse(await fs.readFile(turnFile(cut.id, request.turn, true), 'utf8'));
+  assert.deepEqual(after.clips.map(c => c.src), [second.src]);
+  assert.equal((await calls()).filter(call => call.input).length, 1);
+  const privateRequest = {...request, turn:randomUUID(), sharing:none};
+  assert.equal((await api<DesktopReply>(dispatch((await preview(privateRequest)).id))).suggestion, undefined);
+});
+
+test('questions and requests for feedback reject edits even if the provider tries to change the cut', async () => {
+  const {body} = await footage();
+  await install({reply:{text:'I would shorten the opening.',operations:[{op:'clip',id:'clip1',set:{out:1}}]}});
+  for (const message of ['What would make a strong opening?', 'Can you tell me how to make a day in my life video?',
+    'Give me feedback only. Do not change the video.', 'Where should I trim?']) {
+    const request: DesktopRequest = {...body,turn:randomUUID(),message,policy:'Edit',sharing:{...none,details:true}};
+    const prepared = await preview(request);
+    const reply = await api<DesktopReply>(dispatch(prepared.id));
+    assert.equal(reply.suggestion, undefined, message);
+    assert.equal(reply.text, 'I would shorten the opening.');
+    await assert.rejects(fs.access(turnFile(body.project, request.turn, true)), {code:'ENOENT'});
+  }
+});
+
+test('a follow-up can repeat the exact last three text exchanges only for this chat, model and footage', async () => {
+  const {body, protect, owner, source} = await footage();
+  const details = {...none, details:true};
+  const history: DesktopRequest['history'] = [];
+  for (let i = 1; i <= 4; ++i) {
+    const message = 'What would you suggest for shot ' + i + '?';
+    const text = 'Leave ' + i + ' beats.';
+    await install({reply:{text, operations:[]}});
+    const request: DesktopRequest = {...body, message, policy:'Edit', turn:randomUUID(), history,
+      sharing:{...details, history:!!history.length}};
+    const outgoing = await preview(request);
+    assert.deepEqual(contextOf(outgoing).history ?? [],history);
+    assert.doesNotMatch(outgoing.prompt, /Secret/);
+    assert.deepEqual(outgoing.frames,[]);
+    const reply = await api<DesktopReply>(dispatch(outgoing.id));
+    assert.equal(reply.recentTurns, Math.min(i,3));
+    history.push({role:'user', text:message}, {role:'assistant', text});
+    if (history.length > 6) history.splice(0,2);
+  }
+  const follow: DesktopRequest = {...body, policy:'Edit', message:'Do that.', turn:randomUUID(), history,
+    sharing:{...details,history:true}};
+  assert.deepEqual(contextOf(await preview(follow)).history,history);
+  for (const override of [
+    {model:'claude-opus-5-6' as const}, {conversation:randomUUID()}, {range:{from:2,to:15}}, {sharing:details},
+    {history:history.slice(-2)}, {history:[...history].reverse()}, {history:[...history, {role:'assistant' as const,text:'Other'}]},
+  ]) {
+    const outgoing = await preview({...follow,...override});
+    assert.doesNotMatch(outgoing.prompt,/Leave \d beats|Other|Secret/);
+  }
+  const extra = await importDesktopMedia(owner.id, 'Extra.mp4', Readable.from([otherSample]));
+  assert.ok((await post('videos/' + body.project, {mediaIds:[source.mediaId,extra.mediaId]}, 'PATCH')).ok);
+  assert.doesNotMatch((await preview(follow)).prompt,/Leave \d beats|Secret/);
+  await protect();
+  assert.equal((await post('requests',follow)).status,409);
+});
+
+test('an exchange with a transcript does not become ordinary chat history', async () => {
+  const {body} = await footage();
+  await install({reply:{text:'SpeechSecret',operations:[]}});
+  const sent = await preview({...body, sharing:{...none, details:true, transcript:true}});
+  const reply = await api<DesktopReply>(dispatch(sent.id));
+  assert.equal(reply.recentTurns,undefined);
+  const follow = await preview({...body, turn:randomUUID(), message:'Use that.',
+    history:[{role:'user',text:body.message},{role:'assistant',text:reply.text}], sharing:{...none, details:true, history:true}});
+  assert.doesNotMatch(follow.prompt,/SpeechSecret|CachedSecret|Make a tighter cut/);
+});
+
+test('a follow-up works without selecting a clip and an explicit preview stays unapplied', async () => {
+  const {body} = await footage();
+  await install({reply:{text:'A shorter opening.',operations:[{op:'clip',id:'clip1',set:{out:1.5}}]}});
+  for (const [message, automatic] of [['Could you trim this video?', true], ['Preview a shorter opening', false]] as const) {
+    const request: DesktopRequest = {...body,selection:null,turn:randomUUID(),message,policy:'Edit',sharing:{...none,details:true}};
+    const reply = await api<DesktopReply>(dispatch((await preview(request)).id));
+    assert.equal(reply.suggestion?.automatic, automatic, message);
+  }
+});
+
+test('first-cut advice distinguishes attached recordings from the empty timeline and respects opting out', async () => {
+  const {owner, source, protect} = await footage();
+  const second = await importDesktopMedia(owner.id, 'OtherSecret.mp4', Readable.from([otherSample]));
+  await importDesktopMedia(owner.id, 'SiblingSecret.mp4', Readable.from([sample]));
+  const cut = await video(owner.id, [source.mediaId, second.mediaId]);
+  const body: DesktopRequest = {...await draft(cut.id), policy:'Ask', model:'claude-opus-5-6', message:'Make a day-in-my-life video.'};
+  const privateRequest = await preview(body);
+  assert.deepEqual(contextOf(privateRequest), {request:body.message});
+  assert.equal(privateRequest.sourceCount, undefined);
+  assert.match(privateRequest.prompt, /do not assume.*import/i);
+  assert.doesNotMatch(privateRequest.prompt, /Secret|source1/);
+
+  const request = {...body, sharing:{...none, details:true}};
+  const shared = await preview(request);
+  assert.equal(shared.sourceCount, 2);
+  assert.deepEqual(contextOf(shared).edit.clips, []);
+  assert.deepEqual(contextOf(shared).edit.sources, [{src:'source1', duration:2}, {src:'source2', duration:2}]);
+  assert.match(shared.prompt, /2 recordings.*empty timeline/i);
+  assert.doesNotMatch(shared.prompt, /Ask first|switch from/i);
+  assert.deepEqual(shared.frames, []);
+  assert.doesNotMatch(shared.prompt, /Secret|source3|"op":/);
+  await protect();
+  const restricted = await preview(request);
+  assert.equal(restricted.sourceCount, 1);
+  assert.equal(contextOf(restricted).edit.sources.length, 1);
+  assert.doesNotMatch(restricted.prompt, /Secret|source2/);
+});
 
 test('plain first cut can use the selected recording only and must remain under review', async () => {
   const {owner, source} = await footage();
@@ -1182,6 +1329,7 @@ test('a finished import supplies measurements, never an editable source, name, t
   const first = await video(owner.id, [imported.mediaId, source.mediaId]);
   await api('sharing', disabled);
   const firstCut = await preview({...await draft(first.id), sharing:body.sharing, reference:body.reference});
+  assert.equal(firstCut.sourceCount, 1);
   assert.equal(contextOf(firstCut).edit.sources.length, 1);
   const result = await preview(body);
   assert.deepEqual(result.frames, []);

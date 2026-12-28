@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {MODELS, type EditPolicy} from '../../shared/assistant.ts';
+import {MODELS} from '../../shared/assistant.ts';
 import {readableSize} from '../../shared/exports.ts';
 import {validFormat, type VideoFormat, type VideoSize} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
@@ -51,7 +51,7 @@ const icons: Record<Page, React.ReactElement> = {
 function matches(query: string, styles: VideoStyle[]): Page[] {
   const keywords: Record<Page, string> = {
     General: 'appearance light dark system theme accent color graphite reduce motion animations workspace startup on launch last video library open videos in full editor timeline agent show recent videos sidebar ' + ACCENTS.join(' '),
-    Agent: 'default model provider claude code codex sign in login permissions ask first apply small edits advice only privacy sharing frames stills transcript ' + MODELS.map(m => m.label).join(' '),
+    Agent: 'default model provider claude code codex sign in login permissions privacy sharing frames stills transcript ' + MODELS.map(m => m.label).join(' '),
     Notifications: 'notify alerts export finishes completion',
     Shortcuts: 'keyboard keys find setting ' + shortcutGroups(true).flatMap(g => g.shortcuts.map(s => s.action)).join(' '),
     'New videos': 'format portrait canvas size resolution starting default style project ' + styles.map(style => style.title).join(' '),
@@ -302,12 +302,6 @@ function General({prefs, onChange, theme, onTheme}: Controls & Pick<SettingsProp
   </>;
 }
 
-const permissions: {id: EditPolicy; label: string; note: string}[] = [
-  {id: 'Review', label: 'Ask first', note: 'Review every change before it goes on the timeline.'},
-  {id: 'Hybrid', label: 'Apply small edits', note: 'Allow eligible edits to your selection. Review structural changes and new motion.'},
-  {id: 'Ask', label: 'Advice only', note: 'Get feedback without changing the video.'},
-];
-
 function providerNote(provider: Provider, status: ProviderStatus): string {
   const login = provider === 'Claude' ? 'claude auth login' : 'codex login';
   switch (status) {
@@ -356,15 +350,9 @@ function AgentOptions({prefs, onChange}: Controls): React.ReactElement {
       <Choice label="Model" value={prefs.model} options={MODELS.filter(model => model.provider === selected.provider)}
         change={model => onChange({model})} />
     </Group>
-    <Group title="Edit permissions">
-      {permissions.map(({id, label, note}) => <button key={id} className="cue-setting" aria-pressed={prefs.policy === id}
-        aria-label={label} aria-description={note} onClick={() => onChange({policy: id})}>
-        <span className="pref-radio" /><Caption label={label} note={note} />
-      </button>)}
-    </Group>
     <Group title="Footage sharing" above={
-      <p id={sharingNote} className="pref-note">Every request starts with both off. These switches let you choose
-        what to include in the composer before sending each message.</p>
+      <p id={sharingNote} className="pref-note">Each message starts with both off. Selecting stills or a transcript in
+        Message context enables the corresponding switch here. Turning a switch off stops pending requests that use it.</p>
     }>
       <Toggle label="Allow frame sharing" describedBy={sharingNote} checked={prefs.allowFrames} change={allowFrames => onChange({allowFrames})} />
       <Toggle label="Allow transcript sharing" describedBy={sharingNote} checked={prefs.allowTranscript} change={allowTranscript => onChange({allowTranscript})} />

@@ -1,4 +1,4 @@
-// node scripts/check-desktop-agent.mjs [--packaged] [--screenshots] [--export-cuts]
+// node scripts/check-desktop-agent.mjs [--packaged] [--screenshots] [--export-cuts] [--diml-only]
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {exportDesktopCut} from './desktop-motion.mjs';
@@ -59,9 +59,9 @@ const library = () => page.evaluate('fetch("/api/desktop/library").then(r => r.j
 const saved = async video => JSON.parse(await readFile(path.join(root, 'videos', video.id, 'edit.json'), 'utf8'));
 
 const log = path.join(root, 'calls.jsonl');
-const review = 'button[aria-label="Review request"]';
+const sendButton = 'button[aria-label="Send message"]';
 const answer = '.cue-chat-answer:last-of-type';
-const prompt = 'dialog .cue-outgoing pre';
+const prompt = '.cue-message-context .cue-outgoing pre';
 const option = id => model + ' option[value="' + id + '"]';
 const codex = 'gpt-6-luna';
 const claude = 'claude-opus-5-5';
@@ -97,9 +97,9 @@ async function setup() {
   const {videos:[origin]} = await library();
   assert.equal(origin.mediaIds.length, 1);
   await page.waitFor(has('.cue-agent-setup', 'brew install --cask claude-code'));
-  assert.equal(await page.evaluate(q(policy) + '.value'), 'Review');
+  assert.equal(await page.evaluate('!!' + q(policy)), false);
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
-  assert.ok(await page.evaluate(q(review) + '.disabled'));
+  assert.ok(await page.evaluate(q(sendButton) + '.disabled'));
   await writeFile(expired('claude'), '');
   await install('claude');
   await button('.cue-agent-setup', 'Check again');
@@ -121,7 +121,6 @@ async function setup() {
     await page.waitFor(has('.pref-providers [aria-label="' + provider + '"]', 'Signed in'));
   }
   await page.press('.pref-providers [aria-label="Codex"]');
-  await page.press('[aria-label="Allow frame sharing"]');
   await page.waitFor(q('.pref-providers [aria-label="Codex"]') + '.ariaPressed === "true"');
   await button('.cue-bar', 'Done');
   await page.waitFor(q(model) + '.value === ' + JSON.stringify(codex));
@@ -147,18 +146,24 @@ const first = {
   ],
 };
 
-async function preview({text, provider = 'Codex', approval = 'Ask first', details, frames = false}) {
+async function preview({text, provider = 'Codex', details, frames = false}) {
   if (await page.evaluate(q(message) + '.value') !== text) await fill(message, text);
-  await page.press(review);
+  await page.press('[aria-label="Message context"]');
   await page.waitFor('!!' + q(prompt));
-  assert.ok(await page.evaluate(has('.cue-request-model', provider + ' · ')));
-  assert.equal(await page.evaluate(q('.cue-request-model span') + '.innerText'), approval);
-  assert.equal(await page.evaluate(q('.cue-request-message') + '.textContent'), text);
-  assert.equal(await page.evaluate('document.querySelectorAll(".cue-choices input:checked").length'), 0);
+  assert.equal(await page.evaluate('!!' + q('dialog[open]')),false);
+  assert.equal(await page.evaluate(q(message) + '.value'),text);
+  const firstCut = await page.evaluate('__studio.edit.clips.length === 0');
+  const recent = await page.evaluate('!!' + q('.cue-choices [aria-label="Recent chat"]'));
+  assert.deepEqual(await page.evaluate('[...document.querySelectorAll(".cue-choices input:checked")].map(el => el.ariaLabel)'),
+    [firstCut ? 'Clip list' : 'Timeline', ...(recent ? ['Recent chat'] : [])]);
   const outgoing = () => page.evaluate(q(prompt) + '.textContent');
   const context = content => JSON.parse(content.trimEnd().split('\n').at(-1));
-  assert.deepEqual(context(await outgoing()), {request:text});
-  for (const choice of [details, frames && 'Still frames'].filter(Boolean)) {
+  if (firstCut) {
+    assert.equal(context(await outgoing()).edit.sources.length, 1);
+    assert.ok(await page.evaluate(has('.cue-request-content', '1 clip included')));
+  } else assert.ok(context(await outgoing()).edit.clips.length);
+  const toggleDetails = !details && (firstCut ? 'Clip list' : 'Timeline');
+  for (const choice of [toggleDetails, frames && 'Still frames'].filter(Boolean)) {
     const previous = await outgoing();
     await page.press('.cue-choices [aria-label="' + choice + '"]');
     await page.waitFor('!!' + q(prompt) + ' && ' + q(prompt) + '.textContent !== ' + JSON.stringify(previous),
@@ -166,19 +171,25 @@ async function preview({text, provider = 'Codex', approval = 'Ask first', detail
   }
   const input = await outgoing();
   const data = context(input);
+  if (firstCut && !details) {
+    assert.match(input, /do not assume.*import/i);
+    assert.ok(await page.evaluate(has('.cue-request-content', 'Clip list off')));
+  }
   assert.ok(!input.includes(root));
   const images = await page.evaluate('[...document.querySelectorAll(".cue-request-frames img")].map(i => i.src)');
   assert.equal(images.length, frames ? 1 : 0);
   assert.equal(data.request, text);
   assert.deepEqual(Object.keys(data).sort(), [
-    'request', ...(details ? ['edit'] : []), ...(details === 'Edit details' && await page.evaluate('!!__studio.selection') ? ['selection'] : []),
-    ...(frames ? ['attachedFrames'] : []),
+    'request', ...(details ? ['edit'] : []), ...(details === 'Timeline' && await page.evaluate('!!__studio.selection') ? ['selection'] : []),
+    ...(frames ? ['attachedFrames'] : []), ...(details && !frames && recent ? ['history'] : []),
   ].sort());
   if (details) {
-    assert.deepEqual(data.edit.sources, [{src:'source1',duration:17}]);
+    const [{suggestedAt, ...source}] = data.edit.sources;
+    assert.deepEqual(source, {src:'source1',duration:17});
+    if (suggestedAt !== undefined) assert.ok(firstCut && !frames && suggestedAt > 0 && suggestedAt < 17);
     assert.deepEqual(data.edit.sounds, []);
     assert.doesNotMatch(input, /Hold the spark|Numbered source|Private interview|fingerprint/);
-    if (details === 'Source aliases & durations') {
+    if (details === 'Clip list') {
       assert.deepEqual(data.edit.clips, []);
       assert.deepEqual(data.edit.texts, []);
     }
@@ -190,9 +201,11 @@ async function preview({text, provider = 'Codex', approval = 'Ask first', detail
 async function send(plan, reply, gate) {
   if (gate) await writeFile(path.join(root, gate), '');
   await writeFile(path.join(root, 'reply.json'), JSON.stringify({reply, gate}));
-  await button('.cue-dialog-actions', 'Send to ' + plan.provider);
+  if (plan.create) await page.press('.nv-create');
+  else if (plan.enter) await page.key('Enter');
+  else await page.press(sendButton);
   sent++;
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + (plan.create ? 60000 : 10000);
   while ((await requests()).length < sent && Date.now() < deadline) await sleep(40);
   const calls = await requests();
   assert.equal(calls.length, sent, 'Expected exactly one dispatch');
@@ -200,10 +213,13 @@ async function send(plan, reply, gate) {
   assert.ok(call.args.includes('--model'));
   assert.equal(call.provider, plan.provider === 'Codex' ? 'codex' : 'claude');
   assert.equal(call.args[call.args.indexOf('--model') + 1], plan.modelId);
-  assert.equal(call.input, plan.input, 'CLI stdin differs from the reviewed prompt');
+  assert.equal(await page.evaluate('!!' + q('dialog[open], .cue-message-context')), false);
+  if (plan.input) assert.equal(call.input, plan.input, 'CLI stdin differs from the inspected message');
+  else assert.equal(JSON.parse(call.input.trim().split('\n').at(-1)).request, plan.text);
   assert.deepEqual(call.files, plan.images.map((_, index) => index + '.jpg'));
   assert.deepEqual(call.images.map(data => 'data:image/jpeg;base64,' + data), plan.images);
   if (!gate) await page.waitFor(has(answer, reply.text));
+  return call.input;
 }
 
 async function snapshot(video) {
@@ -215,11 +231,10 @@ async function snapshot(video) {
 
 async function advice(origin) {
   const before = await snapshot(origin);
-  await select(policy, 'Ask');
-  const options = {text:draft, approval:'Advice only'};
+  const options = {text:draft};
   await preview(options);
   await writeFile(expired('codex'), '');
-  await button('.cue-dialog-actions', 'Send to Codex');
+  await page.press(sendButton);
   await page.waitFor(has('.cue-agent-setup', 'Sign in to Codex'));
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   await rm(expired('codex'));
@@ -228,7 +243,7 @@ async function advice(origin) {
   assert.deepEqual(await requests(), []);
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   // Even a provider ignoring the advice-only instruction cannot change the edit.
-  await send(await preview({...options, details:'Source aliases & durations'}), {...first, text:'Open with the reaction.'});
+  await send(await preview({...options, details:'Clip list'}), {...first, text:'Open with the reaction.'});
   assert.equal(await page.evaluate('!!' + q(answer + ' button')), false);
   assert.deepEqual(await snapshot(origin), before);
   console.log('ok    Expired sign-in preserves the draft, explicit retry sends only to Codex and advice ignores edits');
@@ -258,13 +273,20 @@ async function apply(video, before) {
 
 async function firstCut(origin) {
   const before = await snapshot(origin);
-  await select(policy, 'Review');
   await select(model, claude);
-  const plan = await preview({text:'Cut the middle take and caption it.', provider:'Claude Code', details:'Source aliases & durations'});
-  await send(plan, first);
-  assert.deepEqual(await snapshot(origin), before);
-  await compare({reply:first, current:'0 clips', proposed:'1 clip · 8.00 s'});
-  const {edit} = await apply(origin, before);
+  const options = {text:'Can u make me a diml video', provider:'Claude Code', details:'Clip list'};
+  await fill(message, options.text);
+  await send({...options, enter:true, images:[], modelId:claude}, first);
+  await page.waitFor(has(answer, 'Applied'));
+  const applied = await snapshot(origin);
+  assert.equal(applied.depth, before.depth + 1);
+  assert.equal(await page.evaluate('!!' + q('dialog[open]')), false);
+  await button(answer, 'Undo');
+  await page.waitFor(has(answer, 'Undone'));
+  assert.deepEqual((await snapshot(origin)).edit, before.edit);
+  await send(await preview(options), first);
+  await page.waitFor(has(answer, 'Applied'));
+  const {edit} = await snapshot(origin);
   assert.equal(edit.clips.length, 1);
   const [clip] = edit.clips;
   assert.deepEqual([clip.in, clip.out], [5, 13]);
@@ -274,7 +296,7 @@ async function firstCut(origin) {
   await button(answer, 'Watch change');
   await page.waitFor(has('.cue-chat-target', 'Selected text'));
   assert.deepEqual(await page.evaluate('__studio.selection'), {kind:'text', id:caption.id});
-  console.log('ok    Claude Code proposes a first cut, comparison and Apply preserve the caption link and Watch selects it');
+  console.log('ok    A DIML request creates a playable cut, Undo returns to an empty timeline and Watch finds the linked caption');
   if (process.argv.includes('--screenshots')) {
     const folder = await mkdtemp(path.join(tmpdir(), 'cue-conversation-'));
     await writeFile(path.join(folder, 'conversation.png'), await page.screenshot());
@@ -303,7 +325,7 @@ async function motion(origin) {
     const before = await snapshot(origin);
     const plan = await preview({
       text:adjusting ? 'Make the stroke orange and finish in one second.' : 'Draw a sweeping underline with a hook under the third word.',
-      details:'Edit details', frames:!adjusting,
+      details:'Timeline', frames:!adjusting,
     });
     assert.deepEqual(plan.data.selection, {kind:'text', id:'text1'});
     assert.deepEqual(plan.data.edit.clips, [{id:'clip1', src:'source1', in:5, out:13, frames:240, fromFrame:0, muted:false}]);
@@ -359,10 +381,9 @@ async function smallEdits(origin) {
   await page.press('.timeline [data-clip-id]');
   await page.press(agent);
   await page.waitFor(has('.cue-chat-target', 'Selected clip'));
-  await select(policy, 'Hybrid');
   const before = await snapshot(origin);
   assert.deepEqual(before.selection, {kind:'clip', id:before.edit.clips[0].id});
-  const options = {text:'Mute this shot.', approval:'Apply small edits', details:'Edit details'};
+  const options = {text:'Mute this shot.', details:'Timeline'};
   const plan = await preview(options);
   assert.deepEqual(plan.data.selection, {kind:'clip', id:'clip1'});
   await send(plan, mute);
@@ -374,7 +395,7 @@ async function smallEdits(origin) {
   await button(answer, 'Undo');
   await page.waitFor(has(answer, 'Undone'));
   assert.deepEqual((await snapshot(origin)).edit, before.edit);
-  console.log('ok    Apply small edits mutes only the selected clip and Undo restores its source audio');
+  console.log('ok    A follow-up mutes only the selected clip and Undo restores its source audio');
 
   const text = 'Mute this clip for the ending.';
   const waiting = await preview({...options, text});
@@ -398,7 +419,7 @@ async function smallEdits(origin) {
   assert.equal((await requests()).length, sent);
   const fresh = await preview({...options, text});
   assert.equal(fresh.data.edit.clips[0].out, 12);
-  await button('.cue-dialog-actions', 'Back');
+  await button('.cue-message-context', 'Reset');
   assert.equal((await requests()).length, sent);
   assert.equal(await page.evaluate(q(message) + '.value'), text);
   console.log('ok    A manual trim invalidates a pending edit and Ask again previews the new cut without resending');
@@ -412,7 +433,7 @@ async function stopRequest(origin) {
   await page.press('button[aria-label="Stop request"]');
   // A Stop click must not also submit the restored draft for another review.
   await page.waitFor('!!' + q('dialog[open]') + ' || (' + has('.cue-chat-error', 'Request stopped') +
-    ' && ' + q(review) + '?.disabled === false)', {what:'cancellation to settle'});
+    ' && ' + q(sendButton) + '?.disabled === false)', {what:'cancellation to settle'});
   await rm(path.join(root, 'cancel'));
   assert.equal(await page.evaluate(q(message) + '.value'), text);
   assert.deepEqual(await snapshot(origin), before);
@@ -427,13 +448,15 @@ const otherDraft = 'Save the other take for later.';
 const recent = suffix => '.cue-recent button[aria-label$="' + suffix + '"]';
 
 async function lateReply(origin) {
-  await select(policy, 'Review');
   await button('.cue-nav-list', 'Library');
   await page.press('.cl-still');
   await button('.cue-page', 'New video');
   await fill('[aria-label="Video title"]', title);
   await fill('[aria-label="Describe your video"]', otherDraft);
-  await page.press('.nv-create');
+  await send({provider:'Codex', modelId:codex, text:otherDraft, create:true, images:[]}, {text:'Do not show this reply.'}, 'brief');
+  await page.press('[aria-label="Stop request"]');
+  await page.waitFor(q(message) + '.value === ' + JSON.stringify(otherDraft));
+  await rm(path.join(root,'brief'));
   await page.waitFor(ready + ' && __studio.edit.clips.length === 0');
   const {videos} = await library();
   assert.equal(videos.length, 2);
@@ -448,7 +471,7 @@ async function lateReply(origin) {
   const before = await snapshot(origin);
   assert.equal(before.selection, null);
   const late = {text:'Leave a beat off the end.', title:'Shorten the last shot', operations:[{op:'clip', id:'clip1', set:{out:11}}]};
-  const plan = await preview({text:'Trim the ending by one second.', details:'Edit details'});
+  const plan = await preview({text:'Trim the ending by one second.', details:'Timeline'});
   await send(plan, late, 'sibling');
   await page.press(recent('Draft'));
   await page.waitFor(ready + ' && __studio.edit.clips.length === 0');
@@ -534,7 +557,7 @@ async function reuseDrawing(origin, {exportCuts}) {
       {op:'addText',id:'line',set:{kind:'caption',text:'New words here',clip:'opening'}},
     ],
   };
-  const plan = await preview({text:'Start with the first four seconds.', details:'Source aliases & durations'});
+  const plan = await preview({text:'Preview the first four seconds.', details:'Clip list'});
   await send(plan,reply);
   await compare({reply,current:'0 clips',proposed:'1 clip · 4.00 s'});
   const plain = await apply(sibling,before);
@@ -570,7 +593,8 @@ async function reuseDrawing(origin, {exportCuts}) {
   if (exportCuts) console.log('ok    Both independent MP4s contain the drawing');
 
   const start = await snapshot(sibling);
-  const match = await preview({text:'Use the text styling from my other cut.', details:'Edit details'});
+  const match = await preview({text:'Use the text styling from my other cut.', details:'Timeline'});
+  await page.press('fieldset .cue-request-more summary');
   const picker = '[aria-label="Style reference"]';
   await page.waitFor(q(picker) + '?.options.length >= 2 && !' + q(picker) + '.disabled');
   await select(picker, origin.id);
@@ -606,7 +630,8 @@ async function reuseDrawing(origin, {exportCuts}) {
     'drawtext=fontfile=/System/Library/Fonts/Supplemental/Arial.ttf:text=Private example:fontsize=20:fontcolor=white:x=(w-text_w)/2:y=360:shadowcolor=black:shadowx=1:shadowy=1',
     '-c:v','libx264','-pix_fmt','yuv420p',file]);
   const prior = await snapshot(sibling);
-  const request = await preview({text:'Match the captions, color, camera moves and pace of my example.', details:'Edit details'});
+  const request = await preview({text:'Match the captions, color, camera moves and pace of my example.', details:'Timeline'});
+  await page.press('fieldset .cue-request-more summary');
   await page.choose('.cue-reference button', file);
   await page.waitFor(has('.cue-reference-summary', '3 estimated shots'));
   assert.ok(await page.evaluate(has('.cue-reference-summary', '1 s median shot')));
@@ -668,18 +693,111 @@ async function reuseDrawing(origin, {exportCuts}) {
   console.log('ok    Imported a finished MP4, reviewed six opt-in stills, preserved timing and undid the grade');
 }
 
+// The original report had 23 recordings, a three-minute take and an empty cut.
+// Exercise real imports, one provider dispatch, saving, playback and undo.
+async function dayInMyLife() {
+  const ffmpeg = 'node_modules/@seankit/ffmpeg-darwin-arm64/bin/ffmpeg';
+  const files = Array.from({length:23}, (_, i) => {
+    const file = path.join(root, 'Recording-' + String(i+1).padStart(2, '0') + '.mp4');
+    const seconds = i === 10 ? 180 : 20;
+    execFileSync(ffmpeg, ['-nostdin','-v','error','-f','lavfi','-i',
+      'testsrc2=s=96x160:r=6:d=' + seconds + ',hue=h=' + i*15, '-f','lavfi','-i',
+      'sine=frequency=' + (400 + i*20) + ':sample_rate=24000:duration=' + seconds,
+      '-c:v','libx264','-preset','ultrafast','-g','12','-c:a','aac',file]);
+    return file;
+  });
+  const text = 'Can u make me a diml video';
+  await page.press('.cue-nav-list button[aria-keyshortcuts]');
+  await page.choose('.nv-add',files);
+  await page.waitFor(has('.nv-page',path.basename(files.at(-1))));
+  await fill('[aria-label="Describe your video"]',text);
+  const modelId = await page.evaluate(q('.nv-options select[aria-label="Model"]') + '.value');
+  const provider = modelId.startsWith('claude') ? 'Claude Code' : 'Codex';
+  const input = await send({provider, modelId, text, create:true, images:[]},
+    {text:'Try selecting a few moments and making a montage.',operations:[]},'diml');
+  assert.equal(await page.evaluate('!!' + q('dialog[open],.cue-message-context')),false);
+  const data = JSON.parse(input.trim().split('\n').at(-1));
+  assert.equal(data.request,text);
+  assert.equal(data.edit.sources.length,23);
+  assert.equal(data.edit.sources[10].duration,180);
+  const suggestions = data.edit.sources.filter(source => source.suggestedAt !== undefined);
+  console.log('ok    Local clip list prepared with ' + suggestions.length + ' suggested shot times');
+  assert.doesNotMatch(input,/Recording-|\.mp4/);
+  assert.equal(await page.evaluate('document.querySelectorAll(".cue-request-frames img").length'),0);
+  assert.equal((await requests()).length,sent);
+  const video = (await library()).videos.find(v => v.mediaIds.length === 23);
+  const before = await snapshot(video);
+  if (process.argv.includes('--screenshots')) {
+    const folder = await mkdtemp(path.join(tmpdir(), 'cue-diml-request-'));
+    await writeFile(path.join(folder, 'request.png'),await page.screenshot());
+    console.log(folder);
+  }
+  assert.deepEqual(before.edit.clips,[]);
+  await rm(path.join(root,'diml'));
+  await page.waitFor(has(answer,'rough cut'));
+  await page.waitFor(has(answer,'Applied'));
+  await page.waitFor(q('.player-wrap video') + '?.readyState >= 2');
+  const {edit,depth} = await snapshot(video);
+  assert.equal(depth,before.depth + 1);
+  assert.deepEqual(edit.clips.map(c => path.basename(c.src)),files.map(file=>path.basename(file)));
+  for (const [i,clip] of edit.clips.entries()) {
+    const {suggestedAt} = data.edit.sources[i];
+    if (suggestedAt !== undefined) assert.ok(clip.in <= suggestedAt && suggestedAt <= clip.out);
+  }
+  assert.ok(edit.clips.every(c => !c.muted && c.out > c.in && c.out - c.in < 5));
+  const seconds = edit.clips.reduce((sum,c) => sum + Math.round((c.out - c.in)*edit.fps),0) / edit.fps;
+  assert.ok(seconds > 40 && seconds < 90);
+  if (process.argv.includes('--screenshots')) {
+    const folder = await mkdtemp(path.join(tmpdir(), 'cue-diml-'));
+    await writeFile(path.join(folder, 'cut.png'),await page.screenshot());
+    console.log(folder);
+  }
+  if (process.argv.includes('--export-cuts')) {
+    const file = await exportDesktopCut(page, '/api/project/' + video.id, path.join(root,'videos',video.id));
+    const streams = JSON.parse(execFileSync('node_modules/@seankit/ffprobe-darwin-arm64/bin/ffprobe',
+      ['-v','error','-of','json','-show_streams',file])).streams;
+    assert.ok(streams.some(s => s.codec_name === 'h264' && s.width === 1080 && s.height === 1920 && Math.abs(s.duration-seconds)<0.05));
+    assert.ok(streams.some(s => s.codec_name === 'aac' && Math.abs(s.duration-seconds)<0.1));
+    console.log('ok    Rendered the 23-shot cut with camera audio');
+  }
+  await button(answer,'Undo');
+  await page.waitFor(has(answer,'Undone'));
+  assert.deepEqual((await snapshot(video)).edit,before.edit);
+  console.log('ok    A single DIML request produced a playable ' + seconds.toFixed(1) + 's cut from 23 recordings despite a tips-only reply. Undo restored the draft');
+  const follow = 'What did I ask you to make?';
+  await fill(message,follow);
+  const followInput = await send({provider, modelId, text:follow, enter:true, images:[]},
+    {text:'You asked for a day-in-my-life video.',operations:[{op:'addClip',id:'wrong',src:'source1',in:0,out:1}]});
+  const followData = JSON.parse(followInput.trim().split('\n').at(-1));
+  assert.deepEqual(followData.history.map(item => item.role),['user','assistant']);
+  assert.equal(followData.history[0].text,text);
+  assert.match(followData.history[1].text,/rough cut/);
+  assert.deepEqual((await snapshot(video)).edit,before.edit);
+  console.log('ok    Enter continued the same conversation without attaching footage, opening a prompt or editing in response to a question');
+}
+
 try {
-  const origin = await setup();
-  await advice(origin);
-  await firstCut(origin);
-  await motion(origin);
-  await smallEdits(origin);
-  await lateReply(origin);
-  await stopRequest(origin);
-  assert.equal((await requests()).length, sent);
-  assert.doesNotMatch(await page.evaluate('document.querySelector(".cue-chat-thread").innerText'), /This cancelled reply/);
-  assert.deepEqual(page.errors, []);
-  await reuseDrawing(origin,{exportCuts:process.argv.includes('--export-cuts')});
+  if (process.argv.includes('--diml-only')) {
+    await mkdir(bin, {recursive:true});
+    await writeFile(log,'');
+    await install('claude');
+    await launch();
+  } else {
+    const origin = await setup();
+    await advice(origin);
+    await firstCut(origin);
+    await motion(origin);
+    await smallEdits(origin);
+    await lateReply(origin);
+    await stopRequest(origin);
+    assert.equal((await requests()).length, sent);
+    assert.doesNotMatch(await page.evaluate('document.querySelector(".cue-chat-thread").innerText'), /This cancelled reply/);
+    assert.deepEqual(page.errors, []);
+    await reuseDrawing(origin,{exportCuts:process.argv.includes('--export-cuts')});
+    assert.equal((await requests()).length, sent);
+    assert.deepEqual(page.errors, []);
+  }
+  await dayInMyLife();
   assert.equal((await requests()).length, sent);
   assert.deepEqual(page.errors, []);
 } catch (error) {
