@@ -41,8 +41,9 @@ import {DESKTOP, STATE, mediaOwner, projectPath} from './paths.ts';
 import {ProviderFailure} from './providers.ts';
 import {SceneError} from '../shared/scene.ts';
 import {InvalidStoryboard, storyboardStills, toStoryboard} from '../shared/storyboard.ts';
-import {readMotionBrief} from '../shared/motionBrief.ts';
+import {readMotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {filmInput, prepareArtwork, selectedReferenceStills} from './desktopMotion.ts';
+import {readMotionPreview, saveMotionPreview, usesMotionSpeech} from './motionPreviews.ts';
 import {localFilm, type FilmInput} from './motionFilm.ts';
 import {changeParameters, compileFilm} from './motionDirector.ts';
 import {protectionGeneration, sourcePrivacyRules} from './sourcePrivacy.ts';
@@ -75,7 +76,7 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'motionPreview', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
   requireInput(value.skills === undefined || validSkills(value.skills));
   requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort));
   requireInput(value.direction === undefined || validDirection(value.direction));
@@ -124,8 +125,11 @@ function readRequest(input: unknown): DesktopRequest {
       try { requireDesktopVideo(id); } catch { throw new RequestError(400, 'Choose another video as a reference.'); }
     }
   }
-  if (value.motion !== undefined) {
+  if (value.motion !== undefined || value.motionPreview !== undefined) {
+    requireInput(value.motion !== undefined);
     const motion = readMotionBrief(value.motion);
+    requireInput(value.motionPreview === undefined || (typeof value.motionPreview === 'string' && id.test(value.motionPreview) &&
+      motion.mode === 'revise' && !!motion.target));
     const ref = value.reference as DesktopRequest['reference'];
     requireInput(sharing.details && !sharing.frames && !sharing.transcript && !sharing.notes && !sharing.history &&
       !history.length && !guidance && !selection && !range && !value.match && policy === 'Review' && motion.message === message);
@@ -182,6 +186,7 @@ function fileIdentity(file: string): string | undefined {
 type Snapshot = {
   sampled: SampledPreviews;
   original?: EditDoc;
+  motionLocks?: string[];
   footage: string;
   selection: DesktopRequest['selection'];
   skills?: SkillContext;
@@ -254,7 +259,7 @@ function identities(req: DesktopRequest, media: MediaInfo[]): string {
     ...media.map(item => projectPath(req.project, item.src))];
   if (req.motion) {
     for (const src of [req.motion.logo,...req.motion.pictures]) if (src) files.push(projectPath(req.project, src));
-    if (req.motion.word) files.push(projectPath(req.project, '.studio/speech.json'));
+    if (usesMotionSpeech(req)) files.push(projectPath(req.project, '.studio/speech.json'));
   }
   if (req.sharing.transcript) files.push(projectPath(req.project, '.studio/speech.json'));
   return JSON.stringify(files.map(fileIdentity));
@@ -338,7 +343,11 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
     // Applying a motion proposal rechecks the source locally without requesting its stills again.
     referenceKey = JSON.stringify([req.reference.id, req.motion ? false : req.reference.frames, stamp]);
     if (req.motion && req.motion.referenceRevision !== referenceFile.sourceRevision) throw new RequestError(409,changed);
-    if (analyze) reference = await measuredReference(file, referenceFile.duration, stamp, analyze, starts);
+    // Revision prompts describe the selected shot. Only a new still selection
+    // needs the storyboard measured again.
+    if (analyze && (!req.motionPreview || req.motion?.stills.length)) {
+      reference = await measuredReference(file, referenceFile.duration, stamp, analyze, starts);
+    }
   }
   if (protections !== protectionGeneration(project) || initial !== identities(req, []) ||
       files !== identities(req, available) || (cut && cutKey !== referenceIdentity(cut))) {
@@ -371,11 +380,15 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
     m.src, m.duration, fileIdentity(projectPath(project, m.src)), hidden(m.src) || !!(m.proxy && hidden(m.proxy)),
   ]);
   const footage = digest(JSON.stringify([video.projectId,video.mediaIds,relevant,revisions,referenceKey]));
-  // Preserve the scope of existing chat receipts and of offline motion checks.
+  // Bind both brand asset roles and their file identities. Stills and skill
+  // choices belong to one request and grant no permission on later turns.
   const scope = digest(JSON.stringify([video.projectId,video.mediaIds,relevant,
-    ...(req.motion ? [files,protections,req.motion.starts] : skills ?
+    ...(req.motion ? [project,req.base,files,protections,req.motion.starts,req.motion.referenceRevision,
+      req.motion.logo,req.motion.pictures] : skills ?
       [skills.roles.map(({id,version,role}) => [id,version,role])] : []),revisions,...(referenceKey ? [referenceKey] : [])]));
-  const proposed = req.revise ? await previousDraft(req,edit,footage) : undefined;
+  const preview = req.motionPreview ? readMotionPreview(req.motionPreview,motionOwner(req,scope)) : undefined;
+  if (req.motionPreview && !preview) throw new RequestError(409,'This draft changed or expired. Generate a fresh draft in this conversation.');
+  const proposed = req.revise ? await previousDraft(req,edit,footage) : preview?.after;
   const current = proposed ?? edit;
   const focus = req.revise ? req.revise.shot ? {kind:'clip' as const,id:req.revise.shot} : null : selection;
   if (proposed) {
@@ -393,6 +406,7 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
     if (proposed) checkDirection(edit,proposed,{locks:req.direction.locks});
   }
   return {sampled:new Map(),skills,footage,selection:focus,original:proposed && edit,edit:current,media,
+    motionLocks:req.direction?.locks ?? preview?.locks,
     missing:Math.max(0,video.mediaIds.length-available.length),protected:hidden,files,protections,scope,rules,reference,referenceFile};
 }
 
@@ -402,6 +416,29 @@ async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void
       current.scope !== snapshot.scope || !previewsCurrent(req.project,current.media,snapshot.sampled) || turnExists(req)) {
     throw new RequestError(409, changed);
   }
+}
+
+function motionOwner(req:DesktopRequest, scope:string):string {
+  return digest(JSON.stringify([scope,req.conversation]));
+}
+
+function motionReceipt(req:DesktopRequest, scope:string, owner=motionOwner(req,scope)):string {
+  return owner + '.' + digest(canon([scope,owner,req.motionPreview,{...req.motion,stills:[]}]));
+}
+
+async function finishMotion(req:DesktopRequest, snapshot:Snapshot, proposal:MotionProposal, signal:AbortSignal,
+    options:{remember:boolean; requireSharing?:(req:DesktopRequest)=>void}):Promise<MotionProposal> {
+  const locks = snapshot.motionLocks;
+  if (locks?.length || req.direction?.only) checkDirection(snapshot.edit,proposal.after,{locks:locks ?? [],only:req.direction?.only});
+  validate(proposal.after);
+  if (sourcePrivacyProblem(proposal.after,snapshot.rules)) throw new RequestError(409,changed);
+  await revalidate(req,snapshot);
+  signal.throwIfAborted();
+  options.requireSharing?.(req);
+  const scope = motionReceipt(req,snapshot.scope);
+  if (!options.remember) return {...proposal,scope};
+  const previewId = saveMotionPreview({scope:motionOwner(req,snapshot.scope),after:proposal.after,locks,speech:usesMotionSpeech(req)});
+  return {...proposal,scope,previewId};
 }
 
 type Kind = 'source' | 'clip' | 'text' | 'sound' | 'comment';
@@ -862,13 +899,8 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   if (request.film) {
     await revalidate(req,snapshot);
     const proposal = await compileFilm(request.film,answer,signal);
-    if (req.direction) checkDirection(snapshot.edit, proposal.after, req.direction);
-    validate(proposal.after);
-    if (sourcePrivacyProblem(proposal.after,snapshot.rules)) throw new RequestError(409,changed);
-    await revalidate(req,snapshot);
-    signal.throwIfAborted();
-    requireSharing(req);
-    return {type:'studio_reply',role:'Director',text:proposal.changes.join(' · '),motion:{...proposal,scope:snapshot.scope}};
+    const motion = await finishMotion(req,snapshot,proposal,signal,{remember:true,requireSharing});
+    return {type:'studio_reply',role:'Director',text:proposal.changes.join(' · '),motion};
   }
   const current = await stillCurrent(request);
   signal.throwIfAborted();
@@ -943,43 +975,42 @@ function registerMotion(app:Express):void {
       } catch (error) {failure(res,error);}
     });
   }
-  function local(project:unknown,base:unknown,reference?:unknown,motion?:unknown):DesktopRequest {
+  function local({project,base,reference,brief:motion,conversation=randomUUID(),motionPreview}:Record<string,unknown>):DesktopRequest {
     const brief = motion === undefined ? undefined : readMotionBrief(motion);
-    const req = readRequest({project,base,selection:null,model:MODELS[0].id,conversation:randomUUID(),turn:randomUUID(),
+    return readRequest({project,base,selection:null,model:MODELS[0].id,conversation,motionPreview,turn:randomUUID(),
       message:brief?.message ?? 'Inspect local reference',sharing:{details:true},
       ...(reference!==undefined && {reference:{kind:'file',id:reference,frames:false}}),
       ...(brief && {motion:{...brief,stills:[]}})});
-    return req;
   }
   route('storyboard',async(body,signal)=>{
     const {project,base,reference,starts} = fields(body,['project','base','reference','starts']);
     requireInput(typeof reference==='string' && (starts===undefined ||
       (Array.isArray(starts) && starts.length<=4096 && starts.every(Number.isSafeInteger))));
-    const req = local(project,base,reference);
+    const req = local({project,base,reference});
     const snapshot = await snapshotFor(req,signal,starts as number[]|undefined);
     if (snapshot.reference?.kind!=='file' || !snapshot.referenceFile?.sourceRevision) throw new RequestError(409,changed);
     await revalidate(req,snapshot);
     return {storyboard:toStoryboard(snapshot.reference),sourceRevision:snapshot.referenceFile.sourceRevision};
   });
   route('draft',async(body,signal)=>{
-    const {project,base,reference,brief,check} = fields(body,['project','base','reference','brief','check']);
-    requireInput(!!brief);
-    const req = local(project,base,reference,brief);
+    const {brief,check,conversation,motionPreview} = fields(body,['project','base','reference','brief','check','conversation','motionPreview']);
+    requireInput(!!brief && (motionPreview === undefined || conversation !== undefined));
+    const req = local(body);
+    if (conversation !== undefined) await conversationFor(req);
     const snapshot = await snapshotFor(req,check === undefined ? signal : undefined);
     if (check !== undefined) {
-      if (check!==snapshot.scope) throw new RequestError(409,changed);
+      // Studio checks its first proposal without a conversation. In that
+      // case the receipt carries the owner digest. Revisions always need both.
+      const owner = conversation === undefined && typeof check === 'string' ? check.split('.',1)[0] : undefined;
+      if (check!==motionReceipt(req,snapshot.scope,owner)) throw new RequestError(409,changed);
       return {ok:true};
     }
-    const input = await filmInput(req,{...snapshot,reference:snapshot.reference?.kind==='file'?snapshot.reference:undefined});
-    const proposal = localFilm(input);
-    validate(proposal.after);
-    if (sourcePrivacyProblem(proposal.after,snapshot.rules)) throw new RequestError(409,changed);
-    await revalidate(req,snapshot);
-    return {...proposal,scope:snapshot.scope};
+    const input = await filmInput(req,{...snapshot,reference:snapshot.reference?.kind==='file'?snapshot.reference:undefined},signal);
+    return finishMotion(req,snapshot,localFilm(input),signal,{remember:conversation !== undefined});
   });
   route('parameters',async(body,signal)=>{
     const {project,base,scene,params} = fields(body,['project','base','scene','params']);
-    const req = local(project,base);
+    const req = local({project,base});
     const snapshot = await snapshotFor(req);
     const saved = snapshot.edit.scenes?.find(item=>item.id===scene);
     if (!saved) throw new SceneError('Apply this scene first, then rebuild its parameters.');

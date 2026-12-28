@@ -16,6 +16,7 @@ import {MODELS, type AgentReply} from '../shared/assistant.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../shared/desktopAgent.ts';
 import type {DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
 import {STARTER_STYLES} from '../shared/desktopStyle.ts';
+import {defaultMotion, type MotionProposal, type MotionRequest} from '../shared/motionBrief.ts';
 import type {EditDoc} from '../shared/types.ts';
 
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-agent-')));
@@ -276,6 +277,200 @@ test('details disclose only safe aliases and typed fields despite word echoes in
 });
 
 const contextOf = ({prompt}: RequestPreview) => JSON.parse(prompt.trim().split('\n').at(-1)!);
+
+const sketch = (input:MotionRequest):Promise<MotionProposal> => api('motion/draft',input);
+
+function motionRequest({project,base,brief,conversation,motionPreview,reference}:MotionRequest):DesktopRequest {
+  assert.ok(conversation);
+  return {project,base,conversation,motionPreview,turn:randomUUID(),message:brief.message,motion:brief,
+    model:'gpt-6-luna',policy:'Review',selection:null,history:[],sharing:{...none,details:true},
+    ...(reference && {reference:{kind:'file',id:reference,frames:!!brief.stills.length}})};
+}
+
+function revision(input:MotionRequest, prior:MotionProposal, message:string, index=0, layer?:string):MotionRequest {
+  assert.ok(prior.previewId);
+  return {...input,motionPreview:prior.previewId,brief:{...input.brief,mode:'revise',message,stills:[],
+    target:{scene:prior.after.scenes![index].id,layer}}};
+}
+
+test('motion previews support successive reviewed and local changes, retries and exact apply checks',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const file = projectPath(id,'edit.json');
+  const original = await fs.readFile(file,'utf8');
+  const input = {project:id,base,conversation,brief:defaultMotion('Make a two second launch film for Cue.')};
+  const first = await sketch(input);
+  const request = revision(input,first,'Change the background to #aa55ee.');
+  await install({reply:{background:'#aa55ee'}});
+  const prepared = await preview(motionRequest(request));
+  assert.equal(contextOf(prepared).selection.background,first.after.scenes![0].background);
+  assert.deepEqual(await calls(),[]);
+  for (const token of [id,conversation,first.previewId!,base]) assert.ok(!prepared.prompt.includes(token));
+  const {motion:second} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(second?.previewId);
+  assert.equal(second.after.scenes![0].background,'#aa55ee');
+  assert.deepEqual(second.after.scenes!.slice(1),first.after.scenes!.slice(1));
+  assert.deepEqual(await api('motion/draft',{...request,check:second.scope}),{ok:true});
+  assert.equal((await sketch(request)).scope,second.scope);
+  const followup = revision(input,second,'Make the background #00abab.',1);
+  const third = await sketch(followup);
+  assert.ok(third.previewId);
+  assert.equal(new Set([first.previewId,second.previewId,third.previewId]).size,3);
+  assert.deepEqual(third.after.scenes![0],second.after.scenes![0]);
+  assert.equal(third.after.scenes![1].background,'#00abab');
+  assert.deepEqual(await api('motion/draft',{...followup,check:third.scope}),{ok:true});
+  for (const motionPreview of [undefined,first.previewId,third.previewId]) {
+    assert.equal((await post('motion/draft',{...followup,motionPreview,check:third.scope})).status,409);
+  }
+  const branch = await sketch(revision(input,first,'Make the background #112233.',1));
+  assert.deepEqual(branch.after.scenes![0],first.after.scenes![0]);
+  assert.equal(branch.after.scenes![1].background,'#112233');
+  assert.equal(await fs.readFile(file,'utf8'),original);
+  assert.equal((await calls()).length,2);
+});
+
+test('motion previews reject a provider document replacement and preserve the original layer for retry',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const input = {project:id,conversation,base,brief:defaultMotion('Animate the mark.')};
+  const first = await sketch(input);
+  const request = revision(input,first,'Make the mark teal.',0,'mark');
+  const body = motionRequest(request);
+  await install({reply:{layer:{fill:'#0d9488'},after:{scenes:[]}}});
+  const prepared = await preview(body);
+  assert.equal((await post(dispatch(prepared.id))).status,422);
+  const retry = await sketch(request);
+  assert.equal(retry.after.scenes![0].layers[0].fill,'#0d9488');
+  const invalid = {...request,brief:{...request.brief,target:{scene:'missing'}}};
+  assert.equal((await post('motion/draft',invalid)).status,422);
+  assert.equal((await post('requests',motionRequest(invalid))).status,422);
+});
+
+test('motion previews reject crossed conversations, arbitrary documents and stale sends before login',async()=>{
+  const owner = await project();
+  const {project:id,conversation,base} = await draft((await video(owner.id)).id);
+  const sibling = await draft((await video(owner.id)).id);
+  assert.equal(base,sibling.base);
+  const input = {project:id,base,conversation,brief:defaultMotion('Animate the mark.')};
+  const first = await sketch(input);
+  assert.equal((await post('motion/draft',{...input,conversation:randomUUID(),check:first.scope})).status,409);
+  const request = revision(input,first,'Make the mark #bb33dd.',0,'mark');
+  const body = motionRequest(request);
+  for (const replaced of [{conversation:randomUUID()},{project:sibling.project},{motionPreview:randomUUID()},
+    {base:'0123456789ab'}]) {
+    assert.equal((await post('motion/draft',{...request,...replaced})).status,409);
+    assert.equal((await post('requests',{...body,...replaced})).status,409);
+  }
+  for (const invalid of [{conversation:undefined},{motionPreview:first.after},{after:first.after},
+    {brief:input.brief},{brief:{...request.brief,target:undefined}}]) {
+    assert.equal((await post('motion/draft',{...request,...invalid})).status,400);
+  }
+  for (const invalid of [{motion:undefined},{motion:input.brief},{motion:{...request.brief,target:undefined}},
+    {motionPreview:first.after},{draft:first.after},{sharing:all}]) {
+    assert.equal((await post('requests',{...body,...invalid})).status,400);
+  }
+  const edited = await sketch(request);
+  const prepared = await preview(body);
+  const file = projectPath(id,'edit.json');
+  await fs.appendFile(file,' ');
+  assert.equal((await post(dispatch(prepared.id))).status,409);
+  assert.equal((await post('motion/draft',{...request,check:edited.scope})).status,409);
+  assert.equal((await post('motion/draft',{...request,base:editHash(await fs.readFile(file,'utf8'))})).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('motion previews expire and evict older drafts without reverting to the saved cut',async t=>{
+  const {project:id,base,conversation} = await draft((await video((await project()).id)).id);
+  const input = {project:id,base,conversation,brief:defaultMotion('Animate the mark.')};
+  const first = await sketch(input);
+  const earlier = revision(input,first,'Make the background teal.');
+  const unused = await sketch(input);
+  for (let index=0;index<30;index++) await sketch(input);
+  const latest = await sketch(earlier);
+  assert.deepEqual(await api('motion/draft',{...earlier,check:latest.scope}),{ok:true});
+  assert.equal((await post('motion/draft',revision(input,unused,'Make the background red.'))).status,409);
+  const request = revision(input,latest,'Make the background pink.');
+  const {id:ticket} = await preview(motionRequest(request));
+  await cancel(ticket);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+31*60_000});
+  assert.equal((await post('motion/draft',request)).status,409);
+  assert.equal((await post('requests',motionRequest(request))).status,409);
+});
+
+test('motion previews retain speech timing without sharing the anchor phrase and reject late source changes',async()=>{
+  const {body:{project,base,conversation},file} = await footage();
+  const original = await fs.readFile(file,'utf8');
+  const input:MotionRequest = {project,base,conversation,brief:{...defaultMotion('Animate the mark.'),mode:'overlay',word:'CachedSecret'}};
+  const first = await sketch(input);
+  assert.equal(first.after.scenes![0].from,3);
+  const next = revision(input,first,'Make the mark blue.',0,'mark');
+  delete next.brief.word;
+  const second = await sketch(next);
+  assert.equal(second.after.scenes![0].from,3);
+  const request = revision(next,second,'Move the mark up.',0,'mark');
+  const prepared = await preview(motionRequest(request));
+  assert.doesNotMatch(prepared.prompt,/Secret/);
+  const released = path.join(root,randomUUID());
+  const event = {type:'item.completed',item:{type:'agent_message',text:JSON.stringify({layer:{y:200}})}};
+  await install({send:untilReleased(released,'console.log(JSON.stringify('+JSON.stringify(event)+'))')});
+  const sending = post(dispatch(prepared.id));
+  await waitForCalls(2);
+  try {
+    await fs.appendFile(projectPath(project,'.studio/speech.json'),' ');
+  } finally {
+    await fs.writeFile(released,'');
+  }
+  assert.equal((await sending).status,409);
+  assert.equal((await post('motion/draft',{...next,check:second.scope})).status,409);
+  assert.equal(await fs.readFile(file,'utf8'),original);
+});
+
+test('motion previews preserve clip locks when a local revision follows a reviewed draft',async()=>{
+  const {body:{project,base,conversation},file} = await footage();
+  const brief = defaultMotion('Animate the mark.');
+  const {after} = await sketch({project,base,brief:{...brief,mode:'overlay'}});
+  const raw = JSON.stringify(after);
+  await fs.writeFile(file,raw);
+  const input = {project,base:editHash(raw),conversation,brief};
+  await install({reply:{scenes:[{name:'Closing',layers:[{type:'circle',id:'dot',r:20}]}]}});
+  const prepared = await preview({...motionRequest(input),direction:{mode:'direct',locks:['ClipSecret']}});
+  const {motion} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(motion?.previewId);
+  const locked = revision(input,motion,'Make the mark blue.',0,'mark');
+  const refused = await post('motion/draft',locked);
+  assert.equal(refused.status,422);
+  assert.match(await refused.text(),/locked shot/);
+  const allowed = await sketch(revision(input,motion,'Make the dot blue.',1,'dot'));
+  assert.deepEqual(allowed.after.scenes![0],after.scenes![0]);
+  assert.equal(await fs.readFile(file,'utf8'),raw);
+});
+
+test('motion previews keep saved scene locks and reject asset changes, including a logo reassigned as a picture',async()=>{
+  const {project:id,base,conversation} = await draft((await video((await project()).id)).id);
+  const brief = defaultMotion('Animate the mark.');
+  const legacy = await sketch({project:id,base,brief});
+  assert.equal(legacy.previewId,undefined);
+  assert.deepEqual(await api('motion/draft',{project:id,base,brief,check:legacy.scope}),{ok:true});
+  legacy.after.scenes![0].locked = true;
+  const raw = JSON.stringify(legacy.after);
+  await fs.writeFile(projectPath(id,'edit.json'),raw);
+  const logo = 'pictures/mark-a1b2c3d4.png';
+  const file = projectPath(id,logo);
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=96x64','-frames:v','1',file]);
+  const input = {project:id,base:editHash(raw),conversation,brief:{...brief,logo}};
+  const first = await sketch(input);
+  const locked = revision(input,first,'Make the background teal.');
+  assert.equal((await post('motion/draft',locked)).status,422);
+  assert.equal((await post('requests',motionRequest(locked))).status,422);
+  const request = revision(input,first,'Make the background teal.',1);
+  const reassigned = {...request,brief:{...request.brief,logo:undefined,pictures:[logo]}};
+  assert.equal((await post('motion/draft',reassigned)).status,409);
+  assert.equal((await post('requests',motionRequest(reassigned))).status,409);
+  const result = await sketch(request);
+  assert.deepEqual(result.after.scenes![0],legacy.after.scenes![0]);
+  await fs.appendFile(file,' ');
+  assert.equal((await post('motion/draft',{...request,check:result.scope})).status,409);
+  assert.equal((await post('requests',motionRequest(request))).status,409);
+});
 
 test('edit details distinguish styled cuts without sharing words, preset identity or arbitrary nested data', async () => {
   const {body, edit, file} = await footage();
@@ -1332,6 +1527,59 @@ async function finishedExample() {
   }
   return {...target, body, imported, protectReference};
 }
+
+test('motion previews from a reviewed reference bind its cuts and protections without carrying stills into a revision',async()=>{
+  const {body:{project,base,conversation},imported,protectReference} = await finishedExample();
+  const reference = imported.mediaId;
+  const {sourceRevision} = await api<{sourceRevision:string}>('motion/storyboard',{project,base,reference});
+  const brief = {...defaultMotion('Animate a small disc.'),referenceRevision:sourceRevision,starts:[0],stills:[0]};
+  const input = {project,base,conversation,reference,brief};
+  await install({reply:{scenes:[{name:'Orbit',background:'#223344',layers:[
+    {type:'circle',id:'disc',r:44,x:320,y:210,fill:'#fbaa21'},
+  ]}]}});
+  const prepared = await preview(motionRequest(input));
+  assert.equal(prepared.frames.length,1);
+  const {motion:first} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(first?.previewId);
+  assert.deepEqual((await calls()).at(-1)!.images,prepared.frames.map(item=>item.url.split(',')[1]));
+  await api('sharing',disabled);
+  // Studio's original apply path does not pass a conversation.
+  assert.deepEqual(await api('motion/draft',{...input,conversation:undefined,check:first.scope}),{ok:true});
+  const request = revision(input,first,'Make the disc #00aaee.',0,'disc');
+  for (const invalid of [
+    {...request,brief:{...request.brief,starts:[0,15]}},
+    {...request,brief:{...request.brief,referenceRevision:'old'}},
+    {...request,reference:undefined,brief:{...request.brief,referenceRevision:undefined,starts:undefined}},
+  ]) assert.equal((await post('motion/draft',invalid)).status,409);
+  const second = await sketch(request);
+  assert.equal(second.after.scenes![0].layers[0].fill,'#00aaee');
+  const next = revision(input,second,'Move the disc to the right.',0,'disc');
+  const turn = motionRequest(next);
+  assert.equal((await post('requests',{...turn,reference:{kind:'file',id:reference,frames:true}})).status,400);
+  const withStill = motionRequest({...next,brief:{...next.brief,stills:[0]}});
+  assert.equal((await post('requests',withStill)).status,403);
+  await api('sharing',enabled);
+  const optedIn = await preview(withStill);
+  assert.equal(optedIn.frames.length,1);
+  await api('sharing',disabled);
+  assert.equal((await post(dispatch(optedIn.id))).status,410);
+  await install({reply:{layer:{x:500}}});
+  const clean = await preview(turn);
+  assert.deepEqual(clean.frames,[]);
+  assert.equal(contextOf(clean).selection.layer.fill,'#00aaee');
+  assert.doesNotMatch(clean.prompt,/Secret|\.mp4/);
+  const {motion:third} = await api<DesktopReply>(dispatch(clean.id));
+  assert.ok(third?.previewId);
+  assert.equal(third.after.scenes![0].layers[0].x,500);
+  assert.deepEqual((await calls()).at(-1)!.images,[]);
+  assert.deepEqual(await api('motion/draft',{...next,check:third.scope}),{ok:true});
+  const repeat = await preview(motionRequest(next));
+  await protectReference();
+  assert.equal((await post(dispatch(repeat.id))).status,409);
+  assert.equal((await post('motion/draft',{...next,check:third.scope})).status,409);
+  assert.equal((await post('requests',motionRequest(next))).status,409);
+  assert.equal((await calls()).length,4);
+});
 
 test('the first cut can style new shots while a selected reference stays off the timeline', async () => {
   const {owner, source, imported, body} = await finishedExample();

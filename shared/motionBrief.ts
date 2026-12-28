@@ -45,12 +45,15 @@ export type MotionProposal = {
   warnings:string[];
   targets:MotionTargets;
   scope?:string;
+  previewId?:string;
 };
 export type MotionRequest = {
   project:string;
   base:string;
   brief:MotionBrief;
   reference?:string;
+  conversation?:string;
+  motionPreview?:string;
 };
 
 const numbers = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];

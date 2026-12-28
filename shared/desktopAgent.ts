@@ -29,6 +29,7 @@ export type DesktopRequest = {
   reference?: DesktopReference;
   match?: MatchChoices;
   motion?: MotionBrief;
+  motionPreview?: string;
   direction?: Direction;
   // Resolve an unaccepted draft from this conversation. Never upload a client-supplied cut.
   revise?: {turn:string; shot?:string; holds?:string[]; opening?:'B'; teaserShot?:number};
