@@ -151,7 +151,7 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
 
@@ -180,7 +180,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    model, policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
+    model, ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
     ...(reference && !range && input.match && {match:input.match}),
     reference:reference?.kind === 'file' && !input.allowFrames ? {...reference, frames:false} : reference};
 }
@@ -196,7 +196,7 @@ export function checkPreview(request: DesktopRequest, preview: RequestPreview): 
   const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
     typeof item?.kind !== 'string' || !item.kind.trim() || typeof item.reason !== 'string' || !item.reason.trim()));
   const referenceFrames = request.reference?.kind === 'file' && request.reference.frames;
-  if (request.model !== preview.model || !preview.id || !preview.prompt || invalidOmissions ||
+  if (request.model !== preview.model || request.effort !== preview.effort || !preview.id || !preview.prompt || invalidOmissions ||
     preview.frames.some(frame => !(frame.reference ? referenceFrames : request.sharing.frames) ||
       !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
     throw new ChatError('Couldn’t verify the outgoing request. Nothing was sent.');

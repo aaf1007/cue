@@ -110,7 +110,8 @@ async function agentPreview(original,shots) {
   const artwork = {scenes:[{shot:1,name:'Wind rose',background:'#163337',params:{radius:85},layers:[
     {type:'circle',id:'rose',r:'radius',fill:'#fcbe2f',x:'w/2+250*cos(2*pi*(i/n+t))',y:'h/2+250*sin(2*pi*(i/n+t))',repeat:9},
   ]}]};
-  await select('[aria-label="Motion model"]','gpt-6.3-astra');
+  await page.press('button[aria-label="Motion model"]');
+  await page.press('.cue-model-menu:popover-open button[value="gpt-6.3-astra"]');
   const text = await review();
   assert.ok(text.includes(prompt));
   assert.ok(!/pictures\/|\/Users\/|\.mp4|data:image|\.png|raw\//.test(text));

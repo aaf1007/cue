@@ -6,7 +6,7 @@ import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
-import type {ProviderAvailability} from '../../shared/providers.ts';
+import {ModelPicker} from './ModelPicker.tsx';
 import {IconCheck, IconChevron, IconClose, IconDown, IconMedia, IconPlus, IconSend, IconUp} from '../components/icons.tsx';
 import {clock} from '../components/projectList.ts';
 import {ACCEPT} from '../newProject.ts';
@@ -237,11 +237,6 @@ function Options({styles, style, choice, setChoice, model, onModel, busy, format
   format: VideoFormat; setFormat: (value:VideoFormat) => void;
   style?: VideoStyle; choice?: string | null; setChoice: (id?: string | null) => void; busy: boolean;
 }): React.ReactElement {
-  const [availability, setAvailability] = useState<ProviderAvailability>();
-  const active = MODELS.find(option => option.id === model);
-  const checkAgents = (): void => {
-    desktopApi.agents().then(setAvailability).catch(() => setAvailability(undefined));
-  };
   const size = videoSize(format);
   return <div className="nv-options">
     <label title={size.width+' × '+size.height+' · 30 fps'}>
@@ -258,17 +253,7 @@ function Options({styles, style, choice, setChoice, model, onModel, busy, format
         {styles.map(option => <option key={option.id} value={option.id}>{option.title}</option>)}
       </select>
     </label>
-    <label title="Model">
-      <span>{active?.provider} {active?.label}</span><IconChevron />
-      <select aria-label="Model" disabled={busy} value={model} onFocus={checkAgents} onChange={({target}) => {
-        const chosen = MODELS.find(option => option.id === target.value);
-        if (chosen) onModel(chosen.id);
-      }}>
-        {MODELS.map(option => <option key={option.id} value={option.id}>
-          {option.provider} {option.label}{availability && ' · ' + availability[option.provider]}
-        </option>)}
-      </select>
-    </label>
+    <ModelPicker value={model} onChange={onModel} disabled={busy}/>
   </div>;
 }
 

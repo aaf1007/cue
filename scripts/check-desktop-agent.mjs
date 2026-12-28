@@ -12,7 +12,7 @@ const root = await makeCueRoot();
 const staged = !process.argv.includes('--packaged');
 const bin = path.join(root, '.local/bin');
 const message = '[aria-label="Message Cue"]';
-const model = '.cue-composer select[aria-label="Model"]';
+const model = '.cue-composer button[aria-label="Model"]';
 const policy = '.cue-composer select[aria-label="Edit approval"]';
 const draft = 'What would make a strong opening?';
 const title = 'Private interview';
@@ -47,6 +47,11 @@ async function fill(selector, text) {
 }
 
 async function select(selector, value) {
+  if (selector === model) {
+    await page.press(model);
+    await page.press('.cue-model-menu:popover-open button[value="' + value + '"]');
+    return;
+  }
   await page.evaluate(`{
     const field = ${q(selector)};
     field.value = ${JSON.stringify(value)};
@@ -62,7 +67,7 @@ const log = path.join(root, 'calls.jsonl');
 const sendButton = 'button[aria-label="Send message"]';
 const answer = '.cue-chat-answer:last-of-type';
 const prompt = '.cue-message-context .cue-outgoing pre';
-const option = id => model + ' option[value="' + id + '"]';
+const option = id => '.cue-composer [role="group"][aria-label="' + (id.startsWith('claude') ? 'Claude Code' : 'Codex') + '"] [role="status"]';
 const codex = 'gpt-6-luna';
 const claude = 'claude-opus-5-5';
 const expired = provider => path.join(root, provider + '.expired');
@@ -106,7 +111,7 @@ async function setup() {
   await page.waitFor(has('.cue-agent-setup', 'Sign in to Claude Code'));
   await rm(expired('claude'));
   await button('.cue-agent-setup', 'Check again');
-  await page.waitFor(has(option(claude), 'Ready'));
+  await page.waitFor(has(option(claude), 'Signed in'));
   assert.ok(await page.evaluate(has(option(codex), 'Not installed')));
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   await rm(path.join(bin, 'claude'));
@@ -129,8 +134,8 @@ async function setup() {
   await page.close();
   await launch();
   await page.waitFor(ready);
-  await page.waitFor(has(option(codex), 'Ready'));
-  assert.ok(await page.evaluate(has(option(claude), 'Ready')));
+  await page.waitFor(has(option(codex), 'Signed in'));
+  assert.ok(await page.evaluate(has(option(claude), 'Signed in')));
   assert.equal(await page.evaluate(q(model) + '.value'), codex);
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   assert.deepEqual(await requests(), []);
@@ -239,7 +244,7 @@ async function advice(origin) {
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   await rm(expired('codex'));
   await button('.cue-agent-setup', 'Check again');
-  await page.waitFor(has(option(codex), 'Ready'));
+  await page.waitFor(has(option(codex), 'Signed in'));
   assert.deepEqual(await requests(), []);
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   // Even a provider ignoring the advice-only instruction cannot change the edit.
@@ -711,7 +716,7 @@ async function dayInMyLife() {
   await page.choose('.nv-add',files);
   await page.waitFor(has('.nv-page',path.basename(files.at(-1))));
   await fill('[aria-label="Describe your video"]',text);
-  const modelId = await page.evaluate(q('.nv-options select[aria-label="Model"]') + '.value');
+  const modelId = await page.evaluate(q('.nv-options button[aria-label="Model"]') + '.value');
   const provider = modelId.startsWith('claude') ? 'Claude Code' : 'Codex';
   const input = await send({provider, modelId, text, create:true, images:[]},
     {text:'Try selecting a few moments and making a montage.',operations:[]},'diml');

@@ -1,3 +1,4 @@
+import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import {recordingSources} from '../../shared/visuals.ts';
 import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore} from 'react';
 import {MODELS, targetFrame, type AgentTarget, type ModelId, type StudioModel} from '../../shared/assistant.ts';
@@ -11,7 +12,7 @@ import {api, onEvent} from '../api.ts';
 import {AssistantText} from '../components/AssistantText.tsx';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import type {EditorHandle} from '../components/EditView.tsx';
-import {IconCheck, IconChevron, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
+import {IconCheck, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
 import {
   ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkPreview, checkRestore, checkReview, checkWatch,
   matchVideoMessage, mayApply, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
@@ -48,7 +49,6 @@ type Props = {
 type Dispatch = {id?: string; dispatched?: boolean; nextDraft?: string; request: DesktopRequest; controller: AbortController};
 type Problem = {message: string; repair?: boolean};
 const messageLimit = 16000;
-const statusNames = {missing:'Not installed', 'signed-out':'Sign in', ready:'Ready', unknown:'Check required'};
 const time = (frames: number, fps: number): string => {
   const seconds = frames / fps;
   return Math.floor(seconds / 60) + ':' + (seconds % 60).toFixed(2).padStart(5, '0');
@@ -407,7 +407,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       const latest = book.forVideo(video).chats[0];
       if (latest.id !== chat.id || latest.draft !== message) return;
       const {edit, base} = live.current()!;
-      const input: MessageInput = {video, chat:latest, model, base, selection:target, range, guidance,
+      const input: MessageInput = {video, chat:latest, model, effort:modelEffort(model), base, selection:target, range, guidance,
         firstCut:!edit.clips.length, cut:canon(edit), usedSources:recordingSources(edit),
         allowFrames, allowTranscript, sharing:{...noSharing, details:true, history:continuing}, protections:JSON.stringify(live.assistant.sourceRules())};
       if (action === 'context' || message === matchVideoMessage(input)) {
@@ -573,12 +573,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         }}/>
       <div className="cue-composer-tools">
         <button type="button" className="cue-icon" aria-label="Add media" title="Add media" onClick={props.onMedia}><IconPlus size={17}/></button>
-        <label className="cue-chat-select" title={providerName(selected) + ' · ' + selected.label}>
-          <span>{selected.provider} {selected.label}</span><IconChevron size={13}/>
-          <select aria-label="Model" value={selected.id} disabled={busy} onChange={event => props.onModel(event.target.value as ModelId)}>
-            {MODELS.map(item => <option key={item.id} value={item.id}>{providerName(item)} · {item.label} · {agents ? statusNames[agents[item.provider]] : 'Checking…'}</option>)}
-          </select>
-        </label>
+        <ModelPicker value={selected.id} onChange={props.onModel} agents={agents} disabled={busy} compact onEffortChange={resetContext}/>
         {!active && <button type="button" className="cue-context-button" aria-label="Message context"
           aria-expanded={expanded} disabled={!ready || tooLong}
           title={contextLabel + (included.length ? ' · ' + included.join(', ') : ' · Check what Cue sends. Stills and transcript start off.')}

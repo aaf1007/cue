@@ -1,3 +1,4 @@
+import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
@@ -180,7 +181,7 @@ export function MotionStudio(props:Props):React.ReactElement {
         return inspect({...result,request:input},signal);
       }
       const request:DesktopRequest = {project:video.id,base,selection:null,turn:crypto.randomUUID(),conversation:crypto.randomUUID(),
-        policy:'Review',history:[],model,message:brief.message,motion:input.brief,
+        policy:'Review',history:[],model,effort:modelEffort(model),message:brief.message,motion:input.brief,
         sharing:{details:true,history:false,transcript:false,frames:false,notes:false},
         ...(reference && {reference:{kind:'file',id:reference,frames:!!brief.stills.length}})};
       const preview = await desktopApi.prepare(request,signal);
@@ -327,9 +328,7 @@ export function MotionStudio(props:Props):React.ReactElement {
             onChange={(id,value,storyboard)=>{setReference(id);setBrief(value);setBoard(storyboard);}}
             onBusy={setMeasuring} onSeek={seconds=>player.current?.seekTo(Math.min(timelineFrames(current)-1,Math.round(seconds*current.fps)))}/>
           <section className="motion-generate">
-            <select aria-label="Motion model" value={model} disabled={blocked} onChange={e=>setModel(e.target.value as ModelId)}>
-              {MODELS.map(item=><option value={item.id} key={item.id}>{item.provider} · {item.label}</option>)}
-            </select>
+            <ModelPicker label="Motion model" value={model} disabled={blocked} onChange={setModel}/>
             <button className="cue-pill cue-primary" disabled={!ready} onClick={()=>generate(true)}>Review agent request</button>
             <button className="cue-pill" disabled={!ready} onClick={()=>generate(false)}>Preview locally</button>
             <small>Local sketches support launches, waveforms, routes and color changes. The agent can draw new designs.</small>

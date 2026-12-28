@@ -230,7 +230,7 @@ test('a current preview and eligible small edit are accepted', () => {
   assert.ok(mayApply(request, reply));
 });
 for (const [name, change] of Object.entries({
-  'provider mismatch': {model:'claude-opus-5-5' as const}, expired:{expiresAt:0},
+  'effort mismatch': {effort:'high' as const}, 'provider mismatch': {model:'claude-opus-5-5' as const}, expired:{expiresAt:0},
   'unreadable omission': {omitted:[{kind:'Transcript', reason:''}]},
   'unrequested stills': {frames:[{description:'Take 1', url:'data:image/jpeg;base64,AAAA'}]},
 })) {
