@@ -163,6 +163,14 @@ async function agentPreview(original,shots) {
   assert.deepEqual(calls[1].images,stills);
   assert.deepEqual(await page.evaluate('__studio.edit'),original);
   await page.waitFor(exists('.ms-strip [aria-label*="Wind rose"]'));
+  await page.waitFor(q('.ms-detail')+'?.innerText.includes("Planned artwork")');
+  assert.ok(await page.evaluate(q('.motion-checks')+'.innerText.includes("'+(shots-2)+' of '+shots+'")'));
+  await button('.motion-checks','Inspect next shot');
+  await page.waitFor(q('.ms-detail')+'?.innerText.includes("Fallback artwork") && '+value('[aria-label="Reference shot"]','1'));
+  await page.press('[aria-label="Next reference shot"]');
+  await page.waitFor(q('.ms-strip [aria-pressed=true]')+'?.ariaLabel.startsWith("Shot 3,")');
+  await page.press('.ms-strip [aria-label^="Shot 1,"]');
+  await page.waitFor(value('[aria-label="Reference shot"]','0')+' && '+q('.sb-stage video')+'?.readyState >= 2');
   await capture('agent');
   await apply();
   const edit = await saved();

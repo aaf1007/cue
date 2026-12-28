@@ -1,6 +1,6 @@
 import {useEditing} from './EditingContext.tsx';
 import {activeDirection, type RequestChoice} from './directionBook.ts';
-import {SkillPicker} from './DirectionControls.tsx';
+import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {selectSkills} from '../../shared/skillRouting.ts';
 import {checkPreview} from './agentChat.ts';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
@@ -84,6 +84,7 @@ function AgentPreview({outgoing,send,back,disabled}:{
 export function MotionStudio(props:Props):React.ReactElement {
   const {edit,video,base,media,start,allowFrames,onClose,applying} = props;
   const {book,library,loading} = useEditing();
+  const {mode} = book.read(video.id);
   const pending = book.next(video.id);
   const pinned = book.projectLead(video.projectId);
   const choice = pending?.choice ?? {lead:pinned};
@@ -291,6 +292,24 @@ export function MotionStudio(props:Props):React.ReactElement {
       </fieldset>
     </details>;
   const expandReference = !outgoing && !hasContent(current) && !!reference;
+  const focusShot = proposal?.origins?.find(o=>o.scene===selection?.scene)?.reference;
+  const seekReference = (seconds:number) => {
+    const frame = board && Math.round(seconds * board.fps);
+    const index = frame!==undefined && board ? board.shots.findLastIndex(s=>s.fromFrame<=frame) : -1;
+    const linked = proposal?.origins?.find(o=>o.reference===index+1);
+    const scene = linked && sceneSpans(current).find(s=>s.scene.id===linked.scene);
+    const shot = board?.shots[index];
+    const playerRef = player.current;
+    if (!playerRef) return;
+    playerRef.pause();
+    if (scene && shot && frame!==undefined) {
+      select({scene:scene.scene.id});
+      const offset = Math.floor(scene.len * (frame-shot.fromFrame) / shot.frames);
+      playerRef.seekTo(scene.from+Math.min(scene.len-1,offset));
+    } else playerRef.seekTo(Math.min(timelineFrames(current)-1,Math.round(seconds*current.fps)));
+  };
+  const checks = proposal?.origins?.filter(o=>o.kind==='fallback' || o.uncertain) ?? [];
+  const fallback = checks.filter(o=>o.kind==='fallback').length;
   const localChanges = proposal?.inspection;
   const discrepancy = [...proposal?.warnings??[],...localChanges?.unresolved??[]];
   const work = busy || leaving;
@@ -306,6 +325,8 @@ export function MotionStudio(props:Props):React.ReactElement {
       </div>}
       <div className="motion-layout" data-reviewing={!!proposal} inert={leaving}>
         <section className="motion-side motion-brief" aria-label="Motion brief">
+          <ModePicker mode={mode} disabled={busy || !!outgoing || book.unreadable(video.id)}
+            onChange={mode=>book.update(video.id,{mode})}/>
           <fieldset disabled={blocked}>
             <div className="motion-mode">
               {(['compose','overlay','revise'] as const).map(mode=><button key={mode} aria-pressed={brief.mode===mode}
@@ -338,10 +359,10 @@ export function MotionStudio(props:Props):React.ReactElement {
               <small>Keep my cuts is on. Clip order, timing, masks and camera audio stay intact.</small></>}
           </fieldset>
           {target && !proposal && brandKit}
-          <MotionReference display={expandReference ? boardHost : null} compare={!!proposal} project={video.projectId} video={video.id} base={base} usedSources={usedSources}
+          <MotionReference focusShot={focusShot} display={expandReference ? boardHost : null} compare={!!proposal} project={video.projectId} video={video.id} base={base} usedSources={usedSources}
             reference={reference} brief={brief} allowFrames={allowFrames} disabled={busy || !!proposal || !!outgoing}
             onChange={(id,value,storyboard)=>{setReference(id);setBrief(value);setBoard(storyboard);}}
-            onBusy={setMeasuring} onSeek={seconds=>player.current?.seekTo(Math.min(timelineFrames(current)-1,Math.round(seconds*current.fps)))}/>
+            onBusy={setMeasuring} onSeek={seekReference}/>
           <section className="motion-generate">
             <SkillPicker message={brief.message} choice={choice} pinned={pinned} disabled={blocked}
               onPin={lead=>book.pin(video.projectId,lead)} onChange={choice=>book.choose(video.id,{choice})}/>
@@ -354,7 +375,7 @@ export function MotionStudio(props:Props):React.ReactElement {
         <div className="motion-canvas">
           <div className="motion-board" ref={showBoard} hidden={!expandReference}/>
           {outgoing?<AgentPreview outgoing={outgoing} send={send} back={back} disabled={busy}/>:expandReference && board ? null :
-            <MotionStage project={video.id} edit={current} before={edit} {...{media,player,start}} selected={selection}
+            <MotionStage project={video.id} edit={current} origins={proposal?.origins} brief={brief} before={edit} {...{media,player,start}} selected={selection}
               onSelect={select} disabled={busy}/>}
         </div>
         <section className="motion-side motion-controls" aria-label="Graphic properties">
@@ -362,6 +383,14 @@ export function MotionStudio(props:Props):React.ReactElement {
             <strong>Review changes</strong>
             <ul>{[...proposal.changes,...localChanges?.corrections??[]].map((line,i)=><li key={i}>{line}</li>)}</ul>
             {localChanges && <small>{localChanges.frames.length} frames checked · {localChanges.corrections.length} corrections</small>}
+            {!!checks.length && <div className="motion-checks">
+              <small>{fallback>0 && fallback+' of '+proposal.origins!.length+' shots use local fallback artwork. '}
+                Orange dots mark fallback artwork or uncertain matches.</small>
+              <button className="cue-pill" disabled={work} onClick={()=>{
+                const index = checks.findIndex(o=>o.scene===selection?.scene);
+                select({scene:checks[(index+1)%checks.length].scene});
+              }}>Inspect next shot</button>
+            </div>}
             {!!discrepancy.length && <details open><summary>{discrepancy.length} differences to review</summary>
               <ul>{discrepancy.map((line,i)=><li key={i}>{line}</li>)}</ul></details>}
             <div className="studio-actions">

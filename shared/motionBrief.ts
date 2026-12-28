@@ -30,7 +30,15 @@ export type MotionBrief = {
   word?:string;
 };
 
+// Review metadata only. Neither playback nor export needs the original workflow.
+export type ShotOrigin = {
+  scene:string;
+  kind:'planned'|'local'|'fallback'|'title';
+  reference?:number;
+  uncertain?:boolean;
+};
 export type MotionProposal = {
+  origins?:ShotOrigin[];
   after:EditDoc;
   changes:string[];
   warnings:string[];

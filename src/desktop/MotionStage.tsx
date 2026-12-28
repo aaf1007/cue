@@ -2,7 +2,9 @@ import React, {memo, useEffect, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {SceneFrame} from '../../remotion/Scene.tsx';
 import {cueMark} from '../../shared/cueMark.ts';
-import type {MotionTarget} from '../../shared/motionBrief.ts';
+import {sceneAssets} from '../../shared/scene.ts';
+import {playedSounds, soundName} from '../../shared/sounds.ts';
+import type {MotionBrief, MotionTarget, ShotOrigin} from '../../shared/motionBrief.ts';
 import {hasLocks, sceneSpans, type ScheduledScene} from '../../shared/motionTimeline.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {cutUrls} from '../api.ts';
@@ -17,6 +19,8 @@ type Props = {
   before: EditDoc;
   media: MediaInfo[];
   selected?: MotionTarget;
+  origins?: ShotOrigin[];
+  brief?: MotionBrief;
   onSelect: (target?: MotionTarget) => void;
   start: number;
   player: React.RefObject<PlayerRef | null>;
@@ -70,7 +74,26 @@ function navigateStrip(event: React.KeyboardEvent<HTMLDivElement>) {
   buttons[next]?.click();
 }
 
-export function MotionStage({project, edit, before, media, selected, onSelect, start, player, disabled}: Props) {
+const source = {planned:'Planned artwork',local:'Local sketch',fallback:'Fallback artwork',title:'Closing card'};
+
+function ShotDetails({shot,edit,origin,brief}:{shot:ScheduledScene;edit:EditDoc;origin:ShotOrigin;brief:MotionBrief}) {
+  const {scene,from,len} = shot;
+  const assets = sceneAssets(scene,{visibleOnly:true});
+  const mark = scene.layers.find(l=>l.id==='mark' && !l.hidden);
+  const label = brief.logo && assets.includes(brief.logo) ? brief.brand+' logo' :
+    mark?.type==='logo' ? 'Cue logo' : mark?.type==='text' && mark.text.length===1 ? 'Initial in place of a logo' : undefined;
+  const images = assets.some(src=>src!==brief.logo && brief.pictures.includes(src));
+  const sounds = useMemo(()=>playedSounds(edit).filter(s=>s.from>=from && s.from<from+len)
+    .map(s=>soundName(s.sound)),[edit,from,len]);
+  const description = [label,images && 'Product image',sounds.length ? [...new Set(sounds)].join(', ') : 'No new sound'].filter(Boolean).join(' · ');
+  return <div className="ms-detail">
+    <span><b>{scene.name}</b> · {(len/edit.fps).toFixed(2)}s · {description}</span>
+    <span data-attention={origin.uncertain || origin.kind==='fallback'}>{source[origin.kind]}
+      {origin.reference && ' · Reference '+origin.reference}{origin.uncertain && ' · Check match'}</span>
+  </div>;
+}
+
+export function MotionStage({project, edit, before, media, selected, origins, brief, onSelect, start, player, disabled}: Props) {
   const [original, setOriginal] = useState(false);
   const [frame, setFrame] = useState(start);
   const [entry, setEntry] = useState(start);
@@ -83,6 +106,7 @@ export function MotionStage({project, edit, before, media, selected, onSelect, s
   const shots = useMemo(() => sceneSpans(edit).sort((a, b) => a.from - b.from)
     .map(shot => ({...shot, locked: hasLocks(shot.scene)})), [edit]);
   const urls = useMemo(() => cutUrls(project, edit, media), [project, edit, media]);
+  const origin = origins?.find(o=>o.scene===selected?.scene);
   const focused = shots.find(shot => shot.scene.id === selected?.scene);
 
   useEffect(() => {
@@ -156,11 +180,14 @@ export function MotionStage({project, edit, before, media, selected, onSelect, s
         <strong>{shots.length} {shots.length === 1 ? 'shot' : 'shots'}</strong>
         <span>{prior ? 'Choose a shot to return to the proposal' : 'Pause and click a layer to edit it'}</span>
       </div>
+      {origin && focused && brief && !prior && <ShotDetails shot={focused} edit={edit} origin={origin} brief={brief}/>}
       <div ref={strip} role="group" aria-label="Motion shots" className="ms-strip" onKeyDown={navigateStrip}>
         {shots.map((shot, index) => {
           const {scene, from, len, locked} = shot;
+          const info = origins?.find(o=>o.scene===scene.id);
           const time = (from / edit.fps).toFixed(2) + ' s';
-          return <button type="button" key={scene.id} disabled={disabled} title={scene.name} aria-pressed={selected?.scene === scene.id}
+          return <button type="button" key={scene.id} disabled={disabled} title={[scene.name,info && source[info.kind],info?.uncertain && 'Check this match'].filter(Boolean).join(' · ')}
+            data-check={!!info && (info.uncertain || info.kind==='fallback')} aria-pressed={selected?.scene === scene.id}
             aria-label={`Shot ${index + 1}, ${scene.name}, ${time}${locked ? ', locked' : ''}`}
             aria-current={!prior && frame >= from && frame < from + len ? 'time' : undefined} onClick={() => choose(shot)}>
             <Thumbnail shot={shot} urls={urls}/>

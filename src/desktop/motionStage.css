@@ -51,6 +51,12 @@
   & .ms-caption { justify-content: space-between; }
   & .ms-caption strong { flex: none; }
   & .ms-caption span { color: var(--muted); font-size: 11px; text-align: right; }
+  & .ms-detail { display: flex; flex-wrap: wrap; justify-content: space-between; color: var(--muted); margin: 5px 0 2px; gap: 4px; overflow-wrap: anywhere; }
+  & .ms-detail b { color: var(--text); font-weight: 550; }
+  & .ms-detail [data-attention=true] { color: var(--accent-line); }
+  & .ms-strip [data-check=true] .ms-time::before {
+    content: ''; display: inline-block; margin: 0 5px 1px 0; background: #e19a46; border-radius: 50%; width: 6px; height: 6px;
+  }
   & .ms-strip { overflow-x: auto; scrollbar-width: thin; padding: 6px 3px; scroll-padding-inline: 3px; overscroll-behavior-x: contain; }
   & .ms-strip button { display: grid; gap: 3px; flex: none; width: 96px; position: relative; padding: 3px; text-align: left; }
   & .ms-strip button:hover:enabled { background: var(--hover); }

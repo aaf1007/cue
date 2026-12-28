@@ -477,7 +477,7 @@ export async function compileFilm(input:FilmInput,value:unknown,signal:AbortSign
     authored.set(i,await compileShot(input,shot,row,signal,warnings,base));
   }
   const planned = launch ? launchSequence(input,shots,authored) : Array.from(authored.values());
-  return assembleFilm(input,shots,planned,warnings);
+  return assembleFilm(input,shots,planned,warnings,authored);
 }
 
 export {changeParameters} from './sceneParameters.ts';

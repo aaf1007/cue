@@ -233,7 +233,7 @@ function tickTrack(input:FilmInput, schedule:FilmShot[]):Sound[] {
   return ticks;
 }
 
-export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionScene[], warnings:string[] = []):MotionProposal {
+export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionScene[], warnings:string[] = [], authored?:ReadonlyMap<number,MotionScene>):MotionProposal {
   const {edit,brief,storyboard} = input;
   const sounds = tickTrack(input,shots);
   const after = {...edit,...motionSize(edit,brief),scenes:[...edit.scenes ?? [],...scenes],
@@ -264,7 +264,15 @@ export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionSce
   if (storyboard && brief.parts.includes('timing') && shots.length !== storyboard.shots.length) {
     warnings.push('Some reference cuts would overlap at this duration or shorten the final title hold.');
   }
-  return {after,changes:[scenes.length+' editable '+(scenes.length===1?'scene':'scenes'),
+  const launch = isLaunchFilm(brief);
+  const origins:MotionProposal['origins'] = scenes.map((scene,i)=>{
+    const reference = shots[i].reference;
+    const index = reference ? storyboard?.shots.indexOf(reference) : undefined;
+    return {scene:scene.id,kind:authored?.has(i) ? 'planned' : launch && i===scenes.length-1 ? 'title' :
+      authored ? 'fallback' : 'local',
+      ...(index!==undefined && index>=0 && {reference:index+1,uncertain:reference!.confidence<.75})};
+  });
+  return {after,origins,changes:[scenes.length+' editable '+(scenes.length===1?'scene':'scenes'),
     ...(sounds.length?[sounds.length+' synchronized ticks']:[]),...(brief.mode==='overlay'?['Kept the footage, masks and camera audio']:[])],
     warnings,targets:{poses,cuts,frames:timelineFrames(after)}};
 }

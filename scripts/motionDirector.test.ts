@@ -55,11 +55,25 @@ for (const timing of [true,false]) for (const layout of [true,false]) {
 
 test('agent adds original layers within a measured shot and preserves the release film schedule',async()=>{
   const brief={...defaultMotion('Make a Cue launch film'),seconds:7};
-  const {after} = await compileFilm({edit,brief},{scenes:[{shot:1,name:'Fold',layers}]},signal);
+  const {after,origins} = await compileFilm({edit,brief},{scenes:[{shot:1,name:'Fold',layers}]},signal);
+  assert.deepEqual(origins?.map(o=>o.scene),after.scenes!.map(s=>s.id));
+  assert.equal(origins?.[0].kind,'planned');
+  assert.equal(origins?.at(-1)?.kind,'title');
+  assert.ok(origins!.length>2 && origins!.slice(1,-1).every(o=>o.kind==='fallback'));
+  assert.ok(!('origins' in after));
   assert.equal(after.scenes![0].name,'Fold');
   assert.ok(after.scenes![0].layers.find(layer=>layer.id==='mark'));
   assert.equal(timelineFrames(after),210);
   assert.ok(after.sounds?.length);
+});
+
+test('review links kept shots to their actual reference index after cut coalescing',async()=>{
+  const brief={...defaultMotion('Make a launch film'),seconds:1,parts:['timing' as const]};
+  const storyboard = toStoryboard({fps:120,shots:[0,1,36,80].map((fromFrame,i)=>({
+    fromFrame,frames:[1,35,44,40][i],confidence:i===2?.3:.9,brightness:1,chroma:0,warmth:0,motion:0,
+  }))});
+  const {origins} = await compileFilm({edit,brief,storyboard},{scenes:[{shot:1,name:'Fold',layers}]},signal);
+  assert.deepEqual(origins?.map(o=>[o.reference,o.uncertain]),[[1,false],[3,true]]);
 });
 
 for(const [name,value] of [

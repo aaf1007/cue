@@ -11,6 +11,7 @@ type Props = {
   disabled:boolean;
   allowFrames:boolean;
   selected:number[];
+  focusShot?:number;
   onSelected:(frames:number[]) => void;
   onChange:(starts:number[]) => void;
   onSeek?:(seconds:number) => void;
@@ -90,7 +91,7 @@ function CutControls({storyboard,disabled,index,frame,onChange}:Pick<Props,'stor
   </div>;
 }
 
-function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChange,onSeek}:Props):React.ReactElement {
+function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChange,onSeek,focusShot}:Props):React.ReactElement {
   const {shots,fps} = storyboard;
   const last = shots.at(-1)!;
   const max = last.fromFrame+last.frames-1;
@@ -116,6 +117,10 @@ function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChang
     else if (!player.seeking && player.readyState >= 2) setDecoded(frame);
   }
   useEffect(align,[seconds]);
+  useEffect(()=>{
+    const focused = focusShot && shots[focusShot-1];
+    if (focused) setPosition(at=>at>=focused.fromFrame && at<focused.fromFrame+focused.frames ? at : focused.sampleFrame);
+  },[focusShot,shots]);
   function seek(next:number):void {
     if (next !== frame) setDecoded(undefined);
     setPosition(next);
