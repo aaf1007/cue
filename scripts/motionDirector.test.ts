@@ -25,6 +25,20 @@ test('new model artwork compiles without footage and exposes editable source and
   assert.deepEqual(after.clips,[]);
 });
 
+test('questions can inspect a locked shot without instructions or permission to change it',async()=>{
+  const {after} = await compileFilm(input,{scenes:[{name:'Fold',layers}]},signal);
+  const scene = {...after.scenes![0],locked:true};
+  const request = {edit:{...after,scenes:[scene]},brief:{...brief,mode:'revise' as const,
+    target:{scene:scene.id},message:'Why use a circle?'}};
+  const prompt = motionPrompt(request,{advice:true});
+  assert.match(prompt,/Why use a circle/);
+  assert.match(prompt,/#ffcc11/);
+  assert.match(prompt,/Return only \{"text"/);
+  assert.doesNotMatch(prompt,/private-face|private-notes|Return \{"layer"|formula-driven/);
+  assert.throws(()=>motionPrompt(request),/Unlock/);
+  await assert.rejects(compileFilm(request,{layer:{r:40}},signal),/Unlock/);
+});
+
 test('prompt projects only chosen measurements, alias names and explicit copy',()=>{
   const board = toStoryboard({fps:30,audio:'present',onsets:[17],shots:[{fromFrame:0,frames:180,brightness:88,chroma:29,warmth:13,
     motion:1,palette:['#abcdef'],subjects:[{x:.4,y:.4,width:.2,height:.3,confidence:.9}]}]});
