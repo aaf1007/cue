@@ -1266,7 +1266,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     const onKey = (e: KeyboardEvent) => {
       // Nor for a key already handled or part of a composition, nor behind an open dialog (after a click in one the
       // focus is on the page, so its keys come here).
-      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [role="dialog"]')) return;
+      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [role="dialog"], .draft-stage')) return;
       const t = e.target as HTMLElement;
       const field = t.closest('input, textarea, select, [contenteditable]');
       if (field && !(field === mousePicker() && e.key !== 'Tab')) return;
@@ -1603,6 +1603,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       />}
 
       <section className="stage">
+        {desktop?.agent && <div ref={desktop.onStage} className="cue-stage-host"/>}
         {desktop?.agent && <CutHeader format={frameMenu} versions={!!comparing}
           comments={ws.side === 'comments'} onChat={desktop.onChat}
           onDraw={playerObj && !privacy?.problem ? drawHere : undefined}

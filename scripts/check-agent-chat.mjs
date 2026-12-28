@@ -115,6 +115,7 @@ const {outputFiles} = await build({
   stdin:{contents:fixture,loader:'tsx',resolveDir:process.cwd()}, bundle:true, write:false, outdir:'test',
   loader:{'.woff2':'dataurl'}, define:{'process.env.NODE_ENV':'"production"'},
   plugins:[{name:'fake-player',setup(build) {
+    build.onLoad({filter:/\/DraftStage\.tsx$/},()=>({contents:'export function DraftStage(){ throw Error("This fixture has no playback stage"); }'}));
     build.onResolve({filter:/\/CutPlayer\.tsx$/},()=>({path:'fake-player',namespace:'local'}));
     build.onLoad({filter:/.*/,namespace:'local'},()=>({contents:player,loader:'tsx',resolveDir:process.cwd()}));
   }}],

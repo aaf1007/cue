@@ -1,0 +1,40 @@
+.cue-stage-host:empty { display: none; }
+.stage:has(> .cue-stage-host:not(:empty)) > :not(.cue-stage-host) { visibility: hidden; pointer-events: none; }
+.cue-stage-host { position: absolute; inset: 0; z-index: 4; }
+.cue-desktop .draft-stage {
+  display: grid; grid-template-areas: "top" "player" "strip" "transport" "actions";
+  grid-template-rows: auto minmax(0,1fr) clamp(58px,10cqh,90px) auto auto; grid-template-columns: minmax(0,1fr);
+  gap: 8px; height: 100%; padding: 13px 15px; font-size: 13px; color: var(--text);
+  & :is(header,footer,.draft-transport) { display: flex; align-items: center; gap: 6px; }
+  & header { grid-area: top; }
+  & header strong { font-weight: 590; color: var(--accent-line); margin-right: auto; }
+  & header button { color: var(--muted); font-size: 12px; padding: 6px 10px; background: transparent; border-radius: 10px; }
+  & header button[aria-pressed=true] { color: var(--text); background: var(--accent-soft); }
+  & header button:enabled:hover { background: var(--hover); }
+  & .draft-screen { display: grid; place-items: center; container-type: size; grid-area: player; }
+  & .shot-strip { grid-area: strip; }
+  & .draft-transport { grid-area: transport; font: 490 12px var(--ui-font); font-variant-numeric: tabular-nums; }
+  & input[type=range] { flex: 1; min-width: 0; }
+  & footer { grid-area: actions; border-top: 1px solid var(--line); padding-top: 11px; }
+  & footer .cue-pill { padding-inline: 12px; font-size: 12px; }
+  & footer span { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+}
+@container stage (width > 380px) and (aspect-ratio > 13/20) {
+  .cue-desktop .draft-stage[data-portrait=true] {
+    grid-template-areas: "top top" "strip player" "transport transport" "actions actions";
+    grid-template-columns: 98px minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) auto auto;
+    & .shot-strip { flex-direction: column; overflow: hidden auto; }
+    & .shot-card { height: clamp(54px,10cqh,78px); width: 100%; }
+    & .shot-jump { width: 100%; padding-right: 3px; gap: 6px; }
+    & .shot-picture { max-width: 46px; }
+  }
+}
+@container stage (width < 410px) or (height < 415px) {
+  .cue-desktop .draft-stage {
+    gap: 3px; padding: 6px;
+    & :is(header,footer) { gap: 2px; justify-content: center; }
+    & header button, & footer .cue-pill { font-size: 11px; padding-inline: 6px; }
+    & footer { padding-top: 3px; }
+    & footer span { display: none; }
+  }
+}

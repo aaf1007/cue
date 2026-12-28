@@ -34,7 +34,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
   const [reference, setReference] = useState<DesktopReference>();
   const [importing, setImporting] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const needsReference = !reference && (choosing || chat.draft === matchVideoMessage(input));
+  const needsReference = !input.revise && !reference && (choosing || chat.draft === matchVideoMessage(input));
   const missing = reference?.kind === 'cut' && !references.some(item => item.id === reference.id);
   const [problem, setProblem] = useState('');
   const prompt = useRef<HTMLPreElement>(null);
@@ -105,7 +105,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
 
   const recent = plainExchange({...input, sharing, sceneLabels, reference}) ? recentTurns(input) : 0;
   const choices: [keyof Sharing, string, boolean?][] = [
-    ['details', input.firstCut ? 'Clip list' : 'Timeline'],
+    ['details', input.revise ? 'Preview timeline' : input.firstCut ? 'Clip list' : 'Timeline', !!input.revise],
     ['frames', 'Still frames'],
     ['transcript', 'Transcript'],
     ['notes', 'Notes & style guidance', !!input.range || !sharing.details || !sharing.transcript],
@@ -158,9 +158,9 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
           Selecting {[!input.allowFrames && 'stills', !input.allowTranscript && 'a transcript'].filter(Boolean).join(' or ')} also enables sharing in Settings. Both start off for each message.
         </p>}
         <details className="cue-request-more" open={more} onToggle={event => setMore(event.currentTarget.open)}>
-          <summary>Style reference, notes and history{(reference || sharing.notes) &&
+          <summary>{input.revise ? 'Notes and history' : 'Reference, notes and history'}{(reference || sharing.notes) &&
             ' · ' + [reference && 'reference', sharing.notes && 'notes', sharing.history && 'history'].filter(Boolean).join(', ') + ' included'}</summary>
-          <StyleReferencePicker project={input.video.projectId} usedSources={input.usedSources} cuts={references}
+          {!input.revise && <StyleReferencePicker project={input.video.projectId} usedSources={input.usedSources} cuts={references}
             enabled={sharing.details} allowFrames value={reference} importing={importing}
             needsReference={needsReference}
             onImport={busy => {
@@ -175,7 +175,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
               if (next && recent) setSharing({...sharing, history:false});
               setChoosing(false);
               setReference(next);
-            }}/>
+            }}/> }
           {reference && !input.range && <MatchControls value={match} onChange={setMatch} firstCut={input.firstCut}/>}
           {analysis && <div className="cue-reference-summary" role="status">
             <b>{analysis.shots} estimated {analysis.shots === 1 ? 'shot' : 'shots'} · {analysis.seconds} s</b>
@@ -190,7 +190,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
           <p className="cue-chat-caption">
             {reference?.kind === 'cut' && ' The reference shares timing, text styling, shot effects and transitions only. Its words, media and notes stay private.'}
             {!sharing.details ? ' Select ' + choices[0][1] + ' to choose a reference.' :
-              !reference && ' Imported references stay in this project’s Library, off the timeline.'}
+              !input.revise && !reference && ' Imported references stay in this project’s Library, off the timeline.'}
             {input.range ? ' A range excludes notes and previous messages.' :
               ' Notes require ' + choices[0][1] + ' and Transcript. Sharing conversations with attachments also requires notes and stills.'}
           </p>

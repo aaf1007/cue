@@ -33,6 +33,7 @@ export type DesktopControls = {
   setRange: (value?: FrameRange) => void;
   onPreview: (change: Partial<Preferences>) => void;
   onChange: () => void; onMedia: () => void; onTimeline: () => void; onChat: () => void;
+  onStage?:(host:HTMLDivElement|null)=>void;
   storyboard?:(props:Storyboard)=>React.ReactNode;
   onMotion?: (scene?:string)=>void;
   onRefresh: () => Promise<void>;
@@ -60,6 +61,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   const register = useCallback((value: EditorHandle | null): void => {editor.current = value;}, [editor]);
   const standIn = useCallback((value: EditorHandle | null): void => {fallback.current = value;}, []);
   const getEditor = useCallback(() => editor.current ?? fallback.current, [editor]);
+  const [stage,setStage] = useState<HTMLDivElement|null>(null);
   const [status, setStatus] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -141,6 +143,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
     exportOptions:{title: video.title, projectTitle: project.title, format:prefs.exportFormat, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
+    onStage:setStage,
     storyboard:props=><ShotStrip {...props} project={video.id} locks={director.read(video.id).locks}
       onLock={busy || director.unreadable(video.id) ? undefined : id=>director.toggleLock(video.id,id)}/>,
     onMotion:scene => void openFootage('Motion',undefined,{scene}),
@@ -177,7 +180,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
           </EditorBoundary>
         </main>
       </TopbarSlots.Provider>
-      <AgentChat onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
+      <AgentChat stage={agent ? stage : null} muted={prefs.muted} onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
         startBrief={startBrief} onBriefOpened={onBriefOpened}
         model={prefs.model} onModel={model => configure({model})}
         onEnableSharing={choice => configure(choice === 'frames' ? {allowFrames:true} : {allowTranscript:true})}

@@ -128,11 +128,14 @@ export class ChatBook {
   }
 
   // Asking from the player must never send the words left in another draft.
-  pin(video: DesktopVideo, message: string, pinClip?: string): Chat {
+  pin(video: DesktopVideo, message: string, pinClip?: string, {keepConversation=false}={}): Chat {
     const {chats} = this.forVideo(video);
-    const chat = chats[0].draft ? emptyChat() : chats[0];
+    const chat = chats[0].draft && !keepConversation ? emptyChat() : chats[0];
+    // A preview receipt belongs to this conversation. Park any unsent words
+    // in Previous chats so the pin can refine that preview on its own.
+    const parked = chat.draft ? [{...emptyChat(chat.draft),pinClip:chat.pinClip}] : [];
     const next = {...chat, draft:message, pinClip};
-    this.save(video.id, [next, ...chats.filter(item => item !== chat)]);
+    this.save(video.id, [next, ...parked, ...chats.filter(item => item !== chat)]);
     return next;
   }
 
