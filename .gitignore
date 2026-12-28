@@ -52,3 +52,8 @@ out/
 checks/
 dist/
 .cache*/
+
+!/.github/
+!/.github/workflows/
+!/.github/workflows/mac.yml
+!/.github/workflows/publish.yml

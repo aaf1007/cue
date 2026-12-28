@@ -13,6 +13,7 @@ const maxBlobSize = 1024 ** 2;
 const batchLimit = 8 * maxBlobSize;
 const metadataLimit = 4096;
 const rootFiles = new Set([
+  '.github/workflows/mac.yml', '.github/workflows/publish.yml',
   '.gitignore', 'README.md', 'index.html', 'package.json', 'package-lock.json',
   'tsconfig.json', 'remotion.config.ts', 'vite.config.ts', 'desktop/launch.c',
 ]);

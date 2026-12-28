@@ -4,10 +4,12 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "dev": "npm run package:desktop && npm run dev:open",
+    "dev:open": "node scripts/dev-desktop.mjs",
     "studio": "node server/index.ts",
     "desktop": "npm run package:desktop && env -u ELECTRON_RUN_AS_NODE dist/Cue-darwin-arm64/Cue.app/Contents/MacOS/Cue",
-    "build:desktop": "node scripts/build-desktop.mjs",
-    "package:desktop": "node scripts/build-desktop.mjs --package",
+    "build:desktop": "install-electron && node scripts/build-desktop.mjs",
+    "package:desktop": "npm run build:desktop -- --package",
     "verify:desktop": "node scripts/verify-desktop.mjs",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts scripts/check-versions.ts scripts/check-publish.mjs \"scripts/*.test.ts\"",
@@ -19,7 +21,10 @@
     "check:layouts": "node scripts/layout-check.mjs",
     "demo": "node scripts/demo.ts",
     "check:workspaces": "node scripts/check-workspaces.mjs",
-    "check:first-run": "node scripts/check-first-run.mjs"
+    "check:first-run": "node scripts/check-first-run.mjs",
+    "pretest": "install-electron",
+    "ci:mac": "npm run check:source-tree && npm run typecheck && npm run package:desktop && CUE_TEST_ELECTRON=1 npm test && npm run verify:desktop",
+    "release:rehearse": "npm run package:desktop && bash scripts/release-media.sh && bash scripts/release-mac.sh local"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

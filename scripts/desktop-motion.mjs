@@ -315,7 +315,20 @@ async function compareExport(page, root, file) {
   await page.press('[aria-label="Hide timeline"]');
   await page.viewport(1920, 1200);
   await page.waitFor('innerHeight === 1200 && !!document.querySelector(".tl-closed")');
-  const chromeHeight = await page.evaluate('innerHeight - ' + overlay + '.height');
+  // ResizeObserver and the timeline collapse can finish after the viewport changes.
+  // Measure the settled canvas before sizing the second viewport.
+  const chromeHeight = await page.evaluate(`new Promise((resolve, reject) => {
+    const measure = () => innerHeight - ${overlay}.height;
+    const timeout = setTimeout(() => reject(new Error('Preview did not settle')), 10000);
+    let previous = measure();
+    const check = () => {
+      const height = measure();
+      if (previous === height) { clearTimeout(timeout); return resolve(height); }
+      previous = height;
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(check));
+  })`);
   await page.viewport(1920, Math.round(chromeHeight + video.height / 2));
   await page.waitFor(overlay + '.width === ' + video.width / 2 + ' && ' + overlay + '.height === ' + video.height / 2,
     {what:'the caption preview at half resolution'});

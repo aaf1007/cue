@@ -110,13 +110,26 @@ Some older builds cannot read projects that track removed recordings or unverifi
 
 ### Build and check the Mac app
 
-Use an Apple silicon Mac with Node.js 26, npm, Swift and the macOS 26 SDK. Dependency installation and a first build can download Electron and the pinned Chromium renderer. This command makes a local build with an ad hoc signature.
+Use an Apple silicon Mac with macOS 26, the matching SDK, Swift, Node.js 26, npm and FFmpeg (`brew install ffmpeg`). Install Chrome for the browser tests. The first build downloads Electron and the pinned Chromium renderer.
 
 ```sh
 npm ci
-npm run package:desktop
-open dist/Cue-darwin-arm64/Cue.app
+npm run dev
 ```
+
+**For everyday Mac development**, `npm run dev` rebuilds and launches Cue. Import a practice clip, edit, export, then quit with ⌘Q. Run it again after code changes. Use `npm run dev:open` to reopen the last build in seconds. Both commands keep projects and preferences in this checkout’s ignored `.cue-dev/` folder across launches. They skip updates and don’t use your normal agent sign-ins. Keep originals elsewhere. Removing the checkout also removes its practice library.
+
+**For quick UI changes**, run `npm run demo` and open the printed URL. Vite updates the browser as you edit components and styles. Each run creates practice footage and simulated chat. Use the Mac build for desktop-only flows.
+
+| Check | Command |
+| --- | --- |
+| Run one suite during an edit | `node --test scripts/desktopUpdates.test.ts` |
+| Check types and run the default tests | `npm run typecheck && npm test` |
+| Build the ad hoc app without opening it | `npm run package:desktop` |
+| Exercise the last build with generated footage | `npm run verify:desktop` |
+| Run the Mac CI checks locally | `npm run ci:mac` |
+
+Launching the app directly from Finder or using `npm run desktop` uses your regular Cue Desktop library and agent sign-ins. Use `npm run dev` to keep practice edits separate.
 
 The following checks use temporary profiles and synthetic recordings. The agent check uses simulated providers. Close your development build before rebuilding the package.
 
@@ -155,30 +168,24 @@ node scripts/check-offline-render.mjs
 
 The last check restricts the packaged server and its helpers to loopback traffic and checks a still and an MP4 after restarting. It does not launch the Mac window. For an end-to-end offline run, use `npm run verify:desktop -- --offline` on a disconnected Mac. It checks network interfaces before and after the run.
 
-### Prepare a Mac disk image
+### Test and release Mac builds
 
-The disk image uses standalone FFmpeg 9.0.2 tools built from source for imports and preview generation. Remotion uses a separate patched FFmpeg n7.1 for export. Both builds are GPL v2 or later. The local `package:desktop` build uses the pinned @seankit tools until the release step replaces them in a separate copy.
+[Mac build](https://github.com/aaf1007/cue/actions/workflows/mac.yml) runs on pull requests and pushes to main. It checks the source tree and types, packages Cue on Apple silicon, runs tests including the Electron lifecycle and updater, and checks import, timeline edits, restart, motion and MP4 export. It has read-only repository access and no Apple credentials. A merge never publishes an update.
 
-To test the packaging steps, start with `npm run package:desktop` above. Download the [media source archive](https://github.com/aaf1007/cue/releases/download/v0.1.0/Cue-0.1.0-media-sources.tar.gz) for this version. Extract it beside the checkout. Use pkg-config, Meson, Ninja and dmgbuild 2.0.0. The commands below create fresh directories. The local rehearsal requires no signing identity and is for testing only.
+For a full packaging rehearsal, run **Mac build → Run workflow** and select the installer option. To keep an image on your own Mac, install Python 3 and pkg-config and run `npm run release:rehearse`. Start with a fresh `dist/release` directory path (move any previous run aside). The script downloads checksum-pinned media sources, compiles FFmpeg, tests the prepared app and checks the mounted `-local.dmg`. Local images have no Developer ID or updater. Keep them off GitHub.
 
-```sh
-sources=../Cue-0.1.0-media-sources
-(cd "$sources" && shasum -a 256 -c SHA256SUMS)
-scripts/build-release-media.sh "$sources" dist/media-tools
-node scripts/prepare-mac-release.mjs "$sources" dist/media-tools dist/preview --local
-npm run verify:desktop -- --app "$PWD/dist/preview/Cue.app"
-node scripts/make-mac-dmg.mjs dist/preview/Cue.app dist/preview --local
-```
+#### Publish a signed preview or stable release
 
-Local test images end in `-local.dmg`. Keep these off GitHub. For distribution, use a fresh output directory and pass the Developer ID Application identity’s SHA-1 fingerprint in place of `--local` in both commands. [Notarize and staple](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) the app before creating the disk image, then notarize and staple the image.
+1. Choose a new three-part version higher than every previous preview and stable tag. Run `npm version 0.1.1 --no-git-tag-version` for example, then commit both package files and merge to main. Use a new version for stable after a preview, for example 0.1.2. The updater only installs higher numbers.
+2. Open [Release Cue](https://github.com/aaf1007/cue/actions/workflows/publish.yml), choose **Run workflow** on **main**, select **preview** or **stable** and enter that exact version without a leading v. Preview is a public GitHub prerelease visible to preview installations. Stable becomes Latest and reaches both channels. Both installed apps use the regular Cue library. Cue 0.1.0 still needs one manual install.
+3. After tests pass, review the commit and channel under **Review deployments**. Approving **mac-signing** authorizes signing **and publication**. The workflow rebuilds, signs with Developer ID, notarizes and staples the app and image, checks Gatekeeper and the update ZIP, then tests the signed app. Only the final job can publish. It checks the draft’s DMG, updater ZIP, media sources and checksums against the signing job before publishing the matching tag. A failed upload can leave an unpublished draft. Inspect it before retrying. Existing tags and drafts are never overwritten.
+4. Check the installer on a fresh Mac and upgrade from an earlier update-enabled copy. Confirm the version after reopening, then test an offline export. Update the download links above when changing the recommended build.
 
-Before uploading, run `scripts/check-mac-release.sh /path/to/Cue.dmg --update-zip`. It verifies both signatures, the signing team, the app version, both stapled tickets and Gatekeeper acceptance. It then archives the app from the disk image and checks the unpacked copy against the runtime’s signing requirement. Run the check without `--update-zip` on a fresh installer download. Test first launch, manual import, restart and offline export from an installed copy. Keep signing credentials out of the repository and the release assets.
+#### Signing configuration
 
-#### Publish an update
+Restrict the GitHub environment `mac-signing` to the `main` branch, require owner review and disable admin bypass. Store the Developer ID Application identity including its private key as base64 `MAC_CERTIFICATE_P12` and its password as `MAC_CERTIFICATE_PASSWORD`. Store the base64 App Store Connect team key as `ASC_KEY_P8` with `ASC_KEY_ID` and `ASC_ISSUER_ID`. Keep these as environment secrets. The job imports the identity into a temporary keychain and removes the keychain and API key before testing.
 
-1. Before building, increase the package version using three numbers, for example `0.1.1`. Keep the bundle ID and Developer ID team unchanged. For a GitHub prerelease, append `--preview` to the signed `prepare-mac-release.mjs` command. Stable builds only accept stable releases.
-2. Create a draft GitHub release with the matching tag, for example `v0.1.1`. Upload the verified `Cue-0.1.1-arm64.zip` alongside the DMG, media sources and checksums. Include the ZIP in the checksums. Keep its exact name. Select **Set as a pre-release** for preview builds.
-3. Publish when all assets are present. Cue reads the public GitHub release list and passes the ZIP URL, size and SHA-256 digest to the Mac updater. Check the upgrade from a previous update-enabled installation, including the version after reopening. A push or merge alone leaves installed copies unchanged.
+The disk image uses standalone FFmpeg 9.0.2 tools built from source for imports and previews. Remotion uses a separate patched FFmpeg n7.1 for export. Both builds are GPL v2 or later. The local app uses the pinned @seankit tools until the release step replaces them in a separate copy. When changing the compositor version, update the matching source archive and digest in `scripts/release-media.sh`.
 
 The app includes notices under `Contents/Resources/app/licenses` and `Contents/Resources/app/browser`. Before redistributing, review [Remotion eligibility](https://www.remotion.dev/docs/license/faq), [terms for video creation tools](https://www.remotion.dev/docs/license/pricing), [FFmpeg distribution guidance](https://ffmpeg.org/legal.html), codec rights and the [Electron security checklist](https://www.electronjs.org/docs/latest/tutorial/security). Keep the corresponding media sources and checksums available with the download.
 
