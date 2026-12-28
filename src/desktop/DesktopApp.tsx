@@ -94,6 +94,7 @@ export function DesktopApp(): React.ReactElement {
   const [lastEdit, setLastEdit] = useState<'agent'|'timeline'>(prefs.view);
   const editor = useRef<EditorHandle | null>(null);
   const styleNavigation = useRef<StyleNavigation>(null);
+  const motionNavigation = useRef<(go:()=>void)=>void>(null);
   const currentScreen = useRef({draft, location, mode:prefs.view});
   const request = useRef(0);
 
@@ -194,7 +195,8 @@ export function DesktopApp(): React.ReactElement {
       prepare?.();
       setLocation({view: !id && editing(next) ? 'library' : next, videoId: id});
     }
-    if (styleNavigation.current) styleNavigation.current.leave(go);
+    if (motionNavigation.current && (next!==view || id!==videoId)) motionNavigation.current(go);
+    else if (styleNavigation.current) styleNavigation.current.leave(go);
     else go();
   }
 
@@ -314,7 +316,7 @@ export function DesktopApp(): React.ReactElement {
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
       {video && project && <div className="cue-surface" hidden={!active}>
-        <VideoWorkspace {...{video, project, editor, prefs, active, configure, references}}
+        <VideoWorkspace {...{video, project, editor, prefs, active, configure, references,motionNavigation}}
           startBrief={briefVideo?.id === video.id && briefVideo.model === prefs.model} onBriefOpened={() => setBriefVideo(undefined)}
           setup={pendingMatch?.video === video.id ? pendingMatch.setup : undefined} onSetup={() => setPendingMatch(undefined)}
           onSaveStyle={style => setBook({styles:saveStyle(style)})} agent={active ? view === 'agent' : lastEdit === 'agent'}

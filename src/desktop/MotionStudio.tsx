@@ -5,7 +5,7 @@ import {selectSkills} from '../../shared/skillRouting.ts';
 import {checkPreview} from './agentChat.ts';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import {RequestImages} from './RequestImages.tsx';
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {effortName, MODELS, type ModelId} from '../../shared/assistant.ts';
 import {pictureName} from '../../shared/cards.ts';
@@ -112,6 +112,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const [issue,setIssue] = useState('');
   const [progress,setProgress] = useState('');
   const [leaving,setLeaving] = useState(false);
+  const [departure,depart] = useState<()=>void>();
   const active = useRef<AbortController | null>(null);
   const ticket = useRef<string | null>(null);
   const player = useRef<PlayerRef>(null);
@@ -158,6 +159,19 @@ export function MotionStudio(props:Props):React.ReactElement {
     setStarted(true);
     add(message,answer,motion);
   }
+  function preserveReply():void {
+    if (!thread || !text) return;
+    const chat = thread.book.forVideo(video).chats.find(item=>item.id===thread.chat.id);
+    if (!chat || chat.draft && chat.draft!==initial) return;
+    thread.book.change(video.id,chat.id,{draft:[chat.draft,reply].filter(Boolean).join('\n')});
+  }
+
+  useImperativeHandle(thread?.navigation,()=>go=>{
+    if (applying) return;
+    player.current?.pause();
+    depart(()=>go);
+  });
+
   function cancel():void {
     active.current?.abort();
     active.current=null;
@@ -343,6 +357,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
       await props.onApply(proposal.after,()=>{
         record('Keep draft','I applied this draft to the timeline. You can undo it as one edit.','kept');
+        preserveReply();
         const approved = thread && isLaunchFilm(brief) ? brief : proposal.request?.brief;
         const brand = approved && isLaunchFilm(approved) ? approved.brand : undefined;
         if (!brand && !proposal.choices?.length) return;
@@ -462,7 +477,7 @@ export function MotionStudio(props:Props):React.ReactElement {
     };
     const closeDraft = () => {
       if (proposal) record('Discard draft','I left the saved cut unchanged.','discarded');
-      if (text && !thread.chat.draft) thread.book.change(video.id,thread.chat.id,{draft:reply});
+      preserveReply();
       cancel();onClose();
     };
     const askForChoice = proposal ? question?.question : mode==='direct' && pitch.question;
@@ -489,12 +504,20 @@ export function MotionStudio(props:Props):React.ReactElement {
         </>}
       </>}
     </article>;
-    return <MotionChat thread={thread} brief={brief} first={started ? undefined : initial} message={reply}
+    return <>
+      {departure && <ChatDialog title="Leave this draft?" className="mc-leave" onClose={()=>depart(undefined)}>
+        <p>Your messages stay in chat. Leaving discards the preview and its reference settings.</p>
+        <div className="cue-dialog-actions">
+          <button className="cue-pill" autoFocus onClick={()=>depart(undefined)}>Keep editing</button>
+          <button className="cue-pill" onClick={()=>{closeDraft();departure();}}>Discard and leave</button>
+        </div>
+      </ChatDialog>}
+      <MotionChat thread={thread} brief={brief} first={started ? undefined : initial} message={reply}
       onMessage={setReply} scope={scope} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
       disabled={disabled} status={proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
       primary={pick?'Update preview':answer?'Reply':ask?'Review question':aboutShot?'Review change':'Review draft'}
       local={ask || pick || answer ? undefined : aboutShot?'Try locally':'Preview locally'} onSubmit={submit} onLocal={()=>generate(false)}
-      onOpen={()=>setAdvanced(true)} onClose={proposal?close:closeDraft} onStop={back}
+      onOpen={()=>setAdvanced(true)} onClose={outgoing?back:proposal?close:closeDraft} onStop={back}
       files={!proposal && brandKit} onLogo={()=>logo.current?.click()} onImages={()=>screens.current?.click()}
       reference={<details open={reference && !board ? true : undefined}>
         <summary>{reference ? 'Reference · '+(brief.stills.length ? brief.stills.length+' selected stills' : 'No images shared') : 'Add reference'}</summary>
@@ -530,7 +553,8 @@ export function MotionStudio(props:Props):React.ReactElement {
             {!localChanges?'Check changes':discrepancy.length?'Keep with differences':'Keep draft'}
           </button>
         </>}
-      </div>}/>;
+      </div>}/>
+    </>;
   }
   return <div className="cue-studio-host">
     <ChatDialog className="motion-studio" title="Animate your video" busy={applying} onClose={close}>

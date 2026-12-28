@@ -38,3 +38,7 @@
   & .motion-outgoing pre { font: 11px/1.55 ui-monospace, monospace; max-height: 32cqh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   & .motion-stills { max-height: 30cqh; }
 }
+.cue-desktop .cue-chat-dialog.mc-leave {
+  width: min(430px, 94vw);
+  & p { margin: 0; padding: 12px 20px; color: var(--muted); }
+}

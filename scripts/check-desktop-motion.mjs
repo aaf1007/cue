@@ -344,7 +344,15 @@ async function converse(built,shots) {
   assert.equal((await requests())[0].images.length,15);
   assert.equal(await page.evaluate('document.querySelectorAll(".ms-strip button").length'),shots);
   await capture('chat-draft');
-  await button(log,'Just the logo');
+  await fill(input,'Keep these unsent words.');
+  await page.press('.cue-nav-footer .cue-nav-link');
+  await page.waitFor(exists('.mc-leave[open]'));
+  await capture('leave');
+  await button('.mc-leave','Keep editing');
+  await page.waitFor(value(input,'Keep these unsent words.'));
+  assert.deepEqual(await saved(),savedCut);
+  await fill(input,'Just the logo');
+  await page.key('Enter');
   await wait('Softer');
   await button(cut,'Lock shot');
   await fill(input,'Softer');
@@ -376,8 +384,10 @@ async function converse(built,shots) {
   assert.deepEqual(await saved(),savedCut);
   await button(cut,'Discard');
   await button(cut,'Keep editing');
+  await fill(input,'Maybe a different ending');
   await button(cut,'Keep draft');
   await page.waitFor('!'+exists(chat)+' && '+ready);
+  assert.equal(await page.evaluate(q('.cue-composer textarea')+'.value'),'Maybe a different ending');
   assert.equal((await saved()).scenes[6].background,'#217790');
   assert.equal((await saved()).scenes[0].background,'#163337');
   await page.waitFor(contains('.cue-chat-thread','applied this draft'));

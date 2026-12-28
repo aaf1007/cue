@@ -43,6 +43,7 @@ type Props = {
   video: DesktopVideo; project: DesktopProject; prefs: Preferences; active: boolean; agent: boolean;
   setup?:MatchSetup; onSetup:()=>void; onSaveStyle:(style:DesktopStyle)=>void;
   startBrief: boolean; onBriefOpened: () => void;
+  motionNavigation?:MotionThread['navigation'];
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   editor: React.RefObject<EditorHandle | null>;
   configure: (change: Partial<Preferences>) => void;
@@ -53,7 +54,7 @@ type MotionSelection = {conversation?:boolean; scene?:string; message?:string};
 type FootageAction = {motion?:MotionSelection; kind: 'find' | 'media' | StudioTab; setup?:MatchSetup; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
 const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
 
-export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
+export function VideoWorkspace({video, project, editor, motionNavigation, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
   onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
   const {book:director} = useEditing();
   const ws = useWorkspaceState();
@@ -153,7 +154,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
 
   const inline = !!(agent && active && stage && footage?.kind==='Motion' && footage.motion?.conversation && footage.video.id===video.id);
   const studio = (thread?:MotionThread) => footage && footage.kind !== 'media' && footage.kind !== 'find' && active && footage.video.id === video.id &&
-        <EditStudio thread={thread} key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
+        <EditStudio thread={thread && {...thread,navigation:motionNavigation}} key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
           motion={footage.motion} model={prefs.model} allowFrames={prefs.allowFrames} rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
           setRange={desktop.setRange} onReviewReference={setup=>{
             closed();

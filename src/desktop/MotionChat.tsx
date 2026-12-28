@@ -9,6 +9,7 @@ import './motionChat.css';
 export type MotionThread = {
   book:ChatBook; chat:Chat; history:React.ReactNode; stage:HTMLElement;
   onModel:(model:ModelId)=>void; enableFrames:()=>void;
+  navigation?:React.RefObject<((go:()=>void)=>void)|null>;
 };
 
 type Props = {
