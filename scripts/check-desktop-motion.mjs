@@ -1,4 +1,6 @@
-// npm run build:desktop && node scripts/check-desktop-motion.mjs [--agent] [--export] [--screenshots]
+// npm run build:desktop && node scripts/check-desktop-motion.mjs [--conversation] [--agent] [--export] [--screenshots]
+// --launch-skill also reviews the public launch-video repository and installs
+// the written guidance in the disposable profile. The provider stays mocked.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -10,7 +12,9 @@ import {exportDesktopCut} from './desktop-motion.mjs';
 
 const root = await makeCueRoot();
 const evidence = await mkdtemp(path.join(tmpdir(),'cue-motion-check-'));
-const conversation = process.argv.includes('--conversation');
+const publicSkill = process.argv.includes('--launch-skill');
+const conversation = publicSkill || process.argv.includes('--conversation');
+let launchInstructions;
 const agent = conversation || process.argv.includes('--agent');
 const screenshots = process.argv.includes('--screenshots');
 const direct = conversation || process.argv.includes('--direct');
@@ -296,6 +300,30 @@ async function lockAndCancel(before) {
   console.log('ok    Manual layer lock, blocked revision, Escape, keep editing and discard');
 }
 
+async function reviewLaunchSkill() {
+  const dialog = '.cue-skills';
+  const repository = 'https://github.com/SiddDevZ/launch-video-skill';
+  const shown = text=>page.waitFor(q(dialog)+'?.innerText.includes('+JSON.stringify(text)+')',{what:text,timeout:30000});
+  await button('.cue-nav-list','Skills');
+  await shown('No skills installed yet');
+  await fill(dialog+' [aria-label="GitHub repository or skill folder"]',repository);
+  await button(dialog,'Review link');
+  await shown('Written guides only');
+  const version = await page.evaluate(q(dialog+' code')+'.innerText');
+  assert.match(version,/^[a-f0-9]{40}$/);
+  await capture('launch-skill');
+  await page.press(dialog+' input[required]');
+  await button(dialog,'Install skill');
+  await shown('installed and on');
+  const [installed] = await cueRequest(page,'/api/desktop/skills');
+  assert.equal(installed.version,version);
+  assert.equal(installed.name,'launch-video');
+  assert.ok(installed.instructions.length);
+  assert.ok(installed.omitted.length);
+  launchInstructions = installed.instructions;
+  console.log('ok    Reviewed and installed launch-video in test profile',version,installed.instructions.length,'characters');
+}
+
 async function converse(built,shots) {
   const chat = '.cue-motion-thread';
   const input = chat+' [aria-label="Message Cue"]';
@@ -346,7 +374,10 @@ async function converse(built,shots) {
   await button(actions,'Review draft');
   await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
   const sent = await page.evaluate(q(outgoing+' pre')+'.textContent');
-  assert.ok(sent.includes('Introduce the brand with its real mark'));
+  if (publicSkill) {
+    assert.ok(sent.includes(JSON.stringify(launchInstructions)),'Use the exact reviewed guidance');
+    assert.match(await page.evaluate(q(outgoing)+'.innerText'),/launch-video · lead/);
+  } else assert.ok(sent.includes('Introduce the brand with its real mark'));
   const request = JSON.parse(sent.split('\n').at(-1));
   assert.equal(request.copy,'Cut by feel.');
   assert.equal(request.brand,brand);
@@ -374,7 +405,9 @@ async function converse(built,shots) {
   ]}]});
   await button(outgoing,'Send to Codex');
   await wait('Just the logo');
-  assert.equal((await requests())[0].images.length,15);
+  const generated = await requests();
+  assert.equal(generated[0].images.length,15);
+  assert.equal(generated[1].input.trim(),sent.trim());
   assert.equal(await page.evaluate('document.querySelectorAll(".ms-strip button").length'),shots);
   await capture('chat-draft');
   await fill(input,'Keep these unsent words.');
@@ -705,7 +738,11 @@ try {
   console.log('Profile',root,'evidence',evidence);
   await installMock();
   await launch();
-  if (agent && direct) {
+  if (publicSkill) {
+    await reviewLaunchSkill();
+    await page.close();
+    await launch();
+  } else if (agent && direct) {
     const url = '/api/desktop/skills';
     const text = '---\nname: launch\ndescription: Brand reveal launch specialist.\n---\nIntroduce the brand with its real mark.';
     const {token} = await cueRequest(page,url+'/preview',{method:'POST',body:{folder:'brand',files:[{path:'SKILL.md',text}]}});
