@@ -11,7 +11,7 @@ import {StyleReferencePicker} from './StyleReferencePicker.tsx';
 import './storyboard.css';
 
 type Props = {
-  display?:HTMLElement|null; compare?:boolean; focusShot?:number;
+  inline?:boolean; display?:HTMLElement|null; compare?:boolean; focusShot?:number;
   project:string; video:string; base:string; usedSources:ReadonlySet<string>;
   reference?:string; brief:MotionBrief; allowFrames:boolean; disabled:boolean;
   onChange:(reference:string|undefined, brief:MotionBrief, board?:Board) => void;
@@ -27,7 +27,7 @@ const reset = (brief:MotionBrief):MotionBrief => ({...brief,starts:undefined,sti
 
 type Review = BoardResult & {key:string;source:string;file:DesktopMedia};
 
-export function MotionReference({display,compare,focusShot,project,video,base,usedSources,reference,brief,allowFrames,disabled,onChange,onBusy,onSeek}:Props):
+export function MotionReference({inline,display,compare,focusShot,project,video,base,usedSources,reference,brief,allowFrames,disabled,onChange,onBusy,onSeek}:Props):
   React.ReactElement {
   const [review,setReview] = useState<Review>();
   const [issue,setIssue] = useState('');
@@ -133,7 +133,7 @@ export function MotionReference({display,compare,focusShot,project,video,base,us
   const reviewer = review && !used && review.source === source && review.sourceRevision === brief.referenceRevision && <details key={source} open={!!display || compare}>
         <summary>Review {review.storyboard.shots.length} {review.storyboard.shots.length === 1 ? 'shot' : 'shots'}
           {allowFrames && ' and choose stills'}</summary>
-        <Storyboard storyboard={review.storyboard} focusShot={focusShot} src={libraryUrl(review.file)} disabled={disabled || busy}
+        <Storyboard inline={inline && !!display} storyboard={review.storyboard} focusShot={focusShot} src={libraryUrl(review.file)} disabled={disabled || busy}
           allowFrames={allowFrames} selected={stills} onSelected={frames => update({stills:frames})} onSeek={onSeek}
           onChange={starts => onChange(reference,{...brief,starts,stills:[]})}/>
         {resetCuts}

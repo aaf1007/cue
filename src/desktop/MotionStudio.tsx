@@ -421,7 +421,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       playerRef.seekTo(scene.from+Math.min(scene.len-1,offset));
     } else playerRef.seekTo(Math.min(timelineFrames(current)-1,Math.round(seconds*current.fps)));
   };
-  const referencePanel = <MotionReference focusShot={focusShot} display={expandReference ? boardHost : null} compare={!!proposal} project={video.projectId} video={video.id} base={base} usedSources={usedSources}
+  const referencePanel = <MotionReference inline={!!inline} focusShot={focusShot} display={expandReference ? boardHost : null} compare={!!proposal} project={video.projectId} video={video.id} base={base} usedSources={usedSources}
             reference={reference} brief={brief} allowFrames={allowFrames} disabled={busy || !!proposal || !!outgoing}
             onChange={(id,value,storyboard)=>{
               if (outgoing && id!==reference) back();

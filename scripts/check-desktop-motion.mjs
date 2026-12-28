@@ -384,6 +384,29 @@ async function converse(built,shots) {
   console.log('ok    Chat pitch, 128 stills, review, draft, decisions, locked question, local and model revisions and Keep');
 }
 
+async function referenceStrip(shots) {
+  const button = '.sb-strip button';
+  const selected = '[aria-label="Reference shot"]';
+  assert.equal(await page.evaluate('document.querySelectorAll(".sb-strip button").length'),shots);
+  await page.waitFor('document.querySelectorAll(".sb-strip [data-ready]").length>=4');
+  await page.press(button+':nth-child(3)');
+  await page.waitFor(value(selected,'2'));
+  await page.key('ArrowRight');
+  await page.waitFor(value(selected,'3'));
+  await page.key('End');
+  await page.waitFor(value(selected,String(shots-1))+' && '+exists(button+':last-child [data-ready]'));
+  await page.key('Home');
+  await page.waitFor(value(selected,'0'));
+  await page.press('[aria-label="Play reference"]');
+  await page.waitFor(q('.sb-stage video')+'.currentTime>.4');
+  await page.press('[aria-label="Pause reference"]');
+  await page.waitFor(q('.sb-stage video')+'.paused');
+  await page.press(button+':nth-child(3)');
+  await page.waitFor(value(selected,'2')+' && !'+q('.sb-stage video')+'.seeking');
+  assert.equal(await page.evaluate('document.querySelector(".sb-share input")?.checked ?? false'),false);
+  console.log('ok    Local reference strip, last and first frame, playback and no sharing by navigation');
+}
+
 async function compose() {
   if (agent) await optIn();
   const built = fixture();
@@ -400,11 +423,12 @@ async function compose() {
   await page.waitFor(exists('.motion-player [aria-label="Reference shot"]'),{timeout:45000});
   assert.equal(await page.evaluate(exists(dialog)),false);
   await page.waitFor(q('.sb-stage video')+'?.readyState >= 2');
-  await capture('conversation');
   const library = await cueRequest(page,'/api/desktop/library');
   video = library.videos[0];
   const shots = await page.waitFor('document.querySelectorAll(\'[aria-label="Reference shot"] option\').length',{timeout:45000});
   assert.ok(shots>=opening.length,'Rapid cuts were lost');
+  await referenceStrip(shots);
+  await capture('conversation');
   if (conversation) await converse(built,shots);
   else await studioDraft(built,shots);
   return verifyDraft(shots,source);
