@@ -1,5 +1,5 @@
 .cue-stage-host:empty { display: none; }
-.stage:has(> .cue-stage-host:not(:empty)) > :not(.cue-stage-host) { visibility: hidden; pointer-events: none; }
+.stage:has(> .cue-stage-host:not(:empty)) > :not(.cue-stage-host,.cue-work-overlay) { visibility: hidden; pointer-events: none; }
 .cue-stage-host { position: absolute; inset: 0; z-index: 4; }
 .cue-desktop .draft-stage {
   display: grid; grid-template-areas: "top" "player" "strip" "transport" "actions";
@@ -14,7 +14,9 @@
   & .draft-screen { display: grid; place-items: center; container-type: size; grid-area: player; }
   & .shot-strip { grid-area: strip; }
   & .draft-transport { grid-area: transport; font: 490 12px var(--ui-font); font-variant-numeric: tabular-nums; }
-  & input[type=range] { flex: 1; min-width: 0; }
+  & .draft-ruler { flex: 1; min-width: 0; position: relative; display: flex; }
+  & .draft-ruler i { position: absolute; bottom: -2px; height: 3px; border-radius: 2px; background: var(--accent-line); pointer-events: none; }
+  & .draft-ruler input[type=range] { width: 100%; min-width: 0; }
   & footer { grid-area: actions; border-top: 1px solid var(--line); padding-top: 11px; }
   & footer .cue-pill { padding-inline: 12px; font-size: 12px; }
   & footer span { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }

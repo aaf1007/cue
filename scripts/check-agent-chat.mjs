@@ -385,7 +385,7 @@ try {
   await wait('!!state.readTurn');
   await click('Stop request');
   await evaluate('state.readTurn()');
-  await wait('!document.body.innerText.includes("Applying…")');
+  await wait('!document.body.innerText.includes("Checking the cut…")');
   assert.deepEqual(await evaluate('actions'),[]);
   assert.equal(await evaluate(draft+'.value'),'Cancel this edit');
   assert.ok(await evaluate('!document.querySelector(".cue-chat-answer:last-of-type .cue-watch")'));

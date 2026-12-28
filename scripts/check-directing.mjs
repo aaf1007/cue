@@ -44,7 +44,9 @@ try {
   await post('',{action:'install',token});
   await page.close();
   await start();
-  await model(pitch);
+  const gate = path.join(root,'pause');
+  await writeFile(gate,'');
+  await writeFile(path.join(root,'reply.json'),JSON.stringify({reply:pitch,gate:'pause'}));
   await page.choose('.nv-add',recordings);
   await wait('Private-2.mp4');
   await page.press('.nv-options button[aria-label^="Editing mode"]');
@@ -54,9 +56,14 @@ try {
   await wait('quiet-story');
   await capture('new');
   await page.press('.nv-create');
+  await page.waitFor(q('.cue-work-overlay')+'?.innerText.includes("Waiting for Claude Code")');
+  await capture('working');
+  await rm(gate);
   await wait(pitch.question);
   await page.waitFor(q(screen+' video')+'?.readyState>=2 && document.querySelectorAll(".draft-stage .shot-card").length===3');
   await capture('a');
+  assert.equal(await page.evaluate(q('.cue-work-state')+'.innerText'),'Preview · Keep to save');
+  assert.equal(await page.evaluate('!!'+q('.cue-export-button')+'?.offsetWidth'),false);
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),[]);
   assert.match((await calls())[0].input,/Preserve pauses/);
   assert.doesNotMatch((await calls())[0].input,/Private-|observations":/);
@@ -80,6 +87,9 @@ try {
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),[]);
   assert.equal((await calls()).length,2);
   assert.match((await calls())[1].input,/Edit only clip2/);
+  await wait('Pinned at 0:02.00');
+  assert.equal(await page.evaluate('document.body.innerText.includes("into the cut,")'),false);
+  assert.equal(await page.evaluate('document.querySelectorAll(".draft-ruler i").length'),1);
   await capture('revised');
   await click(preview,'Keep & lock opening');
   await page.waitFor(ready+' && __studio.edit.clips.length===3 && !!'+q('[aria-label="Unlock shot 1"]'));
@@ -88,6 +98,7 @@ try {
   assert.equal(kept.clips[1].out,1.5);
   assert.equal(await page.evaluate('__studio.undoDepth'),1);
   assert.deepEqual(page.errors,[]);
+  await page.waitFor(q('.cue-work-state')+'?.innerText.includes("Applied") && !!'+q('.cue-export-button')+'?.offsetWidth');
   await capture('kept');
   console.log('ok    Three recordings, automatic lead, A/B playback, scoped pin revision and one Keep');
 } catch (error) {

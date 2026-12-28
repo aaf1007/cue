@@ -1,0 +1,35 @@
+.cue-video-bar .topbar-status:has(.cue-work-state) .save-state:not(.failed),
+.cue-video-bar .topbar-status:has(.failed, .unsaved) .cue-work-state,
+.cue-desktop:has(.cue-work-overlay) .cue-work-state,
+.cue-desktop:has(.draft-stage) .cue-video-bar :is(.studio-open,.version-trigger,.cue-export-button) { display: none; }
+.cue-video-bar .topbar-status:has(.unsaved) .save-state.unsaved { display: flex; }
+.cue-desktop :is(.cue-work-state,.cue-work-overlay) {
+  display: flex; align-items: center; gap: 8px; color: var(--accent-line);
+  font: 520 12px/1.4 var(--ui-font); white-space: nowrap;
+  & > span { text-overflow: ellipsis; overflow: hidden; }
+  & i {
+    flex: none; height: 13px; width: 13px; border-radius: 50%; border: 2px solid currentColor;
+    border-right-color: transparent; animation: cue-work-spin .9s linear infinite;
+  }
+}
+.cue-video-bar .cue-work-state {
+  min-width: 0; overflow: hidden;
+  & button { background: var(--accent-soft); padding: 3px 7px; border-radius: 7px; font: inherit; color: var(--text); }
+  & button:hover { background: var(--hover); }
+}
+.cue-agent .stage:has(> .cue-work-overlay) :is(.cue-cut-head,.draft-stage > header) { visibility: hidden; }
+.cue-agent .stage:has(> .cue-work-overlay) .player-empty .working { visibility: hidden; }
+.cue-agent .stage:has(.player-empty, .working):not(:has(.draft-stage)) > .cue-work-overlay {
+  top: 40%; justify-content: center; font-size: 15px;
+  & button { margin-left: 5px; }
+}
+.cue-agent .stage > .cue-work-overlay {
+  position: absolute; visibility: visible; pointer-events: auto; z-index: 6; inset: 0 14px auto;
+  height: 46px; font-size: 13px; gap: 10px;
+  & button { margin-left: auto; height: 26px; font-size: 12px; }
+}
+.cue-chat-user .cue-pin-time { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+@keyframes cue-work-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .cue-desktop :is(.cue-work-state,.cue-work-overlay) i { animation: none; }
+}

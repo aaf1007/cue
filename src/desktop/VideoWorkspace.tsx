@@ -180,7 +180,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
           </EditorBoundary>
         </main>
       </TopbarSlots.Provider>
-      <AgentChat stage={agent ? stage : null} muted={prefs.muted} onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
+      <AgentChat statusHost={status} stage={agent ? stage : null} muted={prefs.muted} onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
         startBrief={startBrief} onBriefOpened={onBriefOpened}
         model={prefs.model} onModel={model => configure({model})}
         onEnableSharing={choice => configure(choice === 'frames' ? {allowFrames:true} : {allowTranscript:true})}

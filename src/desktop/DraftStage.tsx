@@ -4,7 +4,7 @@ import {Vlog} from '../../remotion/Vlog.tsx';
 import {commentFrame} from '../../shared/comments.ts';
 import {reviewMoments} from '../../shared/comparison.ts';
 import {alternateOpening} from '../../shared/opening.ts';
-import {clipAtFrame} from '../../shared/timing.ts';
+import {clipAtFrame, clipSpans} from '../../shared/timing.ts';
 import {hasContent, totalFrames, type Comment, type EditDoc} from '../../shared/types.ts';
 import {cutUrls} from '../api.ts';
 import {draftComment, draftRequest, type Spot} from '../commentDraft.ts';
@@ -40,6 +40,7 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
   const inputProps = useMemo(()=>({edit,urls,paused:!playing}),[edit,urls,playing]);
   const moments = useMemo(()=>reviewMoments(prior,proposal),[prior,proposal]);
   const changed = useMemo(()=>new Set(moments.flatMap(m=>clipAtFrame(proposal,m.frame)?.clip.id ?? [])),[moments,proposal]);
+  const highlights = useMemo(()=>hasContent(prior) ? clipSpans(proposal).filter(s=>changed.has(s.clip.id)) : [],[prior,proposal,changed]);
   const [frame,setFrame] = useState(()=>Math.min(duration-1,hasContent(prior) ? moments[0]?.frame ?? 0 : 0));
   const [entry,setEntry] = useState(frame);
   const notes = useCommenting();
@@ -124,8 +125,12 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
         {playing?<IconPause/>:<IconPlay/>}
       </button>
       <time>{previewClock(frame,edit.fps)}</time>
-      <input type="range" aria-label="Preview playhead" min={0} max={duration-1} value={frame}
-        onChange={event=>jump(event.target.valueAsNumber)}/>
+      <div className="draft-ruler">
+        <input type="range" aria-label="Preview playhead" title="Seek in this preview. Blue marks show the shots Cue changed."
+          min={0} max={duration-1} value={frame} onChange={event=>jump(event.target.valueAsNumber)}/>
+        {!original && highlights.map(({from,len,index})=><i key={index} aria-hidden="true"
+          style={{left:100*from/duration+'%',width:100*len/duration+'%'}}/>)}
+      </div>
       <time>{previewClock(duration,edit.fps)}</time>
       <button className="cue-icon" aria-label={quiet?'Unmute preview':'Mute preview'} onClick={()=>{
         if (quiet) player.current?.unmute(); else player.current?.mute();
@@ -135,6 +140,7 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
     <footer>
       <span title={pin?.text}>{pin?.text || (original ? previous?'Previous preview':'Saved cut' :
         item.opening ? (opening?.sourceShot?'Shot '+opening.sourceShot+' first':'Closer framing')+' · same audio' :
+        highlights.length===1 ? 'Shot '+(highlights[0].index+1)+' · '+(highlights[0].len/edit.fps).toFixed(1)+'s' :
         edit.clips.length+' '+(edit.clips.length===1?'shot':'shots'))}</span>
       <button className="cue-pill" disabled={locked} onClick={onDiscard} title="Dismiss this preview and return to your saved cut">Discard</button>
       {!hasContent(before) && !!edit.clips.length && <button className="cue-pill" disabled={locked || original}

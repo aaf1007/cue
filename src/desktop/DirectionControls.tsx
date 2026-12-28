@@ -62,7 +62,7 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
     <button className="direction-trigger" type="button" popoverTarget={id} disabled={disabled || loading} data-compact={compact}
       aria-label={'Skills · '+title} title={roles.length ? roles.map(r=>r.name+' · '+r.role+' · '+r.reason).join('\n') :
         'Cue looks for skills that fit your message. Choose your own lead or add a specialist.'}>
-      <IconSpark size={15}/><span>{!compact && 'Skills · '}{title}{specialists.length>0 && ' +'+specialists.length}</span><IconChevron size={13}/>
+      <IconSpark size={15}/><span>{(!compact || !lead) && 'Skills · '}{title}{specialists.length>0 && ' +'+specialists.length}</span><IconChevron size={13}/>
     </button>
     <div id={id} ref={menu} role="group" aria-label="Editing skills" className="card direction-menu" popover="auto"
       onKeyDown={e=>e.stopPropagation()} onToggle={e=>{if (e.newState==='closed') setQuery('');}}>
