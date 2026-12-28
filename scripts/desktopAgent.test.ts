@@ -328,6 +328,19 @@ test('a selected range restricts cached speech and frames independently of edit 
   assert.doesNotMatch(frames.prompt + frames.frames[0].description, /Secret/);
 });
 
+for (const withFootage of [false, true]) {
+  test('selecting only graphics excludes recording frames and speech with '+(withFootage ? 'earlier' : 'unused')+' footage', async () => {
+    const {body, edit, file} = await footage();
+    const raw = JSON.stringify({...edit, texts:[], comments:[], clips:withFootage ? edit.clips : [],
+      scenes:[{version:1,id:'end',name:'End',from:54,frames:30,layers:[{type:'logo',id:'mark',size:100}]}]});
+    await fs.writeFile(file, raw);
+    const result = await preview({...body,base:editHash(raw),selection:null,range:{from:54,to:84},
+      sharing:{...none,frames:true,transcript:true}});
+    assert.deepEqual(result.frames,[]);
+    assert.doesNotMatch(result.prompt,/CachedSecret|LaterSecret/);
+  });
+}
+
 test('the editing instructions respect the selected sharing scope and approval mode', async () => {
   const {body} = await footage();
   const minimal = await preview(body);

@@ -3,7 +3,7 @@
 import {blurAreaProblem, blurredFrames, boxOn, coversFrame, markedFrames, shownSeconds, showSeconds} from './blur.ts';
 import {clipAtFrame} from './timing.ts';
 import {transitionFrames} from './transitions.ts';
-import {clipFrames, isClipFit, type Box, type Clip, type ClipFit, type EditDoc} from './types.ts';
+import {clipFrames, isClipFit, totalFrames, type Box, type Clip, type ClipFit, type EditDoc} from './types.ts';
 
 type Framing = {width: number; height: number; fit?: ClipFit; zoom: NonNullable<Clip['zoom']> | null};
 export type SourceRule = Framing & {
@@ -181,6 +181,9 @@ type Conflict = {index: number; needed: Box & {from: number}; fullFrame: boolean
 function* conflicts(edit: EditDoc, rules: readonly SourceRule[], frame?: number): Generator<Conflict> {
   if (!validRules(rules)) throw new SourcePrivacyError(broken);
   const all = [...rules, ...sourceRulesForEdit(edit)];
+  if (frame !== undefined && (!Number.isSafeInteger(frame) || frame < 0 || frame >= totalFrames(edit))) {
+    throw new SourcePrivacyError(broken);
+  }
   if (!edit.clips.length) return;
   const hidden = protectedSource(all);
   for (const clip of edit.clips) {
@@ -189,7 +192,8 @@ function* conflicts(edit: EditDoc, rules: readonly SourceRule[], frame?: number)
     }
   }
   const active = frame === undefined ? null : clipAtFrame(edit, frame);
-  if (frame !== undefined && (!Number.isSafeInteger(frame) || !active)) throw new SourcePrivacyError(broken);
+  // Only standalone graphics can occupy a valid frame beyond the last recording.
+  if (frame !== undefined && !active) return;
   const bySource = new Map<string, SourceRule[]>();
   for (const rule of all) {
     for (const key of new Set([rule.src, ...rule.aliases].map(sourceKey))) {

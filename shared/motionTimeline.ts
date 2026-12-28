@@ -71,12 +71,18 @@ function protectedLayers(layers:SceneLayer[]):unknown[] {
 }
 
 export function requireLocks(before:EditDoc, after:EditDoc):void {
-  for (const scene of before.scenes ?? []) {
-    if (!hasLocks(scene)) continue;
+  const locked = before.scenes?.filter(hasLocks);
+  if (!locked?.length) return;
+  // A scene may move with its clip. Trimming the clip can hide it without changing the saved scene.
+  const durations = (edit:EditDoc) => new Map(sceneSpans(edit).map(({scene,len}) => [scene.id,len]));
+  const previous = durations(before);
+  const proposed = durations(after);
+  for (const scene of locked) {
     const next = after.scenes?.find(item => item.id === scene.id);
     const protectedView = (value:MotionScene) => value.locked ? value :
       {from:value.from,frames:value.frames,clip:value.clip,width:value.width,height:value.height,layers:protectedLayers(value.layers)};
-    if (!next || JSON.stringify(protectedView(scene)) !== JSON.stringify(protectedView(next))) {
+    if (!next || previous.get(scene.id) !== proposed.get(scene.id) ||
+        JSON.stringify(protectedView(scene)) !== JSON.stringify(protectedView(next))) {
       throw new SceneError('Unlock “' + scene.name + '” or its protected layers before changing them.');
     }
   }

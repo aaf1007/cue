@@ -3,7 +3,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
 import {captionWay, spokenSources, withAutoCaptions, withoutAutoCaptions, type CaptionWay, type Heard} from '../../shared/captions.ts';
 import {styleAutoCaptions} from '../../shared/desktopStyle.ts';
-import type {EditDoc, MediaInfo} from '../../shared/types.ts';
+import {hasContent, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {lookFor} from '../../remotion/styles.ts';
 import {api} from '../api.ts';
 import {plural} from '../subtitles.ts';
@@ -89,6 +89,7 @@ export function useAutoCaptions(project: string, edit: EditDoc, update: Update, 
 
 export const AutoCaptions: React.FC<{edit: EditDoc; job: AutoCaptionsJob}> = ({edit, job}) => {
   const now = captionWay(edit);
+  const empty = !hasContent(edit);
   const look = lookFor(edit.style);
   const colour = (look.highlight.color as string) ?? '#FFE14D';
   const face = (way: CaptionWay): React.ReactNode =>
@@ -103,8 +104,8 @@ export const AutoCaptions: React.FC<{edit: EditDoc; job: AutoCaptionsJob}> = ({e
           <span className="preset-name">None</span>
         </button>
         {WAYS.map(([way, name, hint]) => (
-          <button key={way} type="button" className={`preset ${now === way ? 'on' : ''}`} aria-pressed={now === way} title={edit.clips.length ? hint : 'Add a clip first'}
-            disabled={!edit.clips.length || !!job.working} onClick={() => void job.run(way)}>
+          <button key={way} type="button" className={`preset ${now === way ? 'on' : ''}`} aria-pressed={now === way} title={empty ? 'Add a clip or graphic first' : hint}
+            disabled={empty || !!job.working} onClick={() => void job.run(way)}>
             <span className="preset-face">{face(way)}</span>
             <span className="preset-name">{name}</span>
           </button>

@@ -305,9 +305,12 @@ export const clipGain = (c: Clip, fps: number, f: number) => (f >= 0 && f < clip
 
 type Timeline = Pick<EditDoc, 'clips' | 'fps' | 'scenes'>;
 
+export const clipsTotal = (edit: Pick<Timeline, 'clips' | 'fps'>): number =>
+  edit.clips.reduce((n, clip) => n + clipFrames(clip, edit.fps), 0);
+
 // The duration of the saved cut. Only standalone graphics can extend the recording.
 export function timelineFrames(edit: Timeline): number {
-  let end = edit.clips.reduce((n, clip) => n + clipFrames(clip, edit.fps), 0);
+  let end = clipsTotal(edit);
   for (const scene of edit.scenes ?? []) if (!scene.clip) end = Math.max(end, scene.from + scene.frames);
   return end;
 }

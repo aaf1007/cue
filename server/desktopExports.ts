@@ -188,7 +188,8 @@ export async function publishedCoverage(video: string, files: string[]): Promise
   const verified = new Map<string, EditDoc>();
   await Promise.all(files.map(async file => {
     const record = byName.get(file.normalize());
-    if (!record?.coverage?.clips.length) return;
+    // An animation-only movie has a verified empty recording list. Legacy jobs may have no receipt coverage.
+    if (!record?.coverage || !Array.isArray(record.coverage.clips)) return;
     try {
       // A Finder tag changes the identity but not the movie. Only its contents can tell that from a swap.
       const same = record.outputIdentity === identity(video, file)

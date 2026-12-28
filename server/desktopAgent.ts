@@ -20,7 +20,7 @@ import {isStudioSound} from '../shared/sounds.ts';
 import {protectedSource, sourcePrivacyProblem, sourceRulesForEdit, sourceRulesForMedia, type SourceRule} from '../shared/sourcePrivacy.ts';
 import {normalizeEdit, textWindow} from '../shared/texts.ts';
 import {clipsTotal, clipSpans, spanMap} from '../shared/timing.ts';
-import {hasContent, STYLE_NAMES, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
+import {hasContent, timelineFrames, STYLE_NAMES, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../shared/types.ts';
 import {InvalidSuggestion, object, string} from './assistantPlan.ts';
 import {frameCandidates, referenceFrames, runProvider, sampleFrames, type Sample} from './assistantProvider.ts';
 import {validMatch, type MatchChoices} from '../shared/referenceMatch.ts';
@@ -249,7 +249,7 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   const {edit} = normalizeEdit(JSON.parse(raw));
   validate(edit);
   requireInput(!selection || targetFrame(edit, selection) != null);
-  requireInput(!range || range.to <= clipsTotal(edit));
+  requireInput(!range || range.to <= timelineFrames(edit));
   // videoMedia includes detached recordings still used in the cut. Bind the
   // explicit selection too, including its order and any unavailable recordings.
   const video = (await desktopLibrary()).videos.find(item => item.id === project);
@@ -407,7 +407,8 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
   const protectedMedia = media.length !== snapshot.media.length;
   const withheld = edit.clips.length ? selected.length !== clips.length : protectedMedia;
   const protectedReason = 'Recordings with privacy masks are excluded, even outside the masked range.';
-  const canSample = edit.clips.length ? clips.length > 0 : media.length > 0;
+  // An empty selection of recordings on a graphics timeline must never fall back to the media bin.
+  const canSample = hasContent(edit) ? clips.length > 0 : media.length > 0;
   if (withheld || !canSample) {
     const reason = withheld ? protectedReason : 'There is no available footage in this video.';
     if (sharing.frames) omitted.push({kind: 'Frames', reason});

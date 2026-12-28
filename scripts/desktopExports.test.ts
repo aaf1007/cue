@@ -93,7 +93,7 @@ await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
 for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
   'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged',
-  'correcting', 'still', 'fitted', 'quicktime', 'movcrash', 'movlinked', 'movfailed', 'movcancel']) {
+  'correcting', 'still', 'fitted', 'animation', 'quicktime', 'movcrash', 'movlinked', 'movfailed', 'movcancel']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
@@ -742,6 +742,19 @@ test('the renderer cannot rewrite the original coverage used at publication', as
   });
   assert.equal((await job.finished).stage, 'error');
   assert.deepEqual(await listExports(id), []);
+});
+
+test('a verified animation-only export stays shareable when another recording is masked', async () => {
+  const id = 'animation';
+  const animation: EditDoc = {...cut,clips:[],scenes:[{version:1,id:'logo',name:'Logo',from:0,frames:60,
+    layers:[{type:'logo',id:'mark',size:100}]}]};
+  await fs.writeFile(projectPath(id, 'edit.json'), JSON.stringify(animation));
+  await registerSourcePrivacy(id, masked);
+  const result = await (await begin(id, write, {filename:'Animation'}, animation)).finished;
+  assert.equal(result.stage, 'done');
+  await assertShareableExport(id, result.out);
+  await fs.writeFile(projectPath(id, result.out), 'replacement');
+  await assert.rejects(assertShareableExport(id, result.out), /review/i);
 });
 
 test('a fitted export keeps its partial mask coverage until another crop needs protection', async () => {
