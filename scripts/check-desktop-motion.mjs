@@ -404,9 +404,17 @@ async function converse(built,shots) {
   await rm(gate);
   await wait('The mark reads clearly');
   await page.press(shot(3));
+  await page.press('.mc-reference > summary');
+  await page.waitFor(value('[aria-label="Reference shot"]','2'));
+  await page.waitFor('!'+q('.sb-share input')+'?.disabled');
+  assert.equal(await page.evaluate(exists('.sb-cuts')),false);
+  await page.press('.sb-share input');
+  await page.waitFor(contains('.sb-share','1 selected'));
+  await page.press('.mc-reference > summary');
   await fill(input,'How could this shot stand out?');
   await button(actions,'Review question');
   await page.waitFor(contains(outgoing,'Shot 3 ·'));
+  assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),1);
   const third = JSON.parse((await page.evaluate(q(outgoing+' pre')+'.textContent')).split('\n').at(-1));
   const advice = 'Shot 1 already sets the pace, so keep it. Change the background to blue here.';
   await reply({text:advice});
@@ -418,6 +426,7 @@ async function converse(built,shots) {
   await page.waitFor(contains(outgoing,'Shot 3 ·'));
   const use = JSON.parse((await page.evaluate(q(outgoing+' pre')+'.textContent')).split('\n').at(-1));
   assert.equal(use.suggestion,advice);
+  assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),0);
   assert.equal(use.request,'Use the suggested background.');
   assert.deepEqual(use.selection,third.selection);
   assert.ok(await page.evaluate(q(shot(1))+'.disabled'));
@@ -455,7 +464,7 @@ async function converse(built,shots) {
   await reply({background:'#217790'});
   await button(outgoing,'Send to Codex');
   await page.waitFor(contains('.mc-scope','Shot 7')+' && '+value(input,''));
-  assert.deepEqual((await requests()).map(r=>r.images.length),[15,15,0,0,0,0]);
+  assert.deepEqual((await requests()).map(r=>r.images.length),[15,15,0,1,0,0]);
   assert.deepEqual(await saved(),savedCut);
   await button(cut,'Discard');
   await button(cut,'Keep editing');

@@ -458,7 +458,7 @@ export function MotionStudio(props:Props):React.ReactElement {
     } else playerRef.seekTo(Math.min(timelineFrames(current)-1,Math.round(seconds*current.fps)));
   };
   const referencePanel = <MotionReference inline={!!inline} focusShot={focusShot} display={expandReference ? boardHost : null} compare={!!proposal} project={video.projectId} video={video.id} base={base} usedSources={usedSources}
-            reference={reference} brief={brief} allowFrames={allowFrames} disabled={busy || !!proposal || !!outgoing}
+            reference={reference} brief={brief} allowFrames={allowFrames} disabled={busy || !!outgoing || !!proposal && !inline}
             onChange={(id,value,storyboard)=>{
               if (outgoing && id!==reference) back();
               if (brief.parts.includes('palette')!==value.parts.includes('palette')) overrides.current.palette=true;
@@ -538,8 +538,8 @@ export function MotionStudio(props:Props):React.ReactElement {
       local={ask || pick || answer || accepting ? undefined : aboutShot?'Try locally':'Preview locally'} onSubmit={submit} onLocal={()=>generate(false)}
       onOpen={()=>setAdvanced(true)} onClose={outgoing?back:proposal?close:closeDraft} onStop={back}
       files={!proposal && brandKit} onLogo={()=>logo.current?.click()} onImages={()=>screens.current?.click()}
-      reference={<details open={reference && !board ? true : undefined}>
-        <summary>{reference ? 'Reference · '+(brief.stills.length ? brief.stills.length+' selected stills' : 'No images shared') : 'Add reference'}</summary>
+      reference={(!proposal || reference) && <details className="mc-reference" open={reference && !board ? true : undefined}>
+        <summary>{reference ? 'Reference · '+(brief.stills.length ? brief.stills.length+' selected stills' : 'No stills selected') : 'Add reference'}</summary>
         {referencePanel}
         {reference && !allowFrames && <button className="cue-pill" disabled={busy} onClick={thread.enableFrames}>Allow frame sharing</button>}
       </details>}

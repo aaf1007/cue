@@ -10,6 +10,7 @@ type Props = {
   storyboard:Board;
   src:string;
   disabled:boolean;
+  lockCuts?:boolean;
   allowFrames:boolean;
   selected:number[];
   focusShot?:number;
@@ -93,7 +94,7 @@ function CutControls({storyboard,disabled,index,frame,onChange}:Pick<Props,'stor
   </div>;
 }
 
-function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChange,onSeek,focusShot,inline}:Props):React.ReactElement {
+function Review({storyboard,src,disabled,lockCuts,allowFrames,selected,onSelected,onChange,onSeek,focusShot,inline}:Props):React.ReactElement {
   const {shots,fps} = storyboard;
   const last = shots.at(-1)!;
   const max = last.fromFrame+last.frames-1;
@@ -172,7 +173,7 @@ function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChang
     <div className="sb-stage">
       {unavailable ? <span role="status">Local preview unavailable</span> :
         <div style={{width:'min(100%, calc(' + ratio + ' * var(--reference-height, 28dvh)))'}}>
-          <video ref={video} muted playsInline preload="auto" src={src} aria-label="Muted reference preview"
+          <video ref={video} style={{aspectRatio:ratio}} muted playsInline preload="auto" src={src} aria-label="Muted reference preview"
             onPlay={()=>{setPlaying(true);setDecoded(undefined);}} onPause={()=>setPlaying(false)}
             onLoadedMetadata={event => {
               const media = event.currentTarget;
@@ -224,7 +225,7 @@ function Review({storyboard,src,disabled,allowFrames,selected,onSelected,onChang
     <details className="sb-measurements" open={!inline}>
       <summary>Shot details and cut timing</summary>
       <Evidence board={storyboard} shot={shot}/>
-      <CutControls key={shot.fromFrame} storyboard={storyboard} index={index} frame={frame} disabled={disabled || playing} onChange={onChange}/>
+      {!lockCuts && <CutControls key={shot.fromFrame} storyboard={storyboard} index={index} frame={frame} disabled={disabled || playing} onChange={onChange}/>}
     </details>
   </section>;
 }
