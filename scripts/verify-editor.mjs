@@ -91,6 +91,7 @@ try {
   await run('check-sounds.mjs');
   await run('check-effects.mjs');
   await run('check-comments.mjs');
+  await run('check-comment-box.mjs');
   // These use the Mac's own readers of people, pictures, codes and speech. The last needs macOS 26.
   if (process.platform === 'darwin') for (const script of ['check-backdrop.mjs', 'check-overlays.mjs', 'check-share.mjs']) await run(script);
   if (process.platform === 'darwin' && Number(os.release().split('.')[0]) >= 25) await run('check-voice.mjs');
