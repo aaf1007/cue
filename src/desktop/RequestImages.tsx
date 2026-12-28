@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import type {RequestPreview} from '../../shared/desktopAgent.ts';
 import {IconChevron, IconClose, IconZoomIn, IconZoomOut} from '../components/icons.tsx';
 import {useDesktopDialog} from './useDesktopDialog.ts';
@@ -30,6 +30,7 @@ function ImageReview({frames, start, close}: {
   frames: Images; start: number; close: () => void;
 }): React.ReactElement {
   const dialog = useDesktopDialog({onClose: close});
+  const viewer = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(start);
   const [actualSize, setActualSize] = useState(false);
   const {description, url} = frames[index];
@@ -47,7 +48,11 @@ function ImageReview({frames, start, close}: {
       event.preventDefault();
       move(event.key === 'ArrowLeft' ? -1 : 1);
     }}>
-    <div className="cue-dialog-title">
+    <div className="cue-dialog-title" onClick={event=>{
+      // The editor releases a clicked button after the event. Keep the
+      // arrows in this modal, while leaving keyboard users on their button.
+      if (event.detail) viewer.current?.focus({preventScroll:true});
+    }}>
       <b aria-live="polite">{description}</b>
       <button className="cue-icon" type="button" title="Previous image (←)" aria-label="Previous image"
         aria-disabled={index === 0} onClick={() => move(-1)}><IconChevron className="cue-image-prev"/></button>
@@ -59,7 +64,7 @@ function ImageReview({frames, start, close}: {
       <button className="cue-icon" type="button" title="Close (Esc)" aria-label="Close image review"
         onClick={close}><IconClose/></button>
     </div>
-    <div className="cue-image-view" data-actual={actualSize} tabIndex={0}>
+    <div ref={viewer} className="cue-image-view" data-actual={actualSize} tabIndex={0}>
       <img src={url} alt={description}/>
     </div>
   </dialog>;
