@@ -1675,6 +1675,15 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
             </div>
           )}
         </div>
+        {desktop?.agent && !!edit.clips.length && !privacy?.problem && desktop.storyboard?.({
+          edit,media,frame,selected:selection?.kind==='clip' ? selection.id : undefined,
+          onSelect:shot=>{
+            jumpTo(shot.from);
+            setSelection({kind:'clip',id:shot.clip.id});
+            desktop.setRange(undefined);
+            desktop.onChat();
+          },
+        })}
         {desktop && !agent && <div className="cue-stage-playback">
           {playTime}
           <PreviewSpeed rate={desktop.rate} onPreview={desktop.onPreview}/>

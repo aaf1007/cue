@@ -15,6 +15,7 @@ import {TopbarSlots} from '../components/slots.ts';
 import {SideResizer} from '../components/WorkspaceChrome.tsx';
 import {useWorkspaceState, workspaceClasses, WorkspaceContext} from '../workspace.ts';
 import {useEditing} from './EditingContext.tsx';
+import {ShotStrip, type Storyboard} from './ShotStrip.tsx';
 import {AgentChat} from './AgentChat.tsx';
 import {desktopApi} from './api.ts';
 import type {DesktopExportDefaults} from './exportOptions.ts';
@@ -32,6 +33,7 @@ export type DesktopControls = {
   setRange: (value?: FrameRange) => void;
   onPreview: (change: Partial<Preferences>) => void;
   onChange: () => void; onMedia: () => void; onTimeline: () => void; onChat: () => void;
+  storyboard?:(props:Storyboard)=>React.ReactNode;
   onMotion?: (scene?:string)=>void;
   onRefresh: () => Promise<void>;
 };
@@ -139,6 +141,8 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
     exportOptions:{title: video.title, projectTitle: project.title, format:prefs.exportFormat, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
+    storyboard:props=><ShotStrip {...props} project={video.id} locks={director.read(video.id).locks}
+      onLock={busy || director.unreadable(video.id) ? undefined : id=>director.toggleLock(video.id,id)}/>,
     onMotion:scene => void openFootage('Motion',undefined,{scene}),
     onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onRefresh,
   };

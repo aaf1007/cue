@@ -142,6 +142,14 @@ async function run() {
   await page.waitFor('__studio.edit.clips.length === 1 && ' + clean + ' && ' + preview);
   assert.deepEqual(await page.evaluate('__studio.edit.clips[0]'),clip);
   console.log('ok    Moment approval is a single undo step and the picker stays closed');
+  await page.waitFor('document.querySelector(".shot-picture video")?.readyState >= 2');
+  await page.press('.shot-jump');
+  await page.waitFor('__studio.selection?.id===__studio.edit.clips[0].id && __studio.frame===0');
+  await page.press('[aria-label="Lock shot 1"]');
+  await page.waitFor(`!!document.querySelector('[aria-label="Unlock shot 1"]')`);
+  await page.press('[aria-label="Unlock shot 1"]');
+  assert.deepEqual(await page.evaluate('__studio.edit.clips[0]'),clip);
+  console.log('ok    Storyboard loads the shot, targets chat and toggles its lock without changing the cut');
   await page.evaluate('__studio.player.seekTo(56); window.originalPlayer = __studio.player; true');
   await page.waitFor('__studio.frame === 56');
   await shot('agent');
