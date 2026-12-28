@@ -328,6 +328,31 @@ test('motion previews support successive reviewed and local changes, retries and
   assert.equal((await calls()).length,2);
 });
 
+test('a reviewed suggestion is context for one request and cannot retarget a revision',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const input = {project:id,base,conversation,brief:defaultMotion('Make a launch film for Cue.')};
+  const first = await sketch(input);
+  const request = motionRequest(revision(input,first,'Use your suggested background.',2));
+  const motionSuggestion = 'Shot 1 sets the pace. Keep it. Change the background to blue here.';
+  for (const invalid of [true,'','A'.repeat(30001),{scene:1}]) {
+    assert.equal((await post('requests',{...request,motionSuggestion:invalid})).status,400);
+  }
+  for (const invalid of [{policy:'Ask'},{motion:undefined,motionPreview:undefined}]) {
+    assert.equal((await post('requests',{...request,motionSuggestion,...invalid})).status,400);
+  }
+  await install({reply:{background:'#1122ff'}});
+  const prepared = await preview({...request,motionSuggestion});
+  const context = contextOf(prepared);
+  assert.equal(context.suggestion,motionSuggestion);
+  assert.equal(context.request,request.message);
+  assert.equal(context.selection.name,first.after.scenes![2].name);
+  const {motion} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(motion?.after.scenes);
+  assert.deepEqual(motion.after.scenes[0],first.after.scenes![0]);
+  assert.equal(motion.after.scenes[2].background,'#1122ff');
+  assert.equal(contextOf(await preview({...request,turn:randomUUID()})).suggestion,undefined);
+});
+
 test('motion questions use the pending shot and cannot produce an edit, even if the model tries',async()=>{
   const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
   const file = projectPath(id,'edit.json');

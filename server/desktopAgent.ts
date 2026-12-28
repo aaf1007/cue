@@ -76,7 +76,7 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'motionPreview', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'motionPreview', 'motionSuggestion', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
   requireInput(value.skills === undefined || validSkills(value.skills));
   requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort));
   requireInput(value.direction === undefined || validDirection(value.direction));
@@ -124,6 +124,11 @@ function readRequest(input: unknown): DesktopRequest {
       requireInput(kind === 'cut' && id !== project && frames === undefined);
       try { requireDesktopVideo(id); } catch { throw new RequestError(400, 'Choose another video as a reference.'); }
     }
+  }
+  if (value.motionSuggestion !== undefined) {
+    const suggestion = value.motionSuggestion;
+    requireInput(value.motion && policy==='Review' && typeof suggestion==='string' && suggestion.trim() &&
+      suggestion.length<=30000 && !suggestion.includes('\0'));
   }
   if (value.motion !== undefined || value.motionPreview !== undefined) {
     requireInput(value.motion !== undefined);

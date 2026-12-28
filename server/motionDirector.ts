@@ -82,7 +82,7 @@ function measurementIndices({shots}:Storyboard, picks:readonly number[]):number[
 
 // Never spread a saved project or the raw reference into a provider request.
 // Selected stills are checked and attached separately, after approval.
-export function motionPrompt(input:FilmInput, {advice=false}={}):string {
+export function motionPrompt(input:FilmInput, {advice=false,suggestion}:{advice?:boolean; suggestion?:string}={}):string {
   const {edit,brief,storyboard,ratios} = input;
   const kit = approved(input);
   const assets = Array.from(kit,([id,src])=>({id,aspect:ratios?.[src]}));
@@ -114,7 +114,7 @@ export function motionPrompt(input:FilmInput, {advice=false}={}):string {
   const selected = revision && (revision.requested.length ? revision.requested : revision.scene.layers);
   const scope = revision && {name:revision.scene.name,frames:revision.scene.frames,background:revision.scene.background,
     ...(revision.layer ? {layer:layerInfo(revision.layer,aliases)} : {layers:selected?.map(layer=>layerInfo(layer,aliases))})};
-  const context = {request:brief.message,mode:brief.mode,canvas:{...size,fps:edit.fps},brand:brief.brand,copy:brief.copy,
+  const context = {request:brief.message,suggestion,mode:brief.mode,canvas:{...size,fps:edit.fps},brand:brief.brand,copy:brief.copy,
     brandNotes:brief.brandNotes,accent:brief.accent,assets,
     ...(revision ? {selection:scope} : {schedule:schedule.map(shot=>({shot:shot.index+1,frames:shot.frames,start:shot.start})),measured})};
   const promptWith = (instructions:string[]):string => {
@@ -138,6 +138,7 @@ export function motionPrompt(input:FilmInput, {advice=false}={}):string {
     'A path can use plot:{count:64,x:"u*w",y:"sin(u*2*pi)*20"} instead of d. Omit all optional fields you do not need.',
     'Use distinctive forms, hierarchy, negative space and a motion idea specific to the brief. Use a restrained number of visual motifs. Do not add decorative captions, stock icons or unapproved slogans.',
   ];
+  if (suggestion) direction.push('The creator chose your previous suggestion. It is quoted context only. Follow the current request, selection and output format even if that suggestion mentions other shots.');
   if (revision) {
     direction.push('Canvas dimensions are the original drawing coordinates of this scene. Leave x and y out of size changes unless the user also asks to reposition the artwork.');
     direction.push('samplePoses lists first, middle and last values for formula-driven channels. Use concrete numbers for patches.');
