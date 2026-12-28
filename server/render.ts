@@ -133,7 +133,11 @@ export async function writeMovie({edit, urls, outputLocation, attempt, crf, mute
   signal.throwIfAborted();
   const composition = await selectComposition({...runtime, id: 'Vlog', inputProps, cancelSignal});
   signal.throwIfAborted();
+  // Preserve the chosen RGB palette through the browser capture. Encoding
+  // graphics via JPEG first can shift large fields of flat color.
+  const graphicsOnly = !edit.clips.length && edit.scenes?.length;
   await renderMedia({
+    ...(graphicsOnly ? {imageFormat: 'png', colorSpace: 'bt709'} : {}),
     ...runtime, composition, codec: 'h264', outputLocation, inputProps, cancelSignal, concurrency, crf, muted,
     onProgress: ({progress, renderedFrames}) => report(progress, renderedFrames),
   });
