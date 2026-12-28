@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {IconChevron, IconComment, IconCursor, IconFullscreen, IconMute, IconPause, IconPen, IconPlay, IconVolume} from '../components/icons.tsx';
+import {IconChevron, IconComment, IconCursor, IconFullscreen, IconMute, IconPause, IconPen, IconPlace, IconPlay, IconVolume} from '../components/icons.tsx';
 import {PLAYBACK_RATES} from './preferences.ts';
 import {boundRange, previewClock, type FrameRange} from './session.ts';
 
@@ -7,23 +7,26 @@ type Props = {
   frame: number; duration: number; fps: number; muted: boolean; rate: number; playing: boolean;
   range?: FrameRange; enabled: boolean;
   toggle: () => void; jump: (frame: number) => void; setRange: (range?: FrameRange) => void;
-  onComment: () => void; onFullscreen: () => void;
+  placing: boolean; onComment?: () => void; onFullscreen: () => void;
   onPreview: (change: {muted?: boolean; playbackRate?: number}) => void;
 };
 
-export function CutHeader({format, versions, comments, onChat, onHistory, onDraw}: {
-  format: React.ReactNode; versions: boolean; comments: boolean; onDraw?: () => void; onChat: () => void; onHistory: () => void;
+export function CutHeader({format, versions, comments, onChat, onComments, onHistory, onDraw}: {
+  format: React.ReactNode; versions: boolean; comments: boolean; onComments: () => void; onDraw?: () => void; onChat: () => void; onHistory: () => void;
 }): React.ReactElement {
   return <div className="cue-cut-head">
     <button className="cue-pill" aria-expanded={versions} title="Browse saved versions or return to an earlier cut" onClick={onHistory}>Current cut <IconChevron size={14}/></button>
-    {comments && <button className="cue-pill" onClick={onChat}>Back to chat</button>}
+    {comments ? <button className="cue-pill" onClick={onChat}>Back to chat</button> :
+      <button className="cue-icon" aria-label="Show comments" title="Review saved comments or leave a note for the whole frame" onClick={onComments}>
+        <IconComment size={16}/>
+      </button>}
     {format}
     <button className="cue-pill" disabled={!onDraw} onClick={onDraw} title="Draw on this frame and animate the strokes" aria-haspopup="dialog"><IconPen/>Draw</button>
   </div>;
 }
 
 export function AgentTransport({frame, duration, fps, muted, rate, playing, range, enabled, toggle,
-  jump, setRange, onComment, onFullscreen, onPreview}: Props): React.ReactElement {
+  jump, setRange, placing, onComment, onFullscreen, onPreview}: Props): React.ReactElement {
   const [start, mark] = useState<number>();
   const last = Math.max(0, duration - 1);
   const at = Math.min(last, frame);
@@ -68,7 +71,13 @@ export function AgentTransport({frame, duration, fps, muted, rate, playing, rang
           title={start===undefined?'Mark the start of a section to discuss with Cue':'Mark the end and focus chat on this range'}>
           <IconCursor size={16}/>{start === undefined ? 'Select range' : 'Set end here'}</button>}
       {start !== undefined && <button className="cue-pill" onClick={() => mark(undefined)}>Cancel</button>}
-      <button className="cue-pill" disabled={!enabled} onClick={onComment} title="Comment on this moment. Click the picture to comment on a point in it."><IconComment size={16}/>Comment here</button>
+      <button className="cue-pill" disabled={!enabled || !onComment} onClick={onComment} aria-pressed={placing}
+        aria-label={placing ? 'Cancel comment placement' : undefined}
+        title={!onComment ? 'Finish or cancel the open comment first' :
+          placing ? 'Click a spot on the video, press Enter for the center or Escape to cancel' :
+            'Pause and pick a spot on the video (C). You can also click the picture directly.'}>
+        <IconPlace size={16}/>{placing ? 'Click the video ×' : 'Comment here'}
+      </button>
     </div>
   </div>;
 }

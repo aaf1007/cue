@@ -1219,13 +1219,15 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   }, [playPart]);
 
   // A new comment on this moment, and one that is there.
-  const {begin: beginComment, choose: chooseComment, open: openDraft, close: closeDraft, draft} = commenting;
+  const {begin: beginComment, stop: stopPlacing, placing, choose: chooseComment, open: openDraft, close: closeDraft, draft} = commenting;
+  useEffect(() => stopPlacing(), [agent, desktop?.active, stopPlacing]);
   const newComment = useCallback((): void => {
-    if (!editRef.current || !hasContent(editRef.current)) return;
+    if (!editRef.current || !hasContent(editRef.current) || draft) return;
+    if (agent && placing) return stopPlacing();
     pausePlayback();
-    showComments();
+    if (!agent) showComments();
     beginComment();
-  }, [pausePlayback, showComments, beginComment]);
+  }, [agent, draft, placing, stopPlacing, pausePlayback, showComments, beginComment]);
   const openComment = useCallback((id: string): void => {
     const e = editRef.current;
     const comment = e && findComment(e, id);
@@ -1294,7 +1296,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         e.preventDefault();
         onKeysRef.current();
       } else if (e.key === 'Escape') {
-        if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
+        if (placing) stopPlacing();
+        else if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
         else pick(null);
       } else if (e.key === 'Enter' && sel?.kind === 'text') {
         e.preventDefault();
@@ -1332,7 +1335,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [desktop?.active, undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, trimTo, nudge, togglePlay, jumpTo, pick]);
+  }, [desktop?.active, undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, placing, stopPlacing, trimTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1605,7 +1608,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       <section className="stage">
         {desktop?.agent && <div ref={desktop.onStage} className="cue-stage-host"/>}
         {desktop?.agent && <CutHeader format={frameMenu} versions={!!comparing}
-          comments={ws.side === 'comments'} onChat={desktop.onChat}
+          comments={ws.side === 'comments'} onChat={desktop.onChat} onComments={() => {stopPlacing(); showComments();}}
           onDraw={playerObj && !privacy?.problem ? drawHere : undefined}
           onHistory={() => comparing ? closeVersions() : void openVersions()}/>}
         <div className={!agent && zoom > 1 ? 'player-wrap zoomed' : 'player-wrap'}>
@@ -1652,7 +1655,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
               />
               {guides && !agent ? <SafeGuides /> : null}
               {agent || draft || (ws.side === 'comments' && ws.sideOpen) ? (
-                <CommentPins edit={edit} frame={frame} commenting={commenting} onOpen={agent ? openComment : chooseComment} onPlace={commentAt}>
+                <CommentPins edit={edit} frame={frame} commenting={commenting} focusPlacement={agent && ws.side !== 'comments'} onOpen={agent ? openComment : chooseComment} onPlace={commentAt}>
                   {draft ? <CommentBox draft={draft} when={clock(commentFrame(edit, draft) ?? frame, edit.fps)} asks={desktop ? 'Ask Cue' : 'Ask'} busy={assistantBusy}
                     onSave={saveComment} onAsk={askAboutPoint} onCancel={closeDraft} /> : null}
                 </CommentPins>
@@ -1693,7 +1696,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         {desktop?.agent ? <AgentTransport frame={frame} duration={hasContent(edit) ? duration : 0} fps={edit.fps}
           muted={desktop.muted} rate={desktop.rate} playing={playing || waiting} enabled={!!playerObj && !privacy?.problem}
           range={desktop.range} setRange={desktop.setRange} toggle={togglePlay} jump={jumpTo} onPreview={desktop.onPreview}
-          onFullscreen={() => player.current?.requestFullscreen()} onComment={newComment}/> :
+          onFullscreen={() => player.current?.requestFullscreen()} placing={placing} onComment={draft ? undefined : newComment}/> :
           <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
             onFind={() => setFinding(true)} comments={openComments(edit).length} warnings={checkEdit(edit).length} busy={assistantBusy} />}
       </section>

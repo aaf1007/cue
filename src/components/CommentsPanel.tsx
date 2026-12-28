@@ -156,10 +156,11 @@ type PinsProps = {
   commenting: Commenting;
   onOpen: (id: string) => void;
   onPlace: (spot: Spot) => void;
+  focusPlacement?: boolean;
   children?: React.ReactNode; // the box of the one being typed
 };
 // Over the video: the ones at a place, around their moment, and where the next one goes.
-export const CommentPins: React.FC<PinsProps> = ({edit, frame, commenting, onOpen, onPlace, children}) => {
+export const CommentPins: React.FC<PinsProps> = ({edit, frame, commenting, onOpen, onPlace, focusPlacement, children}) => {
   const {chosen, placing, draft} = commenting;
   const pin = (x: number, y: number): React.CSSProperties => ({left: `${x * 100}%`, top: `${y * 100}%`});
   const near = commentsInOrder(edit).map((one, i) => ({...one, n: i + 1}))
@@ -172,11 +173,13 @@ export const CommentPins: React.FC<PinsProps> = ({edit, frame, commenting, onOpe
       {draft ? <span className="comment-pin on" style={pin(draft.x!, draft.y!)}><IconComment size={12} /></span> : null}
       {children}
       {placing ? (
-        <div className="comment-place" data-placing onPointerDown={(e) => {
-          e.preventDefault(); // the words being typed keep the focus
-          if (e.button !== 0) return;
-          onPlace(spotIn(e.currentTarget.getBoundingClientRect(), e));
-        }} />
+        <button type="button" className="comment-place" data-placing autoFocus={focusPlacement}
+          aria-label="Click a spot to comment. Press Enter to pin the center or Escape to cancel."
+          onPointerDown={(e) => {
+            e.preventDefault(); // Keep any words in the panel focused until a point is chosen.
+            if (e.button === 0) onPlace(spotIn(e.currentTarget.getBoundingClientRect(), e));
+          }}
+          onClick={e => {if (e.detail === 0) onPlace({x: 0.5, y: 0.5});}} />
       ) : null}
     </div>
   );

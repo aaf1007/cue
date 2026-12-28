@@ -126,6 +126,21 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await waitFor('!!window.__studio?.player && document.querySelector(".canvas video")?.readyState >= 2', {timeout: 30000, what: 'the editor'});
 
+  // Keyboard placement works without leaving chat. Escape can cancel either step.
+  await key('c');
+  await waitFor('document.activeElement.matches("[data-placing]")');
+  assert.equal(await run('ws.side === "comments"'), false);
+  await key('Escape');
+  await waitFor('!document.querySelector("[data-placing]")');
+  await key('c');
+  await waitFor('document.activeElement.matches("[data-placing]")');
+  await key('Enter');
+  await opened();
+  assert.deepEqual(await run('["--x","--y"].map(name=>Number(document.querySelector(".comment-box").style.getPropertyValue(name)))'),[.5,.5]);
+  await key('Escape');
+  await gone();
+  assert.equal((await comments()).length,0);
+
   // Agent: a click while it plays holds that frame, and the words go to it. The side panel stays as it was.
   await seek(62);
   await run('__studio.player.play()');

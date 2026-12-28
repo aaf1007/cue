@@ -238,10 +238,11 @@ async function retryDeniedSave(video) {
     await page.press('[aria-label="Back to Agent"]');
   }
   await button('.cue-range-tools', 'Comment here');
-  await type('.comment-new textarea', note);
+  await page.press('[data-placing]');
+  await type('.comment-box textarea', note);
   try {
     await chmod(folder, mode & ~0o222);
-    await page.key('Enter', 4);
+    await page.key('Enter');
     await page.waitFor('document.querySelector(".save-failure button")?.offsetWidth > 0', {what: 'Retry after a refused write'});
     const message = await page.evaluate('document.querySelector(".save-failure").innerText');
     assert.ok(!message.includes(root) && !message.includes(video.id), message);
