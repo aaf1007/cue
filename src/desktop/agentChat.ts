@@ -11,6 +11,7 @@ import {plainExchange, recentTurnLimit, type DesktopReply, type DesktopRequest, 
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {plainFirstCut, requestPolicy} from '../../shared/editRequest.ts';
 import {isMotionRequest} from '../../shared/motionBrief.ts';
+import {maxReferenceStills, quickReferenceStills, stillsPerSheet} from '../../shared/storyboard.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {findSound, soundSpan} from '../../shared/sounds.ts';
 import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
@@ -267,6 +268,10 @@ export function previewEdit(edit:EditDoc,item:Pick<Turn,'opening'|'notes'|'pins'
   return pins.length ? {...candidate,comments:[...candidate.comments ?? [],...pins]} : candidate;
 }
 
+export function referenceStillCount(preview: RequestPreview): number {
+  return preview.frames.reduce((count, frame) => count + (frame.reference ? frame.cells ?? 1 : 0), 0);
+}
+
 export function checkPreview(request: DesktopRequest, preview: RequestPreview): void {
   if (!Number.isFinite(preview.expiresAt) || Date.now() >= preview.expiresAt) {
     throw new ChatError('This preview expired. Send your message again.');
@@ -275,6 +280,13 @@ export function checkPreview(request: DesktopRequest, preview: RequestPreview): 
   const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
     typeof item?.kind !== 'string' || !item.kind.trim() || typeof item.reason !== 'string' || !item.reason.trim()));
   const referenceFrames = request.reference?.kind === 'file' && request.reference.frames;
+  const limit = request.motion?.stills.length ?? (referenceFrames === 'detail' ? maxReferenceStills : quickReferenceStills);
+  const count = referenceStillCount(preview);
+  if (count > limit || (request.motion && count !== limit) ||
+    preview.frames.some(frame => frame.cells !== undefined && (!frame.reference || limit <= stillsPerSheet ||
+      !Number.isSafeInteger(frame.cells) || frame.cells < 1 || frame.cells > stillsPerSheet))) {
+    throw new ChatError('The reference images changed. Review the new selection before sending.');
+  }
   const roles = preview.skills ?? [];
   const selected = request.skills?.versions ?? [];
   if (roles.length !== selected.length || roles.some(({id,version},i) => id !== selected[i].id || version !== selected[i].version)) {

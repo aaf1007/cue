@@ -40,9 +40,9 @@ import {motionInstruction} from './motionInstruction.ts';
 import {DESKTOP, STATE, mediaOwner, projectPath} from './paths.ts';
 import {ProviderFailure} from './providers.ts';
 import {SceneError} from '../shared/scene.ts';
-import {InvalidStoryboard, toStoryboard} from '../shared/storyboard.ts';
+import {InvalidStoryboard, storyboardStills, toStoryboard} from '../shared/storyboard.ts';
 import {readMotionBrief} from '../shared/motionBrief.ts';
-import {filmInput, prepareArtwork} from './desktopMotion.ts';
+import {filmInput, prepareArtwork, selectedReferenceStills} from './desktopMotion.ts';
 import {localFilm, type FilmInput} from './motionFilm.ts';
 import {changeParameters, compileFilm} from './motionDirector.ts';
 import {protectionGeneration, sourcePrivacyRules} from './sourcePrivacy.ts';
@@ -118,7 +118,7 @@ function readRequest(input: unknown): DesktopRequest {
   if (value.reference !== undefined) {
     const {kind, id, frames} = fields(value.reference, ['kind','id','frames']);
     requireInput(sharing.details && typeof id === 'string' && id);
-    if (kind === 'file') requireInput(typeof frames === 'boolean');
+    if (kind === 'file') requireInput(typeof frames === 'boolean' || frames === 'detail' && value.motion === undefined);
     else {
       requireInput(kind === 'cut' && id !== project && frames === undefined);
       try { requireDesktopVideo(id); } catch { throw new RequestError(400, 'Choose another video as a reference.'); }
@@ -451,11 +451,17 @@ async function transcriptFor(project: string, clips: Clip[], sources: Map<string
 }
 
 async function framesFor(req: DesktopRequest, clips: Clip[], media: MediaInfo[], aliases: Map<string, string>,
-  signal: AbortSignal, omitted: Omissions, options: {focus?: ShotFocus; limit: number}): Promise<Sample[]> {
+  signal: AbortSignal, omitted: Omissions, options: {focus?: ShotFocus; budget: number; referenceImages: number}): Promise<Sample[]> {
   const candidates = frameCandidates(clips, media).length;
-  const {limit} = options;
-  const samples = await sampleFrames(req.project, clips, media, signal, {aliases, ...options});
-  if (candidates > limit) omitted.push({kind: 'Frames', reason: 'Only ' + limit + ' stills are sampled per request.'});
+  const {budget, focus, referenceImages} = options;
+  const limit = budget - referenceImages;
+  const samples = await sampleFrames(req.project, clips, media, signal, {aliases, focus, limit});
+  if (candidates > limit) {
+    const reason = referenceImages
+      ? `Reference images use ${referenceImages} of ${budget} slots, leaving room for ${limit} footage stills.`
+      : `Only ${limit} stills are sampled per request.`;
+    omitted.push({kind: 'Frames', reason});
+  }
   if (samples.length < Math.min(limit, candidates)) omitted.push({kind: 'Frames', reason: 'Cue could not extract some selected stills.'});
   return samples;
 }
@@ -501,13 +507,25 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
   const focus = sharing.details && sharing.frames ? selectedShot(edit, selection, range) : undefined;
   const {reference, referenceFile} = snapshot;
   const examples: Sample[] = [];
+  let referenceGuide = '';
   if (reference?.kind === 'file' && referenceFile && req.reference?.kind === 'file' && req.reference.frames) {
-    const times = sampleTimes(reference);
-    examples.push(...await referenceFrames(mediaOwner(req.project), referenceFile, times, signal));
-    if (examples.length < times.length) omitted.push({kind:'Reference stills', reason:'Some reference frames could not be read.'});
+    if (req.reference.frames === 'detail') {
+      const board = toStoryboard(reference);
+      const detail = await selectedReferenceStills(req.project, snapshot, {
+        board, frames:storyboardStills(board, 'motion'), timing:true, signal,
+      });
+      examples.push(...detail.samples);
+      referenceGuide = detail.guide;
+    } else {
+      const times = sampleTimes(reference);
+      examples.push(...await referenceFrames(mediaOwner(req.project), referenceFile, times, signal));
+      if (examples.length < times.length) omitted.push({kind:'Reference stills', reason:'Some reference frames could not be read.'});
+    }
   }
-  const limit = (edit.clips.length ? FRAMES.cut : FRAMES.clips) - examples.length;
-  const samples = sharing.frames && canSample ? await framesFor(req, clips, media, source, signal, omitted, {focus, limit}) : [];
+  const budget = edit.clips.length ? FRAMES.cut : FRAMES.clips;
+  const samples = sharing.frames && canSample ? await framesFor(req, clips, media, source, signal, omitted,
+    {focus, budget, referenceImages:examples.length}) : [];
+  if (referenceGuide && samples.length) referenceGuide = 'Source stills come first, followed by the reference. ' + referenceGuide;
   samples.push(...examples);
   const transcript = sharing.transcript && canSample ? await transcriptFor(req.project, clips, source, omitted) : [];
   const aliasClips = sharing.details ? edit.clips.filter(clip => source.has(clip.src)) : [];
@@ -628,6 +646,7 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
       'Remove an existing visual by its exact starting frame with {"op":"removeVisual","id":"host clip alias","from":30}. Replace by removing first, then inserting.' : '',
     reference && req.match ? matchInstructions(req.match, firstCut) : '',
     reference ? referenceInstructions(reference, {stills:examples.length, match:canOrder && !range && req.policy !== 'Ask'}) : '',
+    ...(referenceGuide ? [referenceGuide] : []),
     req.policy !== 'Ask' && texts.some(t => t.kind === 'caption') ? motionInstruction : '',
     req.sceneLabels ? 'Observations are uncertain scene labels from sampled frames on the creator’s Mac. Ground your pitch in likely subjects, distinguish guesses from facts, and never infer dialogue or identity.' : '',
     req.revise ? 'The timeline is the current playable preview. Refine it in place. Preserve unrelated shots, overlays and sound. The creator will review the complete revision before saving.' : '',
@@ -827,9 +846,8 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   const conversation = await conversationFor(req, true);
   const output = await runProvider({
     model, effort:req.effort, prompt, samples, signal,
-    // A multi-shot motion plan can include an entire storyboard of drawing
-    // instructions. Give it the same budget as a full motion study.
-    timeoutMs:req.motion && req.motion.stills.length>samples.length ? 20*60_000 : undefined,
+    // Reading a full storyboard can take longer than a quick sample.
+    timeoutMs:samples.some(sample => sample.cells) ? 20*60_000 : undefined,
     beforeDispatch: async () => {
       await revalidate(req, snapshot);
       signal.throwIfAborted();
@@ -1104,7 +1122,9 @@ export function registerDesktopAgent(app: Express): void {
       if (pending.size >= 32) throw new RequestError(429, 'Close pending previews and try again.');
       const timer = setTimeout(() => remove(id), lifetime).unref();
       pending.set(id, {...prepared, model, snapshot, req, abort, expiresAt, timer, stage: 'preview'});
-      const frames = prepared.samples.map(({description, jpeg, reference}) => ({description, reference, url: 'data:image/jpeg;base64,' + jpeg.toString('base64')}));
+      const frames = prepared.samples.map(({description, jpeg, reference, cells}) => ({
+        description, reference, cells, url: 'data:image/jpeg;base64,' + jpeg.toString('base64'),
+      }));
       const analysis = snapshot.reference?.kind === 'file' ? describeReference(snapshot.reference) : undefined;
       const sourceRevision = snapshot.referenceFile?.sourceRevision;
       const playback = snapshot.reference && sourceRevision ?

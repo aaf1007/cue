@@ -209,8 +209,8 @@ test('preview expires without starting either tool', async t => {
   assert.deepEqual(await calls(), []);
 });
 
-function recordingSample(color: string): Buffer {
-  return execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=' + color + ':s=64x96:d=2:r=30',
+function recordingSample(color: string, seconds = 2): Buffer {
+  return execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=64x96:d=${seconds}:r=30`,
     '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
 }
 const sample = recordingSample('black');
@@ -1271,8 +1271,13 @@ for (const change of ['edit', 'protection'] as const) {
   });
 }
 
-test('a long cut includes the selected caption’s shot in the still budget, without revealing real IDs', async () => {
-  const {body, edit, file} = await footage();
+for (const detail of [false,true]) test('a long cut keeps the selected shot and explains its still budget ' +
+  (detail ? 'with 128 reference stills' : 'without a reference'), async () => {
+  const {body, edit, file, owner} = await footage();
+  if (detail) {
+    const imported = await importDesktopMedia(owner.id, 'ReferenceSecret.mp4', Readable.from([recordingSample('blue',5)]));
+    body.reference = {kind:'file', id:imported.mediaId, frames:'detail'};
+  }
   const shot = edit.clips[0];
   edit.clips = Array.from({length:25}, (_,i) => ({...shot, id:'ShotSecret' + i, in:i * .07, out:i * .07 + .06}));
   edit.texts[0].clip = edit.clips[2].id;
@@ -1281,8 +1286,12 @@ test('a long cut includes the selected caption’s shot in the still budget, wit
   await fs.writeFile(file, raw);
   const result = await preview({...body, base: editHash(raw), selection:{kind:'text',id:edit.texts[0].id},
     sharing:{...none, frames:true, details:true}});
-  const times = result.frames.map(frame => frame.description);
-  assert.equal(times.length, 18);
+  assert.equal(result.frames.length, 18);
+  const times = result.frames.filter(frame => !frame.reference).map(frame => frame.description);
+  assert.equal(times.length, detail ? 3 : 18);
+  const notice = result.omitted?.find(item => item.kind === 'Frames');
+  assert.match(notice?.reason ?? '', detail ? /15 of 18 slots.*3 footage stills/ : /18 stills/);
+  if (detail) assert.deepEqual(result.frames.slice(3).map(frame => frame.cells), [...Array(14).fill(9),2]);
   assert.ok(times.includes('source1 at 0.17s in source'), times.join(', '));
   assert.equal(times[0], 'source1 at 0.03s in source');
   assert.equal(times.at(-1), 'source1 at 1.71s in source');
@@ -1400,6 +1409,16 @@ test('a finished import supplies measurements, never an editable source, name, t
   assert.deepEqual(await fs.readFile(projectPath(owner.id, imported.src)), otherSample);
 });
 
+async function verifyImageDispatch(provider:'claude'|'codex', result:RequestPreview):Promise<void> {
+  assert.deepEqual(await calls(), []);
+  await api(dispatch(result.id));
+  const call = (await calls()).at(-1)!;
+  const images = provider === 'codex' ? call.images : JSON.parse(call.input).message.content
+    .filter((entry: {type:string}) => entry.type === 'image').map((entry: {source:{data:string}}) => entry.source.data);
+  assert.deepEqual(images, result.frames.map(frame => frame.url.split(',')[1]));
+  assert.doesNotMatch(call.input, /ReferenceSecret|FileSecret/);
+}
+
 for (const provider of ['claude','codex'] as const) test(provider + ' receives only the approved reference JPEGs when footage stills are off', async () => {
   const {body, imported} = await finishedExample();
   await install({provider});
@@ -1411,13 +1430,43 @@ for (const provider of ['claude','codex'] as const) test(provider + ' receives o
     assert.equal(frame.reference, true);
     assert.match(frame.description, /^Style reference at [0-9.]+s$/);
   }
-  assert.deepEqual(await calls(), []);
-  await api(dispatch(result.id));
-  const call = (await calls()).at(-1)!;
-  const images = provider === 'codex' ? call.images : JSON.parse(call.input).message.content
-    .filter((entry: {type:string}) => entry.type === 'image').map((entry: {source:{data:string}}) => entry.source.data);
-  assert.deepEqual(images, result.frames.map(frame => frame.url.split(',')[1]));
-  assert.doesNotMatch(call.input, /ReferenceSecret|FileSecret/);
+  await verifyImageDispatch(provider, result);
+});
+
+for (const provider of ['claude','codex'] as const) test(provider + ' receives the reviewed reference sheets after the footage sample', async () => {
+  const {body, imported} = await finishedExample();
+  await install({provider});
+  const request: DesktopRequest = {...body, model:provider === 'claude' ? 'claude-opus-5-5' : body.model,
+    sharing:{...body.sharing, frames:true}, reference:{kind:'file', id:imported.mediaId, frames:'detail'}};
+  const result = await preview(request);
+  const [footage,...sheets] = result.frames;
+  assert.match(footage.description, /^source1/);
+  assert.ok(!footage.reference);
+  assert.deepEqual(sheets.map(sheet => sheet.cells), [9,9,9,9,9,9,6]);
+  assert.ok(sheets.every(frame => frame.reference));
+  assert.match(result.prompt, /Sheet 1 · shot 1 at 0\.000s/);
+  assert.match(result.prompt, /shot 1 at 1\.967s/);
+  await verifyImageDispatch(provider, result);
+});
+
+test('chat reference detail is opt-in, revoked on a switch and unavailable for protected files', async () => {
+  const {body, imported, protectReference} = await finishedExample();
+  const reference = {kind:'file', id:imported.mediaId, frames:'detail'} as const;
+  assert.equal((await post('requests', {...body,reference:{...reference,frames:'all'}})).status, 400);
+  const large = await preview({...body,reference});
+  assert.ok(large.frames.every(frame => frame.reference));
+  const small = await preview({...body,reference:{...reference,frames:true}});
+  assert.equal(small.frames.length,6);
+  assert.ok(small.frames.every(frame => !frame.cells));
+  assert.equal((await post(dispatch(large.id))).status,410);
+  const pending = await preview({...body,reference});
+  await api('sharing', disabled);
+  assert.equal((await post(dispatch(pending.id))).status,410);
+  assert.equal((await post('requests', {...body,reference})).status,403);
+  await api('sharing', enabled);
+  await protectReference();
+  assert.equal((await post('requests', {...body,reference})).status,409);
+  assert.deepEqual(await calls(),[]);
 });
 
 test('finished file stills require their own consent and respect revocation even with destination frames off', async () => {

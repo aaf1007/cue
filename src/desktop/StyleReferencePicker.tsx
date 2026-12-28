@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {DesktopReference} from '../../shared/desktopAgent.ts';
+import {maxReferenceStills, quickReferenceStills} from '../../shared/storyboard.ts';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {ACCEPT} from '../newProject.ts';
 import {desktopApi} from './api.ts';
@@ -103,10 +104,22 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
     {enabled && issue && <p className="cue-chat-error" role="alert">{issue}</p>}
     {!local && value?.kind === 'file' && <>
       <div className="cue-choices">
-        <label><input type="checkbox" aria-label="Reference stills" checked={value.frames} disabled={!allowFrames || importing}
+        <label title="Share selected images from this reference with the model for this request.">
+          <input type="checkbox" aria-label="Reference stills" checked={!!value.frames} disabled={!allowFrames || importing}
           onChange={event => onChange({...value, frames:event.target.checked})}/>Reference stills</label>
       </div>
-      <p className="cue-chat-caption">Cue estimates cuts, transitions, movement, color and caption layout on this Mac. Optional stills help match fonts and framing. They can show faces and words.</p>
+      {value.frames && <div className="cue-reference-detail" role="group" aria-label="Reference coverage">
+        <button type="button" disabled={!allowFrames || importing} aria-pressed={value.frames === true}
+          title="Sample the beginning, middle and end for a quick look at the style."
+          onClick={() => onChange({...value, frames:true})}>Quick sample<small>Up to {quickReferenceStills} stills</small></button>
+        <button type="button" disabled={!allowFrames || importing} aria-pressed={value.frames === 'detail'}
+          title="Cover more cuts and compare movement within shots. More images can take longer and use more tokens."
+          onClick={() => onChange({...value, frames:'detail'})}>Motion detail<small>Up to {maxReferenceStills} stills</small></button>
+      </div>}
+      <p className="cue-chat-caption">{!value.frames ?
+        'Cue measures cuts, movement, color and caption layout locally. Add stills to show the model the reference.' :
+        value.frames === 'detail' ? 'See more cuts and movement within shots. This can take longer and use more tokens.' :
+          'Sample the beginning, middle and end to show framing and typography.'} Stills can show faces and words.</p>
     </>}
   </>;
 }

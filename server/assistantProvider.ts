@@ -11,7 +11,7 @@ import {codexArgs, runCli} from './providers.ts';
 import {protectedSources} from './privacy.ts';
 
 const run = promisify(execFile);
-export type Sample = {description: string; jpeg: Buffer; alias?: string; reference?: true};
+export type Sample = {description: string; jpeg: Buffer; alias?: string; reference?: true; cells?: number};
 type Shot = {src: string; at: number; id: string};
 
 // JPEG viewers decode full-range BT.601. Carrying the source matrix through

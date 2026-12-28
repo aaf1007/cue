@@ -221,7 +221,9 @@ async function send(plan, reply, gate) {
   assert.equal(await page.evaluate('!!' + q('dialog[open], .cue-message-context')), false);
   if (plan.input) assert.equal(call.input, plan.input, 'CLI stdin differs from the inspected message');
   else assert.equal(JSON.parse(call.input.trim().split('\n').at(-1)).request, plan.text);
-  assert.deepEqual(call.files, plan.images.map((_, index) => index + '.jpg'));
+  // Directory listings sort 10.jpg before 2.jpg. Check dispatch order using
+  // the actual --image arguments and bytes below.
+  assert.deepEqual(call.files, plan.images.map((_, index) => index + '.jpg').sort());
   assert.deepEqual(call.images.map(data => 'data:image/jpeg;base64,' + data), plan.images);
   if (!gate) await page.waitFor(has(answer, reply.text));
   return call.input;
@@ -657,6 +659,30 @@ async function reuseDrawing(origin, {exportCuts}) {
   assert.deepEqual(context.reference.shots.map(s => s.frames),[60,15,30]);
   assert.deepEqual(context.reference.shots[0].effects.move,{type:'pan-right',amount:1});
   assert.ok(context.attachedFrames.every(description => description.startsWith('Style reference at ')));
+  const detail = '.cue-reference-detail button:last-child';
+  const sheets = '.cue-request-frames figure[data-sheet] img';
+  await page.press(detail);
+  await page.waitFor(has('.cue-outgoing', '105 reference stills in 12 sheets'));
+  assert.equal(await page.evaluate('document.querySelectorAll("'+sheets+'").length'), 12);
+  await page.press('[aria-label="Reference stills"]');
+  await page.waitFor(has('.cue-outgoing', '0 stills'));
+  assert.equal(await page.evaluate('document.querySelectorAll(".cue-request-frames img").length'), 0);
+  await page.press('[aria-label="Reference stills"]');
+  await page.waitFor(has('.cue-outgoing', '6 stills'));
+  await page.press(detail);
+  await page.waitFor(has('.cue-outgoing', '105 reference stills in 12 sheets'));
+  if (process.argv.includes('--screenshots')) {
+    const folder = await mkdtemp(path.join(tmpdir(), 'cue-reference-'));
+    for (const [name, selector] of [['choices',detail],['sheets',sheets]]) {
+      await page.evaluate(q(selector)+'.scrollIntoView({block:"center"})');
+      await writeFile(path.join(folder, name+'.png'), await page.screenshot());
+    }
+    console.log(folder);
+  }
+  request.images = await page.evaluate('[...document.querySelectorAll(".cue-request-frames img")].map(i => i.src)');
+  request.input = await page.evaluate(q(prompt) + '.textContent');
+  assert.match(request.input, /Sheet 12 · shot 3/);
+  assert.doesNotMatch(request.input, /Private example|Secret example|\.mp4|New words here|Numbered source/);
   const graded = {text:'Estimated the grade, movement, captions and pacing.', title:'Match finished video',
     operations:[{op:'matchReference',parts:['shots','motion','text','pacing']}]};
   await send(request, graded);
@@ -695,7 +721,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   await page.waitFor(has(answer, 'Undone'));
   assert.deepEqual((await snapshot(sibling)).edit, prior.edit);
   assert.deepEqual(await saved(origin), original);
-  console.log('ok    Imported a finished MP4, reviewed six opt-in stills, preserved timing and undid the grade');
+  console.log('ok    Switched between six and 105 stills, verified the sent sheets, preserved timing and undid the grade');
 }
 
 // The original report had 23 recordings, a three-minute take and an empty cut.

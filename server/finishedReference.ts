@@ -1,7 +1,7 @@
 import {type ReferencePattern} from '../shared/referencePattern.ts';
 import {spawn} from 'node:child_process';
 import type {Effect, LookType} from '../shared/types.ts';
-import {validateStarts, type MeasuredReference, type Storyboard, type StoryboardShot} from '../shared/storyboard.ts';
+import {quickReferenceStills, validateStarts, type MeasuredReference, type Storyboard, type StoryboardShot} from '../shared/storyboard.ts';
 import {referenceText, type CaptionLayout} from './referenceCaption.ts';
 import {estimateCamera, motionInterval, side} from './referenceMotion.ts';
 import {boundaries, spatialChange, type Frame} from './referenceCuts.ts';
@@ -169,14 +169,12 @@ export async function analyzeReferenceStoryboard(input:Input):Promise<AnalyzedRe
 // Represent the beginning, middle and end. With few cuts, take multiple
 // moments within a shot to show changes to typography and composition.
 export function sampleTimes({shots, fps}: FinishedReference): number[] {
-  // Chat is a separate opt-in to automatic sampling, with no frame picker.
-  const maxReferenceStills = 6;
-  const count = Math.min(maxReferenceStills, shots.length);
+  const count = Math.min(quickReferenceStills, shots.length);
   const times = new Set<number>();
   for (let i = 0; i < count; i++) {
     const shot = shots[Math.round(i * (shots.length - 1) / Math.max(1, count - 1))];
     const skip = Math.min(shot.frames - 1, Math.round((shot.transition?.dur ?? 0) * fps));
-    const samples = Math.min(shot.frames - skip, Math.floor(maxReferenceStills / count));
+    const samples = Math.min(shot.frames - skip, Math.floor(quickReferenceStills / count));
     for (let j = 0; j < samples; j++) {
       const offset = skip + Math.floor((j + .5) * (shot.frames - skip) / samples);
       times.add((shot.fromFrame + offset) / fps);

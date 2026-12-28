@@ -1,12 +1,11 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {selectedSampleTimes, type Storyboard} from '../shared/storyboard.ts';
+import {selectedSampleTimes, stillsPerSheet, type Storyboard} from '../shared/storyboard.ts';
 import {referenceGrid} from './finishedReference.ts';
 import {SceneError} from '../shared/scene.ts';
 import {jpegScale, type Sample} from './assistantProvider.ts';
 
 const run = promisify(execFile);
-const perSheet = 9;
 
 export async function readStoryboardFrames({file,board,frames,signal}:{
   file:string;board:Storyboard;frames:number[];signal:AbortSignal;
@@ -62,7 +61,7 @@ export async function referenceSheets({images,frames,board,timing,signal}:{
   if (images.length!==frames.length || images.some(item=>!item.reference)) {
     throw new SceneError('One of these stills is unavailable. Choose the frames again.');
   }
-  const size = frames.length>perSheet ? perSheet : 1;
+  const size = frames.length>stillsPerSheet ? stillsPerSheet : 1;
   const samples:Sample[] = [];
   const rows:string[] = [];
   for (let i=0;i<frames.length;i+=size) {
@@ -76,7 +75,7 @@ export async function referenceSheets({images,frames,board,timing,signal}:{
     const label = size===1 ? 'Still '+index : 'Sheet '+index;
     rows.push(label+' · '+cells.join(', '));
     const jpeg = group.length===1 ? group[0].jpeg : await sheet(group,signal);
-    samples.push({reference:true,jpeg,description:size===1 ? rows.at(-1)! :
+    samples.push({reference:true,jpeg,...(size>1 && {cells:group.length}),description:size===1 ? rows.at(-1)! :
       label+' · '+group.length+(group.length===1?' still':' stills')});
   }
   const guide = ['Reference images in attachment order. ' + (size>1 ?

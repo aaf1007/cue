@@ -11,7 +11,7 @@ import type {SpokenWord} from '../shared/captions.ts';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {SceneError} from '../shared/scene.ts';
-import {toStoryboard} from '../shared/storyboard.ts';
+import {toStoryboard, type Storyboard} from '../shared/storyboard.ts';
 import {speechFrame} from '../shared/motionBrief.ts';
 
 type Sources = {edit:EditDoc; protected:(src:string)=>boolean; reference?:FinishedReference; referenceFile?:DesktopMedia};
@@ -60,12 +60,19 @@ export async function prepareArtwork(req:DesktopRequest, snapshot:Sources, signa
     throw new SceneError('Review the stills you want to share.');
   }
   const frames = [...brief.stills].sort((a,b)=>a-b);
-  const {src} = snapshot.referenceFile;
-  if (!/^raw\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src) || snapshot.protected(src)) {
+  const {samples,guide} = await selectedReferenceStills(req.project,snapshot,{
+    board:storyboard,frames,timing:brief.parts.includes('timing'),signal,
+  });
+  return {prompt:guide+prompt,samples,film};
+}
+
+export async function selectedReferenceStills(project:string, snapshot:Pick<Sources,'referenceFile'|'protected'>,
+  {board,frames,timing,signal}:{board:Storyboard; frames:number[]; timing:boolean; signal:AbortSignal}) {
+  const src = snapshot.referenceFile?.src;
+  if (!src || !/^raw\/[^/]+\.(mov|mp4|m4v|mkv|webm)$/i.test(src) || snapshot.protected(src)) {
     throw new SceneError('Choose an available, unprotected reference video.');
   }
-  const file = projectPath(mediaOwner(req.project),src);
-  const images = await readStoryboardFrames({file,board:storyboard,frames,signal});
-  const {samples,guide} = await referenceSheets({images,frames,board:storyboard,timing:brief.parts.includes('timing'),signal});
-  return {prompt:guide+prompt,samples,film};
+  const file = projectPath(mediaOwner(project),src);
+  const images = await readStoryboardFrames({file,board,frames,signal});
+  return referenceSheets({images,frames,board,timing,signal});
 }

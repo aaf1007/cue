@@ -251,6 +251,15 @@ test('file and footage permissions stay independent and matching cannot use auto
   const footage = {description:'Take 1', url:'data:image/jpeg;base64,AAAA'};
   const example = {...footage, reference:true as const};
   checkPreview(approved, {...preview, frames:[example]});
+  const sheet = {...example, cells:9};
+  assert.throws(() => checkPreview(approved, {...preview, frames:[sheet]}));
+  assert.throws(() => checkPreview(approved, {...preview, frames:Array(7).fill(example)}));
+  const detailed = {...options, reference:{...reference, frames:'detail' as const}};
+  const request = chatRequest(detailed);
+  checkPreview(request, {...preview, frames:[sheet, {...sheet,cells:1}]});
+  assert.throws(() => checkPreview(request, {...preview, frames:Array(15).fill(sheet)}));
+  assert.throws(() => checkPreview(request, {...preview, frames:[{...sheet,cells:-1}]}));
+  assert.deepEqual(chatRequest({...detailed,allowFrames:false}).reference, {...reference, frames:false});
   assert.throws(() => checkPreview(approved, {...preview, frames:[footage]}));
   const noImages = chatRequest({...options, allowFrames:false});
   assert.deepEqual(noImages.reference, {...reference, frames:false});

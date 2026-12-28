@@ -6,7 +6,7 @@ import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
 import {defaultMatch, validMatch, type MatchChoices} from '../../shared/referenceMatch.ts';
 import {transitionName} from '../../shared/transitions.ts';
-import {allowedSharing, chatRequest, checkPreview, matchVideoMessage, recentTurns, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
+import {allowedSharing, chatRequest, checkPreview, matchVideoMessage, recentTurns, referenceStillCount, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
 import {desktopApi} from './api.ts';
 import {messageOf, providerName, revoke} from './AgentDialogs.tsx';
 import {MatchControls} from './MatchControls.tsx';
@@ -132,6 +132,8 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
   const preview = ready?.preview;
   const analysis = preview?.analysis;
   const sourceCount = preview?.sourceCount;
+  const sheets = preview?.frames.filter(frame => frame.cells).length ?? 0;
+  const footageStills = preview?.frames.filter(frame => !frame.reference).length ?? 0;
   return <section className="cue-request-content cue-message-context" aria-label="Included context"
     onKeyDown={event => {
       if (event.key === 'Escape' && !importing) {event.stopPropagation(); onCollapse();}
@@ -229,13 +231,16 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
             // The provider instructions come first. Open at the message and included context.
             if (event.currentTarget.open && prompt.current) prompt.current.scrollTop = prompt.current.scrollHeight;
           }}>
-            <summary>{heading} · {preview.frames.length} still{preview.frames.length === 1 ? '' : 's'}</summary>
+            <summary>{heading} · {sheets ? <>
+              {referenceStillCount(preview)} reference stills in {sheets} sheets
+              {!!footageStills && ' · '+footageStills+' footage still'+(footageStills === 1 ? '' : 's')}
+            </> : preview.frames.length+' still'+(preview.frames.length === 1 ? '' : 's')}</summary>
             <p className="cue-chat-caption">The {provider} CLI may add its own instructions.</p>
             <pre tabIndex={0} aria-label={heading} ref={prompt}>{preview.prompt}</pre>
           </details>
           {preview.frames.length > 0 && <div className="cue-request-frames">
-            {preview.frames.map(({description,url}, index) =>
-              <figure key={index}><img src={url} alt={description}/><figcaption>{description}</figcaption></figure>)}
+            {preview.frames.map(({description,url,cells}, index) =>
+              <figure key={index} data-sheet={cells}><img src={url} alt={description}/><figcaption>{description}</figcaption></figure>)}
           </div>}
         </section> : <p role="status">{importing ? 'Importing into Library…' : needsReference ?
           'Choose a reference video.' : !chat.draft.trim() ? 'Type a message to see the outgoing content.' : reference?.kind === 'file' ?

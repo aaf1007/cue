@@ -8,7 +8,9 @@ import type {MatchChoices, MatchSummary} from './referenceMatch.ts';
 // The renderer syncs both settings on startup and on every change. Each
 // request must still opt in separately through DesktopRequest.sharing.
 export type DesktopSharing = {allowFrames: boolean; allowTranscript: boolean};
-export type DesktopReference = {kind:'cut'; id:string} | {kind:'file'; id:string; frames:boolean};
+// Older chat requests opt in to the quick sample with true. A larger
+// selection always needs its own choice. Motion briefs list exact indices.
+export type DesktopReference = {kind:'cut'; id:string} | {kind:'file'; id:string; frames:boolean|'detail'};
 
 export type DesktopRequest = {
   project: string; // The active video ID, as in edit and turn storage.
@@ -35,7 +37,7 @@ export type DesktopRequest = {
 };
 
 export function sharesFrames({sharing, reference}: Pick<DesktopRequest, 'sharing' | 'reference'>): boolean {
-  return sharing.frames || (reference?.kind === 'file' && reference.frames);
+  return sharing.frames || (reference?.kind === 'file' && !!reference.frames);
 }
 
 // Continuations can only repeat ordinary exchanges already seen by this model.
@@ -59,7 +61,7 @@ export type RequestPreview = {
   id: string;
   prompt: string;
   sourceCount?: number; // Aliases in the reviewed clip list, after privacy and reference filtering.
-  frames: {description: string; url: string; reference?: true}[];
+  frames: {description: string; url: string; reference?: true; cells?: number}[];
   analysis?: MatchSummary;
   playback?: {sourceRevision:string; lengths:number[]; referenceFps?:number};
   omitted?: {kind: string; reason: string}[];

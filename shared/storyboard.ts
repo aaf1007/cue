@@ -77,6 +77,8 @@ export function correctBoundaries({shots}:Storyboard, edit:BoundaryEdit):number[
   return starts;
 }
 
+export const quickReferenceStills = 6;
+export const stillsPerSheet = 9;
 // A motion brief can name up to 128 shots. Preserve one view of each
 // before spending the remaining budget on changes within a shot.
 export const maxReferenceStills = 128;
