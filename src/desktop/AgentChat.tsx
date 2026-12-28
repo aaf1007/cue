@@ -7,7 +7,7 @@ import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useM
 import {MODELS, targetFrame, type AgentTarget, type ModelId, type StudioModel} from '../../shared/assistant.ts';
 import {canon} from '../../shared/comparison.ts';
 import {sharesFrames, type DesktopRequest} from '../../shared/desktopAgent.ts';
-import {plainFirstCut} from '../../shared/editRequest.ts';
+import {plainFirstCut, requestPolicy} from '../../shared/editRequest.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
 import {coverageLabel, summarizeCoverage} from '../../shared/coverage.ts';
@@ -61,6 +61,12 @@ type Props = {
 type Dispatch = {id?: string; coverage?:string; committing?:boolean; dispatched?: boolean; nextDraft?: string; request: DesktopRequest; controller: AbortController};
 type Problem = {message: string; repair?: boolean};
 const messageLimit = 16000;
+// An explicit skill preview in Quick draft gets the same player and revision
+// controls as Direct with me. The mode for the next request stays unchanged.
+function playableTurn(item:Turn):boolean {
+  return !!item.revise || item.direction?.mode==='direct' ||
+    !!item.roles?.length && requestPolicy(item.message,'Edit')==='Review';
+}
 const time = (frames: number, fps: number): string => {
   const seconds = frames / fps;
   return Math.floor(seconds / 60) + ':' + (seconds % 60).toFixed(2).padStart(5, '0');
@@ -173,7 +179,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const [comparison, setComparison] = useState<Comparison & {protections: string; previous?:EditDoc}>();
   const [shot,setShot] = useState<string>();
   const draft = props.stage && comparison && !comparison.item.range && !comparison.item.referenced &&
-    (comparison.item.direction?.mode==='direct' || comparison.item.revise) && hasContent(comparison.after) ? comparison : undefined;
+    playableTurn(comparison.item) && hasContent(comparison.after) ? comparison : undefined;
   const selectDraft = (id?:string) => {resetContext();setShot(id);};
   const [working, setWorking] = useState('');
   const [problems, setProblems] = useState<Record<string, Problem>>({});
@@ -460,7 +466,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       }
       if (!lifetime.aborted && mayApply(request, reply)) await review(item, 'apply', {automatic:job});
       else if (!lifetime.aborted && props.stage && item.plan && !request.reference && !range &&
-        (request.direction?.mode==='direct' || request.revise)) await review(item,'compare',{automatic:job});
+        playableTurn(item)) await review(item,'compare',{automatic:job});
     } catch (error) {
       if (job.controller.signal.aborted) {
         if (job.id && !job.dispatched) revoke(job.id);

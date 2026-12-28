@@ -35,13 +35,16 @@ try {
   const main = desktopSample(root);
   const recordings = [0,5,14].map((start,n)=>{
     const file = path.join(root,'Private-'+n+'.mp4');
-    execFileSync('ffmpeg',['-nostdin','-v','error','-ss',String(start),'-i',main,'-t','2.8','-c','copy',file]);
+    execFileSync('ffmpeg',['-nostdin','-v','error',...(start ? ['-ss',String(start)] : []),'-i',main,'-t','2.8','-c','copy',file]);
     return file;
   });
   await start();
   const text = '---\nname: quiet-story\ndescription: Quiet cinematic storytelling.\n---\nStart from a specific moment. Preserve pauses.';
   const {token,skill} = await post('/preview',{folder:'Quiet',files:[{path:'SKILL.md',text}]});
   await post('',{action:'install',token});
+  const brisk = await post('/preview',{folder:'Quick',files:[{path:'SKILL.md',
+    text:'---\nname: punchy\ndescription: Fast energetic pacing.\n---\nTrim dead air.'}]});
+  await post('',{action:'install',token:brisk.token});
   await page.close();
   await start();
   const gate = path.join(root,'pause');
@@ -140,6 +143,62 @@ try {
   assert.deepEqual(await page.evaluate('__studio.edit'),kept);
   assert.deepEqual(page.errors,[]);
   console.log('ok    Three recordings, automatic lead, A/B playback, scoped pin revision and one Keep');
+  // The same prompt, cut and fake provider. Only the selected guidance differs.
+  const workflows = [[skill,'Preserve pauses',1.9],[brisk.skill,'Trim dead air',1.1]];
+  const byGuidance = workflows.map(([workflow,contains,out])=>({contains,reply:{
+    text:'Timing from '+workflow.name+'.',operations:[{op:'clip',id:'clip2',set:{out}}],
+  }}));
+  await writeFile(path.join(root,'reply.json'),JSON.stringify({byGuidance}));
+  const results = [];
+  for (const [workflow,contains,out] of workflows) {
+    await page.press('[aria-label="New chat"]');
+    await page.press('.cue-direction-bar button[aria-label^="Skills"]');
+    await page.press('.direction-menu:popover-open button[data-lead="'+workflow.id+'"]');
+    await click('.direction-menu:popover-open','Preview unlocked shots');
+    const message = '[aria-label="Message Cue"]';
+    await page.waitFor(q(message)+'.value.includes("unlocked shots")');
+    await page.press(message);
+    await page.key('Enter');
+    await wait('Timing from '+workflow.name+'.');
+    await wait('Compare saved');
+    await page.waitFor(q(preview+' .shot-card:nth-child(2) .shot-meta')+'?.innerText.includes("'+out+'s")');
+    const input = (await calls()).at(-1).input;
+    assert.ok(input.includes(contains));
+    assert.ok(!input.includes(contains===byGuidance[0].contains?byGuidance[1].contains:byGuidance[0].contains));
+    results.push(JSON.parse(input.trim().split('\n').at(-1)));
+    assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+    await click(preview,'Compare saved');
+    await page.waitFor(q(preview+' .shot-card:nth-child(2) .shot-meta')+'?.innerText.includes("1.5s")');
+    await click(preview,'Discard');
+    await page.waitFor('!'+q(preview));
+    assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+    assert.equal(await page.evaluate('__studio.undoDepth'),1);
+  }
+  assert.deepEqual(results[0],results[1]);
+  for (const [workflow] of workflows) await post('',{action:'remove',id:workflow.id,version:workflow.version});
+  const {videos:[video]} = await cueRequest(page,'/api/desktop/library');
+  const count = (await calls()).length;
+  await page.close();
+  await rm(path.join(bin,'claude'));
+  await start();
+  await page.waitFor(ready+' && __studio.edit.clips.length===3');
+  assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+  assert.deepEqual(await cueRequest(page,'/api/desktop/skills'),[]);
+  await page.waitFor('!!'+q('[aria-label="Editing mode · Quick draft"]')+' && !!'+q('[aria-label="Unlock shot 1"]'));
+  await page.press('[aria-label="Decisions and locks"]');
+  await page.waitFor(q('.cue-decisions')+'?.innerText.includes("Opening B")');
+  await page.key('Escape');
+  console.log('ok    Two distinct workflows on one saved cut, compare, discard and relaunch without skills or a provider');
+  if (process.argv.includes('--export')) {
+    const file = await exportDesktopCut(page,'/api/project/'+video.id,path.join(root,'videos',video.id));
+    verifyNumberedShots(file,[
+      {frames:30,channel:2,hz:420},{frames:30,channel:0,hz:420},
+      {frames:45,channel:1,hz:640},{frames:30,channel:2,hz:850},
+    ]);
+    console.log('ok    All 135 exported frames and 135 intervals of original audio match the chosen teaser and revised pacing');
+  }
+  assert.equal((await calls()).length,count);
+  assert.deepEqual(page.errors,[]);
 } catch (error) {
   if (page) {
     console.error(await page.evaluate('document.body.innerText.slice(-1500)').catch(()=>''),page.errors);

@@ -80,7 +80,7 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
         onChange={event=>setQuery(event.target.value)}/>}
       {names.map(skill=>{
         const role = roles.find(item=>item.id===skill.id);
-        return <button type="button" key={skill.id} aria-pressed={choice.lead===skill.id}
+        return <button type="button" key={skill.id} data-lead={skill.id} aria-pressed={choice.lead===skill.id}
           title={skill.description} onClick={()=>choose(skill.id)}>
           <span><b>{skill.name}</b><small>{role ? role.reason : skill.description} · {skill.version.slice(0,7)}</small></span>
           {choice.lead===skill.id && <IconCheck/>}

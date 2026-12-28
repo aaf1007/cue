@@ -27,13 +27,15 @@ if (status) {
   else console.error(signedIn ? 'Logged in using ChatGPT' : 'Not logged in');
   process.exitCode = signedIn ? 0 : 1;
 } else {
-  const {reply, gate} = JSON.parse(fs.readFileSync(path.join(root, 'reply.json'), 'utf8'));
+  const {reply, gate, byGuidance} = JSON.parse(fs.readFileSync(path.join(root, 'reply.json'), 'utf8'));
   // A held turn can finish only after the driver observes the edit or video change.
   const timeout = Date.now() + 30000;
   while (gate && fs.existsSync(path.join(root, gate))) {
     assert.ok(Date.now() < timeout, 'Timed out waiting for ' + gate);
     await delay(25);
   }
-  const text = JSON.stringify(reply);
+  const match = byGuidance?.find(entry=>input.includes(entry.contains));
+  if (byGuidance) assert.ok(match, 'Expected one of the supplied workflows');
+  const text = JSON.stringify(match?.reply ?? reply);
   console.log(JSON.stringify(claude ? {result:text} : {type:'item.completed', item:{type:'agent_message', text}}));
 }
