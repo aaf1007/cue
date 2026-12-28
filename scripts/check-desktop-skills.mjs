@@ -1,0 +1,121 @@
+// Run in an isolated Cue profile. Only the native folder chooser is simulated.
+// --github additionally reviews a public, immutable package without installing it.
+import assert from 'node:assert/strict';
+import {rm} from 'node:fs/promises';
+import {cueRequest,makeCueRoot,pressText,startCue} from './desktop-test.mjs';
+
+const root = await makeCueRoot();
+const staged = !process.argv.includes('--packaged');
+const path = '/api/desktop/skills';
+const dialog = '.cue-skills';
+const q = selector=>'document.querySelector('+JSON.stringify(selector)+')';
+const item = dialog+' button[data-focus="quiet-story"]';
+const enabled = dialog+' [aria-label="Use quiet-story"]';
+const consent = dialog+' input[required]';
+const brief = '[aria-label="Describe your video"]';
+let page;
+const open = ()=>pressText(page,'.cue-nav-list button','Skills');
+const click = text=>pressText(page,dialog+' button',text);
+const state = ()=>cueRequest(page,path);
+const wait = text=>page.waitFor(q(dialog)+'?.innerText.includes('+JSON.stringify(text)+')',{what:text,timeout:30000});
+
+async function folder(line) {
+  const text = '---\nname: quiet-story\ndescription: Quiet cinematic stories.\nlicense: MIT\nallowed-tools: Read\naccess: transcript\n---\n'
+    +line+'\nSee [pacing](pacing.md).';
+  const files = [{path:'SKILL.md',text},{path:'pacing.md',text:'Respect pauses.'},{path:'tools.js',text:'unused'}];
+  await page.evaluate('window.nextFolder='+JSON.stringify({folder:'Stories',files}));
+}
+
+try {
+  page = await startCue({root,staged});
+  await page.viewport(1240,760);
+  await open();
+  await wait('No skills installed yet');
+  if (process.argv.includes('--github')) {
+    const revision = '5c9de60baca51136548053dd3eb51c107647adef';
+    await page.press(dialog+' [aria-label="GitHub folder link"]');
+    await page.type('https://github.com/SiddDevZ/launch-video-skill/tree/'+revision+'/skills/launch-video');
+    await click('Review link');
+    await wait('Written guides only');
+    assert.equal(await page.evaluate(q(dialog+' code')+'.innerText'),revision);
+    assert.match(await page.evaluate(q(dialog)+'.textContent'),/references\/interview\.md/);
+    await click('Cancel');
+    assert.deepEqual(await state(),[]);
+    console.log('ok    Pinned GitHub guides, omitted executable workflow and cancellation');
+  }
+
+  // Use the regular file preview endpoint with our fixture bytes. All review
+  // tokens, updates, stored versions, routing and diffs use the shipped app.
+  await page.evaluate('(() => {const send=window.fetch.bind(window);window.fetch=(url,init)=>'+
+    'url!=="/api/desktop/skills/folder" ? send(url,init) : !window.nextFolder ? Response.json({cancelled:true}) : '+
+    'send("/api/desktop/skills/preview",{...init,body:JSON.stringify(window.nextFolder)})})()');
+  await click('Choose folder…');
+  await wait('No skills installed yet');
+  await folder('Open with a wide shot.');
+  await click('Choose folder…');
+  await wait('Review quiet-story');
+  const review = await page.evaluate(q(dialog)+'.innerText');
+  for (const detail of ['MIT','Read','transcript','pacing.md','tools.js','Respect pauses.']) assert.ok(review.includes(detail),detail);
+  await click('Install skill');
+  assert.deepEqual(await state(),[]);
+  await folder('Open on a detail.');
+  await page.press(consent);
+  await click('Install skill');
+  await wait('installed and on');
+  const [first] = await state();
+  assert.match(first.instructions,/wide shot/);
+  assert.doesNotMatch(first.instructions,/detail|unused/);
+  assert.deepEqual(first.omitted,['tools.js']);
+  console.log('ok    Explicit consent, reviewed version retained despite a change at the source');
+
+  await page.press(enabled);
+  await wait('off. It stays installed.');
+  await page.press(item);
+  await click('Choose an updated folder…');
+  await wait('Changed instructions');
+  assert.match(await page.evaluate(q(dialog+' pre del')+'.textContent'),/wide shot/);
+  assert.match(await page.evaluate(q(dialog+' pre ins')+'.textContent'),/detail/);
+  await page.press(consent);
+  await click('Update skill');
+  await wait('updated and still off');
+  const [updated] = await state();
+  assert.equal(updated.enabled,false);
+  assert.notEqual(updated.version,first.version);
+  await page.close();
+  page = await startCue({root,staged});
+  await page.press(brief);
+  await page.type('Make this quiet and cinematic.');
+  const trigger = q('.nv-options [aria-label^="Skills"]');
+  assert.match(await page.evaluate(trigger+'.ariaLabel'),/Auto/);
+  await open();
+  await page.press(item);
+  await click('Roll back…');
+  await wait('Changed instructions');
+  assert.match(await page.evaluate(q(dialog+' pre del')+'.textContent'),/detail/);
+  assert.match(await page.evaluate(q(dialog+' pre ins')+'.textContent'),/wide shot/);
+  assert.equal((await state())[0].version,updated.version);
+  await click('Roll back');
+  await wait('Rolled back quiet-story');
+  await click('Done');
+  assert.deepEqual(await state(),[{...first,enabled:false}]);
+  await page.press(enabled);
+  await wait('is on.');
+  await page.key('Escape');
+  await page.waitFor(trigger+'.ariaLabel.includes("quiet-story")');
+  await open();
+  await page.press(item);
+  await click('Remove…');
+  await click('Remove skill');
+  await wait('No skills installed yet');
+  await page.key('Escape');
+  await page.waitFor(trigger+'.ariaLabel.includes("Auto")');
+  assert.deepEqual(await state(),[]);
+  assert.deepEqual(page.errors,[]);
+  console.log('ok    Update, relaunch, rollback diff, disable, re-enable, automatic selection and removal');
+} catch (error) {
+  if (page) console.error(await page.evaluate(q(dialog)+'?.innerText.slice(0,350)').catch(()=>''));
+  throw error;
+} finally {
+  await page?.close();
+  await rm(root,{recursive:true,force:true,maxRetries:5});
+}
