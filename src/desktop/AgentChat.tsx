@@ -703,7 +703,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
           {question && previous?.turn!==question.turn && <p>{question.question}</p>}
           <div className="cue-chat-actions">
             {question && replyPrompt && !chat.draft.includes(replyPrompt) && <button type="button"
-              title="Quote this question in your draft and type your answer" onClick={()=>append(replyPrompt)}>Answer</button>}
+              title="Quote this question in your draft and type your answer" onClick={()=>{if (draft) selectDraft();append(replyPrompt);}}>Answer</button>}
             {question && <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
               title="Send this question to Cue to decide it and stay in Direct with me" onClick={()=>delegate('choice')}>You decide</button>}
             <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
@@ -752,6 +752,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
             director.choose(video.id,{choice});
           }} shot={!!selectedShot} onPreview={(draft ?? current?.edit.clips.length) && !range && !chat.pinClip ? target=>{
             const only = target==='shot' ? selectedShot : undefined;
+            if (draft && !only) selectDraft();
             director.choose(video.id,{only});
             append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
           } : undefined}/>
@@ -773,8 +774,9 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         <button type="button" onClick={() => book.change(video.id,chat.id,{pinClip:undefined})}>Clear pin</button>
       </div>}
       {draft && <div className="cue-chat-target">
-        <button type="button" onClick={()=>selectDraft(undefined)} title="Refine the preview in the player">
-          {shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' ×' : 'Refining preview'}
+        <button type="button" onClick={()=>shot ? selectDraft() : box.current?.focus()}
+          title={shot ? 'Clear the shot limit and refine the full preview' : 'Describe a change to the preview in the player'}>
+          {shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' only ×' : 'Refining preview'}
         </button>
       </div>}
       {!draft && (selection || range) && <div className="cue-chat-target">

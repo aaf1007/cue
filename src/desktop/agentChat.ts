@@ -1,4 +1,4 @@
-import {validDirection} from '../../shared/direction.ts';
+import {delegation, validDirection} from '../../shared/direction.ts';
 import {alternateOpening} from '../../shared/opening.ts';
 import {readComment} from '../../shared/comments.ts';
 import type {InstalledSkill} from '../../shared/skillLibrary.ts';
@@ -233,7 +233,12 @@ export function chatRequest(input: ChatInput): DesktopRequest {
   if (input.revise && (input.reference || range || !input.sharing.details)) {
     throw new ChatError('A revision needs the draft timeline. Finish this preview before changing references or ranges.');
   }
-  const direction = chat.pinClip ? {...input.direction ?? {mode:'quick' as const,locks:[]},only:chat.pinClip} : input.direction;
+  // A selected storyboard shot scopes revisions until the creator clears it
+  // or delegates. Explicit limits and pins take precedence over delegation.
+  const limit = chat.pinClip ?? input.direction?.only;
+  const revise = input.revise?.shot && !limit && delegation(chat.draft) ? {...input.revise,shot:undefined} : input.revise;
+  const only = limit ?? revise?.shot;
+  const direction = only ? {...input.direction ?? {mode:'quick' as const,locks:[]},only} : input.direction;
   const sharing = allowedSharing(input, input.sharing);
   const reference = sharing.details ? input.reference : undefined;
   const count = plainExchange({...input, sharing}) ? recentTurns(input) : 50;
@@ -241,7 +246,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    ...(input.revise && {revise:input.revise}),
+    ...(revise && {revise}),
     ...(input.routing && {skills:selectSkills(input.routing.library,chat.draft,input.routing.choice)}),
     ...(input.sceneLabels && sharing.details && !range && {sceneLabels:true}),
     model, ...(direction && {direction}), ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,

@@ -419,6 +419,26 @@ test('scene labels remain a one-request choice and cannot grant follow-up histor
   assert.equal(book.receive(request,{...replyFor(request),recentTurns:1}).recentTurns,undefined);
 });
 
+test('a storyboard selection limits a revision until cleared or deliberately handed back',()=>{
+  const book = new ChatBook(memory());
+  const chat = book.forVideo(video).chats[0];
+  const direction = {mode:'direct' as const,locks:['intro']};
+  const revise = {turn:'previous',shot:'middle',holds:['ending']};
+  const draft = {...input,video,chat:{...chat,draft:'Let this breathe'},range:undefined,
+    selection:null,revise,direction,sharing:{...noSharing,details:true}};
+  assert.equal(chatRequest(draft).direction?.only,'middle');
+  assert.equal(chatRequest({...draft,revise:{...revise,shot:undefined}}).direction?.only,undefined);
+  for (const message of ['You decide','Handle the rest']) {
+    const next = {...draft,chat:{...chat,draft:message}};
+    const handoff = chatRequest(next);
+    assert.deepEqual(handoff.direction,direction);
+    assert.equal(handoff.revise?.shot,undefined);
+    assert.deepEqual(handoff.revise?.holds,['ending']);
+    assert.equal(chatRequest({...next,chat:{...next.chat,pinClip:'middle'}}).direction?.only,'middle');
+    assert.equal(chatRequest({...next,direction:{...direction,only:'middle'}}).direction?.only,'middle');
+  }
+});
+
 test('an unaccepted opening and its pins follow the draft without being sent as extra context',()=>{
   const storage = memory();
   const book = new ChatBook(storage);

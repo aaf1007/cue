@@ -198,6 +198,35 @@ try {
   assert.match(choice,/Let the last shot ring out/);
   assert.doesNotMatch(choice,/Preserve pauses|Let this shot breathe|Let the last shot pay off/);
   await page.waitFor('!!'+q('[aria-label="Editing mode · Direct with me"]'));
+  if (!aerial) {
+    const compose = '[aria-label="Message Cue"]';
+    await model({text:'Try a quicker middle.',question:'Cut on the second beat?',
+      operations:[{op:'clip',id:'clip2',set:{out:1.2}}]});
+    await page.press(compose);
+    await page.type('Try another rhythm for the middle.');
+    await page.key('Enter');
+    await wait('Cut on the second beat?');
+    await page.press(preview+' .shot-card:nth-child(2) .shot-jump');
+    await wait('Shot 2 only');
+    await model({text:'Also changed another shot.',operations:[{op:'clip',id:'clip3',set:{muted:true}}]});
+    await page.press(compose);
+    await page.type('Let this breathe.');
+    await page.key('Enter');
+    await wait('goes beyond the selected shot');
+    assert.match((await calls()).at(-1).input,/Edit only clip2/);
+    await click(preview,'Discard');
+    await page.waitFor('!'+q(preview));
+    assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+    assert.equal(await page.evaluate(q(compose)+'.value'),'Let this breathe.');
+    await page.press(compose);
+    await page.key('a',4,['selectAll']);
+    await page.key('Backspace');
+    await page.press('[aria-label="Decisions and locks"]');
+    await page.waitFor('!!'+q('.cue-decisions'));
+    assert.doesNotMatch(await page.evaluate(q('.cue-decisions')+'.innerText'),/second beat/);
+    await page.key('Escape');
+    console.log('ok    Another shot refused, draft text kept, question retired on Discard');
+  }
   await model({text:'All set. The locked teaser and the camera audio stay.'});
   await click('.cue-question','Handle the rest');
   await wait('All set.');
