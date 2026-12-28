@@ -22,7 +22,7 @@ const ready = '!!window.__studio?.edit && !__studio.dirty && !__studio.saving';
 const dialog = 'dialog.motion-studio';
 const brief = '[aria-label="Describe the motion"]';
 const summary = '.motion-summary';
-const prompt = 'Make a seven-second launch video for '+brand+' in the style of this reference, using my brand kit.';
+const prompt = conversation ? 'Recreate the Dusk demo for '+brand : 'Make a seven-second launch video for '+brand+' in the style of this reference, using my brand kit.';
 const q = sel => 'document.querySelector('+JSON.stringify(sel)+')';
 const exists = sel => '!!'+q(sel);
 const value = (sel,v) => q(sel)+'?.value === '+JSON.stringify(v);
@@ -511,13 +511,15 @@ async function compose() {
   if (agent) await optIn();
   const built = fixture();
   const source = process.env.CUE_DUSK ?? built.reference;
-  if (direct && (!agent || conversation)) {
+  if (!conversation && (agent || !direct)) {
     await page.press('.nv-options button[aria-label^="Editing mode"]');
-    await page.press('.direction-menu:popover-open button:nth-of-type(2)');
+    await page.press('.direction-menu:popover-open button:first-of-type');
   }
   await fill('[aria-label="Describe your video"]',prompt);
   await page.choose('.nv-reference',source);
   await page.waitFor(exists('[aria-label="Remove reference"]'));
+  const mode = conversation || (direct && !agent) ? 'Direct with me' : 'Quick draft';
+  assert.ok(await page.evaluate(exists('.nv-options [aria-label="Editing mode · '+mode+'"]')));
   await page.press('.nv-create');
   await page.waitFor(exists('.cue-motion-thread'),{timeout:30000});
   await page.waitFor(exists('.motion-player [aria-label="Reference shot"]'),{timeout:45000});

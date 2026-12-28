@@ -269,7 +269,7 @@ function SavedLook({styles, style, onChange, busy}: {
 export function NewVideo({library, entry, defaultStyleId, defaultFormat,
   styles, model, onModel, onCreated, onRefresh, sendBrief}: Props): React.ReactElement {
   const {book,library:skills,loading} = useEditing();
-  const [mode,setMode] = useState<DirectionMode>('quick');
+  const [chosenMode,setMode] = useState<DirectionMode>();
   const [skillChoice,chooseSkills] = useState<SkillChoice>();
   const [pendingLead,pin] = useState<string | null>();
   const [sceneLabels,setSceneLabels] = useState(false);
@@ -294,6 +294,8 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
   const [customMatch,setMatch] = useState<MatchSetup['match']>();
   const lastEntry = useRef(entry);
   const {footage} = selection;
+  const motion = !footage.length && (!!example || isMotionRequest(brief));
+  const mode = chosenMode ?? (motion ? 'direct' : 'quick');
   const format = choiceFormat ?? outputFormat(brief) ?? defaultFormat ??
     (!footage.length && isLaunch(brief) ? 'landscape' : 'portrait');
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
@@ -363,7 +365,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
     let video: DesktopVideo;
     let setup:MatchSetup | undefined;
     try {
-      if (!footage.length && (example || isMotionRequest(brief))) {
+      if (motion) {
         setup = {match, motion:true};
       } else if (example || (style && 'pattern' in style && style.pattern && footage.length)) {
         if (!validMatch(match)) throw new Error('Choose something to match.');

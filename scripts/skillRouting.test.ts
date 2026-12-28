@@ -44,3 +44,14 @@ test('validate the selected versions again against the installed library', () =>
     assert.equal(validSkills(invalid), false);
   }
 });
+
+test('a product demo request can suggest an installed launch skill with a manual override',()=>{
+  const launch = skill('launch-video','Product introductions');
+  const demo = 'Recreate the Dusk demo for Cue';
+  assert.equal(rankSkills([launch],demo)[0].role,'lead');
+  assert.deepEqual(rankSkills([launch],demo,{exclude:[launch.id]}),[]);
+  assert.deepEqual(rankSkills([launch],'Do not remake a demo for Foo.'),[]);
+  assert.deepEqual(rankSkills([launch],'Keep the demo for later.'),[]);
+  assert.deepEqual(rankSkills([launch],'Recreate the demo for Foo in one continuous shot.'),[]);
+  assert.deepEqual(rankSkills([{...launch,enabled:false}],demo),[]);
+});

@@ -1,3 +1,4 @@
+import {demoForBrand, isLaunch} from './launchRequest.ts';
 import type {InstalledSkill} from './skillLibrary.ts';
 
 // An absent lead allows automatic selection. A null lead explicitly keeps Cue in charge.
@@ -20,18 +21,19 @@ function handle(name: string): string {
 
 export function rankSkills(library: readonly InstalledSkill[], message: string, choice: SkillChoice = {}): SkillUse[] {
   const requested = new Set(terms(message));
+  const demo = !requested.has('launch') && demoForBrand.test(message.trim()) && isLaunch(message);
   const mentions = Array.from(message.matchAll(/(?:^|\s)\$([\p{L}\p{N}_-]+)/gu), m => handle(m[1]));
   const contenders = library.flatMap(skill => {
     if (!skill.enabled || choice.exclude?.includes(skill.id)) return [];
     const mentioned = mentions.indexOf(handle(skill.name));
-    const title = terms(skill.name).filter(word => requested.has(word));
+    const title = terms(skill.name).filter(word => requested.has(word) || demo && word==='launch');
     const description = terms(skill.description).filter(word => requested.has(word));
     const lead = choice.lead === skill.id;
     const manual = choice.include?.includes(skill.id);
     if (!lead && !manual && mentioned < 0 && !title.length && description.length < 2) return [];
     const score = lead ? Infinity : mentioned >= 0 ? 10000 - mentioned : title.length * 5 + description.length;
     const reason = lead ? 'Chosen as lead' : manual ? 'Added as specialist' : mentioned >= 0 ? 'Named in the request' :
-      'Matches “' + (title.length ? title : description).slice(0, 3).join('”, “') + '”';
+      demo && title.includes('launch') ? 'Adapts a demo for a new brand' : 'Matches “' + (title.length ? title : description).slice(0, 3).join('”, “') + '”';
     return [{skill, score, reason, eligible:lead || !manual && choice.lead === undefined}];
   }).sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id, 'en'));
   const lead = contenders.find(item => item.eligible);

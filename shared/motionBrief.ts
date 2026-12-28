@@ -1,3 +1,4 @@
+import {demoForBrand,isLaunch} from './launchRequest.ts';
 import {numberedShot,preservesShot} from './shotNumber.ts';
 import type {SpokenWord} from './captions.ts';
 import {maxReferenceStills} from './storyboard.ts';
@@ -109,7 +110,7 @@ export function motionPreferences(message:string):Partial<Pick<MotionBrief,'form
 export const brandPlaceholder = 'Your brand';
 function motionBrand(message:string):string|undefined {
   const named = /\b(?:brand(?: name)?\s*(?:[:=]|is\b)|(?:app|product|brand|company)\s+(?:named|called))\s*/i.exec(message);
-  const prefix = named ?? /\b(?:launch(?: video| film| trailer)?|trailer|brand reveal|logo reveal|promo video)\s+for\s+/i.exec(message);
+  const prefix = named ?? demoForBrand.exec(message) ?? /\b(?:launch(?: video| film| trailer)?|trailer|brand reveal|logo reveal|promo video)\s+for\s+/i.exec(message);
   if (!prefix) {
     const leading = /(?:^|\b(?:a|an|the)\s+)(\p{Lu}[\p{L}\d-]*(?: +\p{Lu}[\p{L}\d-]*){0,2}) +launch\b/u.exec(message);
     return leading && leading[1].length<=64 && !/^(A|The|New|Product|Brand|Video|App|Logo|Quick|Short|Make|Create|Design|My)$/i.test(leading[1])
@@ -118,7 +119,7 @@ function motionBrand(message:string):string|undefined {
   const rest = message.slice(prefix.index+prefix[0].length).trimStart();
   const quoted = /^["“]([^"”\u0000-\u001f]{1,64})["”]/.exec(rest);
   if (quoted) return quoted[1].trim() || undefined;
-  const name = rest.split(/[,.!?;:\n]|\s+(?:in|with|on|for|using|that|like|to|and then|based on|from|at|without)\b/i,1)[0].trim();
+  const name = rest.split(/[,.!?;:\n]|\s+(?:in|with|on|for|using|that|like|to|and (?:then|use|keep|make|match|add|show)|based on|from|at|without)\b/i,1)[0].trim();
   if (!name || name.length>64 || /[\u0000-\u001f]/.test(name)) return;
   if (!named && (!/^\p{Lu}/u.test(name) || /^(?:your|my|our|the|a|an|instagram|youtube|tiktok|reels|shorts|linkedin|social media)\b/i.test(name))) return;
   return name;
@@ -162,10 +163,7 @@ export function defaultMotion(message:string,approved?:string):MotionBrief {
     at:0,brand,copy:'',accent:'#ff623f',pictures:[],parts:suggestedMotionParts(message),stills:[]};
 }
 
-export const isLaunch = (message:string):boolean =>
-  !/\b(?:one|single)\s+(?:(?:continuous|unbroken|uncut)\s+)?(?:shot|scene|take)\b/i.test(message) &&
-  /\b(?:launch(?!\s+(?:a|an|the)\b)|montage|trailer|brand reveal|logo reveal)\b/i.test(message);
-
+export {isLaunch};
 export const isLaunchFilm = (brief:MotionBrief):boolean => brief.mode==='compose' && isLaunch(brief.message);
 export const isMotionRequest = (text:string):boolean => isLaunch(text) ||
   /\b(?:animat(?:e|ed|ion)|motion graphics?|kinetic|logo|waveform|skyline|storyboard|route across|shot .{1,12}background)\b/i.test(text);

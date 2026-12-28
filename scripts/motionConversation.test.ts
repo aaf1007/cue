@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {brandPlaceholder, defaultMotion} from '../shared/motionBrief.ts';
+import {brandPlaceholder, defaultMotion, isLaunchFilm, isMotionRequest} from '../shared/motionBrief.ts';
 import {toStoryboard} from '../shared/storyboard.ts';
 import {acceptsSuggestion, suggestedRevision, choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
 import type {MotionChoice} from '../src/desktop/motionChoices.ts';
@@ -60,4 +60,16 @@ test('accept a recommendation without inheriting shot numbers from its reasoning
   for (const answer of ['Keep the background. Change the mark.','Make the logo blue.', 'Move the logo and change the background.']) {
     assert.equal(suggestedRevision(answer),'Use the suggestion.');
   }
+});
+
+for (const [text,name] of [
+  ['Recreate the Dusk demo for Cue','Cue'],
+  ['Please adapt that demo for Northwind Labs and keep the timing.','Northwind Labs'],
+  ['Remake this demo for “float” in a new palette.','float'],
+] as const) test('recognize the destination brand · '+text,()=>{
+  const brief = defaultMotion(text);
+  assert.ok(isLaunchFilm(brief));
+  assert.ok(isMotionRequest(text));
+  assert.equal(brief.brand,name);
+  assert.match(motionPitch(brief,board).idea,/center/);
 });
