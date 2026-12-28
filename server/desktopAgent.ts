@@ -43,7 +43,7 @@ import {SceneError} from '../shared/scene.ts';
 import {InvalidStoryboard, storyboardStills, toStoryboard} from '../shared/storyboard.ts';
 import {readMotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {filmInput, prepareArtwork, selectedReferenceStills} from './desktopMotion.ts';
-import {readMotionPreview, saveMotionPreview, usesMotionSpeech} from './motionPreviews.ts';
+import {motionCheck, readMotionPreview, saveMotionPreview, usesMotionSpeech, type MotionCheck} from './motionPreviews.ts';
 import {localFilm, type FilmInput} from './motionFilm.ts';
 import {changeParameters, compileFilm} from './motionDirector.ts';
 import {protectionGeneration, sourcePrivacyRules} from './sourcePrivacy.ts';
@@ -259,13 +259,13 @@ async function measuredReference(file: string, duration: number, stamp: string, 
 
 // File identities close the gap between asynchronous media discovery and launch.
 // This also binds a relink at the same path and a membership-only change.
-function identities(req: DesktopRequest, media: MediaInfo[]): string {
+function identities(req: DesktopRequest, media: MediaInfo[], speech=usesMotionSpeech(req)): string {
   const owner = mediaOwner(req.project);
   const files = [projectPath(req.project, 'edit.json'), projectPath(owner, '.studio/library.json'),
     ...media.map(item => projectPath(req.project, item.src))];
   if (req.motion) {
     for (const src of [req.motion.logo,...req.motion.pictures]) if (src) files.push(projectPath(req.project, src));
-    if (usesMotionSpeech(req)) files.push(projectPath(req.project, '.studio/speech.json'));
+    if (speech) files.push(projectPath(req.project, '.studio/speech.json'));
   }
   if (req.sharing.transcript) files.push(projectPath(req.project, '.studio/speech.json'));
   return JSON.stringify(files.map(fileIdentity));
@@ -297,11 +297,13 @@ async function previousDraft(req:DesktopRequest, original:EditDoc, footage:strin
   } catch { throw stale; }
 }
 
-async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = req.motion?.starts): Promise<Snapshot> {
+async function snapshotFor(req:DesktopRequest, {analyze,starts=req.motion?.starts,checkOnly}:{
+  analyze?:AbortSignal; starts?:number[]; checkOnly?:MotionCheck;
+}={}):Promise<Snapshot> {
   const {project, selection, range} = req;
   try { requireDesktopVideo(project); } catch { throw new RequestError(400, 'Open a video first.'); }
   const skills = await skillContext(req);
-  const initial = identities(req, []);
+  const initial = identities(req, [],checkOnly?.speech);
   const cut = req.reference?.kind === 'cut' ? req.reference.id : undefined;
   const cutKey = cut && referenceIdentity(cut);
   const protections = protectionGeneration(project);
@@ -322,7 +324,7 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   if (!edit.clips.length && req.match && available.length < video.mediaIds.length) {
     throw new RequestError(409,'Relink missing recordings or deselect them in Media before matching.');
   }
-  const files = identities(req, available);
+  const files = identities(req, available,checkOnly?.speech);
   const saved = await sourcePrivacyRules(project);
   const problem = sourcePrivacyProblem(edit, saved);
   if (problem) throw new RequestError(409, problem + ' Fix this in the editor before asking the agent.');
@@ -355,8 +357,8 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
       reference = await measuredReference(file, referenceFile.duration, stamp, analyze, starts);
     }
   }
-  if (protections !== protectionGeneration(project) || initial !== identities(req, []) ||
-      files !== identities(req, available) || (cut && cutKey !== referenceIdentity(cut))) {
+  if (protections !== protectionGeneration(project) || initial !== identities(req, [],checkOnly?.speech) ||
+      files !== identities(req, available,checkOnly?.speech) || (cut && cutKey !== referenceIdentity(cut))) {
     throw new RequestError(409, changed);
   }
   requireDesktopVideo(project);
@@ -392,8 +394,8 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
     ...(req.motion ? [project,req.base,files,protections,req.motion.starts,req.motion.referenceRevision,
       req.motion.logo,req.motion.pictures] : skills ?
       [skills.roles.map(({id,version,role}) => [id,version,role])] : []),revisions,...(referenceKey ? [referenceKey] : [])]));
-  const preview = req.motionPreview ? readMotionPreview(req.motionPreview,motionOwner(req,scope)) : undefined;
-  if (req.motionPreview && !preview) throw new RequestError(409,'This draft changed or expired. Generate a fresh draft in this conversation.');
+  const preview = req.motionPreview && !checkOnly ? readMotionPreview(req.motionPreview,motionOwner(req,scope)) : undefined;
+  if (req.motionPreview && !preview && !checkOnly) throw new RequestError(409,'This preview changed or expired. Keep the current draft if it’s still valid, then reopen it to continue editing.');
   const proposed = req.revise ? await previousDraft(req,edit,footage) : preview?.after;
   const current = proposed ?? edit;
   const focus = req.revise ? req.revise.shot ? {kind:'clip' as const,id:req.revise.shot} : null : selection;
@@ -443,7 +445,8 @@ async function finishMotion(req:DesktopRequest, snapshot:Snapshot, proposal:Moti
   options.requireSharing?.(req);
   const scope = motionReceipt(req,snapshot.scope);
   if (!options.remember) return {...proposal,scope};
-  const previewId = saveMotionPreview({scope:motionOwner(req,snapshot.scope),after:proposal.after,locks,speech:usesMotionSpeech(req)});
+  const previewId = saveMotionPreview({scope:motionOwner(req,snapshot.scope),after:proposal.after,locks,
+    speech:usesMotionSpeech(req),receipt:req.motionPreview ? scope : undefined});
   return {...proposal,scope,previewId};
 }
 
@@ -998,7 +1001,7 @@ function registerMotion(app:Express):void {
     requireInput(typeof reference==='string' && (starts===undefined ||
       (Array.isArray(starts) && starts.length<=4096 && starts.every(Number.isSafeInteger))));
     const req = local({project,base,reference});
-    const snapshot = await snapshotFor(req,signal,starts as number[]|undefined);
+    const snapshot = await snapshotFor(req,{analyze:signal,starts:starts as number[]|undefined});
     if (snapshot.reference?.kind!=='file' || !snapshot.referenceFile?.sourceRevision) throw new RequestError(409,changed);
     await revalidate(req,snapshot);
     return {storyboard:toStoryboard(snapshot.reference),sourceRevision:snapshot.referenceFile.sourceRevision};
@@ -1008,7 +1011,10 @@ function registerMotion(app:Express):void {
     requireInput(!!brief && (motionPreview === undefined || conversation !== undefined));
     const req = local(body);
     if (conversation !== undefined) await conversationFor(req);
-    const snapshot = await snapshotFor(req,check === undefined ? signal : undefined);
+    // A receipt authorizes only the comparison below. New edits and sends
+    // always need the original server-side preview, even with a valid receipt.
+    const snapshot = await snapshotFor(req,check === undefined ? {analyze:signal} :
+      {checkOnly:req.motionPreview ? motionCheck(check) : undefined});
     if (check !== undefined) {
       // Studio checks its first proposal without a conversation. In that
       // case the receipt carries the owner digest. Revisions always need both.
@@ -1064,7 +1070,7 @@ export function registerDesktopAgent(app: Express): void {
       // Local saved measurements have no reference id. Bind the same timing
       // policy as a file match when checking the selected takes.
       req.match = match;
-      const snapshot = await snapshotFor(req,check === undefined ? controller.signal : undefined);
+      const snapshot = await snapshotFor(req,{analyze:check === undefined ? controller.signal : undefined});
       const {edit} = snapshot;
       const media = snapshot.media.filter(item => !snapshot.protected(item.src) && (!item.proxy || !snapshot.protected(item.proxy)));
       const main = new Set(edit.clips.length ? edit.clips.map(clip => clip.src) :
@@ -1152,7 +1158,7 @@ export function registerDesktopAgent(app: Express): void {
         remove(key);
       }
       const conversation = await conversationFor(req);
-      const snapshot = await snapshotFor(req, abort.signal);
+      const snapshot = await snapshotFor(req,{analyze:abort.signal});
       abort.signal.throwIfAborted();
       const prepared = await prepare(req, snapshot, conversation, abort.signal);
       if (snapshot.skills) prepared.prompt = snapshot.skills.instructions + prepared.prompt;

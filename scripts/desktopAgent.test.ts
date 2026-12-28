@@ -441,6 +441,28 @@ test('motion previews expire and evict older drafts without reverting to the sav
   assert.equal((await post('requests',motionRequest(request))).status,409);
 });
 
+for (const speech of [false,true]) test('a finished revision can still be kept after the parent expires · speech '+speech,async t=>{
+  const {body:{project,base,conversation}} = await footage();
+  const input:MotionRequest = {project,base,conversation,brief:{...defaultMotion('Animate the mark.'),mode:'overlay',
+    word:speech?'CachedSecret':undefined}};
+  const first = await sketch(input);
+  const next = revision(input,first,'Make the mark blue.',0,'mark');
+  delete next.brief.word;
+  const result = await sketch(next);
+  const keep = {...next,check:result.scope};
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+31*60_000});
+  assert.equal((await post('motion/draft',next)).status,409);
+  assert.deepEqual(await api('motion/draft',keep),{ok:true});
+  for (const changed of [{conversation:randomUUID()},{motionPreview:randomUUID()},
+    {brief:{...next.brief,message:'Make the mark orange.'}},{check:first.scope}]) {
+    assert.equal((await post('motion/draft',{...keep,...changed})).status,409);
+  }
+  assert.equal((await post('requests',motionRequest(next))).status,409);
+  await fs.appendFile(projectPath(project,speech?'.studio/speech.json':'edit.json'),' ');
+  assert.equal((await post('motion/draft',keep)).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
 test('motion previews retain speech timing without sharing the anchor phrase and reject late source changes',async()=>{
   const {body:{project,base,conversation},file} = await footage();
   const original = await fs.readFile(file,'utf8');
