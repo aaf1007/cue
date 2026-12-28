@@ -168,7 +168,7 @@ try {
   await text('Check again');
   assert.ok(await evaluate('document.querySelector("aside.cue-chat").getBoundingClientRect().height>700'));
   assert.equal(await evaluate(draft+'.value'),'Keep the laugh at the end.');
-  await click('Edit manually');
+  await click('Show tracks');
   await click('Add footage');
   assert.deepEqual(await evaluate('actions.splice(0)'),['manual','media']);
   await shot('setup');
@@ -425,11 +425,11 @@ try {
   // A first cut can use source aliases and durations without a transcript or stills.
   await click('New chat');
   await evaluate('state.localRules=[];state.selection=null;state.edit={...state.before,clips:[]};render({range:undefined,allowTranscript:true,guidance:"Private style instructions",references:[{id:"ref-1",title:"Library / First version"}]})');
-  const reference = label('Style reference');
+  const reference = label('Reference video');
   const cannotSend = label('Send message') + '.disabled';
   const beforeMatch = await evaluate('requests.length');
   await click('Add reference');
-  await text('Choose a style reference');
+  await text('Choose a reference video');
   assert.ok(await evaluate(cannotSend));
   assert.ok(await evaluate(label('Clip list') + '.checked'));
   await wait('!' + reference + '.disabled');

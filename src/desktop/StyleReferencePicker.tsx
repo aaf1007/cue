@@ -52,7 +52,7 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
       if (abort.signal.aborted) return;
       setFiles(rows);
       if (!rows.some(row => row.id === mediaId && eligible(row))) {
-        setIssue('This file is in Library but isn’t available as a style reference.');
+        setIssue('This file is in Library but isn’t available as a reference.');
         return;
       }
       onChange({kind:'file', id:mediaId, frames:false});
@@ -69,8 +69,8 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
   return <>
     <div className="cue-reference">
       <label>
-        Style reference
-        <select aria-label="Style reference" title={title} disabled={!enabled || importing}
+        Reference video
+        <select aria-label="Reference video" title={title ?? 'Choose an imported video or saved edit to guide this request'} disabled={!enabled || importing}
           value={needsReference ? 'choose' : option}
           onChange={event => {
             const id = event.target.value;
@@ -96,8 +96,8 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
         if (file) void add(file);
       }}/>
       <button type="button" className="cue-pill" disabled={!enabled || importing} onClick={() => picker.current?.click()}
-        title="Add a finished video to this project’s Library without putting it on the timeline">
-        {importing ? 'Importing…' : 'Import video…'}
+        title="Borrow timing or visual details from a video. It stays off the timeline.">
+        {importing ? 'Importing…' : 'Add reference…'}
       </button>
     </div>
     {enabled && issue && <p className="cue-chat-error" role="alert">{issue}</p>}

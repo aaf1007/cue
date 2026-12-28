@@ -85,7 +85,7 @@ function Setup({model, status, onCheck, onManual}: {
     <p>Sign in from Terminal using <code>{claude ? 'claude auth login' : 'codex login'}</code></p>
     <div className="cue-chat-actions">
       <button className="cue-pill" onClick={onCheck}>Check again</button>
-      <button className="cue-pill" onClick={onManual}>Edit manually</button>
+      <button className="cue-pill" onClick={onManual} title="Open the timeline and arrange clips yourself">Show tracks</button>
     </div>
   </div>;
 }

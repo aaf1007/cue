@@ -600,7 +600,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   const start = await snapshot(sibling);
   const match = await preview({text:'Use the text styling from my other cut.', details:'Timeline'});
   await page.press('fieldset .cue-request-more summary');
-  const picker = '[aria-label="Style reference"]';
+  const picker = '[aria-label="Reference video"]';
   await page.waitFor(q(picker) + '?.options.length >= 2 && !' + q(picker) + '.disabled');
   await select(picker, origin.id);
   await page.waitFor(q(prompt) + '?.textContent.includes(\'"reference":\')');

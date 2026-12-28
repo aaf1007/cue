@@ -238,7 +238,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
               <figure key={index}><img src={url} alt={description}/><figcaption>{description}</figcaption></figure>)}
           </div>}
         </section> : <p role="status">{importing ? 'Importing into Library…' : needsReference ?
-          'Choose a style reference.' : !chat.draft.trim() ? 'Type a message to see the outgoing content.' : reference?.kind === 'file' ?
+          'Choose a reference video.' : !chat.draft.trim() ? 'Type a message to see the outgoing content.' : reference?.kind === 'file' ?
           'Analyzing the reference on this Mac…' : input.firstCut && sharing.details && !sharing.frames && !sharing.transcript ?
           'Finding moments on this Mac…' : 'Preparing a local preview…'}</p>}
   </section>;
