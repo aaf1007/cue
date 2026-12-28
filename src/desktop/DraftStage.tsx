@@ -19,7 +19,7 @@ import './draftStage.css';
 
 type Props = {
   comparison:Comparison; previous?:EditDoc; locks:string[]; busy:boolean; muted?:boolean; selected?:string;
-  onSelect:(id?:string)=>void; onUpdate:(change:Pick<Turn,'opening'|'pins'>)=>void;
+  onSelect:(id?:string)=>void; onUpdate:(change:Pick<Turn,'opening'|'pins'|'holds'>)=>void;
   onKeep:(lockOpening:boolean)=>void; onDiscard:()=>void; onRefine:()=>void;
   onAsk:(message:string,clip?:string)=>void;
 };
@@ -48,6 +48,12 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
   const pause = () => player.current?.pause();
   const jump = (at:number) => {pause(); player.current?.seekTo(at);};
   const locked = busy || !!draft;
+  const holds = item.holds ?? [];
+  const lockOpening = holds.includes(after.clips[0]?.id) || locks.includes(after.clips[0]?.id);
+  const toggle = (id:string) => {
+    if (locks.includes(id)) return;
+    onUpdate({holds:holds.includes(id) ? holds.filter(clip=>clip!==id) : [...holds,id]});
+  };
   const place = (spot:Spot) => {
     pause();
     notes.open(draftComment(edit,crypto.randomUUID(),spot,player.current?.getCurrentFrame() ?? frame));
@@ -94,9 +100,10 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
     <header>
       <strong>Preview</strong>
       {opening ? <>
-        <button aria-pressed={!item.opening} disabled={locked} title="Start on the first take" onClick={()=>select(false)}>Opening A</button>
-        <button aria-pressed={!!item.opening} disabled={locked} onClick={()=>select(true)}
-          title={opening.sourceShot?'Tease shot '+opening.sourceShot+' over the original audio':'Start closer with the same sound'}>Opening B</button>
+        <button aria-pressed={!item.opening} disabled={locked || lockOpening}
+          title={lockOpening?'Unlock shot 1 to switch openings':'Start on the first take'} onClick={()=>select(false)}>Opening A</button>
+        <button aria-pressed={!!item.opening} disabled={locked || lockOpening} onClick={()=>select(true)}
+          title={lockOpening?'Unlock shot 1 to switch openings':opening.sourceShot?'Tease shot '+opening.sourceShot+' over the original audio':'Start closer with the same sound'}>Opening B</button>
       </> : hasContent(prior) && <button aria-pressed={original} disabled={locked} onClick={()=>{
         pause();
         setEntry(Math.min(frame,totalFrames(original ? proposal : prior)-1));
@@ -119,7 +126,8 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
       </div>
     </div>
     <ShotStrip project={item.project} edit={edit} media={media} frame={frame} selected={original?undefined:selected}
-      locks={locks} changed={original?undefined:changed} onSelect={({clip,from})=>{jump(from);if (!original && !locked) onSelect(clip.id);}}/>
+      locks={original ? locks : [...locks,...holds]} fixed={locks} disabled={locked} onLock={original?undefined:toggle}
+      changed={original?undefined:changed} onSelect={({clip,from})=>{jump(from);if (!original && !locked) onSelect(clip.id);}}/>
     <div className="draft-transport">
       <button className="cue-icon" aria-label={playing?'Pause preview':'Play preview'} onClick={()=>player.current?.toggle()}>
         {playing?<IconPause/>:<IconPlay/>}
@@ -143,7 +151,7 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
         highlights.length===1 ? 'Shot '+(highlights[0].index+1)+' · '+(highlights[0].len/edit.fps).toFixed(1)+'s' :
         edit.clips.length+' '+(edit.clips.length===1?'shot':'shots'))}</span>
       <button className="cue-pill" disabled={locked} onClick={onDiscard} title="Dismiss this preview and return to your saved cut">Discard</button>
-      {!hasContent(before) && !!edit.clips.length && <button className="cue-pill" disabled={locked || original}
+      {!hasContent(before) && !!edit.clips.length && !lockOpening && <button className="cue-pill" disabled={locked || original}
         title="Keep this draft and prevent changes to its first shot" onClick={()=>onKeep(true)}>Keep &amp; lock opening</button>}
       <button className="cue-pill cue-primary" disabled={locked || original} title="Save the complete preview as one undoable edit" onClick={()=>onKeep(false)}>Keep</button>
     </footer>

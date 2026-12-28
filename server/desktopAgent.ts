@@ -5,7 +5,7 @@ import {validSkills} from '../shared/skillRouting.ts';
 import {openingPitch} from './openingPitch.ts';
 import {inspectFootage} from './footageEvidence.ts';
 import {checkDirection, DirectionConflict, validDirection} from '../shared/direction.ts';
-import {creativeDirection, directionNotes, guided} from './creativeDirection.ts';
+import {creativeDirection, directionNotes, effectiveLocks, guided} from './creativeDirection.ts';
 import {coverFrames} from './coverFrames.ts';
 import {firstCutMoments} from './roughCut.ts';
 import {localMatch} from './localMatch.ts';
@@ -107,7 +107,8 @@ function readRequest(input: unknown): DesktopRequest {
   requireInput(value.sceneLabels === undefined || typeof value.sceneLabels === 'boolean' &&
     (!value.sceneLabels || sharing.details && !!value.direction && !value.motion && !range));
   if (value.revise !== undefined) {
-    const prior = fields(value.revise,['turn','shot','opening','teaserShot']);
+    const prior = fields(value.revise,['turn','shot','opening','teaserShot','holds']);
+    requireInput(prior.holds===undefined || validDirection({mode:'direct',locks:prior.holds}));
     requireInput(typeof prior.turn==='string' && id.test(prior.turn) && prior.turn!==turn &&
       !!value.direction && sharing.details && !value.reference && !value.motion && !range && !value.sceneLabels);
     requireInput(prior.shot===undefined || typeof prior.shot==='string' && prior.shot.length>0 && prior.shot.length<=256);
@@ -383,9 +384,10 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   }
   if (req.direction) {
     const ids = new Set(current.clips.map(c => c.id));
-    requireInput(req.direction.locks.every(id=>ids.has(id)));
+    const locks = effectiveLocks(req);
+    requireInput(locks.every(id=>ids.has(id)));
     requireInput(!req.direction.only || (focus?.kind==='clip' && focus.id===req.direction.only));
-    if (req.direction.only && req.direction.locks.includes(req.direction.only) && req.policy !== 'Ask') {
+    if (req.direction.only && locks.includes(req.direction.only) && req.policy !== 'Ask') {
       throw new DirectionConflict('This shot is locked. Unlock it before requesting a change.');
     }
     if (proposed) checkDirection(edit,proposed,{locks:req.direction.locks});
@@ -867,7 +869,7 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
     data: {edit:snapshot.edit, media:snapshot.media.filter(item => request.aliases.source.has(item.src)),
       pictures:[], reference:snapshot.reference, match:req.match, moments:request.moments},
     validateProposal: after => {
-      if (req.direction) checkDirection(snapshot.edit, after, req.direction);
+      if (req.direction) checkDirection(snapshot.edit,after,{locks:effectiveLocks(req),only:req.direction.only});
       if (sourcePrivacyProblem(after, snapshot.rules)) throw new InvalidSuggestion('Check privacy masks.');
       if (notes && guided(req) && request.coverage && !req.match && !req.reference && !req.range) {
         pitch = openingPitch(after,request.coverage,request.aliases.source,notes.teaserShot);

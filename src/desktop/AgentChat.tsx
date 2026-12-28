@@ -26,7 +26,7 @@ import {ChatDialog, ComparisonDialog, messageOf, providerName, revoke, type Comp
 import {desktopApi} from './api.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {Decisions} from './Decisions.tsx';
-import {delegateMessage} from '../../shared/direction.ts';
+import {checkDirection, delegateMessage} from '../../shared/direction.ts';
 import {activeDirection, awaiting} from './directionBook.ts';
 import {useEditing} from './EditingContext.tsx';
 import './agentChat.css';
@@ -375,7 +375,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       }
       if (!undo) {
         director.check(video.id,before,after);
-        if (item.direction?.only) director.check(video.id,previous ?? before,after,item.direction.only);
+        checkDirection(previous ?? before,after,{locks:item.revise?.holds ?? [],only:item.direction?.only});
       }
       if (action === 'compare') {
         live.assistant.pause();
@@ -389,6 +389,11 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       if (automatic) automatic.committing = true;
       setWorking(undo ? 'Undoing…' : 'Applying changes…');
       await live.assistant.apply(before, after, target, signal);
+      if (!undo && item.holds?.length) {
+        const locks = new Set(director.read(video.id).locks);
+        for (const id of item.holds) if (after.clips.some(clip=>clip.id===id)) locks.add(id);
+        director.update(video.id,{locks:[...locks]});
+      }
       if (!undo && options.lockOpening!==undefined && !hasContent(before) && after.clips.length) {
         const first = after.clips[0];
         let revision = item.revise;
@@ -496,7 +501,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       const latest = book.forVideo(video).chats[0];
       if (latest.id !== chat.id || latest.draft !== message) return;
       const {edit, base} = live.current()!;
-      const revise = draft && {turn:draft.item.turn,shot,opening:draft.item.opening,
+      const revise = draft && {turn:draft.item.turn,shot,opening:draft.item.opening,holds:draft.item.holds,
         teaserShot:draft.item.opening ? draft.item.notes?.teaserShot : undefined};
       const input: MessageInput = {video, revise, chat:latest, model, effort:modelEffort(model), base, selection:target, range, guidance,
         direction:activeDirection(direction,edit.clips.map(c=>c.id),pending?.only),

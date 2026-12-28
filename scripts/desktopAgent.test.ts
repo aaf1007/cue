@@ -1698,6 +1698,29 @@ test('revise the selected preview shot with a silent teaser, keeping one undo to
   assert.equal(contextOf(again).edit.clips[1].out,1.8);
 });
 
+test('draft locks protect the chosen opening before Keep, independently of the saved edit',async()=>{
+  const {revise,proposed} = await pairedDraft();
+  const id = proposed.clips[0].id;
+  const request:DesktopRequest = {...revise,revise:{...revise.revise!,holds:[id],shot:undefined},
+    direction:{mode:'direct',locks:[]}};
+  const invalid = (holds:string[])=>post('requests',{...request,revise:{...request.revise,holds}});
+  assert.equal((await invalid(['missing'])).status,400);
+  assert.equal((await invalid([id,id])).status,400);
+  assert.equal((await post('requests',{...request,revise:{...request.revise,shot:id},
+    direction:{mode:'direct',locks:[],only:id}})).status,422);
+  await install({reply:{text:'Changed the opening.',operations:[{op:'clip',id:'clip1',set:{muted:true}}]}});
+  const step = await preview(request);
+  assert.match(step.prompt,/Preserve these shots exactly.*clip1/);
+  assert.ok(!step.prompt.includes(id));
+  const refused = await post(dispatch(step.id));
+  assert.equal(refused.status,422);
+  assert.match(await refused.text(),/locked shot/);
+  await assert.rejects(fs.stat(turnFile(revise.project,revise.turn)),{code:'ENOENT'});
+  await install({reply:{text:'Extended the ending.',operations:[{op:'clip',id:'clip2',set:{out:1.8}}]}});
+  const reply = await api<DesktopReply>(dispatch((await preview({...request,turn:randomUUID()})).id));
+  assert.equal(reply.suggestion?.automatic,false);
+});
+
 test('an altered, cross-chat, hidden or newly protected preview cannot be used for a revision',async()=>{
   const {revise,afterFile,proposed,protect} = await pairedDraft();
   assert.equal((await post('requests',{...revise,conversation:randomUUID()})).status,409);

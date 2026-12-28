@@ -1,3 +1,4 @@
+import {validDirection} from '../../shared/direction.ts';
 import {alternateOpening} from '../../shared/opening.ts';
 import {readComment} from '../../shared/comments.ts';
 import type {InstalledSkill} from '../../shared/skillLibrary.ts';
@@ -33,6 +34,7 @@ export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   revise?: DesktopRequest['revise'];
   opening?: 'B';
   pins?: Comment[];
+  holds?: string[];
   referenced?: boolean;
   notes?: DesktopReply['directionNotes'];
   coverage?: CoverageSummary;
@@ -65,6 +67,9 @@ function validChats(video: string, chats: Chat[]): boolean {
         (turn.notes===undefined || Array.isArray(turn.notes?.assumptions) && turn.notes.assumptions.every(a=>typeof a==='string')) &&
         (turn.roles===undefined || Array.isArray(turn.roles) && turn.roles.every(r=>typeof r?.version==='string' && typeof r.name==='string')) &&
         (turn.pins===undefined || Array.isArray(turn.pins) && turn.pins.every(pin=>typeof pin?.id==='string' && readComment(pin)===pin)) &&
+        (turn.holds===undefined || validDirection({mode:'direct',locks:turn.holds})) &&
+        (turn.revise===undefined || (typeof turn.revise?.turn==='string' &&
+          (turn.revise.holds===undefined || validDirection({mode:'direct',locks:turn.revise.holds})))) &&
         (turn.opening===undefined || turn.opening==='B') &&
         typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
         (turn.regenerate === undefined || typeof turn.regenerate === 'string' && !turn.target && !turn.plan && !turn.status) &&
@@ -156,6 +161,7 @@ export class ChatBook {
     if (request.reference) item.referenced = true;
     if (request.revise) {
       item.revise = request.revise;
+      item.holds = request.revise.holds;
       item.pins = chat.turns.find(turn=>turn.turn===request.revise?.turn)?.pins;
     }
     if (reply.directionNotes) item.notes = reply.directionNotes;
@@ -175,7 +181,7 @@ export class ChatBook {
     return item;
   }
 
-  updatePreview(item:Turn, changes:Pick<Turn,'opening'|'pins'>):Turn {
+  updatePreview(item:Turn, changes:Pick<Turn,'opening'|'pins'|'holds'>):Turn {
     const chat = this.videos.get(item.project)!.chats.find(chat=>chat.id===item.conversation)!;
     const updated = {...item,...changes};
     this.change(item.project,chat.id,{turns:chat.turns.map(turn=>turn.turn===item.turn ? updated : turn)});

@@ -80,6 +80,8 @@ try {
   assert.equal(JSON.parse((await calls())[0].input.trim().split('\n').at(-1)).edit.sources.length,3);
   await click(preview,'Opening B');
   await page.waitFor(q(screen+' video')+'?.readyState>=2 && '+q(preview+' footer')+'?.innerText.includes("Shot 3")');
+  await page.press(preview+' [aria-label="Lock shot 1"]');
+  await page.waitFor(q(preview+' [aria-label="Unlock shot 1"]')+' && '+q(preview+' header button')+'.disabled');
   await capture('b');
   await page.press('[aria-label="Play preview"]');
   await page.waitFor(q('[aria-label="Preview playhead"]')+'.valueAsNumber>3');
@@ -96,11 +98,13 @@ try {
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),[]);
   assert.equal((await calls()).length,2);
   assert.match((await calls())[1].input,/Edit only clip2/);
+  assert.match((await calls())[1].input,/Preserve these shots exactly.*clip1/);
+  assert.ok(await page.evaluate('!!'+q(preview+' [aria-label="Unlock shot 1"]')));
   await wait('Pinned at 0:02.00');
   assert.equal(await page.evaluate('document.body.innerText.includes("into the cut,")'),false);
   assert.equal(await page.evaluate('document.querySelectorAll(".draft-ruler i").length'),1);
   await capture('revised');
-  await click(preview,'Keep & lock opening');
+  await click(preview,'Keep');
   await page.waitFor(ready+' && __studio.edit.clips.length===3 && !!'+q('[aria-label="Unlock shot 1"]'));
   const kept = await page.evaluate('__studio.edit');
   assert.equal(kept.clips[0].visuals[0].src,kept.clips[2].src);

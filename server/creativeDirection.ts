@@ -8,10 +8,16 @@ export function guided(req: DesktopRequest): boolean {
   return !/^(?:trim|remove|delete|mute|unmute|split|crop|set|rename|rotate|move|replace|change|add)\b[^.!?\n]*(?:\d|\b(?:seconds?|frames?|title|caption|clip|volume|color|sound|shot)\b)[.!]?$/i.test(request);
 }
 
+// A draft can contain shots that do not exist in the saved edit. Only
+// compare those locks with the verified preview used for this revision.
+export function effectiveLocks(req:DesktopRequest):string[] {
+  return [...new Set([...req.direction?.locks ?? [],...req.revise?.holds ?? []])];
+}
+
 export function creativeDirection(req: DesktopRequest, aliases: Map<string,string>): string {
   if (!req.direction) return '';
-  const {locks, only} = req.direction;
-  const locked = locks.flatMap(id => aliases.get(id) ?? []);
+  const {only} = req.direction;
+  const locked = effectiveLocks(req).flatMap(id => aliases.get(id) ?? []);
   const target = only && aliases.get(only);
   const instructions = [
     'Use the selected creative guidance or Cue’s built-in direction workflow. Respect explicit creator decisions, locks, the brief and authorized evidence. Review the result for framing, timing, legibility, audio continuity and unsupported assumptions. Never claim to have watched a render.',
