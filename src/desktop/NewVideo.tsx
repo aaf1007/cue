@@ -3,8 +3,9 @@ import {STYLE_NAMES} from '../../shared/types.ts';
 import {rankSkills, type SkillChoice} from '../../shared/skillRouting.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {useEditing} from './EditingContext.tsx';
-import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
-import {aspect, validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
+import {FormatPicker} from './FormatPicker.tsx';
+import {PixelFields} from '../components/VideoFormat.tsx';
+import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 import {isMotionRequest, isLaunch, outputFormat} from '../../shared/motionBrief.ts';
 import {defaultMatch, validMatch, type MatchSetup} from '../../shared/referenceMatch.ts';
 import {MatchControls} from './MatchControls.tsx';
@@ -296,7 +297,6 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
     (!footage.length && isLaunch(brief) ? 'landscape' : 'portrait');
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
   const style = resolvedStyle(styles, {choice, projectDefault: project?.defaultStyleId, appDefault: defaultStyleId});
-  const size = videoSize(format);
   const pinned = pendingLead === undefined ? book.projectLead(project?.id) : pendingLead ?? undefined;
   const routing = skillChoice ?? {lead:pinned};
   const suggested = suggestedTitle(brief, footage);
@@ -463,11 +463,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
           <ModePicker mode={mode} onChange={setMode} disabled={busy}/>
           <SkillPicker message={proposal} choice={routing} onChange={chooseSkills} disabled={busy} pinned={pinned}
             onPin={value=>pin(value ?? null)}/>
-          <label title={'Frame shape and resolution · '+size.width+' × '+size.height+' · 30 fps'}>
-            <i className="format-outline" style={{aspectRatio:size.width+' / '+size.height}}/>
-            <span>{aspect(size)}{typeof format==='string' && format.endsWith('4k') && ' 4K'}</span><IconChevron />
-            <FormatSelect label="Format" value={format} disabled={busy} onChange={setFormat}/>
-          </label>
+          <FormatPicker value={format} disabled={busy} onChange={setFormat}/>
           <ModelPicker value={model} onChange={onModel} disabled={busy}/>
         </div>
         {typeof format==='object' && <PixelFields size={format} onChange={setFormat} disabled={busy}/>}
