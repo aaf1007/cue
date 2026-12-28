@@ -37,6 +37,39 @@ function memory() {
   return {data, getItem:(key: string) => data.get(key) ?? null, setItem:(key: string, value: string) => data.set(key, value)};
 }
 
+test('motion turns stay in their chat without replaying a brief, assets or reference data as history', () => {
+  const store = memory();
+  const book = new ChatBook(store);
+  const first = book.forVideo(video).chats[0];
+  const note = {project:video.id, conversation:first.id, model:input.model, base:input.base,
+    message:first.draft, answer:'27 shots with a quick opening', motion:'local' as const, previewId:'private-token'};
+  book.recordMotion(note, first.draft);
+  assert.equal(book.forVideo(video).chats[0].draft, '');
+  book.change(video.id,first.id,{draft:'Unsent follow-up'});
+  book.open(video.id);
+  book.recordMotion({...note, message:'Why that opening?', motion:'agent'}, first.draft);
+  const [active, earlier] = new ChatBook(store).forVideo(video).chats;
+  assert.deepEqual(active.turns, []);
+  assert.equal(earlier.draft, 'Unsent follow-up');
+  assert.deepEqual(earlier.turns.map(t=>t.motion), ['local','agent']);
+  assert.doesNotMatch(JSON.stringify(earlier), /private-token/);
+  const request = chatRequest({...input, video, chat:earlier, range:undefined,
+    sharing:{frames:true,details:true,transcript:true,notes:true,history:true}});
+  assert.equal(request.sharing.history,false);
+  assert.deepEqual(request.history, []);
+});
+
+test('a local motion note between regular turns never expands their model context', () => {
+  const book = new ChatBook(memory());
+  const chat = book.forVideo(video).chats[0];
+  const request = chatRequest({...input, video, chat});
+  book.receive(request, {type:'studio_reply',role:'Director',text:'Original answer'});
+  book.recordMotion({...request,message:'Draft notes',answer:'Local observations',motion:'kept'});
+  const next = chatRequest({...input, video, chat:book.forVideo(video).chats[0], range:undefined,
+    sharing:{frames:true,details:true,transcript:true,notes:true,history:true}});
+  assert.deepEqual(next.history.map(row=>row.text), [chat.draft, 'Original answer']);
+});
+
 test('an idea is seeded once, including when all text was deliberately cleared', () => {
   const storage = memory();
   const book = new ChatBook(storage);

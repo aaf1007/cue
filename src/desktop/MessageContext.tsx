@@ -111,7 +111,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
     ['frames', 'Still frames'],
     ['transcript', 'Transcript'],
     ['notes', 'Notes & style guidance', !!input.range || !sharing.details || !sharing.transcript],
-    ['history', 'Previous messages', !!input.range || !input.chat.turns.length || !sharing.notes || !sharing.frames],
+    ['history', 'Previous messages', !!input.range || !input.chat.turns.some(turn => !turn.motion) || !sharing.notes || !sharing.frames],
   ];
   const change = (key: keyof Sharing, checked: boolean): void => {
     if (key === 'details' && !checked) {

@@ -113,13 +113,13 @@ function Answer({item, localCue, disabled, stale, viewing, earlier, edit, onRest
   const outdated = (stale && (proposed || advice)) || (applied && !watch);
   const retry = item.regenerate !== undefined || outdated;
   return <>
-    <UserMessage message={item.message}/>
+    {item.message && <UserMessage message={item.message}/>}
     <article className="cue-chat-answer">
       <div className="cue-chat-byline" data-provider={model.provider}>
         <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true" stroke="currentColor" strokeLinecap="round" strokeWidth="2">
           <path d="M3 8v4m4-9v14m4-12v10m4-8v6m3-4v2"/>
         </svg>
-        <b title={model.label}>{providerName(model)}</b>
+        {item.motion && item.motion!=='agent' ? <b>Cue</b> : <b title={model.label}>{providerName(model)}</b>}
         <time dateTime={new Date(item.date).toISOString()}>{new Date(item.date).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>
       </div>
       {item.coverage && <p className="cue-chat-caption">On this Mac · {coverageLabel(item.coverage)}</p>}

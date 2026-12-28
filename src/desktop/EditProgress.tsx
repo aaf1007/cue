@@ -14,7 +14,7 @@ export function EditProgress({host,stage,step,problem,preview,last,current,stop,
   const applied = current && last?.status==='applied';
   const waiting = current && last?.status==='proposed';
   const noChange = problem || last?.regenerate || (last?.status==='dismissed' ? 'You discarded the preview.' :
-    last && !last.plan ? last.answer : '');
+    last && !last.plan && !last.motion ? last.answer : '');
   const label = step || (preview ? 'Preview · Keep to save' : noChange ? 'No changes' :
     applied ? 'Applied' : waiting ? 'Ready to review' : last?.status==='undone' ? 'Undone' : '');
   if (!label) return null;

@@ -29,6 +29,9 @@ export const matchVideoMessage = ({firstCut}: {firstCut:boolean}): string =>
   ' the selected parts of my reference video. Follow my timing choice and keep my footage and words.';
 type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' | 'range' | 'selection'>;
 export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
+  // These are visible notes in the conversation, never provider history
+  // receipts. Images, editable scenes and request IDs stay out of storage.
+  motion?: 'local' | 'agent' | 'kept' | 'discarded';
   policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
   example?:NonNullable<RequestPreview['playback']> & {id:string};
   direction?: DesktopRequest['direction'];
@@ -63,6 +66,7 @@ function validChats(video: string, chats: Chat[]): boolean {
       Array.isArray(chat.turns) && chat.turns.every((turn: Turn) =>
         turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
+        (turn.motion === undefined || ['local','agent','kept','discarded'].includes(turn.motion)) &&
         MODELS.some(model => model.id === turn.model) &&
         (turn.policy === undefined || ['Edit', 'Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
         (turn.notes===undefined || Array.isArray(turn.notes?.assumptions) && turn.notes.assumptions.every(a=>typeof a==='string')) &&
@@ -151,6 +155,17 @@ export class ChatBook {
     if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
   }
 
+  recordMotion(input: Pick<Turn,'project'|'conversation'|'model'|'base'|'message'|'answer'> &
+    {motion: NonNullable<Turn['motion']>}, acceptedDraft?: string): void {
+    const {project, conversation, model, base, message, answer, motion} = input;
+    const chat = this.videos.get(project)?.chats.find(item => item.id === conversation);
+    if (!chat) return;
+    const note: Turn = {project, conversation, model, base, message, answer, motion,
+      selection:null, turn:crypto.randomUUID(), date:Date.now()};
+    this.change(project, conversation, {turns:[...chat.turns, note],
+      ...(chat.draft === acceptedDraft && {draft:'', pinClip:undefined})});
+  }
+
   receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft, preview}: {
     playback?: RequestPreview['playback']; nextDraft?: string;
     preview?: Pick<RequestPreview,'skills'|'coverage'>;
@@ -213,7 +228,7 @@ export function recentTurns({chat, model, range}: Pick<ChatInput, 'chat' | 'mode
   const last = chat.turns.at(-1);
   const count = last?.recentTurns;
   if (range || !count || !Number.isInteger(count) || count < 1 || count > Math.min(chat.turns.length, recentTurnLimit)) return 0;
-  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate) ? count : 0;
+  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate && !item.motion) ? count : 0;
 }
 
 export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
@@ -221,7 +236,7 @@ export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
   const transcript = input.allowTranscript && choices.transcript;
   const notes = !input.range && choices.details && transcript && choices.notes;
   const recent = plainExchange({...input, sharing:choices}) && recentTurns(input) > 0;
-  const history = choices.history && (recent || (notes && frames && input.chat.turns.length > 0));
+  const history = choices.history && (recent || (notes && frames && input.chat.turns.some(turn => !turn.motion)));
   return {details:choices.details, frames, transcript, notes, history};
 }
 
@@ -243,7 +258,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
   const sharing = allowedSharing(input, input.sharing);
   const reference = sharing.details ? input.reference : undefined;
   const count = plainExchange({...input, sharing}) ? recentTurns(input) : 50;
-  const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-count).flatMap(item => [
+  const history: DesktopRequest['history'] = sharing.history ? chat.turns.filter(item => !item.motion).slice(-count).flatMap(item => [
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
