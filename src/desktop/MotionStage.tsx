@@ -59,7 +59,8 @@ function EmptyStage() {
 
 function navigateStrip(event: React.KeyboardEvent<HTMLDivElement>) {
   const buttons = [...event.currentTarget.querySelectorAll('button')];
-  const index = buttons.indexOf(event.target as HTMLButtonElement);
+  const index = event.target===event.currentTarget ? buttons.findIndex(button=>button.ariaPressed==='true') :
+    buttons.indexOf(event.target as HTMLButtonElement);
   if (index < 0) return;
   let next: number;
   switch (event.key) {
@@ -200,15 +201,19 @@ export function MotionStage({project, edit, before, media, selected, origins, br
         <span>{prior ? 'Choose a shot to return to the proposal' : followPlayhead ? 'Pause on a shot or click a layer to discuss it' : 'Pause and click a layer to edit it'}</span>
       </div>
       {origin && focused && brief && !prior && <ShotDetails shot={focused} edit={edit} origin={origin} brief={brief}/>}
-      <div ref={strip} role="group" aria-label="Motion shots" className="ms-strip" onKeyDown={navigateStrip}>
+      <div ref={strip} role="group" tabIndex={-1} aria-label="Motion shots" className="ms-strip" onKeyDown={navigateStrip}>
         {shots.map((shot, index) => {
           const {scene, from, len, locked} = shot;
           const info = origins?.find(o=>o.scene===scene.id);
           const time = (from / edit.fps).toFixed(2) + ' s';
-          return <button type="button" key={scene.id} disabled={disabled} title={[scene.name,info && source[info.kind],info?.uncertain && 'Check this match'].filter(Boolean).join(' · ')}
+          const hint = 'Jump to '+time+' and select '+scene.name+(followPlayhead?' in chat':'');
+          return <button type="button" key={scene.id} disabled={disabled} title={[hint,info && source[info.kind],info?.uncertain && 'Check this match'].filter(Boolean).join(' · ')}
             data-check={!!info && (info.uncertain || info.kind==='fallback')} aria-pressed={selected?.scene === scene.id}
             aria-label={`Shot ${index + 1}, ${scene.name}, ${time}${locked ? ', locked' : ''}`}
-            aria-current={!prior && frame >= from && frame < from + len ? 'time' : undefined} onClick={() => choose(shot)}>
+            aria-current={!prior && frame >= from && frame < from + len ? 'time' : undefined} onClick={event=>{
+              if (event.detail) strip.current?.focus({preventScroll:true});
+              choose(shot);
+            }}>
             <Thumbnail shot={shot} urls={urls}/>
             <span className="ms-index">{index + 1}</span>
             {locked && <span className="ms-lock">Locked</span>}

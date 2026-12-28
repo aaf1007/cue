@@ -404,6 +404,8 @@ async function converse(built,shots) {
   assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),15);
   assert.deepEqual(await requests(),[]);
   await capture('chat-review');
+  await inspectRequestImages(page,'.motion-stills',capture);
+  assert.deepEqual(await requests(),[]);
   await button(outgoing,'Back to chat');
   await page.waitFor(value(input,'Let the last frame breathe.'));
   await button(actions,'Review draft');
@@ -438,6 +440,13 @@ async function converse(built,shots) {
   assert.notEqual(watching,'1');
   await page.waitFor(contains('.mc-scope','Shot '+watching+' ·'));
   await page.press(shot(1));
+  // Let the editor release mouse-clicked controls before using the arrows.
+  await page.evaluate('new Promise(done=>setTimeout(done,0))');
+  assert.ok(await page.evaluate('!!document.activeElement.closest(".ms-strip")'),'Clicking a draft shot keeps the strip ready for arrow keys');
+  await page.key('ArrowRight');
+  await page.waitFor(contains('.mc-scope','Shot 2 ·'));
+  await page.key('Home');
+  await page.waitFor(contains('.mc-scope','Shot 1 ·'));
   await fill(input,'Keep these unsent words.');
   await page.press('.cue-nav-footer .cue-nav-link');
   await page.waitFor(exists('.mc-leave[open]'));
