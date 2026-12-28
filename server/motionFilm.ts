@@ -283,6 +283,12 @@ export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionSce
     warnings.push('Some reference cuts would overlap at this duration or shorten the final title hold.');
   }
   const launch = isLaunchFilm(brief);
+  if (launch && brief.pictures.length) {
+    const used = new Set(scenes.flatMap(scene=>sceneAssets(scene,{visibleOnly:true})));
+    const missing = [...new Set(brief.pictures)].filter(src=>!used.has(src)).length;
+    if (missing) warnings.push(missing===1 ? 'One selected product picture is missing from this draft.' :
+      missing+' selected product pictures are missing from this draft.');
+  }
   const origins:MotionProposal['origins'] = scenes.map((scene,i)=>{
     const reference = shots[i].reference;
     const index = reference ? storyboard?.shots.indexOf(reference) : undefined;

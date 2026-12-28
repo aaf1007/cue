@@ -18,6 +18,18 @@ const storyboard = toStoryboard({fps:30,audio:'present',onsets:starts,shots:star
 const brief = defaultMotion('Make a seven-second launch video for Cue in the style of this reference, using my brand kit.');
 const make = () => localFilm({edit:blank,brief,storyboard});
 
+for (const [count,notice] of [
+  [1,'2 selected product pictures are missing from this draft.'],
+  [2,'One selected product picture is missing from this draft.'],
+  [3,undefined],
+] as const) test('a '+count+'-shot launch accounts for each selected picture',()=>{
+  const pictures = ['pictures/phone-1234abce.png','pictures/desk-1234abcf.png'];
+  const shots = Array.from({length:count},(_,i)=>({...storyboard.shots[i],fromFrame:70*i,frames:i===count-1?210-70*i:70}));
+  const draft = localFilm({edit:blank,brief:{...brief,pictures},storyboard:{...storyboard,shots}});
+  assert.equal(draft.after.scenes?.length,count);
+  assert.deepEqual(draft.warnings,notice ? [notice] : []);
+});
+
 for (const [message,match] of [
   ['I want the same coloring as the test video.',true],
   ['Match the colours of this reference.',true],
