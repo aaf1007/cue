@@ -204,6 +204,8 @@ export function defaultPlacement({kind, card, ratio}: {kind: TextKind; card?: Ca
       return {x: 0.5, y: POPUP_Y, w: POPUP_W / width, align: 'center'};
     case 'card':
       return {x: 0.5, y: cardOf({card}).y, w: cardOf({card}).w / width, align: 'center'};
+    case 'drawing':
+      return {x: 0.5, y: 0.25, w: 0.5, align: 'center'};
     case 'picture':
       // Center a new picture within half the width and half the height. An explicit width still wins.
       return {x: 0.5, y: PICTURE.y, w: PICTURE.w * Math.min(1, (ratio ?? 1) * height / width), align: 'center'};

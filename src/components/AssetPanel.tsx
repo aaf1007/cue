@@ -59,6 +59,7 @@ type Props = {
   onRefresh: () => void;
   onAddText: (kind: TextKind, clipId?: string) => void;
   onAddCaption: () => void; // a caption at the playhead, typing open (the T key)
+  onDraw: () => void;
   onAddLaid: (item: Partial<TextItem> & Pick<TextItem, 'kind'>) => void; // a card or a picture, at the playhead
   onAddSound: (file: SoundFile, frame?: number) => void; // at the playhead, unless a frame is given
   under: PlayUnder; // what a voiceover is recorded over
@@ -104,7 +105,7 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onAddLaid, onAddSound, under, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onDraw, onAddLaid, onAddSound, under, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const tabs = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
@@ -167,7 +168,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
         {tab === 'images' ? (
           <ImagesPanel project={project} edit={edit} part={images} onPart={showImages} pictures={pictures} search={search} maker={maker} onAdd={onAddLaid} />
         ) : tab === 'overlays' ? (
-          <OverlaysPanel edit={edit} onAdd={onAddLaid} />
+          <OverlaysPanel edit={edit} onAdd={onAddLaid} onDraw={onDraw} />
         ) : tab === 'sounds' ? (
           <div className="presets">
             <div className="seg sound-parts" role="group" aria-label="Sounds">

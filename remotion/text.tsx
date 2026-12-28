@@ -3,13 +3,14 @@
 import React, {useMemo} from 'react';
 import {AbsoluteFill, Easing, Sequence, getRemotionEnvironment, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
 import {isDrawn, isLaid} from '../shared/cards.ts';
+import {drawFrames} from '../shared/freehand.ts';
 import {countUnits, hasMotion, settledFrame, visibleLength, wordsSaid} from '../shared/motion.ts';
 import {MotionError} from '../shared/motionDesign.ts';
 import type {ResolvedMotion} from '../shared/originalMotion.ts';
 import {clipSpans, heldPairs, motionPlan, textName, textWindow} from '../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, textCanvas, withFont, type Look} from './styles.ts';
-import {CardLook, PictureLook} from './cards.tsx';
+import {CardLook, DrawingLook, PictureLook} from './cards.tsx';
 import {DrawnCaption} from './captionMotion.tsx';
 import {MOVES, drawingProgress, motionAt, moving, type Motion, type Place} from './textMotion.ts';
 import {Followed, Revealed, Rich} from './words.tsx';
@@ -178,6 +179,8 @@ const TextContent: React.FC<LookProps & {width: number; height: number}> = ({ite
       return <PopupLook item={item} look={look} anim={anim?.popup} editing={editing} width={width} height={height} />;
     case 'card':
       return <CardLook item={item} look={look} anim={anim} editing={editing} width={width} height={height} />;
+    case 'drawing':
+      return <DrawingLook item={item} look={look} anim={anim} width={width} height={height} />;
     case 'picture':
       return <PictureLook item={item} look={look} anim={anim} editing={editing} width={width} height={height} url={urls?.[item.src ?? '']} />;
     case 'end':
@@ -242,6 +245,10 @@ export const TextBlock: React.FC<LookProps & {len: number; held?: boolean; kept?
     return a ? <TextLook {...props} anim={{popup: a}} /> : null;
   }
   if (item.kind === 'end') return <TextLook {...props} anim={{fade: fadeAt(f, len, !item.enter, !item.exit), motion}} />;
+  if (item.kind === 'drawing' && item.ink) {
+    const drawn = item.enter ? 1 : Math.min(1, (f + 1) / drawFrames(item.ink.seconds, len, fps));
+    return <TextLook {...props} anim={{fade: fadeAt(f, len, false, !item.exit), drawn, motion}} />;
+  }
   if (isLaid(item)) {
     const s = isDrawn(item) || item.enter ? 1 : spring({frame: f, fps, config: {damping: 14, stiffness: 220}, durationInFrames: 8});
     const pop = item.enter ? undefined : {opacity: Math.min(1, f / 3), transform: `scale(${0.94 + 0.06 * s})`};

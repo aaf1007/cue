@@ -38,6 +38,9 @@ export const IconPlay: React.FC<P> = (p) => <Svg {...p} fill><path d="M4.5 2.6v1
 export const IconPause: React.FC<P> = (p) => <Svg {...p} fill><rect x="3.5" y="2.5" width="3.2" height="11" rx="1" /><rect x="9.3" y="2.5" width="3.2" height="11" rx="1" /></Svg>;
 export const IconVolume: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 6.2v3.6h2.6L8.5 12.5v-9L5.1 6.2Z" /><path d="M10.8 5.6a3.4 3.4 0 0 1 0 4.8M12.6 3.8a6 6 0 0 1 0 8.4" /></Svg>;
 export const IconMute: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 6.2v3.6h2.6L8.5 12.5v-9L5.1 6.2Z" /><path d="m10.8 6 3.4 4M14.2 6l-3.4 4" /></Svg>;
+export const IconPen: React.FC<P> = (p) => <Svg {...p}><path d="m2.1 13.9 1-3.8 8.1-8.2a1.2 1.2 0 0 1 1.7 0l1.2 1.2a1.2 1.2 0 0 1 0 1.7L6 12.9l-3.9 1Zm7.7-10.5 2.8 2.8" /></Svg>;
+export const IconSpark: React.FC<P> = (p) => <Svg {...p}><path d="M8 1C7 6 6 7 1 8c5 1 6 2 7 7 1-5 2-6 7-7-5-1-6-2-7-7Z" /></Svg>;
+export const IconEraser: React.FC<P> = (p) => <Svg {...p}><path d="M5.7 13.5 2 9.8a1.2 1.2 0 0 1 0-1.7L8.2 2a1.2 1.2 0 0 1 1.7 0l4 4a1.2 1.2 0 0 1 0 1.7l-5.8 5.8H5.7Zm-.9-8.1 5.6 5.6m-2.3 2.5h6" /></Svg>;
 export const IconUndo: React.FC<P> = (p) => <Svg {...p}><path d="M5.5 3.5 2.5 6.5l3 3" /><path d="M2.8 6.5h6.7a3.8 3.8 0 0 1 0 7.5H6.5" /></Svg>;
 export const IconRedo: React.FC<P> = (p) => <Svg {...p}><path d="m10.5 3.5 3 3-3 3" /><path d="M13.2 6.5H6.5a3.8 3.8 0 0 0 0 7.5h3" /></Svg>;
 export const IconSplit: React.FC<P> = (p) => <Svg {...p}><path d="M8 1.8v12.4" /><path d="M5.5 4.5H3.2c-.4 0-.7.3-.7.7v5.6c0 .4.3.7.7.7h2.3M10.5 4.5h2.3c.4 0 .7.3.7.7v5.6c0 .4-.3.7-.7.7h-2.3" /></Svg>;

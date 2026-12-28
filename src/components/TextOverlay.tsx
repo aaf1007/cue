@@ -4,7 +4,7 @@
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {AbsoluteFill, useCurrentFrame, useCurrentScale} from 'remotion';
 import {isWhole, lookFor, placementOf, textCanvas} from '../../remotion/styles.ts';
-import {isLaid} from '../../shared/cards.ts';
+import {isLaid, scalesByWidth} from '../../shared/cards.ts';
 import {clipAtFrame, patchText} from '../../shared/texts.ts';
 import type {EditDoc, TextAlign, TextItem} from '../../shared/types.ts';
 import {GUIDE, OUTLINE, useCanvasUI, type Box, type TextPart} from './canvasUI.ts';
@@ -238,7 +238,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
   const textById = (id: string) => edit.texts.find((t) => t.id === id);
   const placement = (t: TextItem) => {
     const p = placementOf(t, lookFor(edit.style), W, H);
-    return {...p, align: p.align as TextAlign, k: t.kind !== 'picture' && t.scale && t.scale > 0 ? t.scale : 1}; // a picture only has a width
+    return {...p, align: p.align as TextAlign, k: !scalesByWidth(t) && t.scale && t.scale > 0 ? t.scale : 1};
   };
 
   // Pointer helper: calls `step` once per animation frame while dragging past 3 px, `done` on release.
@@ -331,8 +331,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
     }, () => {});
   };
 
-  // Corners scale the text (and its wrap width with it) around its anchor; sides change the wrap width. A picture only has
-  // a width, and what is turned grows around its middle.
+  // Corners resize around the anchor, or around the middle when turned. Only words have wrap handles.
   const startResize = (id: string, handle: Corner | Side, e: React.PointerEvent) => {
     e.stopPropagation();
     e.preventDefault();
@@ -384,14 +383,14 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
       const snapped = ev.metaKey || Math.abs(v0.x) < 1 ? undefined : near(edge, [0, W / 2, W]);
       if (snapped != null) f = (snapped - fx) / v0.x;
       setGuides({x: snapped ?? null, y: null});
-      const [size, least, most] = t.kind === 'picture' ? [pl.w, 0.03, 4] : [pl.k, 0.2, 5];
+      const [size, least, most] = scalesByWidth(t) ? [pl.w, t.kind === 'drawing' ? 0.001 : 0.03, 4] : [pl.k, 0.2, 5];
       const k = Math.min(most, Math.max(least, size * f));
       f = k / size;
       // An aligned popup without x takes its default x from its size (its default box grows with it),
       // so the anchor is written down to keep it where it is. (Other kinds' default x comes from the
       // look, which they keep following.)
       const moved = own || turn ? {x: round4((fx + (ax - fx) * f) / W), y: round4((fy + (top - fy) * f) / H)} : isWhole(t) && t.x == null && t.align != null ? {x: round4(ax / W)} : {};
-      ui.update((ed) => patchText(ed, id, {...(t.kind === 'picture' ? {} : {scale: Math.round(k * 1000) / 1000}), w: round4(pl.w * f), ...moved}), {group});
+      ui.update((ed) => patchText(ed, id, {...(scalesByWidth(t) ? {} : {scale: Math.round(k * 1000) / 1000}), w: round4(pl.w * f), ...moved}), {group});
     }, () => {});
   };
 
@@ -476,7 +475,7 @@ export const TextOverlay: React.FC<{edit: EditDoc}> = ({edit}) => {
                   <div style={{width: px(11), height: px(11), borderRadius: px(6), background: 'white', border: `${px(1.5)}px solid ${OUTLINE}`, boxSizing: 'border-box'}} />
                 </div>
               ) : null}
-              {(['nw', 'ne', 'sw', 'se', ...(selText?.kind === 'picture' ? [] : ['w', 'e'] as const)] as const).map((h) => {
+              {(['nw', 'ne', 'sw', 'se', ...(selText && scalesByWidth(selText) ? [] : ['w', 'e'] as const)] as const).map((h) => {
                 const x = h.includes('w') ? -px(4) : selBox.width + px(4);
                 const y = h === 'w' || h === 'e' ? selBox.height / 2 : h.startsWith('n') ? -px(4) : selBox.height + px(4);
                 return (

@@ -87,6 +87,7 @@ try {
   await run('check-blur-render.mjs');
   await run('check-transitions.mjs');
   await run('check-text-motion.mjs');
+  await run('check-freehand.mjs');
   await run('check-sounds.mjs');
   await run('check-effects.mjs');
   await run('check-comments.mjs');

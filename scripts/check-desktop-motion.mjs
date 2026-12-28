@@ -275,6 +275,29 @@ async function revise(before) {
   return expected;
 }
 
+async function drawOnMotion(edit) {
+  await page.waitFor(exists('.cue-cut-head .tb-frame'));
+  await page.evaluate('__studio.player.seekTo(195)');
+  await page.waitFor('__studio.frame === 195');
+  await button('.cue-cut-head','Draw');
+  const pad = await page.point('.ink-frame');
+  await page.drag(pad.x-50, pad.y, pad.x+50, pad.y+10);
+  await page.waitFor(exists('.ink-pad path'));
+  await button('.freehand','Done');
+  await page.waitFor('__studio.edit.texts.some(t => t.kind === "drawing") && '+ready);
+  const changed = await saved();
+  const drawing = changed.texts.find(t => t.kind === 'drawing');
+  assert.equal(drawing.clip,undefined);
+  assert.equal(Math.round(drawing.start * edit.fps),195);
+  assert.equal(Math.round(drawing.dur * edit.fps),15);
+  assert.equal(drawing.ink.strokes.length,1);
+  assert.deepEqual(changed.scenes,edit.scenes);
+  await page.key('z',4);
+  await page.waitFor('!__studio.edit.texts.some(t => t.kind === "drawing") && '+ready);
+  assert.deepEqual(await saved(),edit);
+  console.log('ok    Draw on a motion-only timeline, save and undo');
+}
+
 const width = 128;
 const height = 72;
 const samples = width*height*3;
@@ -333,6 +356,7 @@ try {
   const original = await compose();
   const edit = await revise(original);
   await capture('reopened');
+  await drawOnMotion(edit);
   if (process.argv.includes('--export')) {
     const file = await exportDesktopCut(page,'/api/project/'+video.id,path.join(root,'videos',video.id));
     console.log('Exported',file);
