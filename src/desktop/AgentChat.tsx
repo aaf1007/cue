@@ -1,4 +1,4 @@
-import type {MotionThread} from './MotionChat.tsx';
+import type {MotionThread, PausedBrief} from './MotionChat.tsx';
 import {createPortal} from 'react-dom';
 import {EditProgress} from './EditProgress.tsx';
 import {DraftStage} from './DraftStage.tsx';
@@ -172,6 +172,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const replyPrompt = question && answerPrompt(question.question);
   const [history, setHistory] = useState(false);
   const [request, setRequest] = useState<MessageInput>();
+  const [paused,pause] = useState<PausedBrief>();
   const [attachment,attach] = useState<Attachment>();
   const handoff = attachment?.video===video.id && attachment.chat===chat.id ? attachment.setup : undefined;
   const opened = useRef<MatchSetup|undefined>(undefined);
@@ -207,8 +208,10 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const current = editor?.project === video.id ? editor.current() : null;
   const ready = !loading && !blocked && !!current && !!editor?.assistant && status === 'ready' && !busy;
   const canSend = ready && !tooLong && !!chat.draft.trim() && (!request || outgoing?.request.message === chat.draft);
+  const resume = paused && paused.video===video.id && paused.conversation===chat.id && paused.base===current?.base &&
+    paused.draft===chat.draft ? paused : undefined;
   const motion = !draft && !handoff && !chat.pinClip && !pending?.only && !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
-    (opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0}) ||
+    (!!resume || opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0}) ||
       !!current.edit.scenes?.length && !current.edit.clips.length && !!chat.draft.trim());
   const selection = current ? editor?.assistant?.selection() ?? null : null;
   const selectedShot = draft ? shot : selection?.kind==='clip' ? selection.id : undefined;
@@ -653,7 +656,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   });
   if (props.renderMotion && props.stage && !hidden) return <aside className="chat cue-panel cue-chat cue-motion-thread motion-studio" aria-label="Video conversation">
     {warning && <p className="cue-chat-error" role="alert">{warning}</p>}
-    {props.renderMotion({chat,book,history:historyItems,stage:props.stage,onModel:props.onModel,enableFrames:()=>props.onEnableSharing('frames')})}
+    {props.renderMotion({chat,book,resume,pause,history:historyItems,stage:props.stage,onModel:props.onModel,enableFrames:()=>props.onEnableSharing('frames')})}
   </aside>;
   const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
@@ -792,6 +795,11 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
           {selection.kind==='clip' && current && ' · Shot '+(current.edit.clips.findIndex(c=>c.id===selection.id)+1)}</button>
           <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></>}
         {range && <span>{time(range.from,current?.edit.fps ?? 30)}–{time(range.to,current?.edit.fps ?? 30)}</span>}
+      </div>}
+      {resume && motion && <div className="cue-chat-target">
+        <button type="button" onClick={submit} title="Resume this brief. Choose any stills again before sharing.">
+          Resume {resume.reference?'with reference':'draft'}</button>
+        <button type="button" aria-label="Forget draft settings" title="Keep the text only" onClick={()=>pause(undefined)}><IconClose/></button>
       </div>}
       {tooLong && <p className="cue-chat-error" role="alert">Shorten your message to 16,000 characters before sending.</p>}
       <textarea ref={box} rows={2} maxLength={messageLimit} aria-label="Message Cue" placeholder={active ? 'Draft a follow-up…' : 'Message Cue…'}

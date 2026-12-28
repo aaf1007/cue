@@ -6,7 +6,13 @@ import type {MotionBrief} from '../../shared/motionBrief.ts';
 import type {Chat,ChatBook} from './agentChat.ts';
 import './motionChat.css';
 
+export type PausedBrief = {
+  video:string; conversation:string; base:string; reference?:string;
+  brief:MotionBrief; reply:string; draft:string; started:boolean;
+};
+
 export type MotionThread = {
+  resume?:PausedBrief; pause:(brief?:PausedBrief)=>void;
   book:ChatBook; chat:Chat; history:React.ReactNode; stage:HTMLElement;
   onModel:(model:ModelId)=>void; enableFrames:()=>void;
   navigation?:React.RefObject<((go:()=>void)=>void)|null>;

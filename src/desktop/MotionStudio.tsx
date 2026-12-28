@@ -99,13 +99,14 @@ export function MotionStudio(props:Props):React.ReactElement {
   const pending = book.next(video.id);
   const pinned = book.projectLead(video.projectId);
   const choice = pending?.choice ?? {lead:pinned};
-  const [brief,setBrief] = useState(()=>startingBrief(props,book.approvedBrand(video.id,edit)));
+  const [resume] = useState(!props.reference && thread?.resume?.base===base ? thread.resume : undefined);
+  const [brief,setBrief] = useState(()=>resume?.brief ?? startingBrief(props,book.approvedBrand(video.id,edit)));
   const [initial] = useState(brief.message);
   const [advanced,setAdvanced] = useState(false);
-  const [reply,setReply] = useState('');
+  const [reply,setReply] = useState(resume?.reply ?? '');
   const [previous,setPrevious] = useState<{draft:Proposal; selection?:MotionTarget}>();
   const [advice,setAdvice] = useState<Advice>();
-  const [reference,setReference] = useState(props.reference);
+  const [reference,setReference] = useState(resume?.reference ?? props.reference);
   const [board,setBoard] = useState<Storyboard>();
   const [measuring,setMeasuring] = useState(false);
   const [selection,select] = useState<MotionTarget|undefined>(()=>initialTarget(props));
@@ -128,7 +129,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const usedSources = useMemo(()=>recordingSources(edit),[edit]);
   const busy = !!progress || applying;
   const blocked = busy || measuring || !!proposal || !!outgoing;
-  const [started,setStarted] = useState(false);
+  const [started,setStarted] = useState(resume?.started ?? false);
   const inline = thread && !advanced;
   const pitch = motionPitch(brief,board);
   const question = mode==='direct' ? proposal?.choices?.find(c=>!c.answer) : undefined;
@@ -159,16 +160,23 @@ export function MotionStudio(props:Props):React.ReactElement {
     if (!thread) return;
     const add = (message:string,answer:string,kind:typeof motion) => thread.book.recordMotion({
       project:video.id,conversation:thread.chat.id,base,model,message,answer,motion:kind,
-    },initial);
+    },resume?.draft ?? initial);
+    thread.pause();
     if (!started && initial && message!==initial) add(initial,pitch.idea,'local');
     setStarted(true);
     add(message,answer,motion);
   }
   function preserveReply():void {
-    if (!thread || !text) return;
+    if (!thread) return;
     const chat = thread.book.forVideo(video).chats.find(item=>item.id===thread.chat.id);
-    if (!chat || chat.draft && chat.draft!==initial) return;
-    thread.book.change(video.id,chat.id,{draft:[chat.draft,reply].filter(Boolean).join('\n')});
+    if (!chat || chat.draft && chat.draft!==(resume?.draft ?? initial)) return;
+    if (!proposal) {
+      // The text stays editable in normal chat. Keep the attached files in
+      // memory for this cut only. Reopening rechecks the source and consent.
+      const draft = [brief.message,reply].filter(Boolean).join('\n');
+      thread.pause({video:video.id,conversation:chat.id,base,reference,brief:{...brief,stills:[]},reply,draft,started});
+      thread.book.change(video.id,chat.id,{draft});
+    } else if (text) thread.book.change(video.id,chat.id,{draft:reply});
   }
 
   useImperativeHandle(thread?.navigation,()=>go=>{
