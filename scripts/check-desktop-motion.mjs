@@ -208,7 +208,7 @@ async function compose() {
   const built = fixture();
   const source = process.env.CUE_DUSK ?? built.reference;
   await fill('[aria-label="Describe your video"]',prompt);
-  await page.choose('.nv-example button',source);
+  await page.choose('.nv-reference',source);
   await page.waitFor(exists('[aria-label="Remove reference"]'));
   await page.press('.nv-create');
   await page.waitFor(exists(dialog),{timeout:30000});

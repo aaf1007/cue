@@ -1,0 +1,34 @@
+.cue-desktop .direction-trigger {
+  display: inline-flex; align-items: center; gap: .4em; min-width: 0; padding: 0 .54em;
+  max-width: min(200px, 42vw); height: 2.3em; border: 0; border-radius: 9px;
+  background: transparent; font: 465 .95em var(--ui-font); color: var(--muted); letter-spacing: -.012em;
+  & svg { flex: none; }
+  & span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  &:is(:hover, :focus-visible) { background: var(--hover); color: var(--text); }
+  &[data-compact="true"] { font-size: 12px; padding: 0 5px; max-width: 52%; }
+}
+.cue-desktop .card.direction-menu {
+  --w: min(310px, 100vw - 20px);
+  width: var(--w); max-height: min(485px, 100dvh - 24px); overscroll-behavior: contain;
+  left: clamp(10px, anchor(left), 100vw - var(--w) - 10px);
+  position-anchor: auto; top: calc(anchor(bottom) + 6px); position-try-fallbacks: flip-block, --direction-fit;
+  font: 13px/1.4 var(--ui-font); text-align: left; letter-spacing: -.01em;
+  background: color-mix(in srgb, var(--raised) 95%, transparent); backdrop-filter: blur(22px);
+  & h3 { color: var(--text); font-size: 12px; margin: 7px 9px 3px; font-weight: 600; }
+  & p { font-size: 12px; line-height: 1.42; color: var(--muted); margin: 4px 9px 8px; }
+  & h3:not(:first-child) { border-top: 1px solid var(--line); padding-top: 12px; }
+  & button { display: flex; align-items: center; text-align: left; width: 100%; gap: 10px; height: auto; min-height: 32px;
+    padding: 7px 9px; border-radius: 8px; border: none; background: transparent; font-size: 13px; font-weight: 470; }
+  & button:is(:hover,:focus-visible) { background: var(--hover); }
+  & button[aria-pressed="true"] { background: var(--accent-soft); }
+  & button svg { flex: none; color: var(--accent-line); }
+  & input[type="search"] { width: calc(100% - 16px); margin: 5px 8px; }
+  & button span { min-width: 0; flex: 1; white-space: normal; overflow-wrap: anywhere; }
+  & b { font-weight: 560; }
+  & small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 2px; }
+  & .direction-link { color: var(--accent-text, var(--accent-line)); font-weight: 540; }
+  & .direction-preview { display: flex; align-items: stretch; gap: 4px; }
+  & .direction-preview button { flex: 1; background: var(--field); font-size: 12px; }
+}
+@position-try --direction-fit { top: 12px; bottom: auto; }

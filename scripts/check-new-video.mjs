@@ -12,6 +12,7 @@ const fixture = `
   import './src/styles.css';
   import './src/desktop/shell.css';
   import {desktopApi} from './src/desktop/api.ts';
+  import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {Navigation} from './src/desktop/Navigation.tsx';
   import {NewVideo} from './src/desktop/NewVideo.tsx';
   import {MODELS} from './shared/assistant.ts';
@@ -43,8 +44,10 @@ const fixture = `
   };
   function render(){
     root.render(<div className="cue-desktop" data-view="new" data-collapsed="false">
+      <EditingProvider initialSkills={[]}>
       <Navigation view="new" library={props.library} summaries={[]} activeId="" collapsed={false} showRecents />
       <NewVideo {...props} key={created.length}/>
+      </EditingProvider>
     </div>);
   }
   window.fixture = {props, render, clips, created, uploads};
@@ -59,6 +62,15 @@ const shots = process.argv.includes('--screenshots') ? await mkdtemp(path.join(t
 if (shots) console.log('Screenshots', shots);
 const page = await launch({width: 1440, height: 855});
 const {evaluate, waitFor} = page;
+const press = async selector => {
+  const {x,y} = await waitFor(`(() => {
+    const el=document.querySelector(${JSON.stringify(selector)});
+    if (!el?.offsetWidth || el.disabled) return;
+    const r=el.getBoundingClientRect();
+    return {x:r.left+r.width/2,y:r.top+r.height/2};
+  })()`);
+  await page.click(x,y);
+};
 const click = async label => evaluate(`[...document.querySelectorAll('button')].find(b =>
   (b.ariaLabel || b.innerText).trim() === ${JSON.stringify(label)}).click()`);
 const shot = async name => {
@@ -73,6 +85,20 @@ try {
   await shot('light');
   await evaluate('document.documentElement.dataset.theme="dark"');
   await shot('dark');
+  await press('.nv-options .direction-trigger');
+  await press('.direction-menu:popover-open button:nth-of-type(2)');
+  await waitFor(`!!document.querySelector('[aria-label="Editing mode · Direct with me"]')`);
+  await press('.nv-options .direction-trigger:nth-of-type(2)');
+  await waitFor(`!!document.querySelector('.direction-menu:popover-open[aria-label="Editing skills"]')`);
+  await shot('skills');
+  const popoverPosition = () => evaluate(`(() => {
+    const menu=document.querySelector(':popover-open'), trigger=menu.previousElementSibling;
+    const r=menu.getBoundingClientRect(), a=trigger.getBoundingClientRect();
+    return [r.left>=8 && r.right<innerWidth && r.top>=8 && r.bottom<innerHeight,Math.abs(r.left-a.left)<12, r.x,r.y,a.x,a.y,getComputedStyle(menu).positionAnchor];
+  })()`);
+  const bounds = await popoverPosition();
+  assert.ok(bounds[0] && bounds[1],JSON.stringify(bounds));
+  await page.key('Escape');
   await page.viewport(340, 420);
   await waitFor('document.querySelector(".cue-brand").dataset.collapsed==="true"');
   await shot('small');
@@ -81,7 +107,7 @@ try {
   })`), true);
   await page.viewport(1440, 855);
   await evaluate('document.documentElement.dataset.theme="light"');
-  await click('Edit manually');
+  await click('Show tracks');
   await waitFor('fixture.created.length===1');
   assert.deepEqual(await evaluate('fixture.created[0]'), {
     manual: true, video: {id:'v0', title:'New video', format:'portrait', projectId:'p1', mediaIds:[], styleId:'sample', style:'serif'},
@@ -107,11 +133,12 @@ try {
   await waitFor('document.body.innerText.includes("Second.mov")');
   assert.equal(await evaluate('document.querySelector("textarea").value'), 'Keep the laugh.');
   await shot('attached');
-  await evaluate(`const style=document.querySelector('select[aria-label="Style"]');
-    style.value='';style.dispatchEvent(new Event('change',{bubbles:true}));
-    const model=document.querySelector('select[aria-label="Model"]');
-    model.selectedIndex=model.options.length-1;model.dispatchEvent(new Event('change',{bubbles:true}))`);
-  assert.equal(await evaluate(`fixture.props.model === document.querySelector('select[aria-label="Model"]').value`), true);
+  await click('Clear saved look');
+  await waitFor(`!document.querySelector('[aria-label="Clear saved look"]')`);
+  await press('.nv-options button[aria-label="Model"]');
+  await press('.cue-model-menu:popover-open button[value="gpt-6.3-astra"]');
+  await waitFor('fixture.props.model==="gpt-6.3-astra"');
+  assert.equal(await evaluate(`fixture.props.model === document.querySelector('button[aria-label="Model"]').value`), true);
   await click('Create video');
   await waitFor('document.body.innerText.includes("Disk full")');
   await click('Retry');

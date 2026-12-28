@@ -301,3 +301,23 @@ html[data-theme="dark"] .cue-desktop .nv-actions .cue-pill.nv-add {
 .cue-desktop .nv-inner:has(.cue-match-controls) .nv-art { display: none; }
 .cue-desktop .nv-inner:has(.cue-match-controls) h1 { font-size: 1.7em; }
 .cue-desktop .nv-inner:has(.cue-match-controls) > p { margin-bottom: 1em; }
+
+.cue-desktop .nv-look, .cue-desktop .nv-disclosure label {
+  display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: .94em;
+}
+.cue-desktop .nv-look { align-self: flex-start; margin: 5px 0 0 .5em; }
+.cue-desktop .nv-look > .cue-icon { width: 22px; height: 22px; }
+.cue-desktop .nv-disclosure {
+  align-self: stretch; text-align: left; margin: .9em .96em 0; font-size: .94em;
+  & label { color: var(--text); gap: 8px; }
+  & p { font-size: .9em; line-height: 1.4; margin: 5px 0 0 23px; color: var(--muted); }
+}
+.cue-desktop .nv-options { padding: 0; gap: .18em; }
+.cue-desktop .nv-options > .direction-trigger { max-width: 30%; }
+.cue-desktop .nv-options .direction-menu span { white-space: normal; }
+.cue-desktop .nv-actions { gap: .48em; }
+.cue-desktop .nv-example > svg { flex: none; width: 17px; height: 17px; }
+@container (max-width: 545px) {
+  .cue-desktop .nv-options > .direction-trigger { max-width: 49%; }
+  .cue-desktop .nv-actions > .cue-pill:not(.nv-create) { padding: 0 .55em; }
+}
