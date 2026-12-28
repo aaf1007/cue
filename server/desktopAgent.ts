@@ -1,3 +1,4 @@
+import {inspectFootage} from './footageEvidence.ts';
 import {checkDirection, DirectionConflict, validDirection} from '../shared/direction.ts';
 import {creativeDirection, directionNotes, guided} from './creativeDirection.ts';
 import {coverFrames} from './coverFrames.ts';
@@ -69,7 +70,7 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction', 'sceneLabels']);
   requireInput(value.direction === undefined || validDirection(value.direction));
   const {project, conversation, turn, message, base, selection, guidance, history = [], range, policy = 'Review'} = value;
   requireInput(typeof project === 'string' && typeof base === 'string' && /^[a-f0-9]{12}$/.test(base));
@@ -95,6 +96,8 @@ function readRequest(input: unknown): DesktopRequest {
   const flags = fields(value.sharing === undefined ? {} : value.sharing, sharingKeys);
   requireInput(Object.values(flags).every(flag => typeof flag === 'boolean'));
   const sharing = Object.fromEntries(sharingKeys.map(key => [key, flags[key] === true])) as Sharing;
+  requireInput(value.sceneLabels === undefined || typeof value.sceneLabels === 'boolean' &&
+    (!value.sceneLabels || sharing.details && !!value.direction && !value.motion && !range));
   if (value.match !== undefined) requireInput(!!value.reference && validMatch(value.match) && !value.match.montage);
   if (value.reference !== undefined) {
     const {kind, id, frames} = fields(value.reference, ['kind','id','frames']);
@@ -162,7 +165,7 @@ function fileIdentity(file: string): string | undefined {
 
 type Snapshot = {
   edit: EditDoc; media: MediaInfo[]; rules: SourceRule[]; protected: (src: unknown) => boolean;
-  files: string; protections: number; scope: string;
+  files: string; protections: number; scope: string; missing: number;
   reference?: StyleReference;
   referenceFile?: DesktopMedia;
 };
@@ -253,6 +256,7 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   validate(edit);
   requireInput(!selection || targetFrame(edit, selection) != null);
   requireInput(!range || range.to <= timelineFrames(edit));
+  requireInput(!req.sceneLabels || !hasContent(edit));
   if (req.direction) {
     const ids = new Set(edit.clips.map(c => c.id));
     requireInput(req.direction.locks.every(id => ids.has(id)));
@@ -331,7 +335,7 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
     ...(req.motion ? [files,protections,req.motion.starts] : []), media.map(m => [
     m.src, m.duration, fileIdentity(projectPath(project, m.src)), hidden(m.src) || !!(m.proxy && hidden(m.proxy)),
   ]), ...(referenceKey ? [referenceKey] : [])]));
-  return {edit, media, protected: hidden, files, protections, scope, rules, reference, referenceFile};
+  return {edit, media, missing: Math.max(0,video.mediaIds.length - available.length), protected: hidden, files, protections, scope, rules, reference, referenceFile};
 }
 
 async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void> {
@@ -345,7 +349,7 @@ async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void
 type Kind = 'source' | 'clip' | 'text' | 'sound' | 'comment';
 type Aliases = Record<Kind, Map<string, string>>;
 type Omissions = NonNullable<RequestPreview['omitted']>;
-type Prepared = {film?: FilmInput; prompt: string; samples: Sample[]; moments?: ReadonlyMap<string, number>; aliases: Aliases; omitted: Omissions; canOrder: boolean};
+type Prepared = {coverage?: RequestPreview['coverage']; film?: FilmInput; prompt: string; samples: Sample[]; moments?: ReadonlyMap<string, number>; aliases: Aliases; omitted: Omissions; canOrder: boolean};
 
 function aliasesFor(ids: string[], kind: Kind): Map<string, string> {
   const entries = new Map(ids.map((id, index) => [id, kind + (index + 1)]));
@@ -411,12 +415,21 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
   }
   const {sharing, selection, range} = req;
   const {edit, rules} = snapshot;
-  const media = snapshot.media.filter(m => !snapshot.protected(m.src) && (!m.proxy || !snapshot.protected(m.proxy)));
+  const eligible = snapshot.media.filter(m => !snapshot.protected(m.src) && (!m.proxy || !snapshot.protected(m.proxy)));
+  const inspected = req.direction && sharing.details && !hasContent(edit)
+    ? await inspectFootage(req.project, eligible, signal) : undefined;
+  const media = inspected ? eligible.filter(m => inspected.get(m.src)?.status !== 'unavailable') : eligible;
   const source = aliasesFor(media.map(m => m.src), 'source');
   const selected = selectedClips(edit, range);
   const clips = selected.filter(clip => source.has(clip.src));
   const omitted: Omissions = [];
-  const protectedMedia = media.length !== snapshot.media.length;
+  const protectedMedia = eligible.length !== snapshot.media.length;
+  const coverage = inspected && {
+    unavailable:snapshot.missing + eligible.length - media.length,
+    protected:snapshot.media.length - eligible.length,
+    takes:media.map(item => ({alias:source.get(item.src)!,evidence:inspected.get(item.src)!})),
+  };
+  if (coverage?.unavailable) omitted.push({kind:'Recordings',reason:'Missing or unreadable recordings were skipped.'});
   const withheld = edit.clips.length ? selected.length !== clips.length : protectedMedia;
   const protectedReason = 'Recordings with privacy masks are excluded, even outside the masked range.';
   // An empty selection of recordings on a graphics timeline must never fall back to the media bin.
@@ -483,11 +496,15 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
   const anchor = (item: {clip?: string}): string | undefined => item.clip ? clip.get(item.clip) : undefined;
   const note = (item: {note?: string}): string | undefined => shareNotes ? words(item.note) : undefined;
   const firstCut = sharing.details && !edit.clips.length && source.size > 0;
-  const moments = firstCut && req.policy === 'Edit' && !reference && !sharing.frames && !sharing.transcript
+  const moments = inspected ? new Map(media.flatMap(({src}) => {
+    const at = inspected.get(src)?.suggestedAt;
+    return at === undefined ? [] : [[src,at] as const];
+  })) : firstCut && req.policy === 'Edit' && !reference && !sharing.frames && !sharing.transcript
     ? await firstCutMoments(req.project, media, signal) : undefined;
   const details = sharing.details ? {
     fps: edit.fps, style: STYLE_NAMES.find(name => name === edit.style) ?? 'clean', preset: presetDetails(edit.preset),
-    sources: media.map(m => ({src: source.get(m.src), duration: numeric(m.duration), suggestedAt: moments?.get(m.src)})),
+    sources: media.map(m => ({src: source.get(m.src), duration: numeric(m.duration), suggestedAt: moments?.get(m.src),
+      observations:req.sceneLabels ? inspected?.get(m.src)?.samples.filter(sample => sample.labels.length) : undefined})),
     clips: aliasClips.map(c => ({
       id: clip.get(c.id), src: source.get(c.src), in: c.in, out: c.out, speed: c.speed,
       frames: spans.get(c.id)?.len, fromFrame: canOrder ? spans.get(c.id)?.from : undefined,
@@ -554,6 +571,7 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
     reference && req.match ? matchInstructions(req.match, firstCut) : '',
     reference ? referenceInstructions(reference, {stills:examples.length, match:canOrder && !range && req.policy !== 'Ask'}) : '',
     req.policy !== 'Ask' && texts.some(t => t.kind === 'caption') ? motionInstruction : '',
+    req.sceneLabels ? 'Observations are uncertain scene labels from sampled frames on the creator’s Mac. Ground your pitch in likely subjects, distinguish guesses from facts, and never infer dialogue or identity.' : '',
     creativeDirection(req, clip),
     JSON.stringify(context), '',
   ].join('\n');
@@ -561,7 +579,7 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
     const shown = new Set([...transcript.map(t => t.src), ...samples.map(sample => sample.alias)]);
     for (const [src, alias] of source) if (!shown.has(alias)) source.delete(src);
   }
-  return {prompt, samples, moments, aliases, omitted, canOrder};
+  return {prompt, samples, moments, aliases, omitted, canOrder, coverage};
 }
 
 function matchInstructions(match: MatchChoices, firstCut: boolean): string {
@@ -1016,7 +1034,7 @@ export function registerDesktopAgent(app: Express): void {
       const playback = snapshot.reference && sourceRevision ?
         {sourceRevision,lengths:snapshot.reference.shots.map(shot => shot.frames),referenceFps:snapshot.reference.fps} : undefined;
       const sourceCount = req.sharing.details ? prepared.aliases.source.size : undefined;
-      res.json({id, model: model.id, expiresAt, frames, analysis, playback, sourceCount, prompt: prepared.prompt, omitted: prepared.omitted} satisfies RequestPreview);
+      res.json({id, model: model.id, expiresAt, frames, analysis, playback, sourceCount, coverage:prepared.coverage, prompt: prepared.prompt, omitted: prepared.omitted} satisfies RequestPreview);
     } catch (error) {
       failure(res, error);
     } finally {

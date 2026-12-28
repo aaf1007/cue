@@ -1,3 +1,4 @@
+import type {FootageEvidence} from './footageEvidence.ts';
 import type {Direction} from './direction.ts';
 import type {MotionBrief, MotionProposal} from './motionBrief.ts';
 import type {AgentReply, AgentTarget, EditPolicy, ModelId} from './assistant.ts';
@@ -24,6 +25,7 @@ export type DesktopRequest = {
   match?: MatchChoices;
   motion?: MotionBrief;
   direction?: Direction;
+  sceneLabels?: boolean; // One request only, independent of permission to share images.
   range?: {from: number; to: number}; // Timeline frames, to exclusive.
 };
 
@@ -34,11 +36,19 @@ export function sharesFrames({sharing, reference}: Pick<DesktopRequest, 'sharing
 // Continuations can only repeat ordinary exchanges already seen by this model.
 // Any additional material requires the separate, explicit history permissions.
 export const recentTurnLimit = 3;
-export function plainExchange({sharing, range, reference}: Pick<DesktopRequest, 'sharing' | 'range' | 'reference'>): boolean {
-  return sharing.details && !sharing.frames && !sharing.transcript && !sharing.notes && !reference && !range;
+export function plainExchange(request: Pick<DesktopRequest, 'sharing' | 'range' | 'reference' | 'sceneLabels'>): boolean {
+  const {sharing, range, reference} = request;
+  return !request.sceneLabels && sharing.details && !sharing.frames && !sharing.transcript && !sharing.notes && !reference && !range;
 }
 
+export type FootageCoverage = {
+  unavailable: number;
+  protected: number;
+  takes: {alias: string; evidence: FootageEvidence}[];
+};
+
 export type RequestPreview = {
+  coverage?: FootageCoverage; // For local review only. The outgoing prompt is separate.
   id: string;
   prompt: string;
   sourceCount?: number; // Aliases in the reviewed clip list, after privacy and reference filtering.

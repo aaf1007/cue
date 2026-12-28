@@ -1555,3 +1555,26 @@ for (const [message, automatic] of [
   assert.deepEqual(reply.directionNotes?.assumptions,['Quiet train']);
   assert.equal(reply.text.includes('Keep the silence?'), !automatic);
 });
+
+test('first-cut coverage separates eligible, missing and protected recordings before dispatch', async () => {
+  const {owner, source, protect} = await footage();
+  const second = await importDesktopMedia(owner.id,'SeaSecret.mp4',Readable.from([otherSample]));
+  const missing = await importDesktopMedia(owner.id,'GoneSecret.mp4',Readable.from([recordingSample('purple')]));
+  const cut = await video(owner.id,[source.mediaId,second.mediaId,missing.mediaId]);
+  await fs.rm(projectPath(owner.id,missing.src));
+  await protect();
+  const body: DesktopRequest = {...await draft(cut.id),direction:{mode:'direct',locks:[]},
+    policy:'Edit',message:'Make a first cut',sharing:{...none,details:true}};
+  const local = await preview(body);
+  assert.equal(local.coverage?.unavailable,1);
+  assert.equal(local.coverage?.protected,1);
+  assert.deepEqual(local.coverage?.takes.map(take => [take.alias,take.evidence.status]),[['source1','timing']]);
+  assert.doesNotMatch(local.prompt,/"observations":|Secret|source2/);
+  assert.deepEqual(local.frames,[]);
+  assert.deepEqual(await calls(),[]);
+  assert.equal((await post('requests',{...body,sceneLabels:true,sharing:none})).status,400);
+  const shared = await preview({...body,sceneLabels:true});
+  assert.match(shared.prompt,/uncertain scene labels/);
+  assert.deepEqual(shared.frames,[]);
+  assert.doesNotMatch(shared.prompt,/Secret|source2/);
+});
