@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type {InstalledSkill} from '../shared/skillLibrary.ts';
+import {changeSpecialist, rankSkills, resolveSkills, selectSkills, validSkills} from '../shared/skillRouting.ts';
+
+function skill(name: string, description: string): InstalledSkill {
+  return {name, description, id:name, version:'1', enabled:true, source:'test', canRollback:false,
+    instructions:'', files:[], tools:[], omitted:[], access:[]};
+}
+const film = skill('Cinematic', 'A film with strong visual contrasts');
+const hook = skill('Audience retention', 'Make a strong opening hook');
+const disabled = {...skill('Reel', 'An opening hook'), enabled:false};
+const library = [film, hook, disabled];
+const brief = 'Make me a cinematic reel with a strong hook.';
+
+test('recognize a lead and a specialist from the brief, independent of install order', () => {
+  for (const items of [library, [...library].reverse()]) {
+    assert.deepEqual(rankSkills(items, brief).map(r => [r.name, r.role]),
+      [['Cinematic','lead'], ['Audience retention','specialist']]);
+  }
+  assert.deepEqual(rankSkills(library, 'Make a video from my footage'), []);
+  assert.deepEqual(rankSkills(library, 'Trim my first shot'), []);
+  assert.equal(rankSkills(library, '$audience-retention '+brief)[0].name, hook.name);
+});
+
+test('manual direction, explicit specialist overrides and the built-in fallback', () => {
+  const choice = changeSpecialist({lead:hook.id}, film.id, false);
+  assert.deepEqual(rankSkills(library, brief, choice).map(r => r.name), [hook.name]);
+  assert.equal(rankSkills(library, brief, changeSpecialist(choice,film.id,true))[1].role, 'specialist');
+  assert.equal(rankSkills(library, '', {lead:null,include:[hook.id]})[0].role, 'specialist');
+  assert.equal(rankSkills(library, brief, {lead:disabled.id}).some(r => r.role === 'lead'), false);
+  assert.deepEqual(rankSkills(library, '', {lead:disabled.id}), []);
+});
+
+test('validate the selected versions again against the installed library', () => {
+  const selected = selectSkills(library, brief, {});
+  assert.ok(validSkills(selected));
+  assert.equal(resolveSkills(library, brief, selected)?.length, 2);
+  for (const changed of [[film], [film,{...hook,enabled:false}], [film,{...hook,version:'2'}]]) {
+    assert.equal(resolveSkills(changed, brief, selected), null);
+  }
+  for (const invalid of [null, {...selected,instructions:'fake'}, {...selected,choice:{tools:['shell']}},
+    {...selected,versions:[{...selected.versions[0],instructions:'fake'}]}, {...selected,choice:{include:'string'}}]) {
+    assert.equal(validSkills(invalid), false);
+  }
+});
