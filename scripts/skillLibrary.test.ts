@@ -68,6 +68,21 @@ test('preview is inert, an update preserves disabled state, rollback restores a 
   await call({action: 'enable', id}, 409);
 });
 
+test('a rollback preview is read-only and confirmation checks both versions', async () => {
+  const first = await preview('Pacing');
+  const [one] = await install(first);
+  const {id} = one;
+  const [two] = await install(await preview('Pacing', 'Hold the first frame.'), id);
+  const previous = await call<SkillPackage>({id, version: two.version}, 200, '/previous');
+  assert.deepEqual(previous, first.skill);
+  await call({id, version: one.version}, 409, '/previous');
+  await call({action: 'rollback', id, version: two.version, previous: 'wrong'}, 409);
+  await call({action: 'remove', id, version: one.version}, 409);
+  assert.deepEqual(await call(), [two]);
+  assert.deepEqual(await call({action: 'rollback', id, version: two.version, previous: one.version}), [one]);
+  await call({id, version: one.version}, 409, '/previous');
+});
+
 test('reject stale confirmations, unreviewed instructions, wrong targets, replays and expired tokens', async t => {
   await call({action: 'install', token: 'made up'}, 409);
   await call({folder: 'empty', files: []}, 400, '/preview');

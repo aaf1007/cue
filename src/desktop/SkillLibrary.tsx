@@ -8,11 +8,11 @@ import './skillLibrary.css';
 
 type Props = {skills: InstalledSkill[]; onChange: (skills: InstalledSkill[]) => void; onClose: () => void};
 // github is absent for a folder, which only the native chooser can name.
-type Origin = {github?: string; updating?: InstalledSkill};
+type Origin = {github?: string; updating?: InstalledSkill; rollback?:boolean};
 type Preview = {token: string; skill: SkillPackage; cancelled?: never} | {cancelled: true};
 // A token can be spent once, even by a failed install. Without one the review can only be repeated.
 type Review = {name: 'review'; origin: Origin; skill: SkillPackage; base?: InstalledSkill; token?: string};
-type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback'} | Review
+type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback'; previous?:SkillPackage} | Review
   | {name: 'restored'; before: InstalledSkill; after: InstalledSkill};
 type Action = 'enable' | 'disable' | 'remove' | 'rollback';
 
@@ -78,17 +78,23 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     setProblem('');
     setNotice('');
     setReading(origin);
-    let next: Review | undefined;
+    let next: View | undefined;
     try {
-      const {github} = origin;
-      const result = await req<Preview>('POST', endpoint + (github ? '/preview' : '/folder'), github ? {github} : {}, {}, {signal});
-      if (signal.aborted) return;
-      if (!result.cancelled) {
-        // Compare with what is installed now. If it changes again, the server refuses this review.
-        const installed = await req<InstalledSkill[]>('GET', endpoint, undefined, {}, {signal});
+      const {github,updating,rollback} = origin;
+      if (rollback && updating) {
+        const {id,version} = updating;
+        const previous = await req<SkillPackage>('POST',endpoint+'/previous',{id,version},{},{signal});
         if (signal.aborted) return;
-        onChange(installed);
-        next = {name: 'review', origin, ...result, base: installed.find(skill => skill.id === result.skill.id)};
+        next = {name:'skill',id,confirm:'rollback',previous};
+      } else {
+        const result = await req<Preview>('POST',endpoint+(github ? '/preview' : '/folder'),github ? {github} : {},{},{signal});
+        if (signal.aborted) return;
+        if (!result.cancelled) {
+          const installed = await req<InstalledSkill[]>('GET', endpoint, undefined, {}, {signal});
+          if (signal.aborted) return;
+          onChange(installed);
+          next = {name:'review',origin,...result,base:installed.find(skill=>skill.id===result.skill.id)};
+        }
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -136,9 +142,10 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   }
 
   async function manage(action: Action, skill: InstalledSkill): Promise<void> {
-    const saved = await save({action, id: skill.id}, list => {
+    const previous = action==='rollback' && view.name==='skill' ? view.previous?.version : undefined;
+    const saved = await save({action,id:skill.id,version:skill.version,previous}, list => {
       const now = list.find(({id}) => id === skill.id);
-      return action === 'remove' ? !now : action === 'rollback' ? !!now && now.version !== skill.version
+      return action === 'remove' ? !now : action === 'rollback' ? !!now && now.version === previous
         : now?.enabled === (action === 'enable');
     });
     if (!saved) return;
@@ -152,9 +159,9 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   let content: React.ReactNode;
   let actions: React.ReactNode;
   if (reading) {
-    title = reading.github ? 'Reading from GitHub…' : 'Choose a skill folder…';
+    title = reading.rollback ? 'Comparing versions…' : reading.github ? 'Reading from GitHub…' : 'Choose a skill folder…';
     content = <>
-      <p>{reading.github ? 'Cue reads the written guidance in ' + shortSource(reading.github) + '. Nothing is installed yet.'
+      <p>{reading.rollback ? 'Checking the previous version on this Mac.' : reading.github ? 'Cue reads the written guidance in ' + shortSource(reading.github) + '. Nothing is installed yet.'
         : 'Pick the folder that contains SKILL.md. Nothing is installed until you review it.'}</p>
       <progress aria-label={title}/>
     </>;
@@ -193,7 +200,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
       title = (remove ? 'Remove ' : 'Roll back ') + open.name + '?';
       content = <>
         <p>{remove ? 'Cue deletes its copy of this skill' + (open.canRollback ? ' and the previous version it kept' : '') + '. To use it again, review and install it from its source.'
-          : 'Cue brings back the version you had before ' + shortVersion(open.version) + ' and deletes this one. You’ll see what changed afterwards. You can only get this version back if its source still has it.'}</p>
+          : 'Restore version '+shortVersion(view.previous!.version)+' and delete '+shortVersion(open.version)+'? This version will only be available from its source.'}</p>
+        {view.previous && <Changes before={open} after={view.previous}/>}
         <p>Your existing edits don’t change.{remove && ' To stop using it for now, turn it off instead.'}</p>
       </>;
       actions = <>
@@ -207,7 +215,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
         <button type="button" className="cue-pill cue-skills-danger" data-focus="remove"
           onClick={() => show({name: 'skill', id: open.id, confirm: 'remove'})}>Remove…</button>
         {open.canRollback && <button type="button" className="cue-pill" data-focus="rollback"
-          onClick={() => show({name: 'skill', id: open.id, confirm: 'rollback'})}>Roll back…</button>}
+          onClick={() => void review({updating:open,rollback:true})}>Roll back…</button>}
         <button type="button" className="cue-pill" data-focus="update" onClick={() => void review({github, updating: open})}>
           {github ? 'Check GitHub for an update' : 'Choose an updated folder…'}</button>
       </>;

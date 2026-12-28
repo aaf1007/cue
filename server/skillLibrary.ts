@@ -95,10 +95,13 @@ function install(entries: Entry[], {skill, base}: Review, replace: unknown): voi
   entry.current = skill;
 }
 
-function manage(entries: Entry[], action: string, id: string): void {
+function manage(entries: Entry[], action: string, id: string, version?:string, previous?:string): void {
   const index = entries.findIndex(item => item.current.id === id);
   if (index < 0) throw new SkillConflict('This skill is no longer installed.');
   const entry = entries[index];
+  if (version!==undefined && version!==entry.current.version || previous!==undefined && previous!==entry.previous?.version) {
+    throw new SkillConflict('This skill changed. Review it again.');
+  }
   switch (action) {
     case 'enable': entry.enabled = true; return;
     case 'disable': entry.enabled = false; return;
@@ -140,6 +143,12 @@ export function registerSkillLibrary(app: Express) {
     return {token, skill};
   }
   app.post(endpoint + '/preview', route(req => preview(() => importSkill(req.body))));
+  app.post(endpoint + '/previous',route(async req=>{
+    const {id,version} = req.body ?? {};
+    const entry = (await load()).find(e=>e.current.id===id);
+    if (!entry?.previous || entry.current.version!==version) throw new SkillConflict('This skill changed. Review it again.');
+    return entry.previous;
+  }));
   app.post(endpoint, route(async req => {
     const {action, token, replace, id} = req.body ?? {};
     if (action === 'install') {
@@ -153,10 +162,13 @@ export function registerSkillLibrary(app: Express) {
       }
       return change(entries => install(entries, review, replace));
     }
-    if (typeof id !== 'string' || typeof action !== 'string' || Object.keys(req.body).length !== 2) {
+    const {version,previous} = req.body ?? {};
+    if (typeof id !== 'string' || typeof action !== 'string' ||
+        Object.keys(req.body).some(key=>!['action','id','version','previous'].includes(key)) ||
+        previous!==undefined && action!=='rollback') {
       throw new SkillImportError('Choose an installed skill and action.');
     }
-    return change(entries => manage(entries, action, id));
+    return change(entries => manage(entries,action,id,version,previous));
   }));
   return preview;
 }
