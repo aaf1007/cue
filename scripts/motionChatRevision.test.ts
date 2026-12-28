@@ -62,3 +62,28 @@ test('local locks and conflicting manual work survive a stale revision',()=>{
   assert.throws(()=>reviseDraft({...draft,after:local},result,request),/overwrite/);
   assert.throws(()=>revise('Make shot 999 blue.'),/unique shot/);
 });
+
+for (const [message,expected] of [
+  ['Keep shot two as it is and change this shot’s background to blue',5],
+  ['Keep shot two as it is and change shot five’s background to blue',5],
+  ['Keep shot one. Change shot thirteen’s background to blue.',13],
+  ['Change shot thirteen’s background to blue',13],
+  ['Make the thirteenth shot red.',13],
+  ['Make the 14th scene blue.',14],
+  ['Leave shot 1 intact and make shot twenty-seven blue.',27],
+  ['Recolor the twenty-seventh shot.',27],
+  ['Keep shot five as is and make this shot red.',null],
+  ["Don't change the fifth scene. Make this shot blue.",null],
+  ['Change shot 3 and shot 4 to purple.',null],
+  ['Recolor shots two and three.',null],
+  ['Recolor shot 2-5.',null],
+  ['Make shot 2 and 5 green.',null],
+  ['Change shot one hundred and one to red.',null],
+  ['Make shot ninety blue.',null],
+] as const) test('scope conversational revisions · '+message,()=>{
+  const {after,first,brief} = start();
+  const edit = {...after,scenes:Array.from({length:30},(_,i)=>({...first,id:'s'+(i+1),from:i*first.frames}))};
+  const target = () => revisionBrief(brief,{edit,message,selection:{scene:'s5'},advice:false}).target?.scene;
+  if (expected===null) assert.throws(target,/keep that shot|unique shot/);
+  else assert.equal(target(),'s'+expected);
+});

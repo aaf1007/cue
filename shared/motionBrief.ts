@@ -1,3 +1,4 @@
+import {numberedShot,preservesShot} from './shotNumber.ts';
 import type {SpokenWord} from './captions.ts';
 import {maxReferenceStills} from './storyboard.ts';
 import {isPictureSrc} from './cards.ts';
@@ -221,22 +222,19 @@ export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
 // independently when a scene is moved on the timeline.
 function requestedShot(edit:EditDoc,message:string):string|null|undefined {
   const scenes = sceneSpans(edit).sort((a,b)=>a.from-b.from).map(item=>item.scene);
-  const number = message.match(/\b(?:shot|scene)\s*#?\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i);
-  if (number) return scenes[parseNumber(number[1])-1]?.id ?? null;
-  const ordinal = message.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(?:shot|scene)\b/i);
-  if (ordinal) {
-    const index = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(ordinal[1].toLowerCase());
-    return scenes[index]?.id ?? null;
-  }
-  if (/\bmiddle (?:shot|scene)\b/i.test(message)) return scenes.length%2===1 ? scenes[Math.floor(scenes.length/2)].id : null;
+  const changes = requestedChanges(message);
+  const number = numberedShot(changes);
+  if (number===null) return null;
+  if (number!==undefined) return scenes[number-1]?.id ?? null;
+  if (/\bmiddle (?:shot|scene)\b/i.test(changes)) return scenes.length%2===1 ? scenes[Math.floor(scenes.length/2)].id : null;
   // This also runs on each keystroke. "Final" alone can become "final keyframe".
-  if (/\b(?:last|final)\s+(?:shot|scene|mark|logo|title|card)\b|\bthe ending\b|\bending\s*[.!?]?$/i.test(message)) return scenes.at(-1)?.id;
+  if (/\b(?:last|final)\s+(?:shot|scene|mark|logo|title|card)\b|\bthe ending\b|\bending\s*[.!?]?$/i.test(changes)) return scenes.at(-1)?.id;
   // The subject can have a different name in each shot. An instruction to
   // preserve every earlier shot identifies the final instance unambiguously.
   const preserve = message.match(/\b(?:keep|preserve|leave)\s+(?:the\s+)?first\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:shots|scenes)\b/i);
   if (preserve && parseNumber(preserve[1]) === scenes.length - 1 &&
       /\b(?:last|final)\s+(?!keyframes?\b|frames?\b)\w+/i.test(message)) return scenes.at(-1)?.id;
-  const words = normalizedWords(message);
+  const words = normalizedWords(changes);
   const named = scenes.filter(item=>words.includes(normalizedWords(item.name)));
   return named.length===1 ? named[0].id : undefined;
 }
@@ -264,6 +262,8 @@ export function motionSelection(edit:EditDoc, message:string, selected?:MotionTa
   const scene = scenes.find(item=>item.id===(named??selected?.scene)) ?? (!selected && scenes.length===1 ? scenes[0] : undefined);
   if (!scene && selected) throw new SceneError('Choose a shot in the timeline.');
   if (!scene) return;
+  const index = sceneSpans(edit).sort((a,b)=>a.from-b.from).findIndex(shot=>shot.scene.id===scene.id);
+  if (preservesShot(message,index)) throw new SceneError('This message asks to keep that shot. Choose another shot or clarify the change.');
   const background = backgroundRequest(message);
   const requested = background==='only' ? [] : requestedLayers(scene,message);
   if (selected?.layer !== undefined) {
