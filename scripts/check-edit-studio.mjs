@@ -161,7 +161,7 @@ try {
   await page.waitFor(q('.nv-add')+'?.offsetWidth > 0');
   await page.choose('.nv-add',host);
   await page.press('[aria-label="Saved look"]');
-  await button('Local sample');
+  await pressText(page,'.nv-look .direction-menu:popover-open button','Local sample');
   await page.waitFor(q('.nv-inner .cue-match-controls')+'?.offsetWidth > 0');
   await page.press('.nv-create');
   await page.waitFor(q('.studio-panel')+'?.innerText.includes("3 reference shots")');
