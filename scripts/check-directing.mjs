@@ -69,15 +69,26 @@ try {
   const gate = path.join(root,'pause');
   await writeFile(gate,'');
   await writeFile(path.join(root,'reply.json'),JSON.stringify({reply:pitch,gate:'pause'}));
+  // Resize dismisses a tooltip. Let the emulated viewport finish its first
+  // layout before moving onto the button, just as a creator would.
+  const painted = () => page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+  await painted();
   const add = await page.point('.nv-add');
   await page.mouse('mouseMoved',add.x,add.y);
   const help = q('.cue-help-tip:popover-open');
   await page.waitFor(help+'?.innerText.includes("Add recordings")');
-  await page.evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+  await painted();
   assert.ok(await page.evaluate('((el)=>{const r=el.getBoundingClientRect();return el.checkVisibility() && r.width>100 && r.height>15 && r.top>0 && r.bottom<innerHeight})('+help+')'));
   await capture('help');
   await page.key('Escape');
   await page.waitFor('!'+help);
+  await page.press('[aria-label="Describe your video"]');
+  await page.key('Tab');
+  await page.waitFor(help+'?.innerText.includes("Add recordings")');
+  assert.ok(await page.evaluate('document.activeElement.matches(".nv-add") && document.activeElement.getAttribute("aria-describedby")==='+help+'.id'));
+  await page.key('Escape');
+  await page.waitFor('!'+help);
+  assert.ok(await page.evaluate('document.activeElement.matches(".nv-add") && !document.activeElement.hasAttribute("aria-describedby") && document.activeElement.title.includes("Add recordings")'));
   await page.choose('.nv-add',recordings);
   await wait('Private-2.mp4');
   await page.press('.nv-options button[aria-label^="Editing mode"]');
