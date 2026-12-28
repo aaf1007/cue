@@ -349,6 +349,16 @@ async function converse(built,shots) {
   await wait('Images · 1');
   assert.ok(await page.evaluate('document.querySelectorAll(".mc-palette span").length')>=2);
   await capture('pitch');
+  await fill(input,'Why does this shot work?');
+  await page.waitFor(contains('.mc-scope','Reference shot 3'));
+  await button(actions,'Review question');
+  await page.waitFor(contains(outgoing,'Reference shot 3'));
+  const focus = JSON.parse((await page.evaluate(q(outgoing+' pre')+'.textContent')).split('\n').at(-1));
+  assert.equal(focus.referenceShot,3);
+  assert.equal(focus.measured.shots[2].shot,3);
+  assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),0);
+  await capture('reference-question');
+  await button(outgoing,'Back to chat');
   await button('.sb-share','Every shot · '+shots);
   await page.waitFor(contains('.sb-share',shots+' selected'));
   await fill(input,'Hold the final shot.');

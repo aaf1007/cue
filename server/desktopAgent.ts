@@ -76,7 +76,7 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'motionPreview', 'motionSuggestion', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'motionPreview', 'motionSuggestion', 'referenceShot', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
   requireInput(value.skills === undefined || validSkills(value.skills));
   requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort));
   requireInput(value.direction === undefined || validDirection(value.direction));
@@ -125,6 +125,10 @@ function readRequest(input: unknown): DesktopRequest {
       try { requireDesktopVideo(id); } catch { throw new RequestError(400, 'Choose another video as a reference.'); }
     }
   }
+  if (value.referenceShot!==undefined) {
+    requireInput(value.motion && value.reference && !value.motionPreview && policy==='Ask' &&
+      Number.isSafeInteger(value.referenceShot) && Number(value.referenceShot)>0);
+  }
   if (value.motionSuggestion !== undefined) {
     const suggestion = value.motionSuggestion;
     requireInput(value.motion && policy==='Review' && typeof suggestion==='string' && suggestion.trim() &&
@@ -133,6 +137,7 @@ function readRequest(input: unknown): DesktopRequest {
   if (value.motion !== undefined || value.motionPreview !== undefined) {
     requireInput(value.motion !== undefined);
     const motion = readMotionBrief(value.motion);
+    requireInput(value.referenceShot===undefined || motion.mode!=='revise');
     requireInput(value.motionPreview === undefined || (typeof value.motionPreview === 'string' && id.test(value.motionPreview) &&
       motion.mode === 'revise' && !!motion.target));
     const ref = value.reference as DesktopRequest['reference'];

@@ -205,3 +205,17 @@ test('a late still keeps its measured palette and shot number without sharing ti
   assert.equal(measured.shots.length,128);
   assert.deepEqual(measured.shots.at(-1),{shot:150,palette:['#123abc'],confidence:storyboard.shots.at(-1)!.confidence});
 });
+
+test('asking about the displayed reference shot includes only allowed measurements even late in a long film',()=>{
+  const storyboard = toStoryboard({fps:30,shots:Array.from({length:150},(_,i)=>({
+    fromFrame:2*i,frames:2,brightness:1,chroma:0,warmth:0,motion:0,palette:[i===149?'#123abc':'#ffffff'],
+  }))});
+  const draft = {...input,storyboard,brief:{...brief,parts:['palette' as const],stills:[]}};
+  const prompt = motionPrompt(draft,{advice:true,referenceShot:150});
+  const reply = JSON.parse(prompt.split('\n').at(-1)!);
+  assert.equal(reply.referenceShot,150);
+  assert.equal(reply.measured.shots.length,128);
+  assert.deepEqual(reply.measured.shots.at(-1),{shot:150,palette:['#123abc'],confidence:0});
+  assert.throws(()=>motionPrompt(draft,{advice:true,referenceShot:151}),/available reference/);
+  assert.throws(()=>motionPrompt(draft,{referenceShot:1}),/available reference/);
+});

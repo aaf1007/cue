@@ -2,13 +2,21 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {brandPlaceholder, defaultMotion, isLaunchFilm, isMotionRequest} from '../shared/motionBrief.ts';
 import {toStoryboard} from '../shared/storyboard.ts';
-import {pitchReply, referenceColors, acceptsSuggestion, suggestedRevision, choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
+import {pitchReply, referenceColors, referenceQuestionShot, acceptsSuggestion, suggestedRevision, choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
 import type {MotionChoice} from '../src/desktop/motionChoices.ts';
 
 const brief = defaultMotion('Make a launch film for Cue.');
 const board = toStoryboard({fps:30,shots:[0,5,10,15,30].map((fromFrame,i)=>({
   fromFrame,frames:[5,5,5,15,30][i],brightness:40,motion:2,warmth:20,chroma:10,palette:['#ffffff'],
 }))});
+
+test('a question follows the paused reference unless it names another shot or compares several',()=>{
+  for (const [text,expected] of [
+    ['What makes this shot work?',3],['Why does this work?',3],['What is happening here?',3],
+    ['How does the last shot land?',5],['Why the opening shot?',1],['Why is shot four so short?',4],
+    ['Compare shot 1 and shot 2 here',undefined],['What about the timing overall?',undefined],
+  ] as const) assert.equal(referenceQuestionShot(text,board,3),expected,text);
+});
 
 test('the first pitch comes from the measured rhythm and skips questions already answered', () => {
   const pitch = motionPitch(brief,board);

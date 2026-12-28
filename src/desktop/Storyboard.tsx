@@ -14,6 +14,7 @@ type Props = {
   allowFrames:boolean;
   selected:number[];
   focusShot?:number;
+  onViewShot?:(shot:number)=>void;
   inline?:boolean;
   onSelected:(frames:number[]) => void;
   onChange:(starts:number[]) => void;
@@ -94,7 +95,7 @@ function CutControls({storyboard,disabled,index,frame,onChange}:Pick<Props,'stor
   </div>;
 }
 
-function Review({storyboard,src,disabled,lockCuts,allowFrames,selected,onSelected,onChange,onSeek,focusShot,inline}:Props):React.ReactElement {
+function Review({storyboard,src,disabled,lockCuts,allowFrames,selected,onSelected,onChange,onSeek,focusShot,onViewShot,inline}:Props):React.ReactElement {
   const {shots,fps} = storyboard;
   const last = shots.at(-1)!;
   const max = last.fromFrame+last.frames-1;
@@ -108,6 +109,7 @@ function Review({storyboard,src,disabled,lockCuts,allowFrames,selected,onSelecte
   const frame = Math.min(position,max);
   const index = shots.findLastIndex(shot => frame >= shot.fromFrame);
   const shot = shots[index];
+  useEffect(()=>{onViewShot?.(index+1);},[index,onViewShot]);
   const atSample = frame === shot.sampleFrame;
   const checked = selected.includes(frame);
   const singles = useMemo(()=>storyboardStills(storyboard,'shots'),[storyboard]);
@@ -161,7 +163,7 @@ function Review({storyboard,src,disabled,lockCuts,allowFrames,selected,onSelecte
     if (player && !player.seeking && Math.abs(player.currentTime-seekTime(player.duration)) < .00005) setDecoded(frame);
   }
   const ready = !playing && atSample && decoded === frame && !unavailable;
-  return <section className="cue-storyboard" aria-label="Reference storyboard">
+  return <section className="cue-storyboard" inert={!!inline && disabled} aria-label="Reference storyboard">
     <div className="sb-nav">
       <button type="button" aria-label="Previous reference shot" disabled={!index}
         onClick={() => seek(shots[index-1].sampleFrame)}><IconChevron/></button>

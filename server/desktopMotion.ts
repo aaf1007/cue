@@ -54,7 +54,7 @@ export async function prepareArtwork(req:DesktopRequest, snapshot:Sources, signa
   Promise<{prompt:string; samples:Sample[]; film:FilmInput}> {
   const film = await filmInput(req,snapshot,signal);
   const {brief,storyboard} = film;
-  const prompt = motionPrompt(film,{advice:req.policy==='Ask',suggestion:req.motionSuggestion});
+  const prompt = motionPrompt(film,{advice:req.policy==='Ask',suggestion:req.motionSuggestion,referenceShot:req.referenceShot});
   if (!brief.stills.length) return {prompt,samples:[],film};
   if (!storyboard || !snapshot.referenceFile || req.reference?.kind!=='file' || !req.reference.frames) {
     throw new SceneError('Review the stills you want to share.');

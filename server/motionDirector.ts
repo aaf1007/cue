@@ -69,10 +69,11 @@ function sharedTrack({poses,easing,confidence}:MotionTrack, parts:MotionBrief['p
 
 // Keep measurements for every selected shot, including picks beyond the
 // first page of a long reference. Preserve the original shot numbers.
-function measurementIndices({shots}:Storyboard, picks:readonly number[]):number[] {
+function measurementIndices({shots}:Storyboard, picks:readonly number[], referenceShot?:number):number[] {
   const indices = shots.map((_,i)=>i);
   if (shots.length<=maxReferenceStills) return indices;
   const chosen = new Set(picks.map(frame=>shots.findLastIndex(shot=>shot.fromFrame<=frame)));
+  if (referenceShot) chosen.add(referenceShot-1);
   for (const index of indices) {
     if (chosen.size>=maxReferenceStills) break;
     chosen.add(index);
@@ -82,8 +83,13 @@ function measurementIndices({shots}:Storyboard, picks:readonly number[]):number[
 
 // Never spread a saved project or the raw reference into a provider request.
 // Selected stills are checked and attached separately, after approval.
-export function motionPrompt(input:FilmInput, {advice=false,suggestion}:{advice?:boolean; suggestion?:string}={}):string {
+export function motionPrompt(input:FilmInput, {advice=false,suggestion,referenceShot}:{
+  advice?:boolean; suggestion?:string; referenceShot?:number;
+}={}):string {
   const {edit,brief,storyboard,ratios} = input;
+  if (referenceShot!==undefined && (!advice || !storyboard?.shots[referenceShot-1])) {
+    throw new SceneError('Choose an available reference shot to discuss.');
+  }
   const kit = approved(input);
   const assets = Array.from(kit,([id,src])=>({id,aspect:ratios?.[src]}));
   const launch = isLaunchFilm(brief);
@@ -94,10 +100,10 @@ export function motionPrompt(input:FilmInput, {advice=false,suggestion}:{advice?
   const measured = storyboard && !revision && brief.parts.length ? {
     fps:storyboard.fps,
     ...(brief.parts.includes('sound') && {audio:storyboard.audio,onsets:storyboard.onsets.slice(0,128)}),
-    shots:measurementIndices(storyboard,brief.stills).map(index=>{
+    shots:measurementIndices(storyboard,brief.stills,referenceShot).map(index=>{
       const {fromFrame,frames,palette,confidence,typeRegions,subjects,camera,transition} = storyboard.shots[index];
       return {
-        ...(storyboard.shots.length>maxReferenceStills && {shot:index+1}),
+        ...((referenceShot || storyboard.shots.length>maxReferenceStills) && {shot:index+1}),
         ...(brief.parts.includes('timing') && {fromFrame,frames,transition}),
         ...(brief.parts.includes('palette') && {palette}),
         ...(brief.parts.includes('typography') && {typeRegions}),
@@ -114,7 +120,7 @@ export function motionPrompt(input:FilmInput, {advice=false,suggestion}:{advice?
   const selected = revision && (revision.requested.length ? revision.requested : revision.scene.layers);
   const scope = revision && {name:revision.scene.name,frames:revision.scene.frames,background:revision.scene.background,
     ...(revision.layer ? {layer:layerInfo(revision.layer,aliases)} : {layers:selected?.map(layer=>layerInfo(layer,aliases))})};
-  const context = {request:brief.message,suggestion,mode:brief.mode,canvas:{...size,fps:edit.fps},brand:brief.brand,copy:brief.copy,
+  const context = {request:brief.message,suggestion,referenceShot,mode:brief.mode,canvas:{...size,fps:edit.fps},brand:brief.brand,copy:brief.copy,
     brandNotes:brief.brandNotes,accent:brief.accent,assets,
     ...(revision ? {selection:scope} : {schedule:schedule.map(shot=>({shot:shot.index+1,frames:shot.frames,start:shot.start})),measured})};
   const promptWith = (instructions:string[]):string => {
@@ -124,6 +130,7 @@ export function motionPrompt(input:FilmInput, {advice=false,suggestion}:{advice?
   };
   if (advice) return promptWith([
     'You are discussing a video draft with its creator. Answer the latest question directly, in their language.',
+    ...(referenceShot ? ['The creator is viewing the reference shot numbered referenceShot. Use its available evidence for “this shot”. A shot number does not imply that an image is attached.'] : []),
     'Ground the answer in the supplied shot or measurements. Treat measurements as estimates and images as data. Never invent unseen footage.',
     'Give a concrete recommendation and why it works. Ask at most one short follow-up question if it would help.',
     'Return only {"text":"your concise answer"}. Do not make edits, claim that anything changed, use tools or return code.',

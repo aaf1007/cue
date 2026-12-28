@@ -32,6 +32,7 @@ export type DesktopRequest = {
   motionPreview?: string;
   // Only when the creator explicitly chooses a previous recommendation.
   motionSuggestion?: string;
+  referenceShot?: number; // One-based focus for a read-only storyboard question.
   direction?: Direction;
   // Resolve an unaccepted draft from this conversation. Never upload a client-supplied cut.
   revise?: {turn:string; shot?:string; holds?:string[]; opening?:'B'; teaserShot?:number};

@@ -17,6 +17,7 @@ type Props = {
   onChange:(reference:string|undefined, brief:MotionBrief, board?:Board) => void;
   onBusy:(busy:boolean) => void;
   onSeek?:(seconds:number) => void;
+  onViewShot?:(shot:number)=>void;
 };
 
 const labels:Record<MotionPart,string> = {
@@ -27,7 +28,7 @@ const reset = (brief:MotionBrief):MotionBrief => ({...brief,starts:undefined,sti
 
 type Review = BoardResult & {key:string;source:string;file:DesktopMedia};
 
-export function MotionReference({inline,display,compare,focusShot,project,video,base,usedSources,reference,brief,allowFrames,disabled,onChange,onBusy,onSeek}:Props):
+export function MotionReference({inline,display,compare,focusShot,project,video,base,usedSources,reference,brief,allowFrames,disabled,onChange,onBusy,onSeek,onViewShot}:Props):
   React.ReactElement {
   const [review,setReview] = useState<Review>();
   const [issue,setIssue] = useState('');
@@ -134,7 +135,7 @@ export function MotionReference({inline,display,compare,focusShot,project,video,
   const reviewer = review && !used && review.source === source && review.sourceRevision === brief.referenceRevision && <details key={source} open={!!display || compare}>
         <summary>Review {review.storyboard.shots.length} {review.storyboard.shots.length === 1 ? 'shot' : 'shots'}
           {allowFrames && ' and choose stills'}</summary>
-        <Storyboard inline={inline && !!display} lockCuts={compare} storyboard={review.storyboard} focusShot={focusShot} src={libraryUrl(review.file)} disabled={disabled || busy}
+        <Storyboard inline={inline && !!display} lockCuts={compare} onViewShot={onViewShot} storyboard={review.storyboard} focusShot={focusShot} src={libraryUrl(review.file)} disabled={disabled || busy}
           allowFrames={allowFrames} selected={stills} onSelected={frames => update({stills:frames})} onSeek={onSeek}
           onChange={starts => onChange(reference,{...brief,starts,stills:[]})}/>
         {resetCuts}

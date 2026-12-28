@@ -1596,6 +1596,26 @@ async function finishedExample() {
   return {...target, body, imported, protectReference};
 }
 
+test('a reference question may point at a measured shot without authorizing its still or changing the draft',async()=>{
+  const {body:{project,base,conversation},imported} = await finishedExample();
+  const reference = imported.mediaId;
+  const {sourceRevision} = await api<{sourceRevision:string}>('motion/storyboard',{project,base,reference});
+  const brief = {...defaultMotion('Why does this shot work?'),referenceRevision:sourceRevision,starts:[0]};
+  const request = motionRequest({project,base,conversation,reference,brief});
+  const question = {...request,policy:'Ask' as const,referenceShot:1};
+  for (const invalid of [{policy:'Review'},{reference:undefined},{motion:undefined},
+    ...[0,-1,1.2,'1',true,null].map(referenceShot=>({referenceShot}))]) {
+    assert.equal((await post('requests',{...question,...invalid})).status,400);
+  }
+  assert.equal((await post('requests',{...question,referenceShot:2})).status,422);
+  await install({reply:{text:'The cut gives the eye a pause.'}});
+  const prepared = await preview(question);
+  assert.equal(contextOf(prepared).referenceShot,1);
+  assert.deepEqual(prepared.frames,[]);
+  assert.equal((await api<DesktopReply>(dispatch(prepared.id))).text,'The cut gives the eye a pause.');
+  assert.equal((await calls()).at(-1)!.images.length,0);
+});
+
 test('motion previews from a reviewed reference bind its cuts and protections without carrying stills into a revision',async()=>{
   const {body:{project,base,conversation},imported,protectReference} = await finishedExample();
   const reference = imported.mediaId;

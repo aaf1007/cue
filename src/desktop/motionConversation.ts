@@ -1,4 +1,5 @@
 import {requestPolicy} from '../../shared/editRequest.ts';
+import {numberedShot} from '../../shared/shotNumber.ts';
 import {backgroundRequest, brandPlaceholder, isLaunchFilm, motionPreferences, suggestedBrand, suggestedMotionParts,
   type MotionBrief, type MotionPart} from '../../shared/motionBrief.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
@@ -118,6 +119,14 @@ export function suggestedRevision(answer:string):string {
 export function motionQuestion(text:string):boolean {
   return requestPolicy(text,'Edit')==='Ask' || /^(?:can|could|would) (?:i|we) (?:see|discuss|talk|try talking|compare)\b/i.test(text.trim()) ||
     /\?\s*$/.test(text) && !/^(?:(?:please|hey) )?(?:can|could|would|will) (?:you|we) (?:make|change|set|add|move|animate|draw|use|keep|try)\b/i.test(text.trim());
+}
+
+export function referenceQuestionShot(text:string, board:Storyboard, viewed:number):number|undefined {
+  const number = numberedShot(text);
+  if (number!==undefined) return number ?? undefined;
+  if (/\b(?:last|final|closing) (?:shot|scene|card|frame)\b/i.test(text)) return board.shots.length;
+  if (/\bopening (?:shot|scene|frame)\b/i.test(text)) return 1;
+  if (/\b(?:this (?:shot|frame|scene|one|cut)|here|(?:does|is) this work(?:ing)?)\b/i.test(text)) return viewed;
 }
 
 export function withPart(brief:MotionBrief, part:MotionPart, enabled:boolean):MotionBrief {

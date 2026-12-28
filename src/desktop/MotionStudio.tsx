@@ -17,7 +17,7 @@ import {brandPlaceholder, defaultMotion, isLaunchFilm, motionPreferences, sugges
 import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import {MotionChat, type MotionThread} from './MotionChat.tsx';
 import {revisionBrief, reviseDraft, shotLabel, shotLock, type Draft as Proposal} from './motionRevision.ts';
-import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, pitchReply, referenceColors, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
+import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, pitchReply, referenceColors, referenceQuestionShot, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
 import type {MotionScene} from '../../shared/scene.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
@@ -74,7 +74,7 @@ function AgentPreview({outgoing,send,back,disabled,inline}:{
   const sheets = count>frames.length;
   const name = MODELS.find(option=>option.id===model)!;
   return <section className="motion-outgoing" aria-label="Review motion request">
-    <h3>{outgoing.advice ? 'Ask about this draft' : 'Review before sending'}</h3>
+    <h3>{outgoing.advice ? 'Review your question' : 'Review before sending'}</h3>
     {outgoing.scope && <strong>{outgoing.scope}</strong>}
     {inline && <p>{outgoing.message}</p>}
     {outgoing.suggestion && <details open><summary>Suggestion to use</summary><p>{outgoing.suggestion}</p></details>}
@@ -108,6 +108,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const [advice,setAdvice] = useState<Advice>();
   const [reference,setReference] = useState(resume?.reference ?? props.reference);
   const [board,setBoard] = useState<Storyboard>();
+  const [viewedShot,viewShot] = useState(1);
   const [measuring,setMeasuring] = useState(false);
   const [selection,select] = useState<MotionTarget|undefined>(()=>initialTarget(props));
   const [model,setModel] = useState(props.model);
@@ -139,6 +140,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const ask = !accepting && motionQuestion(text || (!proposal ? brief.message : ''));
   const pick = question && choiceReply(question,text);
   const aboutShot = !!proposal || brief.mode==='revise';
+  const referenceShot = inline && !aboutShot && board && ask
+    ? referenceQuestionShot(text || brief.message,board,viewedShot) : undefined;
+  const referenceScope = referenceShot ? 'Reference shot '+referenceShot : undefined;
   const skillMessage = aboutShot ? text || brief.message : [brief.message,text].filter(Boolean).join('\n');
   const ready = !loading && !book.unreadable(video.id) && !blocked && !!brief.message.trim() && (!reference || !!board) &&
     !!brief.brand.trim() && (brief.format==='project' || validFormat(brief.format)) &&
@@ -292,9 +296,10 @@ export function MotionStudio(props:Props):React.ReactElement {
         const result = await desktopApi.motionDraft(input,signal);
         return preview(result,input,signal,message,'local');
       }
+      if (referenceShot!==undefined && !board?.shots[referenceShot-1]) throw new Error('Choose a shot in the reference storyboard.');
       const request:DesktopRequest = {project:video.id,base,selection:null,turn:crypto.randomUUID(),
         conversation:input.conversation ?? crypto.randomUUID(),motionPreview:input.motionPreview,
-        motionSuggestion:suggestion?.text,policy:asking?'Ask':'Review',history:[],model,effort:modelEffort(model),message:requestBrief.message,motion:requestBrief,
+        referenceShot,motionSuggestion:suggestion?.text,policy:asking?'Ask':'Review',history:[],model,effort:modelEffort(model),message:requestBrief.message,motion:requestBrief,
         skills:library.length ? selectSkills(library,requestBrief.message,choice) : undefined,
         direction:activeDirection(book.read(video.id),edit.clips.map(clip=>clip.id)),
         sharing:{details:true,history:false,transcript:false,frames:false,notes:false},
@@ -305,7 +310,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       checkPreview(request,prepared);
       if (inline && requestBrief.target) select(requestBrief.target);
       setOutgoing({input,preview:prepared,pending,message,advice:asking,
-        scope:shotLabel(current,requestBrief.target),suggestion:suggestion?.text});
+        scope:referenceScope ?? shotLabel(current,requestBrief.target),suggestion:suggestion?.text});
     });
   }
 
@@ -472,10 +477,11 @@ export function MotionStudio(props:Props):React.ReactElement {
             reference={reference} brief={brief} allowFrames={allowFrames} disabled={busy || !!outgoing || !!proposal && !inline}
             onChange={(id,value,storyboard)=>{
               if (outgoing && id!==reference) back();
+              if (id!==reference || value.referenceRevision!==brief.referenceRevision || value.starts!==brief.starts) setAdvice(undefined);
               if (brief.parts.includes('palette')!==value.parts.includes('palette')) overrides.current.palette=true;
               setReference(id);setBrief(value);setBoard(storyboard);
             }}
-            onBusy={setMeasuring} onSeek={seekReference}/>;
+            onBusy={setMeasuring} onSeek={seekReference} onViewShot={inline && !aboutShot ? viewShot : undefined}/>;
   const stage = <MotionStage project={video.id} edit={current} origins={proposal?.origins} brief={brief} before={edit} {...{media,player,start}} selected={selection}
               onSelect={select} followPlayhead={!!inline} disabled={busy || !!outgoing}/>;
   const checks = proposal?.origins?.filter(o=>o.kind==='fallback' || o.uncertain) ?? [];
@@ -488,7 +494,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       !!reference && !board || !brief.brand.trim() || !!brief.stills.length && !allowFrames;
     const disabled = turnBlocked || !(proposal ? text : skillMessage.trim());
     const named = namedShot(current,text);
-    const scope = shotLabel(current,named ? {scene:named} : selection);
+    const scope = referenceScope ?? shotLabel(current,named ? {scene:named} : selection);
     const choose = (words:string,typed=false) => {
       const next = refineMotionBrief(brief,words);
       setBrief(next);
