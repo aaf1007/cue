@@ -60,6 +60,18 @@ test('what is in the picture is recognized at the time it happens, whatever the 
   assert.doesNotMatch(JSON.stringify([...found.values()]), /kitchen|dog/);
 });
 
+const aerial = '/System/Library/Wallpapers/.default/Golden Gate.mov';
+test('a moving 4K aerial is sampled across the take with its original HEVC frames', {
+  skip: mac || (!existsSync(aerial) && 'No system aerial on this Mac'),
+}, async ()=>{
+  await copyFile(aerial,path.join(raw,'field.mov'));
+  const found = await inspectFootage(project,[take('field.mov',60,{width:3840,height:2160})],signal());
+  const {samples,status} = found.get('raw/field.mov')!;
+  assert.equal(status,'visual');
+  assert.ok(samples[0].at<10 && samples.at(-1)!.at>50);
+  assert.ok(samples.some(s=>s.labels.includes('bridge')));
+});
+
 test('a format macOS cannot open is seen through its preview, and has timing alone without one', {skip: real}, async () => {
   film('take.webm', [[road, 3]], '-c:v', 'libvpx-vp9', '-deadline', 'realtime');
   ffmpeg('-i', path.join(raw, 'take.webm'), path.join(raw, '../proxies/take.mp4'));

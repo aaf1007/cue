@@ -2,6 +2,7 @@ import {alternateOpening} from '../shared/opening.ts';
 import {canon} from '../shared/comparison.ts';
 import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
 import {validSkills} from '../shared/skillRouting.ts';
+import {openingPitch} from './openingPitch.ts';
 import {inspectFootage} from './footageEvidence.ts';
 import {checkDirection, DirectionConflict, validDirection} from '../shared/direction.ts';
 import {creativeDirection, directionNotes, guided} from './creativeDirection.ts';
@@ -858,25 +859,34 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   const review = !!req.revise && req.policy !== 'Ask' || req.policy === 'Hybrid' && (!selectionOnly || req.reference) ||
     req.policy === 'Edit' && (!req.sharing.details || !!req.range);
   let proof:string | undefined;
+  const notes = directionNotes(answer, req);
+  let pitch:ReturnType<typeof openingPitch>;
   const reply = await proposalReply({
     req:{...req,selection,policy:review ? 'Review' : req.policy},original:snapshot.original,
-    role: 'Director', answer, signal,
+    role: 'Director', answer, signal, direct:guided(req),
     data: {edit:snapshot.edit, media:snapshot.media.filter(item => request.aliases.source.has(item.src)),
       pictures:[], reference:snapshot.reference, match:req.match, moments:request.moments},
     validateProposal: after => {
       if (req.direction) checkDirection(snapshot.edit, after, req.direction);
       if (sourcePrivacyProblem(after, snapshot.rules)) throw new InvalidSuggestion('Check privacy masks.');
+      if (notes && guided(req) && request.coverage && !req.match && !req.reference && !req.range) {
+        pitch = openingPitch(after,request.coverage,request.aliases.source,notes.teaserShot);
+      }
       if (req.direction && !req.reference && !req.range) proof = draftReceipt(req.turn,req.base,snapshot.footage,after);
     },
   });
   if (guided(req) && reply.suggestion) reply.suggestion.automatic = false;
   // The verified exchange must include the question a short follow-up answers.
-  const notes = directionNotes(answer, req);
+  if (notes && pitch) {
+    notes.teaserShot = pitch.teaserShot;
+    if (!notes.question && !reply.text.includes('?')) notes.question = pitch.question;
+  }
   if (notes?.question && !reply.text.includes(notes.question)) {
     reply.text = reply.text.slice(0, 29998 - notes.question.length) + '\n\n' + notes.question;
   }
   const result = await finish(request, conversation, reply, proof);
   if (!result.regenerate && notes) result.directionNotes = notes;
+  if (!result.regenerate && pitch?.localCue) result.localCue = pitch.localCue;
   return result;
 }
 

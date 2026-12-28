@@ -25,7 +25,7 @@ export function creativeDirection(req: DesktopRequest, aliases: Map<string,strin
     instructions.push(
       'Keep the JSON response format. You may include "assumptions" (short string array). Identify uncertainties, especially when evidence is timing only.',
       guided(req)
-        ? 'Direct with me. Pitch a specific direction in text, grounded in the available material. Build a playable proposal in operations now. Add at most one "question" string about a meaningful creative tradeoff to refine it. Skip known answers. No questionnaire. For a first cut choose an opening and, if suitable, identify a contrasting later shot for an optional silent teaser with "teaserShot" (its one-based position in the proposed cut). Preserve narration.'
+        ? 'Direct with me. Pitch a specific direction in text, grounded in the available material. Build a playable proposal in operations now. After the pitch, put a single question about a specific shot, timing or sound choice in the "question" field. Keep questions out of text. Skip known answers. No questionnaire. For a first cut choose an opening and, if suitable, identify a contrasting later shot for an optional silent teaser with "teaserShot" (its one-based position in the proposed cut). Preserve narration.'
         : delegation(req.message) === 'choice'
           ? 'The creator delegates this choice only. Resolve the pending question, explain the choice and keep all prior decisions.'
           : 'Make the requested changes directly. For Quick draft, choose the direction, skip the interview, finish the cut and identify the assumptions you made.',
@@ -36,7 +36,7 @@ export function creativeDirection(req: DesktopRequest, aliases: Map<string,strin
 
 export function directionNotes(answer: Record<string,unknown>, req: DesktopRequest): DirectionNotes | undefined {
   if (!req.direction || req.policy === 'Ask') return;
-  const question = guided(req) && typeof answer.question === 'string' ? answer.question.trim().slice(0,500) : undefined;
+  const question = guided(req) && typeof answer.question === 'string' ? answer.question.trim().split(/(?<=\?)/,1)[0].slice(0,500) : undefined;
   const assumptions = Array.isArray(answer.assumptions) ? answer.assumptions
     .filter((a): a is string => typeof a === 'string' && !!a.trim()).slice(0,5).map(a => a.trim().slice(0,300)) : [];
   const teaserShot = guided(req) && typeof answer.teaserShot === 'number' && Number.isSafeInteger(answer.teaserShot) &&

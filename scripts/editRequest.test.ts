@@ -21,6 +21,7 @@ const feedback = [
 ];
 const previews = ['Preview a shorter intro', 'Suggest a title', 'Can you show me a preview?', 'Propose a cut for review'];
 const custom = [
+  'Make a cinematic reel with a strong opening but skip the ending', 'Make a 15-second cinematic reel',
   'Make a video without the last recording', 'Create a 45-second video', 'Make the titles blue',
   'Trim the start but do not change the music', 'Cut only the talking parts', 'Make a DIML and hide my address',
   'Make a first cut with my clips except the last one', 'Make a first cut. Use just the first source.',
@@ -32,6 +33,14 @@ for (const [expected, requests] of [['Ask',feedback], ['Review',previews], ['Edi
     assert.equal(plainFirstCut(message),requests === direct);
   });
 }
+
+test('a creative fallback is limited to unconstrained collaborative previews',()=>{
+  for (const message of ['Make me a cinematic reel with a strong opening','Make a quiet cinematic story.']) {
+    assert.ok(plainFirstCut(message,{direct:true}));
+    assert.ok(!plainFirstCut(message));
+  }
+  for (const message of [...feedback,...custom]) assert.ok(!plainFirstCut(message,{direct:true}));
+});
 
 for (const policy of ['Ask','Review','Hybrid'] as const) test('Keep the permissions of older ' + policy + ' requests', () => {
   assert.equal(requestPolicy('Make me a video',policy),policy);

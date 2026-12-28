@@ -70,4 +70,4 @@ export type RequestPreview = {
 export type DirectionNotes = {question?:string; assumptions:string[]; teaserShot?:number};
 
 // A stale answer stays in its chat, without a target or actionable suggestion.
-export type DesktopReply = AgentReply & {directionNotes?: DirectionNotes; regenerate?: string; recentTurns?: number; motion?: MotionProposal};
+export type DesktopReply = AgentReply & {localCue?:string; directionNotes?: DirectionNotes; regenerate?: string; recentTurns?: number; motion?: MotionProposal};

@@ -91,8 +91,8 @@ function UserMessage({message}:{message:string}) {
   </> : message}</div>;
 }
 
-function Answer({item, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
-  item: Turn; disabled: boolean; stale: boolean; viewing:boolean; earlier:boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
+function Answer({item, localCue, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
+  item: Turn; localCue?:string; disabled: boolean; stale: boolean; viewing:boolean; earlier:boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
   onReview: () => void; onDismiss: () => void; onRepeat: () => void; onUndo: () => void;
 }): React.ReactElement {
   const model = MODELS.find(m => m.id === item.model)!;
@@ -118,6 +118,7 @@ function Answer({item, disabled, stale, viewing, earlier, edit, onRestore, onFoc
       {item.coverage && <p className="cue-chat-caption">On this Mac · {coverageLabel(item.coverage)}</p>}
       {item.roles?.map(role=><span className="cue-chat-caption" key={role.name} title={role.version}>
         {role.name} · {role.role} · {role.version.slice(0,7)} </span>)}
+      {localCue && <p className="cue-chat-caption" title="Estimated from a few frames on your Mac. These labels can be wrong.">{localCue}</p>}
       <AssistantText text={item.answer}/>
       {item.notes?.assumptions.map((assumption,index)=><p key={index} className="cue-chat-caption">{assumption}</p>)}
       {earlier && <p className="cue-chat-caption">Earlier draft</p>}
@@ -168,6 +169,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     setOutgoing(undefined);
     setExpanded(false);
   };
+  const [cue,setCue] = useState<{turn:string;text:string}>();
   const [comparison, setComparison] = useState<Comparison & {protections: string; previous?:EditDoc}>();
   const [shot,setShot] = useState<string>();
   const draft = props.stage && comparison && !comparison.item.range && !comparison.item.referenced &&
@@ -234,6 +236,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   }, [context, protectionsChanged, permissionChanged]);
   useLayoutEffect(()=>{
     setComparison(undefined);
+    setCue(undefined);
     setShot(undefined);
   },[cutScope,protectionsChanged]);
 
@@ -445,6 +448,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       if (job.controller.signal.aborted) return;
       const item = book.receive(request, reply, {preview,playback:preview.playback, nextDraft:job.nextDraft});
       if (!lifetime.aborted) {
+        if (reply.localCue) setCue({turn:item.turn,text:reply.localCue});
         const answering = question && (replyPrompt && request.message.includes(replyPrompt) ||
           request.history.some(line=>line.role==='assistant' && line.text.includes(question.question)));
         director.record(request,reply,answering ? question.turn : undefined);
@@ -644,6 +648,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         </div>}
         {chat.turns.map(item => {
           return <Answer key={item.turn} item={item} disabled={busy} stale={!fresh(item)} edit={current?.edit}
+            localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
             viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
             onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
             onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>{

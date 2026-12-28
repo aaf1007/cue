@@ -1714,3 +1714,20 @@ test('an altered, cross-chat, hidden or newly protected preview cannot be used f
   assert.equal((await post(dispatch(valid.id))).status,409);
   assert.equal((await calls()).filter(c=>c.input).length,1);
 });
+
+test('an unconstrained cinematic request gets a playable pitch when the model provides only tips',async()=>{
+  const {owner,source} = await footage();
+  const other = await importDesktopMedia(owner.id,'Second.mp4',Readable.from([otherSample]));
+  const cut = await video(owner.id,[source.mediaId,other.mediaId]);
+  const req:DesktopRequest = {...await draft(cut.id),direction:{mode:'direct',locks:[]},policy:'Edit',
+    message:'Make a cinematic reel with a strong opening',sharing:{...none,details:true}};
+  await install({reply:{text:'What clips do you have? Import some clips.',operations:[]}});
+  const reply = await api<DesktopReply>(dispatch((await preview(req)).id));
+  assert.equal(reply.suggestion?.automatic,false);
+  assert.match(reply.text,/first take.*last shot/);
+  assert.match(reply.directionNotes?.question ?? '',/Shot 2 runs/);
+  assert.equal(reply.text.match(/\?/g)?.length,1);
+  assert.doesNotMatch(reply.text,/Import|tell me/);
+  const limited = {...req,turn:randomUUID(),message:'Make a cinematic reel without the first recording'};
+  assert.equal((await api<DesktopReply>(dispatch((await preview(limited)).id))).suggestion,undefined);
+});
