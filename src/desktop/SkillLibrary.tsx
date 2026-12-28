@@ -93,7 +93,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           const installed = await req<InstalledSkill[]>('GET', endpoint, undefined, {}, {signal});
           if (signal.aborted) return;
           onChange(installed);
-          next = {name:'review',origin,...result,base:installed.find(skill=>skill.id===result.skill.id)};
+          const reviewed = github ? {...origin,github:result.skill.source} : origin;
+          next = {name:'review',origin:reviewed,...result,base:installed.find(skill=>skill.id===result.skill.id)};
         }
       }
     } catch (error) {
@@ -240,8 +241,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           event.preventDefault();
           if (link.trim()) void review({github: link.trim()});
         }}>
-          <input aria-label="GitHub folder link" data-focus="github" value={link} maxLength={1024} spellCheck={false} autoComplete="off"
-            placeholder="github.com link to a folder with SKILL.md" onChange={event => setLink(event.target.value)}/>
+          <input aria-label="GitHub repository or skill folder" data-focus="github" value={link} maxLength={1024} spellCheck={false} autoComplete="off"
+            placeholder="Paste a GitHub repository or skill folder link" onChange={event => setLink(event.target.value)}/>
           <button className="cue-pill" disabled={!link.trim() || saving}>Review link</button>
         </form>
         <div>

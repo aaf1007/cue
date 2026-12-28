@@ -86,14 +86,20 @@ function githubFailure(error: unknown): never {
 // Fix both the host and each API route. Never follow a remote URL supplied
 // by a tree, a redirect, a relative link or a Markdown document.
 async function github(url: string): Promise<Source> {
-  const match = typeof url === 'string' && url.length <= 1024 &&
-    /^https:\/\/github\.com\/([\w-]+)\/([\w.-]+)\/tree\/([\w.-]+)(?:\/(.+?))?\/?$/.exec(url);
-  if (!match) throw new SkillImportError('Paste a link like https://github.com/owner/repo/tree/ref/skill-folder.');
-  const [, owner, repo, ref, encoded = ''] = match;
+  if (typeof url !== 'string' || url.length > 1024) throw new SkillImportError('Check the GitHub link.');
+  if (/[?#]/.test(url)) throw new SkillImportError('Remove the query and fragment from the GitHub link.');
+  const match = /^(?:https:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/([\w.-]+)(?:\/tree\/([\w.-]+)(?:\/(.+?))?)?\/?$/.exec(url);
+  if (!match) throw new SkillImportError('Paste the public GitHub repository link or open the folder containing SKILL.md and copy its link.');
+  const [, owner, name, requestedRef, encoded = ''] = match;
+  const repo = requestedRef ? name : name.replace(/\.git$/, '');
+  const ref = requestedRef ?? 'HEAD';
   if (/%2f/i.test(encoded)) throw new SkillImportError('Use plain slashes in the GitHub folder path.');
-  const folder = decodeURIComponent(encoded);
-  checkPath([owner, repo, ref, ...(folder ? [folder] : [])].join('/'));
-  if (folder && /[?#]/.test(folder)) throw new SkillImportError('Remove the query and fragment from the GitHub link.');
+  const validateFolder = (path: string) => {
+    checkPath([owner, repo, ref, ...(path ? [path] : [])].join('/'));
+    if (/[?#]/.test(path)) throw new SkillImportError('Remove the query and fragment from the GitHub link.');
+    return path;
+  };
+  let folder = validateFolder(decodeURIComponent(encoded));
   const base = 'https://api.github.com/repos/' + owner + '/' + repo;
   const signal = AbortSignal.timeout(20_000);
 
@@ -126,7 +132,23 @@ async function github(url: string): Promise<Source> {
   if (listing?.truncated !== false || !Array.isArray(listing.tree)) {
     throw new SkillImportError('GitHub did not return the entire file list. Import a local folder.');
   }
-  const result = manifest(url.replace(/\/$/, ''), commit);
+  if (!requestedRef) {
+    // Discover once on the pinned tree. Updates stay in the reviewed folder
+    // even if the repository later adds a different skill.
+    const candidates: string[] = [];
+    for (const entry of listing.tree) {
+      if (typeof entry?.path !== 'string') throw new SkillImportError('Invalid GitHub file list.');
+      if (entry.type === 'blob' && entry.mode === '100644' && /(?:^|\/)SKILL\.md$/.test(entry.path)) candidates.push(entry.path);
+    }
+    if (!candidates.length) throw new SkillImportError('No readable SKILL.md found. Check the repository or paste the exact folder link from another branch.');
+    if (candidates.length !== 1) throw new SkillImportError('This repository has several skills. Paste the GitHub link to the folder of the skill you want.');
+    checkPath(candidates[0]);
+    folder = validateFolder(candidates[0].split('/').slice(0, -1).join('/'));
+  }
+  const source = 'https://github.com/' + owner + '/' + repo + '/tree/' + ref +
+    (folder ? '/' + folder.split('/').map(encodeURIComponent).join('/') : '');
+  if (source.length > 1024) throw new SkillImportError('Choose a shorter GitHub folder path.');
+  const result = manifest(source, commit);
   const prefix = folder ? folder + '/' : '';
   for (const entry of listing.tree) {
     if (typeof entry?.path !== 'string') throw new SkillImportError('Invalid GitHub file list.');
@@ -141,6 +163,9 @@ async function github(url: string): Promise<Source> {
     }
     result.add(entry.path.slice(prefix.length), entry.mode === '100755' ? undefined :
       () => download('/git/blobs/' + entry.sha, textLimit, 'application/vnd.github.raw+json').catch(githubFailure));
+  }
+  if (!result.files.get('SKILL.md')) {
+    throw new SkillImportError('No readable SKILL.md in this folder. If it moved, paste the new folder link to review it.');
   }
   return result;
 }

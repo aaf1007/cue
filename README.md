@@ -67,7 +67,7 @@ Open **What Cue sees** next to Send to change what goes with your message or see
 
 A skill gives Cue written guidance about decisions such as where to cut, which questions to ask and what to check. Both modes work without installing one.
 
-1. Open **Skills**. Choose a standalone folder containing `SKILL.md`, or paste a public GitHub folder link in the form `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. Use a standalone copy outside global agent skill directories.
+1. Open **Skills**. Paste a public GitHub repository link if it contains one `SKILL.md`. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder containing `SKILL.md` outside global agent skill directories.
 2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. Installing guidance runs no package scripts and changes no sharing permissions.
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
 4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.

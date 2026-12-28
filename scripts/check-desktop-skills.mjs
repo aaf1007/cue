@@ -1,5 +1,6 @@
 // Run in an isolated Cue profile. Only the native folder chooser is simulated.
 // --github additionally reviews a public, immutable package without installing it.
+// --repository exercises discovery from a public repository's default branch.
 import assert from 'node:assert/strict';
 import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {cueRequest,desktopSample,makeCueRoot,pressText,startCue} from './desktop-test.mjs';
@@ -31,17 +32,21 @@ try {
   await page.viewport(1240,760);
   await open();
   await wait('No skills installed yet');
-  if (process.argv.includes('--github')) {
+  const discover = process.argv.includes('--repository');
+  if (discover || process.argv.includes('--github')) {
     const revision = '5c9de60baca51136548053dd3eb51c107647adef';
-    await page.press(dialog+' [aria-label="GitHub folder link"]');
-    await page.type('https://github.com/SiddDevZ/launch-video-skill/tree/'+revision+'/skills/launch-video');
+    await page.press(dialog+' [aria-label="GitHub repository or skill folder"]');
+    const repo = 'https://github.com/SiddDevZ/launch-video-skill';
+    await page.type(discover ? repo : repo+'/tree/'+revision+'/skills/launch-video');
     await click('Review link');
     await wait('Written guides only');
-    assert.equal(await page.evaluate(q(dialog+' code')+'.innerText'),revision);
+    const commit = await page.evaluate(q(dialog+' code')+'.innerText');
+    if (discover) assert.match(commit,/^[a-f0-9]{40}$/);
+    else assert.equal(commit,revision);
     assert.match(await page.evaluate(q(dialog)+'.textContent'),/references\/interview\.md/);
     await click('Cancel');
     assert.deepEqual(await state(),[]);
-    console.log('ok    Pinned GitHub guides, omitted executable workflow and cancellation');
+    console.log('ok    Reviewed GitHub guides, omitted executable workflow and cancellation',commit);
   }
 
   // Use the regular file preview endpoint with our fixture bytes. All review
@@ -131,7 +136,9 @@ try {
   await page.press(brief);
   await page.type('Make a first cut.');
   await page.press('.nv-disclosure button');
-  await page.waitFor('!!document.querySelector(".cue-message-context pre, .cue-message-context [role=alert]")');
+  // A cold local scene analysis can outlast the default 15-second UI wait.
+  await page.waitFor('!!document.querySelector(".cue-message-context pre, .cue-message-context [role=alert]")',
+    {timeout:45000,what:'first-cut preview after footage analysis'});
   const prompt = await page.evaluate(q('.cue-message-context pre')+'?.textContent');
   assert.ok(prompt,await page.evaluate(q('.cue-message-context')+'.innerText'));
   assert.doesNotMatch(prompt,/Respect pauses|Open with a wide shot/);

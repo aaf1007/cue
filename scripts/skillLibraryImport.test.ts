@@ -100,9 +100,50 @@ test('GitHub reads one ref then only pinned tree and guidance blobs, excluding u
   assert.deepEqual(preview.omitted, ['scripts/run.sh', 'unused.md']);
 });
 
+for (const folder of ['', 'skills/quiet', 'skills/quiet cuts']) {
+  test('a repository link resolves a single skill at '+(folder || 'root')+' and keeps updates on that path', async t => {
+    const repo = 'https://github.com/sample/editor';
+    const path = (folder ? folder + '/' : '') + 'SKILL.md';
+    const tree = [{...blob('SKILL.md'), path}];
+    if (folder) tree.push({...blob('link'), path:'docs/SKILL.md', type:'tree', mode:'040000'},
+      {...blob('link'), path:'.claude/SKILL.md', mode:'120000'});
+    const requests: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: string) => {
+      requests.push(url);
+      if (url === base + '/commits/HEAD') return new Response(commit);
+      if (url === base + '/git/trees/' + commit + '?recursive=1') return Response.json({truncated: false, tree});
+      assert.equal(url, base + '/git/blobs/' + 'b'.repeat(40));
+      return new Response(skill('Keep the breath.'));
+    });
+    const url = folder ? repo.slice(8) : repo + '.git/';
+    const preview = await importSkill({github: url});
+    assert.equal(preview.version, commit);
+    assert.equal(preview.source, repo + '/tree/HEAD' + (folder ? '/' + encodeURI(folder) : ''));
+    assert.equal(requests.length, 3);
+    tree[0].path = 'moved/SKILL.md';
+    await assert.rejects(importSkill({github: preview.source}), /SKILL.md/);
+    assert.equal(requests.length, 5);
+  });
+}
+
+test('repository discovery refuses missing, ambiguous or unsafe skills before downloading text', async t => {
+  const repo = {github: 'https://github.com/sample/editor'};
+  let tree = [blob('other.md')];
+  const request = t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url.endsWith('/commits/HEAD') ? new Response(commit) : Response.json({truncated: false, tree}));
+  await assert.rejects(importSkill(repo), /No readable SKILL.md/);
+  tree = [blob('SKILL.md'), blob('another/SKILL.md')];
+  await assert.rejects(importSkill(repo), /several skills/);
+  for (const entry of [blob('SKILL.md','b','120000'), blob('../SKILL.md'), blob('a%2fb/SKILL.md'), blob('a?/SKILL.md')]) {
+    tree = [entry];
+    await assert.rejects(importSkill(repo), SkillImportError);
+  }
+  assert.equal(request.mock.callCount(), 12);
+});
+
 test('GitHub refuses ambiguous URLs before network access and refuses links, incomplete or interrupted downloads', async t => {
   const invalid = ['http://github.com/a/b/tree/main', 'https://example.com/a/b/tree/main',
-    'https://user@github.com/a/b/tree/main', 'https://github.com/a/b', 'https://github.com/a/b/tree/../main',
+    'https://user@github.com/a/b/tree/main', 'https://github.com/a/b?token=private', 'https://github.com/a/b/tree/../main',
     github + '?token=private', github + '/..', github + '/%2E%2E', github + '#section'];
   let listing: unknown = {};
   const request = t.mock.method(globalThis, 'fetch', async (url: string) => {
