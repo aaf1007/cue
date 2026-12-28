@@ -1,3 +1,5 @@
+import {checkDirection, DirectionConflict, validDirection} from '../shared/direction.ts';
+import {creativeDirection, directionNotes, guided} from './creativeDirection.ts';
 import {coverFrames} from './coverFrames.ts';
 import {firstCutMoments} from './roughCut.ts';
 import {localMatch} from './localMatch.ts';
@@ -67,7 +69,8 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion']);
+  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'direction']);
+  requireInput(value.direction === undefined || validDirection(value.direction));
   const {project, conversation, turn, message, base, selection, guidance, history = [], range, policy = 'Review'} = value;
   requireInput(typeof project === 'string' && typeof base === 'string' && /^[a-f0-9]{12}$/.test(base));
   const id = /^[a-zA-Z0-9_-]{4,64}$/;
@@ -250,6 +253,14 @@ async function snapshotFor(req: DesktopRequest, analyze?: AbortSignal, starts = 
   validate(edit);
   requireInput(!selection || targetFrame(edit, selection) != null);
   requireInput(!range || range.to <= timelineFrames(edit));
+  if (req.direction) {
+    const ids = new Set(edit.clips.map(c => c.id));
+    requireInput(req.direction.locks.every(id => ids.has(id)));
+    requireInput(!req.direction.only || (selection?.kind === 'clip' && selection.id === req.direction.only));
+    if (req.direction.only && req.direction.locks.includes(req.direction.only) && req.policy !== 'Ask') {
+      throw new DirectionConflict('This shot is locked. Unlock it before requesting a change.');
+    }
+  }
   // videoMedia includes detached recordings still used in the cut. Bind the
   // explicit selection too, including its order and any unavailable recordings.
   const video = (await desktopLibrary()).videos.find(item => item.id === project);
@@ -395,6 +406,7 @@ const words = (value: unknown): string | undefined => typeof value === 'string' 
 async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Conversation, signal: AbortSignal): Promise<Prepared> {
   if (req.motion) {
     const art = await prepareArtwork(req,{...snapshot,reference:snapshot.reference?.kind==='file'?snapshot.reference:undefined},signal);
+    if (req.direction) art.prompt = creativeDirection(req, new Map()) + '\n' + art.prompt;
     return {...art,aliases:{source:new Map(),clip:new Map(),text:new Map(),sound:new Map(),comment:new Map()},omitted:[],canOrder:false};
   }
   const {sharing, selection, range} = req;
@@ -542,6 +554,7 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
     reference && req.match ? matchInstructions(req.match, firstCut) : '',
     reference ? referenceInstructions(reference, {stills:examples.length, match:canOrder && !range && req.policy !== 'Ask'}) : '',
     req.policy !== 'Ask' && texts.some(t => t.kind === 'caption') ? motionInstruction : '',
+    creativeDirection(req, clip),
     JSON.stringify(context), '',
   ].join('\n');
   if (!sharing.details) {
@@ -750,6 +763,7 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   if (request.film) {
     await revalidate(req,snapshot);
     const proposal = await compileFilm(request.film,answer,signal);
+    if (req.direction) checkDirection(snapshot.edit, proposal.after, req.direction);
     validate(proposal.after);
     if (sourcePrivacyProblem(proposal.after,snapshot.rules)) throw new RequestError(409,changed);
     await revalidate(req,snapshot);
@@ -774,16 +788,25 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
     data: {edit:snapshot.edit, media:snapshot.media.filter(item => request.aliases.source.has(item.src)),
       pictures:[], reference:snapshot.reference, match:req.match, moments:request.moments},
     validateProposal: after => {
+      if (req.direction) checkDirection(snapshot.edit, after, req.direction);
       if (sourcePrivacyProblem(after, snapshot.rules)) throw new InvalidSuggestion('Check privacy masks.');
     },
   });
-  return finish(request, conversation, reply);
+  if (guided(req) && reply.suggestion) reply.suggestion.automatic = false;
+  // The verified exchange must include the question a short follow-up answers.
+  const notes = directionNotes(answer, req);
+  if (notes?.question && !reply.text.includes(notes.question)) {
+    reply.text = reply.text.slice(0, 29998 - notes.question.length) + '\n\n' + notes.question;
+  }
+  const result = await finish(request, conversation, reply);
+  if (!result.regenerate && notes) result.directionNotes = notes;
+  return result;
 }
 
 function failure(res: Response, error: unknown): void {
   if (res.destroyed) return;
   if (error instanceof RequestError) res.status(error.status).json({error: error.message});
-  else if (error instanceof SceneError || error instanceof InvalidStoryboard || error instanceof ShotRhythmError) {
+  else if (error instanceof DirectionConflict || error instanceof SceneError || error instanceof InvalidStoryboard || error instanceof ShotRhythmError) {
     res.status(422).json({error:error.message});
   } else if (error instanceof ProviderFailure) res.status(502).json({error: error.message});
   else if (error instanceof InvalidSuggestion) res.status(422).json({error: error.message === 'This proposal changed locked footage.'

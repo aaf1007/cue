@@ -1521,3 +1521,37 @@ test('missing or protected footage cannot silently promote the next recording to
   await fs.rm(projectPath(owner.id,source.src));
   assert.equal((await post('match',input)).status,409);
 });
+
+test('a locked shot blocks a provider edit before a preview is persisted, without leaking its ID', async () => {
+  const {body, file} = await footage();
+  const original = await fs.readFile(file, 'utf8');
+  const request: DesktopRequest = {...body, direction:{mode:'quick',locks:['ClipSecret']}, sharing:{...none,details:true}};
+  await install({reply:{text:'Muted',operations:[{op:'clip',id:'clip1',set:{muted:true}}]}});
+  const result = await preview(request);
+  assert.match(result.prompt,/Preserve these shots exactly.*clip1/);
+  assert.doesNotMatch(result.prompt,/Secret/);
+  const refused = await post(dispatch(result.id));
+  assert.equal(refused.status,422);
+  assert.match(await refused.text(), /locked shot/);
+  await assert.rejects(fs.stat(turnFile(body.project,body.turn)),{code:'ENOENT'});
+  assert.equal(await fs.readFile(file,'utf8'), original);
+  const early = await post('requests',{...request,direction:{...request.direction,only:'ClipSecret'}});
+  assert.equal(early.status,422);
+  assert.equal((await calls()).filter(call=>call.input).length,1);
+});
+
+for (const [message, automatic] of [
+  ['This feels rushed',false], ['Trim the last two seconds',true], ['You decide',true],
+] as const) test('Direct with me follows existing approvals for '+message, async () => {
+  const {body} = await footage();
+  await install({reply:{text:'Try it quietly.',question:'Keep the silence?',assumptions:['Quiet train',42],
+    operations:[{op:'clip',id:'clip1',set:{muted:true}}]}});
+  const result = await preview({...body,message,policy:'Edit',sharing:{...none,details:true},
+    direction:{mode:'direct',locks:[],only:'ClipSecret'}});
+  assert.match(result.prompt,/Edit only clip1/);
+  const reply = await api<DesktopReply>(dispatch(result.id));
+  assert.equal(reply.suggestion?.automatic,automatic);
+  assert.equal(reply.directionNotes?.question,automatic ? undefined : 'Keep the silence?');
+  assert.deepEqual(reply.directionNotes?.assumptions,['Quiet train']);
+  assert.equal(reply.text.includes('Keep the silence?'), !automatic);
+});
