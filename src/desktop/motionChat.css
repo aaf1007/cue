@@ -14,6 +14,11 @@
   & .cue-chat-thread { gap: 1.2em; }
   & .cue-chat-thread > * { flex-shrink: 0; }
   & .cue-chat-byline { color: var(--accent-line); }
+  & .mc-guidance[data-continuing=true] { margin-top: -1.2em; }
+  & .mc-guidance .cue-chat-actions .cue-pill { color: var(--text); padding: 5px 12px; background: var(--fill); border: 1px solid var(--line); }
+  & .mc-guidance .cue-chat-actions .cue-pill:hover:enabled { color: var(--accent-line); background: var(--accent-soft); }
+  & .mc-palette { display: flex; gap: 3px; margin: 10px 0 14px; }
+  & .mc-palette span { width: 29px; height: 19px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); }
   & .cue-chat-answer p { margin: .5em 0; }
   & .cue-chat-answer details { font-size: .9em; color: var(--muted); }
   & .cue-chat-answer ul { margin: .3em 0; padding-left: 1.3em; max-height: 10em; overflow: auto; }

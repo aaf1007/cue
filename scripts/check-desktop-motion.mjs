@@ -318,6 +318,7 @@ async function converse(built,shots) {
   await wait('Logo added');
   await page.choose('.mc-assets button:last-child',kit?path.join(kit,'cue-editor.png'):built.screen);
   await wait('Images · 1');
+  assert.ok(await page.evaluate('document.querySelectorAll(".mc-palette span").length')>=2);
   await capture('pitch');
   await button('.sb-share','Every shot · '+shots);
   await page.waitFor(contains('.sb-share',shots+' selected'));
@@ -334,9 +335,12 @@ async function converse(built,shots) {
   await fill(input,'');
   await button(log,'Match its colors');
   await wait('Keep the rhythm');
-  await fill(input,'Keep the rhythm');
+  await fill(input,'yeah');
   await page.key('Enter');
   await wait('name alone');
+  await wait('I’ll cut on the same beats');
+  assert.equal((await page.evaluate(q(log)+'.innerText')).split('I found '+shots+' shots').length,2);
+  await capture('refinements');
   await fill(input,'End with “Cut by feel.”');
   await button('.sb-share','Motion detail · 128');
   await button(actions,'Review draft');

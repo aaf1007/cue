@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {brandPlaceholder, defaultMotion, isLaunchFilm, isMotionRequest} from '../shared/motionBrief.ts';
 import {toStoryboard} from '../shared/storyboard.ts';
-import {acceptsSuggestion, suggestedRevision, choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
+import {pitchReply, referenceColors, acceptsSuggestion, suggestedRevision, choiceReply, motionPitch, motionQuestion, refineMotionBrief} from '../src/desktop/motionConversation.ts';
 import type {MotionChoice} from '../src/desktop/motionChoices.ts';
 
 const brief = defaultMotion('Make a launch film for Cue.');
@@ -72,4 +72,41 @@ for (const [text,name] of [
   assert.ok(isMotionRequest(text));
   assert.equal(brief.brand,name);
   assert.match(motionPitch(brief,board).idea,/center/);
+});
+
+for (const text of ['Not sure','not sure yet.', 'I don’t know', "I haven't decided", 'Maybe', 'No idea', 'Unsure', 'idk', 'You decide']) {
+  test('defer the end title · '+text,()=>{
+    const unnamed = defaultMotion('Make a launch film.');
+    assert.equal(refineMotionBrief(unnamed,text).brand,brandPlaceholder);
+    const answer = pitchReply(unnamed,motionPitch(unnamed,board),text);
+    assert.ok(answer);
+    const later = refineMotionBrief(unnamed,answer);
+    assert.equal(later.brand,brandPlaceholder);
+    assert.equal(motionPitch(later,board).part,'palette');
+    assert.equal(refineMotionBrief(later,'Call it Not Sure').brand,'Not Sure');
+  });
+}
+
+test('short replies refine the active question and never match a compound request',()=>{
+  const palette = motionPitch(brief,board);
+  for (const text of ['same colors','Yes','Yeah','match it','the reference','Use its colours.']) {
+    assert.equal(pitchReply(brief,palette,text),'Match its colors');
+  }
+  assert.equal(pitchReply(brief,palette,'My colors'),'Use my colors');
+  const next = refineMotionBrief(brief,'Match its colors');
+  const timing = motionPitch(next,board);
+  assert.equal(pitchReply(next,timing,'Yeah'),'Keep the rhythm');
+  assert.equal(pitchReply(next,timing,'no'),'Use new timing');
+  for (const text of ['Yeah but keep my blue','New timing and use a black title','Why use the same colors?', 'Recolor shot 3']) {
+    assert.equal(pitchReply(brief,palette,text),undefined);
+    assert.equal(pitchReply(next,timing,text),undefined);
+  }
+  const named = refineMotionBrief(next,'Keep the rhythm');
+  assert.equal(pitchReply(named,motionPitch(named,board),'just the name'),'Name only');
+  assert.equal(motionPitch(refineMotionBrief(named,'Name only'),board).question,undefined);
+});
+
+test('swatches show distinct measured colors in shot order',()=>{
+  const shots = ['#123456','#133658','not a color','#ffff00','#123456','#ff5500'].map(color=>({...board.shots[0],palette:[color]}));
+  assert.deepEqual(referenceColors({...board,shots}),['#123456','#ffff00','#ff5500']);
 });

@@ -17,7 +17,7 @@ import {brandPlaceholder, defaultMotion, isLaunchFilm, motionPreferences, sugges
 import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import {MotionChat, type MotionThread} from './MotionChat.tsx';
 import {revisionBrief, reviseDraft, shotLabel, shotLock, type Draft as Proposal} from './motionRevision.ts';
-import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
+import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, pitchReply, referenceColors, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
 import type {MotionScene} from '../../shared/scene.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
@@ -162,7 +162,9 @@ export function MotionStudio(props:Props):React.ReactElement {
       project:video.id,conversation:thread.chat.id,base,model,message,answer,motion:kind,
     },resume?.draft ?? initial);
     thread.pause();
-    if (!started && initial && message!==initial) add(initial,pitch.idea,'local');
+    if (!started && initial && message!==initial) {
+      add(initial,[pitch.idea,mode==='direct' && pitch.question].filter(Boolean).join('\n\n'),'local');
+    }
     setStarted(true);
     add(message,answer,motion);
   }
@@ -478,19 +480,22 @@ export function MotionStudio(props:Props):React.ReactElement {
     const disabled = turnBlocked || !(proposal ? text : skillMessage.trim());
     const named = namedShot(current,text);
     const scope = shotLabel(current,named ? {scene:named} : selection);
-    const choose = (words:string) => {
+    const choose = (words:string,typed=false) => {
       const next = refineMotionBrief(brief,words);
       setBrief(next);
       setIssue('');setAdvice(undefined);
-      if (words===text) setReply('');
-      record(words,next.brand!==brief.brand?'I’ll use '+next.brand+' for the name.':next.copy!==brief.copy?
-        'I’ll end with “'+next.copy+'”.':'I’ve added that to the brief.');
+      if (typed || words===text) setReply('');
+      const follow = motionPitch(next,board);
+      const confirmation = next.brand!==brief.brand ? 'I’ll use '+next.brand+' for the name.' :
+        pitch.part==='palette' ? next.parts.includes('palette') ? 'I’ll use the measured colors from each shot.' : 'I’ll use your brand colors from the kit.' :
+        pitch.part==='timing' ? next.parts.includes('timing') ? 'I’ll cut on the same beats.' : 'I’ll give the new shots their own timing.' :
+        words==='Name only' ? 'I’ll close on the name and leave out the tagline.' : 'I’ll leave the title as a placeholder for now.';
+      record(typed ? text : words,[confirmation,follow.question].filter(Boolean).join('\n\n'));
     };
-    const answer = !aboutShot && text && !ask && mode==='direct' && (pitch.options?.some(label=>label.toLowerCase()===text.toLowerCase()) ||
-      brief.brand===brandPlaceholder && refineMotionBrief(brief,text).brand!==brief.brand);
+    const answer = !aboutShot && mode==='direct' && !suggestion && pitchReply(brief,pitch,text);
     const submit = () => {
       if (question && pick) tryChoice(question,pick);
-      else if (answer) choose(text);
+      else if (answer) choose(answer,true);
       else generate(true);
     };
     const closeDraft = () => {
@@ -500,17 +505,25 @@ export function MotionStudio(props:Props):React.ReactElement {
     };
     const askForChoice = proposal ? question?.question : mode==='direct' && pitch.question;
     const buttons = question ? [question.A,question.B,'You decide'] : !proposal && pitch.options;
-    const guidance = <article className="cue-chat-answer">
-      <div className="cue-chat-byline"><b>Cue</b></div>
+    const previousTurn = thread.chat.turns.at(-1);
+    const continuing = !!askForChoice && previousTurn?.motion==='local' && previousTurn.answer.endsWith(askForChoice);
+    const colors = !proposal && askForChoice && pitch.part==='palette' && board ? referenceColors(board) : [];
+    const guidance = <article className="cue-chat-answer mc-guidance" data-continuing={continuing}>
+      {!continuing && <div className="cue-chat-byline"><b>Cue</b></div>}
       {reference && !board ? <p>{measuring?'I’m measuring the reference on this Mac…':'Check the reference before continuing.'}</p> : <>
-        {!proposal && <p>{pitch.idea}</p>}
+        {!proposal && !started && <p>{pitch.idea}</p>}
+        {!proposal && started && !askForChoice && !advice && <p>Ready to try it? Play a local sketch or review what I’ll send to the model.</p>}
         {question && <p>{question.pitch}</p>}
-        {askForChoice && <p>{askForChoice}</p>}
+        {askForChoice && !continuing && <p>{askForChoice}</p>}
+        {colors.length>0 && <div className="mc-palette" role="img" aria-label={'Reference colors '+colors.join(', ')}>
+          {colors.map(color=><span key={color} title={color} style={{backgroundColor:color}}/>)}
+        </div>}
         {buttons && askForChoice && <div className="cue-chat-actions">
-          {buttons.map((label,i)=><button type="button" key={label} disabled={turnBlocked}
+          {buttons.map((label,i)=><button type="button" className="cue-pill" key={label} disabled={turnBlocked}
+            title={question?'Update the playable preview without changing the saved cut':'Update this direction on your Mac'}
             onClick={()=>question ? tryChoice(question,i===0?'A':i===1?'B':'decide') : choose(label)}>{label}</button>)}
         </div>}
-        {advice?.model===model && <div className="cue-chat-actions"><button type="button" disabled={turnBlocked || !!text}
+        {advice?.model===model && <div className="cue-chat-actions"><button type="button" className="cue-pill" disabled={turnBlocked || !!text}
           title={shotLabel(current,advice.target)} onClick={()=>{select(advice.target);setReply('Use this direction');}}>
           Use this direction</button></div>}
         {proposal && <>

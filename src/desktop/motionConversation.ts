@@ -4,7 +4,7 @@ import {backgroundRequest, brandPlaceholder, isLaunchFilm, motionPreferences, su
 import type {Storyboard} from '../../shared/storyboard.ts';
 import type {MotionChoice} from './motionChoices.ts';
 
-type Pitch = {idea:string; question?:string; options?:[string,string]; part?:MotionPart};
+type Pitch = {idea:string; question?:string; options?:string[]; part?:MotionPart};
 
 // This first turn happens on the Mac, before the user decides whether to
 // share any pictures. Only describe things we measured or the creator told us.
@@ -38,16 +38,66 @@ export function motionPitch(brief:MotionBrief, board?:Storyboard):Pitch {
   } else {
     idea = 'I’d start with one clear shape, show how it changes and hold the last pose long enough to read.';
   }
-  if (launch && brand===brandPlaceholder) return {idea,question:'What name should appear at the end?'};
+  if (launch && brand===brandPlaceholder && !brief.message.includes(later)) {
+    return {idea,question:'What name should appear at the end?',options:[later]};
+  }
   if (board && first && !/\b(?:palette|colou?rs?|colou?ring)\b/i.test(brief.message) && first.palette.length) {
-    return {idea,question:'Should the colors follow the reference or your brand?',part:'palette',
+    return {idea,question:'I’d carry these colors through the cut. Does that fit your brand?',part:'palette',
       options:['Match its colors','Use my colors']};
   }
   if (board && board.shots.length>1 && !/\b(?:pacing|pace|timing|cuts?|rhythm)\b/i.test(brief.message)) {
-    return {idea,question:'How closely should I follow the cuts?',part:'timing',options:['Keep the rhythm','Use new timing']};
+    return {idea,question:'I’d keep the original cuts. Does that pace feel right?',part:'timing',options:['Keep the rhythm','Use new timing']};
   }
-  if (launch && !brief.copy) return {idea,question:'Should I end on the name alone, or do you have a line for the last shot?'};
+  if (launch && !brief.copy && !/\b(?:name only|name alone|no (?:tagline|closing line))\b/i.test(brief.message)) {
+    return {idea,question:'I’d end on the name alone. Would you like a line under it?',options:['Name only']};
+  }
   return {idea};
+}
+
+const later = 'Decide on a name later';
+const unsure = /^(?:(?:i(?:['’]m| am)?|we(?:['’]re| are)?) )?(?:not (?:quite )?sure|unsure|undecided|don['’]?t know|do not know|haven['’]t decided|no idea|maybe|idk|skip|you decide|later|decide on a name later)(?: yet| for now)?[.!?]*$/i;
+
+// A short answer is meaningful only against the current question. Keep
+// explicit requests and anything with additional instructions for review.
+export function pitchReply(brief:MotionBrief, pitch:Pitch, reply:string):string|undefined {
+  const text = reply.trim();
+  if (!text || !pitch.question) return;
+  const answer = text.toLowerCase().replace(/[.!]+$/,'').trim();
+  const exact = pitch.options?.find(item=>item.toLowerCase()===answer);
+  if (exact) return exact;
+  if (pitch.options?.includes(later) && unsure.test(text)) return later;
+  if (motionQuestion(text)) return;
+  const yes = /^(?:y|yes|yeah|yep|ok|okay|sure|sounds good|that works|go ahead|do that|the first one|a|same|keep it|you decide)(?: please)?$/.test(answer);
+  const no = /^(?:n|no|nope|nah|the second one|b)$/.test(answer);
+  if (pitch.part && pitch.options) {
+    if (yes || no) return pitch.options[no?1:0];
+    if (pitch.part==='palette') {
+      if (/^(?:(?:yeah|yes|use|keep|match) )?(?:(?:the )?(?:same|reference|its) )?(?:colou?rs?|colou?ring|palette)(?: please)?$/.test(answer) ||
+          /^(?:the reference|match it|same as (?:the )?reference)$/.test(answer)) return pitch.options[0];
+      if (/^(?:my|our|brand|own) (?:brand )?(?:palette|colou?rs?)$/.test(answer)) return pitch.options[1];
+    }
+    if (pitch.part==='timing') {
+      if (/^(?:same (?:timing|pacing|cuts)|(?:match|keep) (?:the |its )?(?:cuts|timing|rhythm|pace))$/.test(answer)) return pitch.options[0];
+      if (/^(?:new timing|different pace|change the timing)$/.test(answer)) return pitch.options[1];
+    }
+  }
+  if (pitch.options?.includes('Name only') && (no || /^(?:just the name|name alone|no tagline|no line)$/.test(answer))) return 'Name only';
+  if (!yes && !no && !pitch.part && brief.brand===brandPlaceholder && refineMotionBrief(brief,text).brand!==brief.brand) return text;
+}
+
+// Sample the first measured color in each shot, skipping near-duplicates.
+export function referenceColors(board:Storyboard):string[] {
+  const colors:string[] = [];
+  for (const shot of board.shots) {
+    const color = shot.palette[0];
+    if (!/^#[0-9a-f]{6}$/i.test(color)) continue;
+    const rgb = (hex:string)=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+    const swatch = rgb(color);
+    if (colors.some(item=>Math.hypot(...rgb(item).map((v,i)=>v-swatch[i]))<48)) continue;
+    colors.push(color);
+    if (colors.length===8) break;
+  }
+  return colors;
 }
 
 // Only a standalone acceptance takes this path. An explicit edit gets a
@@ -86,10 +136,11 @@ export function refineMotionBrief(brief:MotionBrief, reply:string):MotionBrief {
   if (brief.mode==='compose') {
     const name = text.replace(/^(?:call it|it['’]s|the name is)\s+/i,'');
     if (/\bbrand(?: name)?\s*(?:[:=]|is\b)/i.test(text)) next.brand = suggestedBrand(text,brief.brand);
-    else if (brief.brand===brandPlaceholder && name.length<=64 && /^[\p{L}\d][\p{L}\d '&.-]*$/u.test(name) &&
-      !/^(?:add|use|no|just|please|make|change|keep|match|skip|set|end|go|yes|you|same|do|start|try|let)\b/i.test(name)) next.brand = name;
+    else if (brief.brand===brandPlaceholder && !unsure.test(text) && !motionQuestion(text) && name.length<=64 && /^[\p{L}\d][\p{L}\d '&.-]*$/u.test(name) &&
+      (name!==text || !/^(?:add|use|no|just|please|make|change|keep|match|skip|set|end|go|yes|you|same|do|start|try|let|decide|name only|not|maybe|yeah|sure|ok|okay|sounds good)\b/i.test(name))) next.brand = name;
     const line = /(?:^|\b(?:end with|tagline|closing line|copy)(?: is| should be)?[: ]+)[“"]([^"”\n]{1,120})["”]/i.exec(text);
     if (line) next.copy = line[1];
+    if (/^name only$/i.test(text)) next.copy = '';
   }
   if (/\b(?:our|my|brand|own) (?:brand )?(?:colou?rs?|palette)\b|\b(?:skip|ignore|avoid|don't match) (?:the |its )?(?:colou?rs?|palette)\b/i.test(text)) {
     return withPart(next,'palette',false);
