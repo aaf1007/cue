@@ -32,6 +32,7 @@ export type NewVideoEntry = {
   styleId?: string | null;
 };
 
+type StartAction = 'tracks' | 'create' | 'review';
 type Props = {
   library: DesktopLibrary;
   entry: NewVideoEntry;
@@ -286,7 +287,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const manual = useRef(false);
+  const retry = useRef<StartAction>('create');
   const files = useRef<HTMLInputElement>(null);
   const reference = useRef<HTMLInputElement>(null);
   const [example, setExample] = useState<{file:File; project?:string; id?:string}>();
@@ -352,9 +353,10 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
 
   const match = customMatch ?? (!example && style && 'pattern' in style ? style.pattern?.choices : undefined) ?? defaultMatch;
 
-  async function start(editManually: boolean): Promise<void> {
+  async function start(intent: StartAction): Promise<void> {
     if (busy || loading || !validFormat(format)) return;
-    manual.current = editManually;
+    retry.current = intent;
+    const editManually = intent === 'tracks';
     setBusy(true);
     setError('');
     setNotice('');
@@ -388,7 +390,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
     }
     // A failed refresh after a committed video must never offer to create the same video again.
     if (pendingLead !== undefined) book.pin(video.projectId,pendingLead ?? undefined);
-    book.start(video,{mode,choice:skillChoice,sceneLabels:sending && !editManually && sceneLabels});
+    book.start(video,{mode,choice:skillChoice,review:intent==='review',sceneLabels:sending && !editManually && sceneLabels});
     onCreated(video, editManually, setup, sending && !editManually ? model : undefined);
   }
 
@@ -408,7 +410,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
           onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
         <SymbolIcon name="pencil" />
       </label>
-      <button className="cue-pill nv-manual" title="Open the timeline and arrange clips yourself" disabled={busy || loading || !validFormat(format)} onClick={() => start(true)} aria-label="Show tracks">
+      <button className="cue-pill nv-manual" title="Open the timeline and arrange clips yourself" disabled={busy || loading || !validFormat(format)} onClick={() => start('tracks')} aria-label="Show tracks">
         <SymbolIcon name="timeline" /><span>Show tracks</span>
       </button>
     </header>
@@ -435,7 +437,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
             onKeyDown={event => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                void start(false);
+                void start('create');
               }
             }} />
           <div className="nv-actions">
@@ -456,7 +458,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
               <IconPlus size={16}/>{example ? 'Change reference' : 'Reference'}
             </button>
             <button className="cue-pill cue-primary nv-create" disabled={busy || loading || !validFormat(format)} aria-label={action}
-              title={action + ' (⌘↵)'} onClick={() => start(false)}><IconSend size={22} /></button>
+              title={action + ' (⌘↵)'} onClick={() => start('create')}><IconSend size={22} /></button>
           </div>
         </div>
         <div className="nv-options">
@@ -474,12 +476,15 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
             disabled={busy} onClick={()=>setExample(undefined)}><IconClose/></button>
         </div>}
         {sending && <div className="nv-disclosure">
-          <label title="Send subject labels for the sampled moments in this request. You can review them in What Cue sees.">
-            <input type="checkbox" disabled={busy} checked={sceneLabels} onChange={e=>setSceneLabels(e.target.checked)}/>
-            Share scene labels with {recipient}
-          </label>
-          <p>Cue checks each available take on this Mac. {recipient} gets your brief, timing{roles.length?', selected skill instructions':''} and
-            {sceneLabels ? ' scene labels.' : ' style settings.'} No images or audio are sent.</p>
+          <div>
+            <label title="Include estimated subjects and sample times for this message only">
+              <input type="checkbox" disabled={busy} checked={sceneLabels} onChange={e=>setSceneLabels(e.target.checked)}/>
+              Share scene labels with {recipient}
+            </label>
+            <button type="button" disabled={busy || loading || !validFormat(format)} onClick={()=>start('review')}
+              title="Create the video and check the exact message before sending it">Review first</button>
+          </div>
+          <p>Cue checks each available take on this Mac. {recipient} gets your brief, timing and look settings{roles.length?' plus skill instructions':''}{sceneLabels?' and scene labels':''}. No images or audio are sent.</p>
         </div>}
         {footage.length > 0 && (example || (style && 'pattern' in style && style.pattern)) &&
           <MatchControls firstCut allowMontage value={match} disabled={busy} onChange={setMatch}/>}
@@ -487,7 +492,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
           <p className="nv-note">Protected footage needs privacy coverage in the editor.</p>}
         {busy && <p className="nv-note" role="status">{pending ? `Importing ${footageName(pending)}…` : 'Creating video…'}</p>}
         {notice && <p className="nv-note" role="status">{notice}</p>}
-        {error && <p className="nv-note" role="alert">{error} <button className="cue-pill" onClick={() => start(manual.current)}>Retry</button></p>}
+        {error && <p className="nv-note" role="alert">{error} <button className="cue-pill" onClick={() => start(retry.current)}>Retry</button></p>}
       </div>
       {dragging && <div className="nv-drop">Drop footage to add it</div>}
       {picker === 'project' && <ProjectPicker projects={library.projects} selection={selection} choose={choose} close={close} />}

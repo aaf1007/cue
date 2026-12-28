@@ -21,10 +21,11 @@ test('only a deliberate project lead persists beyond the next request and only w
   const storage = store();
   const book = new DirectionBook(storage);
   const choice = {lead:'cinematic',include:['caption']};
-  book.start(video,{mode:'direct',choice,pin:true,sceneLabels:true});
+  book.start(video,{mode:'direct',choice,pin:true,sceneLabels:true,review:true});
   book.toggleLock(video.id,'opening');
   const pending = book.next(video.id);
   assert.equal(pending?.sceneLabels,true);
+  assert.equal(pending?.review,true);
   book.choose(video.id,{choice:{lead:'other'}});
   book.consume(video.id,pending);
   assert.equal(book.next(video.id)?.choice?.lead,'other');

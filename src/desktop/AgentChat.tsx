@@ -490,7 +490,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     }
   };
 
-  const compose = async (message: string, action: 'send' | 'context'): Promise<void> => {
+  const compose = async (message: string, action: 'send' | 'context', brief?: {sceneLabels?:boolean}): Promise<void> => {
     if (!ready || hidden || message.length > messageLimit || action === 'send' && !message.trim()) return;
     if (shotMoved && !chat.pinClip) return report('Select the original shot or clear the shot limit.');
     if (pinMoved) return report('Return to the pinned shot before sending.');
@@ -518,7 +518,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       if (handoff && (range || revise)) throw new ChatError('Clear the range or finish the draft before reviewing this reference.');
       const input: MessageInput = {video, revise, reference:handoff?.reference, match:handoff?.match, chat:latest, model, effort:modelEffort(model), base, selection:target, range, guidance,
         direction:activeDirection(direction,edit.clips.map(c=>c.id),pending?.only),
-        routing:{library,choice},sceneLabels:!draft && !hasContent(edit) && !range && pending?.sceneLabels,
+        routing:{library,choice},sceneLabels:!draft && !hasContent(edit) && !range && brief?.sceneLabels,
         firstCut:!draft && !hasContent(edit), cut:canon(edit), usedSources:recordingSources(draft?.after ?? edit),
         allowFrames, allowTranscript, sharing:{...noSharing, details:true, history:!handoff && continuing}, protections:JSON.stringify(live.assistant.sourceRules())};
       if (action === 'context' || handoff || message === matchVideoMessage(input)) {
@@ -590,7 +590,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     else report('Your note is in chat. Check the selected shot and send when ready.');
   }, [pin]);
 
-  // Only the foreground Create and send action can start a brief. Never
+  // Only a foreground action in New video can start a brief. Never
   // dispatch on cold start, on a background import, or when reopening a draft.
   useEffect(() => {
     if (loading || !props.startBrief || !status || !current || busy) return;
@@ -601,7 +601,9 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     // Loading the editor and its protections can register separate revisions.
     // Consume the brief only after the local save survives that handover.
     const {signal} = scope.current;
-    void compose(chat.draft, 'send').finally(() => {
+    // Pass the opt-in to this handoff alone. Reset or changing models
+    // must never restore a sharing choice from the creation screen.
+    void compose(chat.draft, pending?.review ? 'context' : 'send', pending).finally(() => {
       if (!signal.aborted) props.onBriefOpened?.();
     });
   }, [loading, props.startBrief, status, current, chat, hidden, busy, canSend, request]);

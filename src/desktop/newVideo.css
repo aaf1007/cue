@@ -302,7 +302,10 @@ html[data-theme="dark"] .cue-desktop .nv-actions .cue-pill.nv-add {
 .cue-desktop .nv-look > .cue-icon { width: 22px; height: 22px; }
 .cue-desktop .nv-disclosure {
   align-self: stretch; text-align: left; margin: .9em .96em 0; font-size: .94em;
+  & > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
   & label { color: var(--text); gap: 8px; }
+  & button { font-weight: 550; padding: 4px 0; color: var(--accent); }
+  & button:hover { text-decoration: underline; }
   & p { font-size: .9em; line-height: 1.4; margin: 5px 0 0 23px; color: var(--muted); }
 }
 .cue-desktop .nv-options { padding: 0; gap: .18em; }

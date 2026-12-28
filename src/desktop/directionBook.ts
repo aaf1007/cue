@@ -11,8 +11,9 @@ export type VideoDirection = Pick<Direction, 'mode' | 'locks'> & {
   decisions: Decision[];
   assumptions: string[];
 };
-export type StartDirection = {mode:DirectionMode; choice?:SkillChoice; pin?:boolean; sceneLabels?:boolean};
-export type RequestChoice = {choice?:SkillChoice; sceneLabels?:boolean; only?:string};
+type BriefOptions = {choice?:SkillChoice; sceneLabels?:boolean; review?:boolean};
+export type StartDirection = BriefOptions & {mode:DirectionMode; pin?:boolean};
+export type RequestChoice = BriefOptions & {only?:string};
 const videoKey = (id:string) => 'cue.direction.' + encodeURIComponent(id);
 const leadKey = (id:string) => 'cue.lead.' + encodeURIComponent(id);
 const empty = ():VideoDirection => ({mode:'quick',locks:[],decisions:[],assumptions:[]});
@@ -123,10 +124,10 @@ export class DirectionBook {
   consume(id:string, expected?:RequestChoice):void {
     if (this.next(id) === expected && this.transient.delete(id)) this.changed();
   }
-  start(video:DesktopVideo,{mode,choice,pin,sceneLabels}:StartDirection):void {
+  start(video:DesktopVideo,{mode,choice,pin,sceneLabels,review}:StartDirection):void {
     this.update(video.id,{mode});
     if (pin && choice?.lead) this.pin(video.projectId,choice.lead);
-    if (choice || sceneLabels) this.choose(video.id,{choice,sceneLabels});
+    if (choice || sceneLabels || review) this.choose(video.id,{choice,sceneLabels,review});
   }
   // Only an applied brand brief can supply a name for a new revision.
   // Never borrow arbitrary title text or resurrect a card after Undo.

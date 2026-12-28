@@ -87,7 +87,31 @@ try {
   if (shareLabels) await page.press('.nv-disclosure input');
   await wait('quiet-story');
   await capture('new');
-  await page.press('.nv-create');
+  let reviewed;
+  if (shareLabels) {
+    await page.press('.nv-disclosure button');
+    const outgoing = q('.cue-message-context pre')+'?.textContent';
+    const labels = '[aria-label="Scene labels"]';
+    await page.waitFor(outgoing+'?.includes("bridge")');
+    assert.ok(await page.evaluate(q(labels)+'.checked'));
+    assert.match(await page.evaluate(outgoing),/Preserve pauses/);
+    await capture('review');
+    await page.press(labels);
+    await page.waitFor(outgoing+' && !'+outgoing+'.includes("bridge")');
+    const redacted = JSON.parse((await page.evaluate(outgoing)).trim().split('\n').at(-1));
+    assert.ok(redacted.edit.sources.every(source=>!('observations' in source)));
+    await page.press('.cue-context-reset');
+    await page.press('[aria-label="Message context"]');
+    await page.waitFor('!!'+outgoing);
+    assert.equal(await page.evaluate(q(labels)+'.checked'),false);
+    assert.doesNotMatch(await page.evaluate(outgoing),/observations":|\bbridge\b|\bocean\b/i);
+    await page.press(labels);
+    await page.waitFor(outgoing+'?.includes("bridge")');
+    reviewed = await page.evaluate(outgoing);
+    assert.equal((await calls()).length,0);
+    await page.press('[aria-label="Message Cue"]');
+    await page.key('Enter');
+  } else await page.press('.nv-create');
   await page.waitFor(q('.cue-work-overlay')+'?.innerText.includes("Waiting for Claude Code")');
   await capture('working');
   await rm(gate);
@@ -99,6 +123,10 @@ try {
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),[]);
   assert.match((await calls())[0].input,/Preserve pauses/);
   const initial = (await calls())[0].input;
+  if (reviewed) {
+    assert.equal(initial.trim(),reviewed.trim());
+    console.log('ok    Review first, revoke, reset, choose labels again. Only the final reviewed prompt was sent.');
+  }
   assert.doesNotMatch(initial,/Private-|Golden Gate|Coastline|\.mp4/);
   if (aerial) {
     await wait('3 recognized');
