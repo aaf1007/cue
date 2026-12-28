@@ -10,15 +10,16 @@ import {exportDesktopCut} from './desktop-motion.mjs';
 
 const root = await makeCueRoot();
 const evidence = await mkdtemp(path.join(tmpdir(),'cue-motion-check-'));
-const agent = process.argv.includes('--agent');
+const conversation = process.argv.includes('--conversation');
+const agent = conversation || process.argv.includes('--agent');
 const screenshots = process.argv.includes('--screenshots');
-const direct = process.argv.includes('--direct');
+const direct = conversation || process.argv.includes('--direct');
 const kit = process.env.CUE_QA_KIT;
 const unseen = process.argv.includes('--unseen');
 const brand = unseen ? 'Northwind Labs' : 'Cue';
 const opening = unseen ? [0,6,10,15,19,23,27,32,38] : [0,4,7,10,13,16,19,23,27];
 const ready = '!!window.__studio?.edit && !__studio.dirty && !__studio.saving';
-const dialog = '.motion-studio';
+const dialog = 'dialog.motion-studio';
 const brief = '[aria-label="Describe the motion"]';
 const summary = '.motion-summary';
 const prompt = 'Make a seven-second launch video for '+brand+' in the style of this reference, using my brand kit.';
@@ -295,11 +296,99 @@ async function lockAndCancel(before) {
   console.log('ok    Manual layer lock, blocked revision, Escape, keep editing and discard');
 }
 
+async function converse(built,shots) {
+  const chat = '.cue-motion-thread';
+  const input = chat+' [aria-label="Message Cue"]';
+  const actions = '.mc-actions';
+  const log = chat+' [role="log"]';
+  const cut = '.mc-draft';
+  const savedCut = await saved();
+  const contains = (sel,text) => q(sel)+'?.innerText.includes('+JSON.stringify(text)+')';
+  const wait = text=>page.waitFor(contains(log,text),{timeout:35000,what:text});
+  await wait(shots+' shots');
+  await page.press('button[aria-label="Motion model"]');
+  await page.press('.cue-model-menu:popover-open button[value="gpt-6.3-astra"]');
+  await page.choose('.mc-assets button:first-child',kit?path.join(kit,'cue-mark.png'):built.logo);
+  await wait('Logo added');
+  await page.choose('.mc-assets button:last-child',kit?path.join(kit,'cue-editor.png'):built.screen);
+  await wait('Images · 1');
+  await capture('pitch');
+  await button(log,'Match its colors');
+  await wait('Keep the rhythm');
+  await fill(input,'Keep the rhythm');
+  await page.key('Enter');
+  await wait('name alone');
+  await fill(input,'End with “Cut by feel.”');
+  await button('.sb-share','Motion detail · 128');
+  await button(actions,'Review draft');
+  await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
+  const sent = await page.evaluate(q(outgoing+' pre')+'.textContent');
+  assert.ok(sent.includes('Introduce the brand with its real mark'));
+  const request = JSON.parse(sent.split('\n').at(-1));
+  assert.equal(request.copy,'Cut by feel.');
+  assert.equal(request.brand,brand);
+  assert.equal(request.assets.length,2);
+  assert.ok(request.measured.shots.every(shot=>shot.palette?.length));
+  assert.equal(await page.evaluate('document.querySelectorAll(".motion-stills img").length'),15);
+  assert.deepEqual(await requests(),[]);
+  await capture('chat-review');
+  await button(outgoing,'Back to chat');
+  await page.waitFor(value(input,'End with “Cut by feel.”'));
+  await button(actions,'Review draft');
+  await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
+  await reply({scenes:[{shot:1,name:'Wind rose',background:'#163337',layers:[
+    {type:'circle',id:'rose',r:90,fill:'#fcbe2f',x:'w/2',y:'h/2'},
+  ]}]});
+  await button(outgoing,'Send to Codex');
+  await wait('Just the logo');
+  assert.equal((await requests())[0].images.length,15);
+  assert.equal(await page.evaluate('document.querySelectorAll(".ms-strip button").length'),shots);
+  await capture('chat-draft');
+  await button(log,'Just the logo');
+  await wait('Softer');
+  await button(cut,'Lock shot');
+  await fill(input,'Softer');
+  await page.key('Enter');
+  await wait('with “Softer”');
+  await fill(input,'Make the background red.');
+  await button(actions,'Try locally');
+  await page.waitFor(contains('.cue-chat-error','Unlock'));
+  await fill(input,'Why this background?');
+  await button(actions,'Review question');
+  await page.waitFor(exists(outgoing+' pre'));
+  assert.match(await page.evaluate(q(outgoing+' pre')+'.textContent'),/Return only \{"text"/);
+  await reply({text:'The mark reads clearly on a dark field.',background:'#b03030'});
+  await button(outgoing,'Send to Codex');
+  await wait('The mark reads clearly');
+  await fill(input,'Make shot seven’s background #217790.');
+  await button(actions,'Try locally');
+  await wait('#217790');
+  await capture('chat-revise');
+  await button(cut,'Undo change');
+  await wait('restored the previous draft');
+  await fill(input,'Make shot seven’s background #217790.');
+  await button(actions,'Review change');
+  await page.waitFor(exists(outgoing+' pre'));
+  await reply({background:'#217790'});
+  await button(outgoing,'Send to Codex');
+  await page.waitFor(contains('.mc-scope','Shot 7')+' && '+value(input,''));
+  assert.deepEqual((await requests()).map(r=>r.images.length),[15,0,0]);
+  assert.deepEqual(await saved(),savedCut);
+  await button(cut,'Discard');
+  await button(cut,'Keep editing');
+  await button(cut,'Keep draft');
+  await page.waitFor('!'+exists(chat)+' && '+ready);
+  assert.equal((await saved()).scenes[6].background,'#217790');
+  assert.equal((await saved()).scenes[0].background,'#163337');
+  await page.waitFor(contains('.cue-chat-thread','applied this draft'));
+  console.log('ok    Chat pitch, 128 stills, review, draft, decisions, locked question, local and model revisions and Keep');
+}
+
 async function compose() {
   if (agent) await optIn();
   const built = fixture();
   const source = process.env.CUE_DUSK ?? built.reference;
-  if (direct && !agent) {
+  if (direct && (!agent || conversation)) {
     await page.press('.nv-options button[aria-label^="Editing mode"]');
     await page.press('.direction-menu:popover-open button:nth-of-type(2)');
   }
@@ -307,12 +396,24 @@ async function compose() {
   await page.choose('.nv-reference',source);
   await page.waitFor(exists('[aria-label="Remove reference"]'));
   await page.press('.nv-create');
-  await page.waitFor(exists(dialog),{timeout:30000});
-  await page.waitFor(value(brief,prompt));
+  await page.waitFor(exists('.cue-motion-thread'),{timeout:30000});
+  await page.waitFor(exists('.motion-player [aria-label="Reference shot"]'),{timeout:45000});
+  assert.equal(await page.evaluate(exists(dialog)),false);
+  await page.waitFor(q('.sb-stage video')+'?.readyState >= 2');
+  await capture('conversation');
   const library = await cueRequest(page,'/api/desktop/library');
   video = library.videos[0];
   const shots = await page.waitFor('document.querySelectorAll(\'[aria-label="Reference shot"] option\').length',{timeout:45000});
   assert.ok(shots>=opening.length,'Rapid cuts were lost');
+  if (conversation) await converse(built,shots);
+  else await studioDraft(built,shots);
+  return verifyDraft(shots,source);
+}
+async function studioDraft(built,shots) {
+  await page.press('[aria-label="Advanced controls"]');
+  await page.waitFor(exists(dialog),{timeout:30000});
+  await page.waitFor(value(brief,prompt));
+  await page.waitFor(exists('[aria-label="Next reference shot"]'),{timeout:45000});
   await page.press('[aria-label="Next reference shot"]');
   await page.waitFor(value('[aria-label="Reference shot"]','1'));
   await capture('storyboard');
@@ -341,6 +442,8 @@ async function compose() {
     if (direct) await directChoices(original);
     await apply();
   }
+}
+async function verifyDraft(shots,source) {
   await page.waitFor('__studio.edit.scenes?.length > 8 && '+ready);
   const after = await saved();
   assert.equal(after.scenes.length,shots);
@@ -349,7 +452,7 @@ async function compose() {
     assert.ok(after.scenes[0].layers.some(l=>l.hidden));
     assert.ok(after.sounds[0].volume < .28);
     assert.equal(await page.evaluate('__studio.undoDepth'),1);
-    console.log('ok    Two launch openings, lock, delegate the sound mix and return to Quick draft in one edit');
+    console.log('ok    Opening, lock and sound choices in one edit');
   }
   assert.deepEqual(after.scenes.slice(0,9).map(scene=>scene.from),opening);
   assert.ok(after.scenes.at(-1).frames>=15);

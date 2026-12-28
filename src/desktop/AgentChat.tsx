@@ -1,3 +1,4 @@
+import type {MotionThread} from './MotionChat.tsx';
 import {createPortal} from 'react-dom';
 import {EditProgress} from './EditProgress.tsx';
 import {DraftStage} from './DraftStage.tsx';
@@ -36,6 +37,7 @@ type Props = {
   video: DesktopVideo;
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   hidden: boolean;
+  renderMotion?:(thread:MotionThread)=>React.ReactNode;
   stage?: HTMLDivElement | null;
   statusHost?: HTMLElement | null;
   muted?: boolean;
@@ -206,7 +208,8 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const ready = !loading && !blocked && !!current && !!editor?.assistant && status === 'ready' && !busy;
   const canSend = ready && !tooLong && !!chat.draft.trim() && (!request || outgoing?.request.message === chat.draft);
   const motion = !draft && !handoff && !chat.pinClip && !pending?.only && !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
-    opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0});
+    (opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0}) ||
+      !!current.edit.scenes?.length && !current.edit.clips.length && !!chat.draft.trim());
   const selection = current ? editor?.assistant?.selection() ?? null : null;
   const selectedShot = draft ? shot : selection?.kind==='clip' ? selection.id : undefined;
   const pinMoved = chat.pinClip && (range || selectedShot !== chat.pinClip);
@@ -281,7 +284,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   useEffect(() => onBusy(busy), [busy, onBusy]);
   useLayoutEffect(() => {
     if (list.current && !hidden) list.current.scrollTop = list.current.scrollHeight;
-  }, [chat.id, chat.turns, hidden, busy, problem, status]);
+  }, [chat.id, chat.turns, hidden, busy, problem, status, !!props.renderMotion]);
   useLayoutEffect(() => {
     const pane = list.current;
     if (hidden || !pane) return;
@@ -297,7 +300,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       pane.removeEventListener('scroll', remember);
       resize.disconnect();
     };
-  }, [hidden]);
+  }, [hidden, !!props.renderMotion]);
 
   const append = (message: string): void => {
     resetContext();
@@ -640,6 +643,18 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     if (chat.draft || request || !ready) return append(text);
     void compose(text,'send');
   };
+  const historyItems = chat.turns.map(item => {
+    return <Answer key={item.turn} item={item} disabled={busy || !!props.renderMotion} stale={!fresh(item)} edit={current?.edit}
+      localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
+      viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
+      onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
+      onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>dismiss(item)}
+      onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
+  });
+  if (props.renderMotion && props.stage && !hidden) return <aside className="chat cue-panel cue-chat cue-motion-thread motion-studio" aria-label="Video conversation">
+    {warning && <p className="cue-chat-error" role="alert">{warning}</p>}
+    {props.renderMotion({chat,book,history:historyItems,stage:props.stage,onModel:props.onModel,enableFrames:()=>props.onEnableSharing('frames')})}
+  </aside>;
   const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
   return <aside className="chat cue-panel cue-chat" hidden={hidden} aria-label="Video conversation">
@@ -691,14 +706,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
             }} title="Borrow the pacing or look of another video without adding it to the cut">Add reference</button>}
           </>}
         </div>}
-        {chat.turns.map(item => {
-          return <Answer key={item.turn} item={item} disabled={busy} stale={!fresh(item)} edit={current?.edit}
-            localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
-            viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
-            onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
-            onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>dismiss(item)}
-            onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
-        })}
+        {historyItems}
         {!busy && !blocked && direction.mode==='direct' && (question || draft || previous && current && hasContent(current.edit)) && <div className="cue-question">
           {question && previous?.turn!==question.turn && <p>{question.question}</p>}
           <div className="cue-chat-actions">

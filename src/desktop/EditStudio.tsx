@@ -1,3 +1,4 @@
+import type {MotionThread} from './MotionChat.tsx';
 import {ModePicker} from './DirectionControls.tsx';
 import {useEditing} from './EditingContext.tsx';
 import type {ModelId} from '../../shared/assistant.ts';
@@ -24,6 +25,7 @@ import './editStudio.css';
 
 export type StudioTab = 'Match'|'Motion'|'Script'|'Cover';
 type Props = {
+  thread?:MotionThread;
   motion?:{scene?:string;message?:string}; model:ModelId; allowFrames:boolean;
   tab:StudioTab; video:DesktopVideo; edit:EditDoc; rows:DesktopMedia[]; handle:EditorHandle|null;
   onReviewReference:(setup:MatchSetup)=>void;
@@ -164,7 +166,7 @@ export function EditStudio(props:Props):React.ReactElement {
       onClick={()=>props.onReviewReference({match,reference:reference.kind==='file'?{...reference,frames:false}:reference})}>
       Review with Cue</button>
   </div>;
-  if (tab === 'Motion') return <MotionStudio video={video} edit={edit} initial={props.motion}
+  if (tab === 'Motion') return <MotionStudio thread={props.thread} video={video} edit={edit} initial={props.motion}
     reference={initial?.reference?.kind==='file'?initial.reference.id:undefined}
     media={media} base={base} applying={applying} issue={issue} model={props.model} allowFrames={props.allowFrames}
     start={handle?.frame?.()??0} onApply={apply} onClose={onClose}/>;
