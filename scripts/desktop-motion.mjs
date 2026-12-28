@@ -235,9 +235,10 @@ const crop = {width: 1080, height: 512, top: 960};
 function measure({crop, layers, targets, draw}) {
   const frame = document.querySelector('.player-wrap [data-overlay]').getBoundingClientRect();
   const scale = frame.width / crop.width;
-  // The centered player can start at a fractional CSS pixel. Snap the screenshot
-  // to its painted edge before scaling, or the light panel can add a white column.
-  const clip = {x: Math.round(frame.left), y: Math.round(frame.top + crop.top * scale),
+  // Snap to the captured pixel grid. At half resolution a whole CSS pixel
+  // spans two output pixels, so rounding to CSS pixels can include the panel.
+  const snap = value => Math.round(value / scale) * scale;
+  const clip = {x: snap(frame.left), y: snap(frame.top + crop.top * scale),
     width: frame.width, height: crop.height * scale, scale: 1 / (scale * devicePixelRatio)};
   const spans = document.querySelectorAll('.player-wrap [data-text-part=text] > span > span');
   const words = Array.from(spans, span => {
@@ -298,9 +299,9 @@ async function capture(page, root, [frame, said, ...draw]) {
 const binary = name => path.resolve('node_modules/@seankit', name + '-darwin-arm64/bin', name);
 const bytes = crop.width * crop.height * 3;
 
-function rgb(args, input) {
+function rgb(args) {
   const data = execFileSync(binary('ffmpeg'), ['-v', 'error', ...args, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
-    {input, maxBuffer: bytes * (moments.length + 1)});
+    {maxBuffer: bytes * (moments.length + 1), timeout: 60000, killSignal: 'SIGKILL'});
   assert.equal(data.length, bytes * moments.length, 'one RGB crop per motion sample');
   return index => data.subarray(index * bytes, (index + 1) * bytes);
 }
@@ -326,9 +327,15 @@ async function compareExport(page, root, file) {
   const mp4 = rgb(['-i', file, '-vf', `select='${select}',crop=${crop.width}:${crop.height}:0:${crop.top}`, '-fps_mode', 'passthrough']);
   const samples = [];
   for (const moment of moments) samples.push(await capture(page, root, moment));
-  const decode = key => rgb(['-f', 'image2pipe', '-c:v', 'png', '-i', '-'], Buffer.concat(samples.map(s => s[key])));
-  const preview = decode('preview');
-  const reference = decode('reference');
+  // With synchronous stdin, FFmpeg can wait for EOF after the last PNG.
+  // Give it the complete sequence in the disposable test folder instead.
+  const decode = async key => {
+    const sequence = path.join(root, 'motion-' + key + '.pngs');
+    await writeFile(sequence, Buffer.concat(samples.map(sample => sample[key])));
+    return rgb(['-f', 'image2pipe', '-c:v', 'png', '-i', sequence]);
+  };
+  const preview = await decode('preview');
+  const reference = await decode('reference');
   for (const [i, {frame, words, said}] of samples.entries()) {
     compareMotionPixels({width: crop.width, frame, words, said, reference: reference(i), preview: preview(i), mp4: mp4(i)});
   }
