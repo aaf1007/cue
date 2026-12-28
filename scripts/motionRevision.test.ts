@@ -205,6 +205,32 @@ test('local recoloring respects outlines, brand accents, images and preserved ba
   await assert.rejects(compileFilm(image,{layer:{fill:'#ff0000'}},signal),/picture/i);
 });
 
+for (const message of [
+  'Change just the middle shot to a dark ink backdrop. Keep its timing and the moving motif.',
+  'Make the background blue. Leave the wing and petal untouched.',
+  'Keep the petal and wing unchanged and set the background to blue.',
+  'Use a blue backdrop, preserving the wing and petal.',
+]) test('preservation clauses never authorize more edits · '+message,async()=>{
+  const edit = await artwork();
+  const input = revision(edit,message);
+  const expected = structuredClone(edit);
+  expected.scenes![0].background='#2563eb';
+  const answer = {background:'#2563eb'};
+  assert.deepEqual((await compileFilm(input,answer,signal)).after,expected);
+  await assert.rejects(compileFilm(input,{...answer,patches:[{id:'wing',set:{hidden:true}}]},signal));
+});
+
+test('a compound background and layer edit with a preservation clause still requires both changes',async()=>{
+  const edit = await artwork();
+  const input = revision(edit,'Make the background cream and the wing blue, but keep the petal unchanged.');
+  const answer = {background:'#f7edd4',patches:[{id:'wing',set:{fill:'#2563eb'}}]};
+  await assert.rejects(compileFilm(input,{background:answer.background},signal));
+  const {after} = await compileFilm(input,answer,signal);
+  assert.equal(after.scenes![0].background,answer.background);
+  assert.equal(after.scenes![0].layers[0].fill,'#2563eb');
+  assert.deepEqual(after.scenes![0].layers.slice(1),edit.scenes![0].layers.slice(1));
+});
+
 test('a compound background and layer edit applies together, honours locks and reports values',async()=>{
   const edit = await artwork();
   const input = revision(edit,'Make the background cream and the wing blue.');

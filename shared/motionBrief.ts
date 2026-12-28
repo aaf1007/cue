@@ -135,11 +135,21 @@ function normalizedWords(value:string):string {
   return ' '+value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
 }
 
+// “Keep the timing and the motif” constrains the edit. The conjunction
+// joins two things to preserve, without requesting a change to either one.
+function requestedChanges(message:string):string {
+  return message.split(/[;,!?]|\.(?=\s|$)|\b(?:and|but|then|while)\s+(?=(?:change|move|make|set|recolou?r|rotate|resize|turn|hide|show)\b)/i)
+    .map(part=>part.replace(/\b(?:(?:and|but|while)\s+)?(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|(?:do not|don['’]t) (?:change|touch))\b.*/i,'').trim())
+    .filter(Boolean).join('; ');
+}
+
 export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
   if (!/\b(?:background|backdrop)\b/i.test(message)) return 'none';
   if (/\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|do not (?:change|touch)|don['’]t (?:change|touch))\s+(?:(?:the|its|current|original)\s+)*(?:background|backdrop)\b|\b(?:background|backdrop)\s+(?:unchanged|untouched|intact|as is)\b/i.test(message)) return 'keep';
-  if (/\bonly\b|\b(?:and|but)\s+(?:keep|preserve|leave|don['’]t|do not)\b/i.test(message)) return 'only';
-  return /\b(?:and|also|then|plus)\b|[,.;]\s*(?:change|move|set|make|recolor|resize|rotate)\b/i.test(message) ? 'mixed' : 'only';
+  const changes = requestedChanges(message);
+  if (!/\b(?:background|backdrop)\b/i.test(changes)) return 'keep';
+  if (/\bonly\b/i.test(changes)) return 'only';
+  return /\b(?:and|also|then|plus)\b|;\s*(?:change|move|set|make|recolou?r|resize|rotate|turn|hide|show)\b/i.test(changes) ? 'mixed' : 'only';
 }
 
 // Match the visible strip. Array order is the stacking order and can change
@@ -173,10 +183,7 @@ export function namedShot(edit:EditDoc,message:string):string|undefined {
 // A layer in "keep the logo unchanged" is not permission to edit it.
 // "The disc of the sun" names the child, with its group supplying context.
 function requestedLayers(scene:MotionScene, message:string):SceneLayer[] {
-  const active = message.split(/[;,!?]|\.(?=\s|$)|\b(?:and|but|then|while)\s+(?=(?:change|move|make|set|recolou?r|rotate|resize|turn)\b)/i)
-    .map(part=>part.replace(/\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|(?:do not|don['’]t) (?:change|touch))\b.*/i,''))
-    .join(' ');
-  const words = normalizedWords(active);
+  const words = normalizedWords(requestedChanges(message));
   const matches = allLayers(scene.layers).filter(item=>[item.name,item.id].some(value=>value && value.length>1 &&
     words.includes(normalizedWords(value))));
   return matches.filter(item=>item.type!=='group' || !allLayers(item.layers).some(child=>matches.includes(child)));
