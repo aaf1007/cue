@@ -134,9 +134,10 @@
   .cue-range-tools .cue-pill:last-child svg { display: none; }
   .cue-playback { gap: 3px; }
   .cue-cut-head { inset-inline: 9px; font-size: 12px; }
-  .cue-cut-head span { display: none; }
+  .cue-cut-head .tb-frame span { display: none; }
+  .cue-cut-head .tb-frame .tb-ratio { display: block; }
+  .cue-cut-head .tb-frame { padding-inline: 4px; }
   .cue-cut-head .cue-pill { padding-inline: 6px; font-size: 12px; }
-  .cue-cut-head .cue-pill:last-child { margin-left: auto; }
 }
 @container stage (height < 560px) {
   .cue-agent .stage .player-wrap { inset-block: 46px 134px; }
@@ -145,6 +146,7 @@
   .cue-range-tools { margin-top: 4px; }
 }
 @container stage (width < 345px) {
+  .cue-cut-head .cue-pill svg { display: none; }
   .cue-range-tools .cue-pill { padding-inline: 5px; }
   .cue-range-tools .cue-pill svg { display: none; }
 }
