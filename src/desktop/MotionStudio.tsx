@@ -4,6 +4,7 @@ import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {selectSkills} from '../../shared/skillRouting.ts';
 import {checkPreview} from './agentChat.ts';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
+import {RequestImages} from './RequestImages.tsx';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import type {PlayerRef} from '@remotion/player';
 import {effortName, MODELS, type ModelId} from '../../shared/assistant.ts';
@@ -76,8 +77,7 @@ function AgentPreview({outgoing,send,back,disabled}:{
     {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
       {skill.omitted.length>0 && <span title={skill.omitted.join('\n')}> · Guides only · {skill.omitted.length} files omitted</span>}</p>)}
     <p>Only the text and images shown here will be sent. Your recordings and brand image files stay on this Mac.</p>
-    {!!frames.length && <div className="motion-stills" data-sheets={sheets} tabIndex={0} aria-label="Selected reference images">{frames.map(frame=>
-      <figure key={frame.description}><img src={frame.url} alt={frame.description}/><figcaption>{frame.description}</figcaption></figure>)}</div>}
+    <RequestImages key={outgoing.preview.id} frames={frames} className="motion-stills"/>
     <pre tabIndex={0}>{prompt}</pre>
     <div className="studio-actions">
       <button className="cue-pill" disabled={disabled} onClick={back}>Back to brief</button>

@@ -11,6 +11,7 @@ import {desktopApi} from './api.ts';
 import {messageOf, providerName, revoke} from './AgentDialogs.tsx';
 import {MatchControls} from './MatchControls.tsx';
 import {StyleReferencePicker} from './StyleReferencePicker.tsx';
+import {RequestImages} from './RequestImages.tsx';
 
 export type Outgoing = {request: DesktopRequest; preview?: RequestPreview; claim: (signal: AbortSignal) => Promise<RequestPreview>};
 export type MessageInput = ChatInput & {firstCut:boolean; usedSources:ReadonlySet<string>; cut:string; protections:string};
@@ -238,10 +239,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
             <p className="cue-chat-caption">The {provider} CLI may add its own instructions.</p>
             <pre tabIndex={0} aria-label={heading} ref={prompt}>{preview.prompt}</pre>
           </details>
-          {preview.frames.length > 0 && <div className="cue-request-frames">
-            {preview.frames.map(({description,url,cells}, index) =>
-              <figure key={index} data-sheet={cells}><img src={url} alt={description}/><figcaption>{description}</figcaption></figure>)}
-          </div>}
+          <RequestImages key={preview.id} frames={preview.frames} className="cue-request-frames"/>
         </section> : <p role="status">{importing ? 'Importing into Library…' : needsReference ?
           'Choose a reference video.' : !chat.draft.trim() ? 'Type a message to see the outgoing content.' : reference?.kind === 'file' ?
           'Analyzing the reference on this Mac…' : input.firstCut && sharing.details && !sharing.frames && !sharing.transcript ?

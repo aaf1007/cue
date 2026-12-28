@@ -6,7 +6,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {sleep} from './cdp.mjs';
-import {desktopSample, makeCueRoot, startCue} from './desktop-test.mjs';
+import {desktopSample, inspectRequestImages, makeCueRoot, startCue} from './desktop-test.mjs';
 
 const root = await makeCueRoot();
 const staged = !process.argv.includes('--packaged');
@@ -664,6 +664,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   await page.press(detail);
   await page.waitFor(has('.cue-outgoing', '105 reference stills in 12 sheets'));
   assert.equal(await page.evaluate('document.querySelectorAll("'+sheets+'").length'), 12);
+  await inspectRequestImages(page, '.cue-request-frames');
   await page.press('[aria-label="Reference stills"]');
   await page.waitFor(has('.cue-outgoing', '0 stills'));
   assert.equal(await page.evaluate('document.querySelectorAll(".cue-request-frames img").length'), 0);

@@ -295,7 +295,39 @@ html[data-theme="dark"] .cue-desktop .cue-chat { background: var(--cue-glass); }
   & .cue-request-frames figure { margin: 0; font-size: 12px; color: var(--muted); }
   & .cue-request-frames img { width: 100%; height: 135px; object-fit: contain; background: var(--fill); border-radius: 9px; }
   & .cue-request-frames figure[data-sheet] { grid-column: 1 / -1; }
-  & .cue-request-frames figure[data-sheet] img { height: auto; }
+  & .cue-request-frames figure[data-sheet] img { height: auto; max-height: 25dvh; }
+  & .cue-image-thumbnail {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border-radius: 9px;
+    background: var(--fill);
+    cursor: zoom-in;
+  }
+  & .cue-image-thumbnail img { display: block; }
+  & .cue-image-thumbnail svg {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    background: #121521a6;
+    color: white;
+    border-radius: 7px;
+    padding: 4px;
+    box-sizing: content-box;
+  }
+  & .cue-image-thumbnail:hover svg { background: #121521eb; }
+  & .cue-chat-dialog.cue-image-review { width: min(1580px,94vw); height: 90dvh; overflow: hidden; }
+  & .cue-image-review::backdrop { background: #080b14cc; }
+  & .cue-image-review .cue-dialog-title { gap: 6px; padding: 10px 13px; font-size: 14px; }
+  & .cue-image-review .cue-dialog-title b { margin-right: auto; }
+  & .cue-image-review .cue-icon[aria-disabled=true] { opacity: .4; cursor: default; }
+  & .cue-image-review .cue-dialog-title span { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  & .cue-image-prev { transform: rotate(90deg); }
+  & .cue-image-next { transform: rotate(-90deg); }
+  & .cue-image-view { flex: 1; display: flex; overflow: auto; overscroll-behavior: contain; background: #101116; }
+  & .cue-image-view img { margin: auto; flex: none; object-fit: contain; max-width: none; max-height: none; }
+  & .cue-image-view[data-actual=false] img { width: 100%; height: 100%; }
   & .cue-chat-history { display: grid; gap: 5px; grid-template-columns: minmax(0, 1fr); }
   & .cue-chat-history button { display: grid; padding: 10px 12px; background: transparent; text-align: left; }
   & .cue-chat-history button:hover { background: var(--hover); }

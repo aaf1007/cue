@@ -5,7 +5,7 @@ import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promise
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {sleep} from './cdp.mjs';
-import {cueRequest, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
+import {cueRequest, inspectRequestImages, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
 import {exportDesktopCut} from './desktop-motion.mjs';
 
 const root = await makeCueRoot();
@@ -206,6 +206,7 @@ async function agentPreview(original,shots) {
   await page.waitFor('document.querySelectorAll(".motion-stills img").length===15');
   assert.match(await page.evaluate(q(outgoing)+'.innerText'),/128 reference stills in 15 sheets/);
   await capture('motion-sheets');
+  await inspectRequestImages(page, '.motion-stills', capture);
   const permission = allowFrames => cueRequest(page,'/api/desktop/sharing',{method:'POST',body:{allowFrames,allowTranscript:false}});
   await permission(false);
   await permission(true);

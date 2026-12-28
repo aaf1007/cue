@@ -212,6 +212,37 @@ export async function cueRequest(page, url, {status = 200, ...options} = {}) {
   return response.data;
 }
 
+export async function inspectRequestImages(page, scope, capture) {
+  const first = scope + ' .cue-image-thumbnail';
+  const images = 'document.querySelectorAll(' + JSON.stringify(scope + ' img') + ')';
+  const large = 'document.querySelector(".cue-image-review[open] img")';
+  const shows = index => large + '?.naturalWidth > 0 && ' + large + '.src === ' + images + '[' + index + '].src';
+  await page.press(first);
+  await page.waitFor(shows(0));
+  await page.key('ArrowRight');
+  await page.waitFor(shows(1));
+  await capture?.('inspect-sheets');
+  await page.press('.cue-image-review [aria-label="Show actual size"]');
+  await page.waitFor(large + '.height === ' + large + '.naturalHeight && ' + large + '.width === ' + large + '.naturalWidth');
+  await page.key('ArrowLeft');
+  await page.waitFor(shows(0));
+  await page.key('Escape');
+  await page.waitFor('!' + large);
+  assert.ok(await page.evaluate('document.activeElement === document.querySelector(' + JSON.stringify(first) + ')'));
+  const last = await page.evaluate(images + '.length - 1');
+  await page.press(scope + ' figure:last-child button');
+  await page.waitFor(shows(last));
+  await page.press('.cue-image-review [aria-label="Previous image"]');
+  await page.waitFor(shows(last - 1));
+  await page.press('.cue-image-review [aria-label="Next image"]');
+  await page.waitFor(shows(last));
+  await page.key('ArrowRight');
+  await page.key('ArrowLeft');
+  await page.waitFor(shows(last - 1));
+  await page.press('.cue-image-review [aria-label="Close image review"]');
+  await page.waitFor('!' + large);
+}
+
 const byText = (scope, text) => `Array.from(document.querySelectorAll(${JSON.stringify(scope)})).find(b=>b.offsetWidth && b.innerText.trim()===${JSON.stringify(text)})`;
 export async function pressText(page, scope, text) {
   const expression = byText(scope,text);
