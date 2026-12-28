@@ -100,7 +100,7 @@ export function EditStudio(props:Props):React.ReactElement {
     return () => request.current?.abort();
   },[]);
 
-  async function apply(after:EditDoc):Promise<void> {
+  async function apply(after:EditDoc,onApplied?:()=>void):Promise<void> {
     setApplying(true);
     setIssue('');
     const controller = new AbortController();
@@ -116,6 +116,7 @@ export function EditStudio(props:Props):React.ReactElement {
       if ([...recordingSources(after)].some(src => !available.has(src))) throw new Error('Relink missing footage first.');
       book.check(video.id,edit,after);
       await handle.assistant.apply(edit,after,undefined,controller.signal);
+      onApplied?.();
       onClose();
     } catch (error) {
       if (!controller.signal.aborted) {setIssue(messageOf(error));setApplying(false);}

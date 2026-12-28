@@ -13,7 +13,7 @@ import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
 import {defaultMotion, motionPreferences, namedShot, resolveTarget, type MotionBrief, type MotionProposal, type MotionRequest, type MotionTarget} from '../../shared/motionBrief.ts';
-import {scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
+import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../shared/motionTimeline.ts';
 import type {MotionReview} from '../../shared/motionReview.ts';
 import type {MotionScene} from '../../shared/scene.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
@@ -24,6 +24,8 @@ import {importPicture, usePictures} from '../pictures.ts';
 import {ChatDialog, messageOf, revoke} from './AgentDialogs.tsx';
 import {desktopApi} from './api.ts';
 import {inspectMotion} from './inspectMotion.tsx';
+import {motionChoices, motionDecisions, tryMotionChoice, type MotionChoice} from './motionChoices.ts';
+import {MotionOptions} from './MotionOptions.tsx';
 import {MotionInspector} from './MotionInspector.tsx';
 import {MotionReference} from './MotionReference.tsx';
 import {MotionStage} from './MotionStage.tsx';
@@ -32,9 +34,9 @@ import './motionStudio.css';
 type Props = {
   video:DesktopVideo; edit:EditDoc; base:string; media:MediaInfo[]; model:ModelId; allowFrames:boolean;
   start:number; reference?:string; initial?:{scene?:string;message?:string};
-  applying:boolean; issue:string; onClose:()=>void; onApply:(after:EditDoc)=>Promise<void>;
+  applying:boolean; issue:string; onClose:()=>void; onApply:(after:EditDoc,onApplied:()=>void)=>Promise<void>;
 };
-type Proposal = MotionProposal & {request?: MotionRequest; inspection?:MotionReview};
+type Proposal = MotionProposal & {request?: MotionRequest; inspection?:MotionReview; choices?:MotionChoice[]};
 type Outgoing = {input:MotionRequest; preview:RequestPreview; pending?:RequestChoice};
 type Mood = MotionBrief['mode'];
 const examples = [
@@ -176,7 +178,8 @@ export function MotionStudio(props:Props):React.ReactElement {
     const review = await inspectMotion({edit:result.after,urls:cutUrls(video.id,result.after,media),targets:result.targets,signal});
     signal.throwIfAborted();
     validateTimeline(review.after);
-    setProposal({...result,after:review.after,inspection:review});
+    const choices = keepSelection ? result.choices : motionChoices(edit,{...result,after:review.after},brief);
+    setProposal({...result,after:review.after,inspection:review,choices});
     if (!keepSelection && brief.mode!=='revise') {
       const first = review.after.scenes?.find(item=>!edit.scenes?.some(existing=>existing.id===item.id));
       if (first) select({scene:first.id});
@@ -228,6 +231,38 @@ export function MotionStudio(props:Props):React.ReactElement {
     setProposal({...proposal,after,changes,warnings:proposal?.warnings??[],targets:{},inspection:undefined});
   }
 
+  function tryChoice(step:MotionChoice,answer:'A'|'B'|'decide'|'rest'):void {
+    if (!proposal?.choices) return;
+    const {choices} = proposal;
+    void run('Updating the preview…',async signal=>{
+      let after = proposal.after;
+      const next = choices.map(choice=>{
+        const delegated = answer==='decide' || answer==='rest';
+        if (answer==='rest') {
+          if (choice.answer || choice.kind==='opening' && after.scenes?.some(s=>s.id===choice.scene && hasLocks(s))) return choice;
+        } else if (choice!==step) return choice;
+        const pick = delegated ? choice.recommend : answer;
+        after = tryMotionChoice(after,choice,pick);
+        return {...choice,answer:pick,delegated};
+      });
+      book.check(video.id,edit,after);
+      await inspect({...proposal,after,choices:next},signal,true);
+      if (answer==='rest') book.update(video.id,{mode:'quick'});
+      const opening = next.find(c=>c.kind==='opening');
+      if (opening?.kind==='opening') {
+        select({scene:opening.scene});
+        const first = sceneSpans(after).find(s=>s.scene.id===opening.scene);
+        if (first) player.current?.seekTo(first.from);
+      }
+    });
+  }
+  function lockOpening(id:string):void {
+    if (!proposal) return;
+    const scenes = current.scenes?.map(s=>s.id===id ? {...s,locked:true} : s);
+    const choices = proposal.choices?.map(c=>c.kind==='opening' && !c.answer ? {...c,answer:'A' as const} : c);
+    setProposal({...proposal,after:{...current,scenes},choices});
+  }
+
   function apply():void {
     if (!proposal) return;
     void run('Checking the saved cut…',async signal=>{
@@ -237,7 +272,12 @@ export function MotionStudio(props:Props):React.ReactElement {
         await inspect(proposal,signal,true);
         return;
       }
-      await props.onApply(proposal.after);
+      await props.onApply(proposal.after,()=>{
+        if (!proposal.choices?.length) return;
+        const saved = book.read(video.id);
+        const decisions = motionDecisions(proposal.choices,crypto.randomUUID());
+        book.update(video.id,{decisions:[...saved.decisions,...decisions].slice(-100)});
+      });
     });
   }
 
@@ -380,6 +420,8 @@ export function MotionStudio(props:Props):React.ReactElement {
         </div>
         <section className="motion-side motion-controls" aria-label="Graphic properties">
           {proposal && <div className="motion-summary">
+            {mode==='direct' && proposal.choices && <MotionOptions choices={proposal.choices} edit={current} busy={work}
+              onTry={tryChoice} onLock={lockOpening}/>}
             <strong>Review changes</strong>
             <ul>{[...proposal.changes,...localChanges?.corrections??[]].map((line,i)=><li key={i}>{line}</li>)}</ul>
             {localChanges && <small>{localChanges.frames.length} frames checked · {localChanges.corrections.length} corrections</small>}

@@ -12,6 +12,7 @@ const root = await makeCueRoot();
 const evidence = await mkdtemp(path.join(tmpdir(),'cue-motion-check-'));
 const agent = process.argv.includes('--agent');
 const screenshots = process.argv.includes('--screenshots');
+const direct = process.argv.includes('--direct');
 const kit = process.env.CUE_QA_KIT;
 const opening = [0,4,7,10,13,16,19,23,27];
 const ready = '!!window.__studio?.edit && !__studio.dirty && !__studio.saving';
@@ -106,6 +107,28 @@ const review = async () => {
   await page.waitFor(exists(outgoing+' pre'),{timeout:35000});
   return page.evaluate(q(outgoing+' pre')+'.textContent');
 };
+async function directChoices(original) {
+  const options = '.motion-options';
+  await page.waitFor(exists(options));
+  await capture('brand');
+  const art = '.ms-screen [data-motion-layer="mark"]';
+  await button(options,'Just the logo');
+  await page.waitFor(q(options+' [aria-pressed=true]')+'?.innerText==="Just the logo" && '+exists(art));
+  assert.equal(await page.evaluate('!!'+q('.ms-screen [data-motion-layer^="rose"]')),false);
+  await button(options,'Full scene');
+  await page.waitFor(q(options+' [aria-pressed=true]')+'?.innerText==="Full scene"');
+  await button(options,'Just the logo');
+  await page.waitFor(q(options+' [aria-pressed=true]')+'?.innerText==="Just the logo"');
+  await button(options,'Lock opening');
+  await page.waitFor(q(options)+'?.innerText.includes("Softer") && '+exists('.ms-strip [aria-label^="Shot 1,"][aria-label$="locked"]'));
+  await button(options,'You decide');
+  await page.waitFor(q(options+' [aria-pressed=true]')+'?.innerText==="Softer"');
+  await capture('sound');
+  await button(options,'Handle the rest');
+  await page.waitFor('!'+exists(options)+' && '+exists('.motion-studio [aria-label="Editing mode · Quick draft"]'));
+  assert.deepEqual(await page.evaluate('__studio.edit'),original);
+}
+
 async function agentPreview(original,shots) {
   const artwork = {scenes:[{shot:1,name:'Wind rose',background:'#163337',params:{radius:85},layers:[
     {type:'circle',id:'rose',r:'radius',fill:'#fcbe2f',x:'w/2+250*cos(2*pi*(i/n+t))',y:'h/2+250*sin(2*pi*(i/n+t))',repeat:9},
@@ -114,6 +137,10 @@ async function agentPreview(original,shots) {
   await page.press('.cue-model-menu:popover-open button[value="gpt-6.3-astra"]');
   const text = await review();
   assert.ok(text.includes(prompt));
+  if (direct) {
+    assert.match(text,/Quick draft/);
+    assert.match(text,/Introduce the brand with its real mark/);
+  }
   assert.ok(!/pictures\/|\/Users\/|\.mp4|data:image|\.png|raw\//.test(text));
   const data = JSON.parse(text.split('\n').at(-1));
   assert.equal(data.measured.shots.length,shots);
@@ -122,6 +149,10 @@ async function agentPreview(original,shots) {
   await button(outgoing,'Back to brief');
   await page.waitFor('!'+exists(outgoing));
   assert.deepEqual(await requests(),[]);
+  if (direct) {
+    await page.press('.motion-brief [aria-label^="Editing mode"]');
+    await page.press('.direction-menu:popover-open button:nth-of-type(2)');
+  }
   const share = '.sb-share input';
   for (let i=0;i<6;i++) {
     await page.press(share);
@@ -153,6 +184,10 @@ async function agentPreview(original,shots) {
   assert.deepEqual(await page.evaluate('__studio.edit'),original);
   await reply(artwork);
   const sent = await review();
+  if (direct) {
+    assert.match(sent,/Direct with me/);
+    assert.match(sent,/Introduce the brand with its real mark/);
+  }
   const stills = await page.evaluate('[...document.querySelectorAll(".motion-stills img")].map(img=>img.src.split(",")[1])');
   assert.equal(stills.length,6);
   await button(outgoing,'Send to Codex');
@@ -172,6 +207,7 @@ async function agentPreview(original,shots) {
   await page.press('.ms-strip [aria-label^="Shot 1,"]');
   await page.waitFor(value('[aria-label="Reference shot"]','0')+' && '+q('.sb-stage video')+'?.readyState >= 2');
   await capture('agent');
+  if (direct) await directChoices(original);
   await apply();
   const edit = await saved();
   assert.equal(edit.scenes[0].name,'Wind rose');
@@ -185,6 +221,7 @@ async function agentPreview(original,shots) {
 async function lockAndCancel(before) {
   await openMotion();
   await page.press('.ms-strip [aria-label^="Shot 1,"]');
+  if (direct) await button('.cue-motion-inspector','Unlock scene');
   await select('.cue-motion-inspector select','mark');
   await button('.cue-motion-inspector','Lock layer');
   await button(summary,'Check changes');
@@ -215,6 +252,10 @@ async function compose() {
   if (agent) await optIn();
   const built = fixture();
   const source = process.env.CUE_DUSK ?? built.reference;
+  if (direct && !agent) {
+    await page.press('.nv-options button[aria-label^="Editing mode"]');
+    await page.press('.direction-menu:popover-open button:nth-of-type(2)');
+  }
   await fill('[aria-label="Describe your video"]',prompt);
   await page.choose('.nv-reference',source);
   await page.waitFor(exists('[aria-label="Remove reference"]'));
@@ -242,11 +283,19 @@ async function compose() {
     await capture('proposal');
     assert.equal(await page.evaluate('document.querySelectorAll(".ms-strip button").length'),shots);
     assert.deepEqual(await page.evaluate('__studio.edit'),original);
+    if (direct) await directChoices(original);
     await apply();
   }
   await page.waitFor('__studio.edit.scenes?.length > 8 && '+ready);
   const after = await saved();
   assert.equal(after.scenes.length,shots);
+  if (direct) {
+    assert.equal(after.scenes[0].locked,true);
+    assert.ok(after.scenes[0].layers.some(l=>l.hidden));
+    assert.ok(after.sounds[0].volume < .28);
+    assert.equal(await page.evaluate('__studio.undoDepth'),1);
+    console.log('ok    Two launch openings, lock, delegate the sound mix and return to Quick draft in one edit');
+  }
   assert.deepEqual(after.scenes.slice(0,9).map(scene=>scene.from),opening);
   assert.ok(after.scenes.at(-1).frames>=15);
   assert.ok(after.scenes.at(-1).layers.some(layer=>layer.text==='Cue'));
@@ -280,6 +329,11 @@ async function revise(before) {
   await launch();
   await page.waitFor(ready+' && __studio.edit.scenes?.length > 8',{timeout:30000});
   assert.deepEqual(await page.evaluate('__studio.edit'),expected);
+  if (direct) {
+    await page.press('[aria-label="Decisions and locks"]');
+    await page.waitFor(q('.cue-decisions')+'?.innerText.includes("Just the logo") && '+q('.cue-decisions')+'?.innerText.includes("Softer")');
+    await page.key('Escape');
+  }
   console.log('ok    Shot seven only, undo, redo, save and full relaunch');
   return expected;
 }
@@ -362,6 +416,14 @@ try {
   console.log('Profile',root,'evidence',evidence);
   await installMock();
   await launch();
+  if (agent && direct) {
+    const url = '/api/desktop/skills';
+    const text = '---\nname: launch\ndescription: Brand reveal launch specialist.\n---\nIntroduce the brand with its real mark.';
+    const {token} = await cueRequest(page,url+'/preview',{method:'POST',body:{folder:'brand',files:[{path:'SKILL.md',text}]}});
+    await cueRequest(page,url,{method:'POST',body:{action:'install',token}});
+    await page.close();
+    await launch();
+  }
   const original = await compose();
   const edit = await revise(original);
   await capture('reopened');
