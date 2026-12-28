@@ -4,7 +4,7 @@ import {distance, intermediateFrame} from './referenceTransitions.ts';
 export type Frame = {
   brightness:number; chroma:number; warmth:number;
   paletteShift:number; detail:number; distributed:boolean;
-  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; changedDetails:'shared'|'replaced'|undefined; slide:number; regions:Uint8Array;
+  change:number; changedArea:number; shifted:boolean; screenUpdate:boolean; changedDetails:'shared'|'replaced'|'page'|undefined; slide:number; regions:Uint8Array;
 };
 
 // Weak jumps in an otherwise still view can be a menu opening on one side,
@@ -52,7 +52,7 @@ function changedDetails(before:Buffer, after:Buffer):Frame['changedDetails'] {
   const rows = new Uint8Array(side), columns = new Uint8Array(side);
   const fixed = [0,0,0,0], changed = [0,0,0,0];
   const removed = [0,0], added = [0,0];
-  let stationary = 0;
+  let stationary = 0, menuBar = false;
   const light = (image:Buffer, i:number) => (image[i]+image[i+1]+image[i+2])/3;
   for (let y=0;y<side;y++) {
     let menu = 0;
@@ -81,7 +81,7 @@ function changedDetails(before:Buffer, after:Buffer):Frame['changedDetails'] {
       }
     }
     // A fixed strip of icons at the screen edge suggests in-app navigation.
-    if ((y===0 || y===side-1) && !rows[y] && menu>=side/3) return;
+    if ((y===0 || y===side-1) && !rows[y] && menu>=side/3) menuBar = true;
   }
   // Two pale documents may share almost no texture. Require both the
   // disappearance and arrival of detail above and below the center. A
@@ -89,14 +89,17 @@ function changedDetails(before:Buffer, after:Buffer):Frame['changedDetails'] {
   const occupied = (n:number) => n>=2;
   const spansView = (axis:Uint8Array) => axis.findLastIndex(occupied)-axis.findIndex(occupied)>=side*.75;
   const kept = fixed.reduce((sum,n) => sum+n,0);
+  const page = Math.min(...changed)>=side && Math.min(...removed,...added)>=side/2 ? 'page' : undefined;
+  if (menuBar) return page;
   if (Math.min(...changed)>=side/2 && Math.min(...removed,...added)>=side/4 &&
       2*Math.min(removed[0]+removed[1],added[0]+added[1])>=3*kept &&
       spansView(rows) && spansView(columns)) return 'replaced';
-  if (stationary<side*side/2 || Math.min(...fixed,...changed)<2) return;
+  if (stationary<side*side/2 || Math.min(...fixed,...changed)<2) return page;
   // Ignore isolated cursor motion and a single panel or line of text.
   const margin = Math.ceil(side/10);
   if (rows.subarray(0,margin).some(occupied) && rows.subarray(-margin).some(occupied) &&
       rows.filter(occupied).length>=side/3 && columns.filter(occupied).length>=side/2) return 'shared';
+  return page;
 }
 
 // A page can travel one viewport in two sampled steps. Match the part
@@ -134,10 +137,38 @@ function pageOffset(before:Buffer, after:Buffer, change:number):number {
   return offset;
 }
 
-export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:number, changedArea:number):
+// A terminal can move several lines in one frame. Compare the shared
+// content below the window controls, ignoring newly revealed lines. A
+// good match must explain at least half the change on textured rows.
+function verticalScroll(before:Buffer, after:Buffer):boolean {
+  const inset = Math.floor(side/16);
+  for (let dy=-side/2;dy<=side/2;dy++) {
+    if (!dy) continue;
+    const top = inset+Math.max(0,-dy), bottom = side-inset-Math.max(0,dy);
+    const area = (bottom-top)*(side-2*inset);
+    let moved=0, error=0, texture=0;
+    for (let y=top;y<bottom;y++) {
+      const start = 3*(y*side+inset);
+      for (let i=start;i<start+3*(side-2*inset);i+=3) {
+        const value = after[i+1];
+        moved+=Math.abs(value-before[i+1]);
+        error+=Math.abs(value-before[i+1+3*dy*side]);
+        texture+=Math.abs(value-after[i-2]);
+      }
+    }
+    if (moved>area*10 && texture>area*8 && error*2<moved) return true;
+  }
+  return false;
+}
+
+export function spatialChange(previous:Buffer|undefined, frame:Buffer,
+  {change,changedArea,detail,paletteShift}:Pick<Frame,'change'|'changedArea'|'detail'|'paletteShift'>):
   Pick<Frame,'shifted'|'screenUpdate'|'changedDetails'|'slide'> {
   const large = change>=10 && changedArea>=.14;
   if (!previous) return {shifted:false, screenUpdate:false, changedDetails:undefined, slide:0};
+  if (large && change<40 && paletteShift<.1 && detail>=10 && verticalScroll(previous,frame)) {
+    return {shifted:true,screenUpdate:true,changedDetails:undefined,slide:0};
+  }
   const update = large && change<40 && screenUpdate(previous,frame);
   const weak = change<17 || changedArea<.25 || update;
   const details = weak && change>=3 && change<40 ? changedDetails(previous,frame) : undefined;
@@ -145,7 +176,7 @@ export function spatialChange(previous:Buffer|undefined, frame:Buffer, change:nu
     (persistentToolbar(previous,frame,change) || desktopOverlay(previous,frame,changedArea));
   // Distributed replacement can look like a form loading on a pale
   // background. A fixed toolbar or window surround still wins.
-  const eligible = details==='replaced' || (!update && change<17 && changedArea<.5);
+  const eligible = details==='replaced' || details==='page' || (!update && change<17 && changedArea<.5);
   // Check scrolling even for a faint redraw. Only large shifts contribute
   // to the existing multi-frame pan test.
   const shifted = (large || !!details) && shiftedFrame(previous,frame,change);
@@ -364,6 +395,24 @@ function coveredLens(frames:Frame[], i:number):boolean {
     distance(frames[i-3].regions,frames[i+2].regions) > 28;
 }
 
+// A recording can cut from a stationary view into a scrolling page, or
+// back out of it. Look for a change in color distribution and detail across
+// the whole screen, with continuous movement on just one side of the cut.
+function scrollingBoundary(frames:Frame[],i:number):boolean {
+  const cut = frames[i];
+  if (cut.shifted || cut.change<10 || cut.changedArea<.2 || cut.paletteShift<.1 ||
+      i<4 || i+3>=frames.length) return false;
+  // For larger changes we skip the detail scan. Require two measured shifts
+  // in that case so a color change alone cannot create a cut.
+  if (!cut.changedDetails && (cut.changedArea<.5 || cut.paletteShift<.35)) return false;
+  const before = frames.slice(i-3,i), after = frames.slice(i+1,i+4);
+  const moving = (span:Frame[]) => span.filter(frame=>frame.change>=cut.change/3 &&
+    (cut.changedDetails || frame.shifted)).length>=2;
+  const still = (span:Frame[]) => span.every(frame=>frame.change<1);
+  return (still(before) && moving(after) || moving(before) && still(after)) &&
+    [...before,...after].every(frame=>frame.paletteShift*2<cut.paletteShift && frame.change*1.25<cut.change);
+}
+
 export function boundaries(frames:Frame[], fps:number):Candidate[] {
   const gap = Math.max(1,Math.round(.15*fps));
   const hold = Math.min(2,gap);
@@ -377,12 +426,12 @@ export function boundaries(frames:Frame[], fps:number):Candidate[] {
     // Require a quiet interval on both sides. A scroll or gradual redraw
     // can also change text in distant parts of a window.
     const details = frames[i].changedDetails;
-    const detailCut = details && frames.slice(Math.max(0,i-quiet),i+quiet+1).every(frame =>
+    const detailCut = details && details!=='page' && frames.slice(Math.max(0,i-quiet),i+quiet+1).every(frame =>
       frame===frames[i] || frame.change<(details==='replaced' ? change/3 : 1));
     if (!detailCut && (change < 10 || changedArea < .14)) continue;
     const adjacent = Math.max(frames[i-1].change,frames[i+1]?.change ?? 0);
     const movement = Math.max(adjacent,frames[i-2]?.change ?? 0, frames[i+2]?.change ?? 0);
-    const sustained = sustainedChange(frames,i,adjacent,movement);
+    const sustained = sustainedChange(frames,i,adjacent,movement) || scrollingBoundary(frames,i);
     if ((change < 17 || changedArea < .25 || (frames[i].screenUpdate && adjacent < 2)) && !sustained && !detailCut) continue;
     if (frames.length-i < gap && frames[i].brightness < 5 && frames.slice(i).every(f=>f.brightness < 5)) continue;
     // A second large spike two samples away may be a second rapid cut.

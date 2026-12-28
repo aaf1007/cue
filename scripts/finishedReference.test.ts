@@ -84,6 +84,15 @@ const menu = 'drawbox=x=0:y=0:w=iw:h=6:c=black:t=fill,' + Array.from({length:12}
 const scrollTable = 'color=0x22262c:s=240x320:r=30:d=2,drawgrid=w=30:h=20:t=2:c=0x646c75,' +
   Array.from({length:16},(_,i) =>
     'drawbox=x='+(10+i%4*55)+':y='+(20*i+5)+':w=38:h=7:c=0x707070:t=fill').join(',');
+const terminal = (jump:number) => 'nullsrc=s=240x360:r=30:d=2,' +
+  "geq=lum='224-78*lt(mod((floor(X/10)+7)*(floor(Y/10)+3),13),3)':cb=128:cr=128," +
+  "crop=240:240:x=0:y='if(lt(n,30),0,"+jump+")'";
+const documentScroll = 'nullsrc=s=240x480:r=30:d=2,' +
+  "geq=lum='204-48*lt(mod((floor(X/10)+7)*(floor(Y/10)+3),13),3)':cb=128:cr=128," +
+  "crop=240:240:x=0:y='max(0,n-30)*8'";
+const newDocument = "nullsrc=s=240x240:r=30:d=1," +
+  "geq=lum='218-48*lt(mod((floor(X/10)+3)*(floor(Y/10)+7),17),4)':cb=128:cr=128[a];" +
+  documentScroll+",trim=start_frame=30,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0";
 const pages = 'nullsrc=s=480x240:r=30:d=2,' +
   "geq=lum='45+mod(floor(X/12)*floor(Y/10),31)+70*lt(X,160)*gte(Y,100)':cb=128:cr=128";
 const pageSlide = pages+",crop=240:240:x='if(lt(n,30),0,if(lt(n,32),160,240))':y=0";
@@ -115,6 +124,12 @@ for (const [label,filter,starts] of [
     ",drawbox=x=24:y=144:w=100:h=10:c=white:t=fill:enable='gte(n,33)'", [0]],
   ['a low-contrast table scrolls one row in a single step',
     scrollTable+",crop=240:240:x=0:y='if(lt(n,30),0,20)'", [0]],
+  ['a terminal scrolls a couple of lines at once',terminal(20),[0]],
+  ['a terminal scrolls by nearly half a page',terminal(100),[0]],
+  ['a terminal scrolls back up',terminal(60)+',reverse',[0]],
+  ['a cut from a still document to a scrolling page',newDocument,[0,30]],
+  ['a cut from a scrolling page to a still document',newDocument+',reverse',[0,30]],
+  ['a still document begins scrolling continuously',documentScroll,[0]],
   ['a subject changes pose in a fixed room', 'nullsrc=s=192x192:r=30:d=2,' +
     "geq=lum='52+36*mod(floor(X/12)+floor(Y/12),2)+6*mod(N,2)':cb=128:cr=128," +
     "drawbox=x=52:y=52:w=88:h=88:c=0xfdfdfd:t=fill:enable='gte(n,30)'",[0,30]],

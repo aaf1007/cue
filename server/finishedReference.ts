@@ -53,11 +53,11 @@ function measure(rgb: Buffer, previous?: Buffer, luma?: Uint8Array): Frame {
   }
   const pixels = side * side;
   const paletteShift = histogram.reduce((sum, count) => sum + Math.abs(count), 0) / (2 * pixels);
+  const metrics = {change:change / pixels, changedArea:changedArea / pixels,
+    paletteShift, detail:detail / (2 * side * (side - 1))};
   return {brightness:brightness / pixels, chroma:chroma / pixels, warmth:warmth / pixels,
-    paletteShift, detail: detail / (2 * side * (side - 1)),
-    distributed: stationary < .4 * pixels && Math.min(...quadrants) >= 2,
-    change:change / pixels, changedArea:changedArea / pixels, regions:regions(rgb),
-    ...spatialChange(previous,rgb,change / pixels,changedArea / pixels)};
+    distributed: stationary < .4 * pixels && Math.min(...quadrants) >= 2, regions:regions(rgb),
+    ...metrics, ...spatialChange(previous,rgb,metrics)};
 }
 
 // These are approximations to the observed colour, not recovered filter settings.
