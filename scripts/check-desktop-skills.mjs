@@ -1,8 +1,8 @@
 // Run in an isolated Cue profile. Only the native folder chooser is simulated.
 // --github additionally reviews a public, immutable package without installing it.
 import assert from 'node:assert/strict';
-import {rm} from 'node:fs/promises';
-import {cueRequest,makeCueRoot,pressText,startCue} from './desktop-test.mjs';
+import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {cueRequest,desktopSample,makeCueRoot,pressText,startCue} from './desktop-test.mjs';
 
 const root = await makeCueRoot();
 const staged = !process.argv.includes('--packaged');
@@ -63,6 +63,8 @@ try {
   await click('Install skill');
   await wait('installed and on');
   const [first] = await state();
+  const file = root+'/userData/state/skills.json';
+  const repaired = await readFile(file);
   assert.match(first.instructions,/wide shot/);
   assert.doesNotMatch(first.instructions,/detail|unused/);
   assert.deepEqual(first.omitted,['tools.js']);
@@ -112,6 +114,38 @@ try {
   assert.deepEqual(await state(),[]);
   assert.deepEqual(page.errors,[]);
   console.log('ok    Update, relaunch, rollback diff, disable, re-enable, automatic selection and removal');
+
+  // A damaged optional library must not block built-in direction. Simulate
+  // the file being repaired externally before the user opens Skills again.
+  await page.close();
+  const bin = root+'/.local/bin';
+  await mkdir(bin,{recursive:true});
+  const cli = await readFile(new URL('./desktop-agent-cli.mjs',import.meta.url),'utf8');
+  await writeFile(bin+'/claude','#!'+process.execPath+'\n'+cli,{mode:0o700,flag:'wx'});
+  await writeFile(root+'/reply.json',JSON.stringify({reply:{text:'Open on the first take.',
+    operations:[{op:'addClip',id:'first',src:'source1',in:0,out:2}]}}));
+  await writeFile(file,'{');
+  page = await startCue({root,staged});
+  await pressText(page,'.cue-app-notice button','Continue');
+  await page.choose('.nv-add',desktopSample(root));
+  await page.press(brief);
+  await page.type('Make a first cut.');
+  await page.press('.nv-disclosure button');
+  await page.waitFor('!!document.querySelector(".cue-message-context pre, .cue-message-context [role=alert]")');
+  const prompt = await page.evaluate(q('.cue-message-context pre')+'?.textContent');
+  assert.ok(prompt,await page.evaluate(q('.cue-message-context')+'.innerText'));
+  assert.doesNotMatch(prompt,/Respect pauses|Open with a wide shot/);
+  await page.press('[aria-label="Message Cue"]');
+  await page.key('Enter');
+  await page.waitFor('__studio.edit.clips.length===1 && !__studio.dirty && !__studio.saving');
+  const sent = (await readFile(root+'/calls.jsonl','utf8')).trim().split('\n').map(line=>JSON.parse(line)).filter(c=>!c.status);
+  assert.deepEqual(sent.map(c=>c.input.trim()),[prompt.trim()]);
+  assert.equal(await readFile(file,'utf8'),'{');
+  await writeFile(file,repaired);
+  await open();
+  await wait('quiet-story');
+  assert.deepEqual(await state(),[first]);
+  console.log('ok    Built-in review and cut despite a damaged library. File preserved and manager reopened after repair');
 } catch (error) {
   if (page) console.error(await page.evaluate(q(dialog)+'?.innerText.slice(0,350)').catch(()=>''));
   throw error;

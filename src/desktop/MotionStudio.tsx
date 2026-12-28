@@ -198,7 +198,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
       const request:DesktopRequest = {project:video.id,base,selection:null,turn:crypto.randomUUID(),conversation:crypto.randomUUID(),
         policy:'Review',history:[],model,effort:modelEffort(model),message:brief.message,motion:input.brief,
-        skills:selectSkills(library,brief.message,choice),
+        skills:library.length ? selectSkills(library,brief.message,choice) : undefined,
         direction:activeDirection(book.read(video.id),edit.clips.map(clip=>clip.id)),
         sharing:{details:true,history:false,transcript:false,frames:false,notes:false},
         ...(reference && {reference:{kind:'file',id:reference,frames:!!brief.stills.length}})};

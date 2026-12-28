@@ -393,6 +393,7 @@ test('editing the message recomputes roles while the reviewed versions stay exac
   const chat = book.forVideo(video).chats[0];
   const base = {...input,video,chat,routing};
   assert.deepEqual(chatRequest(base).skills?.versions,[]);
+  assert.equal(chatRequest({...base,routing:{library:[],choice:{}}}).skills,undefined);
   const chosen = chatRequest({...base,chat:{...chat,draft:'My travel reel'}});
   assert.deepEqual(chosen.skills?.versions,[{id:'travel',version:'one'}]);
   assert.doesNotMatch(JSON.stringify(chosen),/Private/);

@@ -247,7 +247,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
     ...(revise && {revise}),
-    ...(input.routing && {skills:selectSkills(input.routing.library,chat.draft,input.routing.choice)}),
+    ...(input.routing?.library.length && {skills:selectSkills(input.routing.library,chat.draft,input.routing.choice)}),
     ...(input.sceneLabels && sharing.details && !range && {sceneLabels:true}),
     model, ...(direction && {direction}), ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
     ...(reference && !range && input.match && {match:input.match}),

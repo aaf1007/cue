@@ -12,22 +12,30 @@ export function EditingProvider({children,initialSkills,direction}:{
 }):React.ReactElement {
   const [book] = useState(()=>direction ?? new DirectionBook());
   const [skills,setSkills] = useState<InstalledSkill[] | undefined>(initialSkills);
-  const [failed,setFailed] = useState(false);
+  const [failure,setFailure] = useState<'warn'|'dismissed'>();
   const [retry,setRetry] = useState(0);
   const [manager,setManager] = useState(false);
+  function reload():void {
+    setFailure(undefined);
+    setRetry(value=>value+1);
+  }
   useEffect(() => {
     if (initialSkills) return;
     const abort = new AbortController();
     void req<InstalledSkill[]>('GET','/api/desktop/skills',undefined,{},{signal:abort.signal}).then(items=>{
       if (!abort.signal.aborted) setSkills(items);
-    }).catch(()=>{ if (!abort.signal.aborted) setFailed(true); });
+    }).catch(()=>{ if (!abort.signal.aborted) setFailure('warn'); });
     return () => abort.abort();
   },[retry,initialSkills]);
-  return <EditingContext.Provider value={{book,library:skills ?? [],loading:!skills && !failed,manage:()=>setManager(true)}}>
+  const manage = () => {
+    if (failure) reload();
+    setManager(true);
+  };
+  return <EditingContext.Provider value={{book,library:skills ?? [],loading:!skills && failure!=='dismissed',manage}}>
     {children}
-    {failed && <div className="cue-app-notice" role="alert">Couldn’t load your skills. Cue can still use built-in direction.
-      <button className="cue-pill" onClick={()=>{setFailed(false);setRetry(value=>value+1);}}>Retry</button>
-      <button className="cue-pill" onClick={()=>{setManager(false);setSkills([]);setFailed(false);}}>Continue</button>
+    {failure==='warn' && <div className="cue-app-notice" role="alert">Couldn’t load your skills. Cue can still use built-in direction.
+      <button className="cue-pill" onClick={reload}>Retry</button>
+      <button className="cue-pill" onClick={()=>{setManager(false);setFailure('dismissed');}}>Continue</button>
     </div>}
     {manager && skills && <Suspense fallback={<span role="status">Opening skills…</span>}>
       <SkillLibrary skills={skills} onChange={setSkills} onClose={()=>setManager(false)}/>
