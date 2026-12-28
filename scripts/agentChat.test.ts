@@ -383,3 +383,38 @@ test('asking from a pin sends no previous draft or images, and cannot follow ano
   assert.equal(previous.draft,video.brief);
   assert.equal(book.pin(video,'At 0.1 seconds',selection.id).id,latest.id);
 });
+
+test('editing the message recomputes roles while the reviewed versions stay exact and guidance stays out of chat storage', () => {
+  const installed = {name:'Travel',id:'travel',description:'A travel film',version:'one',source:'Private path',
+    instructions:'Private guidance',enabled:true,files:[],access:[],tools:[],omitted:['tool'],canRollback:false};
+  const routing = {library:[installed],choice:{}};
+  const storage = memory();
+  const book = new ChatBook(storage);
+  const chat = book.forVideo(video).chats[0];
+  const base = {...input,video,chat,routing};
+  assert.deepEqual(chatRequest(base).skills?.versions,[]);
+  const chosen = chatRequest({...base,chat:{...chat,draft:'My travel reel'}});
+  assert.deepEqual(chosen.skills?.versions,[{id:'travel',version:'one'}]);
+  assert.doesNotMatch(JSON.stringify(chosen),/Private/);
+  const skills = [{...installed,role:'lead' as const,reason:'Matches travel'}];
+  checkPreview(chosen,{...preview,skills});
+  assert.throws(()=>checkPreview(chosen,preview),/skills changed/);
+  assert.throws(()=>checkPreview(chosen,{...preview,skills:[{...skills[0],version:'two'}]}),/skills changed/);
+  const coverage = {takes:[{alias:'source1',evidence:{status:'visual' as const,samples:[{at:0,labels:['Private subject']}]}}],
+    protected:1,unavailable:0};
+  const saved = book.receive(chosen,replyFor(chosen),{preview:{skills,coverage}});
+  assert.deepEqual(saved.coverage,{visual:1,timing:0,protected:1,unavailable:0});
+  assert.equal(saved.roles?.[0].name,'Travel');
+  assert.doesNotMatch(JSON.stringify([...storage.data.values()]),/Private/);
+});
+
+test('scene labels remain a one-request choice and cannot grant follow-up history or images', () => {
+  const book = new ChatBook(memory());
+  const chat = book.forVideo(video).chats[0];
+  const base = {...input,chat,video,range:undefined,sceneLabels:true,direction:{mode:'direct' as const,locks:[]}};
+  assert.equal(chatRequest(base).sceneLabels,undefined);
+  const request = chatRequest({...base,sharing:{...noSharing,details:true}});
+  assert.equal(request.sceneLabels,true);
+  assert.equal(request.sharing.frames,false);
+  assert.equal(book.receive(request,{...replyFor(request),recentTurns:1}).recentTurns,undefined);
+});

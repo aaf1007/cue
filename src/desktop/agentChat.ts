@@ -1,3 +1,6 @@
+import type {InstalledSkill} from '../../shared/skillLibrary.ts';
+import {selectSkills, type SkillChoice, type SkillUse} from '../../shared/skillRouting.ts';
+import {summarizeCoverage, type CoverageSummary} from '../../shared/coverage.ts';
 import {recordingSources} from '../../shared/visuals.ts';
 import {MODELS, focusFrame, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
@@ -24,6 +27,10 @@ type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' |
 export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
   example?:NonNullable<RequestPreview['playback']> & {id:string};
+  direction?: DesktopRequest['direction'];
+  notes?: DesktopReply['directionNotes'];
+  coverage?: CoverageSummary;
+  roles?: Pick<SkillUse,'name'|'role'|'version'>[];
   date: number;
   answer: string;
   recentTurns?: number;
@@ -125,12 +132,17 @@ export class ChatBook {
     if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
   }
 
-  receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft}: {
+  receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft, preview}: {
     playback?: RequestPreview['playback']; nextDraft?: string;
+    preview?: Pick<RequestPreview,'skills'|'coverage'>;
   } = {}): Turn {
     const {project, conversation, turn, base, range, selection, model, policy, message} = request;
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
     const item: Turn = {project, conversation, turn, base, range, selection, model, policy, message, date:Date.now(), answer:reply.text};
+    if (request.direction) item.direction = request.direction;
+    if (reply.directionNotes) item.notes = reply.directionNotes;
+    if (preview?.coverage) item.coverage = summarizeCoverage(preview.coverage);
+    if (preview?.skills?.length) item.roles = preview.skills.map(({name,role,version})=>({name,role,version}));
     if (!reply.regenerate && plainExchange(request) && reply.recentTurns) item.recentTurns = reply.recentTurns;
     if (reply.regenerate !== undefined) item.regenerate = reply.regenerate;
     else if (matchesRequest(request, reply.suggestion)) {
@@ -160,7 +172,8 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'direction' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'direction' | 'sceneLabels' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+  routing?: {library:InstalledSkill[]; choice:SkillChoice};
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
 
@@ -193,6 +206,8 @@ export function chatRequest(input: ChatInput): DesktopRequest {
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
+    ...(input.routing && {skills:selectSkills(input.routing.library,chat.draft,input.routing.choice)}),
+    ...(input.sceneLabels && sharing.details && !range && {sceneLabels:true}),
     model, ...(direction && {direction}), ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
     ...(reference && !range && input.match && {match:input.match}),
     reference:reference?.kind === 'file' && !input.allowFrames ? {...reference, frames:false} : reference};
@@ -209,6 +224,11 @@ export function checkPreview(request: DesktopRequest, preview: RequestPreview): 
   const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
     typeof item?.kind !== 'string' || !item.kind.trim() || typeof item.reason !== 'string' || !item.reason.trim()));
   const referenceFrames = request.reference?.kind === 'file' && request.reference.frames;
+  const roles = preview.skills ?? [];
+  const selected = request.skills?.versions ?? [];
+  if (roles.length !== selected.length || roles.some(({id,version},i) => id !== selected[i].id || version !== selected[i].version)) {
+    throw new ChatError('The selected skills changed. Review the new selection before sending.');
+  }
   if (request.model !== preview.model || request.effort !== preview.effort || !preview.id || !preview.prompt || invalidOmissions ||
     preview.frames.some(frame => !(frame.reference ? referenceFrames : request.sharing.frames) ||
       !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
