@@ -249,6 +249,8 @@
   background: var(--fill-hover);
 }
 .cue-desktop .cue-nav-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cue-nav-poster .cue-target-still { display: grid; position: absolute; inset: 0; grid-template: 100% / 100%; place-items: center; }
+.cue-nav-poster .shot-picture { min-width: 100%; min-height: 100%; }
 .cue-desktop .cue-folder .cue-nav-link[aria-expanded] { font-weight: 520; gap: 14px; }
 .cue-desktop .cue-folder [aria-expanded] > .icon { margin-left: auto; opacity: .75; }
 .cue-desktop .cue-folder [aria-expanded="false"] > .icon { transform: rotate(-90deg); }

@@ -188,8 +188,9 @@ function Search({items, onOpen, onLibrary, onDismiss}: SearchProps): React.React
   </Modal>;
 }
 
-function Poster({cover}: Pick<VideoLink, 'cover'>): React.ReactElement {
-  return <span className="cue-nav-poster">
+function Poster({cover, activeId}: Pick<VideoLink, 'cover'> & {activeId?: string}): React.ReactElement {
+  const {setDraftPoster} = useEditing();
+  return <span className="cue-nav-poster" data-video={activeId} ref={!cover && activeId ? setDraftPoster : undefined}>
     <IconPlay size={14} />
     {cover && <img key={cover} src={cover} alt="" draggable={false} onError={event => { event.currentTarget.hidden = true; }} />}
   </span>;
@@ -203,7 +204,7 @@ function Video({video, recent, current, onOpen, onRename}: VideoProps): React.Re
   return <div className={recent ? 'cue-nav-row cue-recent' : 'cue-nav-row cue-child'}>
     <button type="button" className="cue-nav-link" title={label} aria-label={label} aria-current={current ? 'page' : undefined}
       onClick={() => onOpen(id)}>
-      {recent && <Poster cover={cover} />}
+      {recent && <Poster cover={cover} activeId={current ? id : undefined} />}
       <span className="cue-nav-info">
         <span className="cue-nav-title">{title}</span>
         <small>{recent && <><span>{projectTitle}</span> · </>}{duration}</small>

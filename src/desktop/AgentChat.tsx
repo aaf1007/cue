@@ -163,7 +163,7 @@ export type AgentChatHandle = ChatHandle & {reviewReference:(setup:MatchSetup)=>
 type Attachment = {video:string;chat:string;setup:MatchSetup};
 export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const {video, hidden, getEditor, onBusy, model, revision, range, guidance, allowFrames, allowTranscript} = props;
-  const {book:director,library,loading} = useEditing();
+  const {book:director,library,loading,draftPoster} = useEditing();
   const direction = director.read(video.id);
   const blocked = director.unreadable(video.id);
   const pending = director.next(video.id);
@@ -659,11 +659,16 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const pendingQuestion = !busy && !blocked && !props.renderMotion && question && previous?.turn === question.turn
     ? question.question : undefined;
   const inCard = pendingQuestion && (previous?.answer === pendingQuestion || previous?.answer.endsWith('\n\n' + pendingQuestion));
-  const shotSource = selectedShot && current && !hidden && !protectionsChanged && !props.renderMotion ? editor?.snapshot?.() : undefined;
-  const shotPreview = useMemo(() => draft && shot && !protectionsChanged ? previewEdit(draft.after, draft.item) : undefined,
-    [draft, shot, protectionsChanged]);
-  const thumbnail = shotSource && selectedShot && <SelectedShot {...shotSource} clipId={selectedShot}
+  // An unsaved first cut has no library cover. Only its active Recent row can borrow
+  // the composited opening, with the same protection checks as the selected shot.
+  const poster = draft && draft.item.project === video.id && !hasContent(draft.before) &&
+    draftPoster?.dataset.video === video.id ? draftPoster : null;
+  const shotSource = (selectedShot || poster) && current && !hidden && !protectionsChanged && !props.renderMotion ? editor?.snapshot?.() : undefined;
+  const shotPreview = useMemo(() => draft && !protectionsChanged ? previewEdit(draft.after, draft.item) : undefined,
+    [draft, protectionsChanged]);
+  const still = (id?: string) => shotSource && id && <SelectedShot {...shotSource} clipId={id}
     edit={shotPreview ?? shotSource.edit} media={draft?.media ?? shotSource.media}/>;
+  const thumbnail = still(selectedShot);
   const historyItems = chat.turns.map(item => {
     const text = item === previous && inCard ? item.answer.slice(0, -pendingQuestion.length).trimEnd() : item.answer;
     return <Answer key={item.turn} item={item} text={text} disabled={busy || !!props.renderMotion} stale={!fresh(item)} edit={current?.edit}
@@ -680,6 +685,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
   return <aside className="chat cue-panel cue-chat" hidden={hidden} aria-label="Video conversation">
+    {poster && createPortal(still(shotPreview?.clips[0]?.id), poster)}
     {!hidden && props.statusHost && <EditProgress host={props.statusHost} stage={props.stage} step={step}
       last={previous} problem={problem?.message} current={!!previous && fresh(previous)} preview={!!draft}
       stop={active && !active.committing ? ()=>cancel(active) : undefined} undo={()=>previous && void review(previous,'undo')}
