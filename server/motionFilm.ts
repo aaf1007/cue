@@ -1,4 +1,4 @@
-import {backgroundRequest, isLaunchFilm, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
+import {backgroundRequest, isLaunchFilm, motionColors, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, requireLocks, sceneSpans, updateLayer, validateTimeline} from '../shared/motionTimeline.ts';
 import {distributePictures, launchArtwork, logoSurface} from './launchArtwork.ts';
 import {SceneError, sceneAssets, solidFill, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
@@ -6,15 +6,11 @@ import type {Storyboard, StoryboardShot} from '../shared/storyboard.ts';
 import {clipAtFrame, secondsFor} from '../shared/timing.ts';
 import {timelineFrames, type EditDoc, type Sound} from '../shared/types.ts';
 
-export type FilmInput = {edit:EditDoc; brief:MotionBrief; storyboard?:Storyboard; ratios?:Record<string,number>};
+export type FilmInput = {edit:EditDoc; brief:MotionBrief; storyboard?:Storyboard; ratios?:Record<string,number>; logoColor?:string};
 export type FilmShot = Pick<MotionScene,'id'|'from'|'frames'|'clip'|'height'|'width'> & {
   start:number; index:number; reference?:StoryboardShot;
 };
 
-const colors:Record<string,string> = {
-  blue:'#2563eb',red:'#dc2626',orange:'#f97316',pink:'#ec4899',green:'#16a34a',teal:'#0d9488',yellow:'#facc15',
-  white:'#ffffff',black:'#000000',cream:'#f7edd4',violet:'#6d28d9',purple:'#9333ea',navy:'#131f47',
-};
 const locked = () => {throw new SceneError('Unlock this shot or layer before changing it.');};
 const many = (n:number, fn:(i:number)=>SceneLayer):SceneLayer[] => Array.from({length:n},(_,i)=>fn(i));
 const center = (scene:MotionScene) => ({x:(scene.width ?? 1920)/2,y:(scene.height ?? 1080)/2});
@@ -88,6 +84,21 @@ function logo(brief:MotionBrief, size:number, ratios?:Record<string,number>):Sce
   return {type:'text',id:'mark',name:'Mark',size:Math.max(1,size*.86),weight:800,text:Array.from(brief.brand.trim())[0]};
 }
 
+function referenceBackground(brief:MotionBrief,shot:FilmShot):string|undefined {
+  return brief.parts.includes('palette') ? shot.reference?.palette.find(color=>/^#[0-9a-f]{6}$/i.test(color)) : undefined;
+}
+
+// Choose whichever of black or white gives the stronger contrast against
+// the actual background. Saturated greens can be as bright as pale grays.
+export function contrastingInk(background:string):string {
+  const [r,g,b] = [1,3,5].map(i=>{
+    const c = parseInt(background.slice(i,i+2),16)/255;
+    return c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4;
+  });
+  const luminance = .2126*r+.7152*g+.0722*b;
+  return (luminance+.05)/.05 > 1.05/(luminance+.05) ? '#000000' : '#ffffff';
+}
+
 export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const {brief,ratios} = input;
   const scene = canvas(shot,'End title');
@@ -97,13 +108,16 @@ export function wordmark(input:FilmInput,shot:FilmShot):MotionScene {
   const region = brief.parts.includes('typography') && shot.reference?.typeRegions[0];
   const shift = region && region.confidence>.7 ? Math.max(-.1,Math.min(.1,region.y+region.height*.5-.5)) * unit : 0;
   const base = y + shift;
-  const dark = '#12151b';
+  const background = referenceBackground(brief,shot);
+  const ink = background && contrastingInk(background);
   const enter:SceneKey[] = [{at:0,scale:.9,easing:'out'},{at:.18,scale:1}];
-  scene.background = dark;
-  const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:brief.accent,keys:enter};
-  scene.layers = [mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:'#fffaf1'}];
+  scene.background = background ?? '#12151b';
+  const mark = {...logo(brief,unit*.153,ratios),x,y:base-unit*.18,fill:ink ?? brief.accent,keys:enter};
+  if (background && brief.logo) scene.layers.push({id:'paper',name:'Logo backing',type:'circle',x,y:mark.y,
+    r:unit*.11,fill:logoSurface(input.logoColor ?? brief.accent,background),keys:enter});
+  scene.layers.push(mark,{id:'title',type:'text',name:'Brand',text:brief.brand,x,y:base+size*.19,size,weight:700,spacing:-size*.047,fill:ink ?? '#fffaf1'});
   if (brief.copy.trim()) scene.layers.push({id:'copy',type:'text',name:'Closing line',text:brief.copy,x,y:base+unit*.196,
-    size:Math.max(1,Math.min(unit*.045,x*1.64/brief.copy.length)),fill:'#e2dfd8',weight:500});
+    size:Math.max(1,Math.min(unit*.045,x*1.64/brief.copy.length)),fill:ink ?? '#e2dfd8',weight:500});
   return scene;
 }
 
@@ -116,7 +130,7 @@ export function launchShot(input:FilmInput,shot:FilmShot,picture?:string):Motion
   const unit = 2*Math.min(x,y);
   const artwork = launchArtwork({brief,index:shot.index,
     w:Math.min(12000,2000*x/unit),h:Math.min(12000,2000*y/unit),
-    background:brief.parts.includes('palette') ? shot.reference?.palette.find(color=>/^#[0-9a-f]{6}$/i.test(color)) : undefined,
+    background:referenceBackground(brief,shot),
     picture,ratio:picture ? ratios?.[picture] : undefined});
   scene.name = artwork.name;
   scene.background = artwork.background;
@@ -135,7 +149,7 @@ export function launchShot(input:FilmInput,shot:FilmShot,picture?:string):Motion
   scene.layers = [environment];
   const size = Math.max(1,unit*.134);
   if (brief.logo) scene.layers.push({id:'paper',name:'Logo backing',type:'circle',x,y,
-    r:size*.72,fill:logoSurface(brief.accent,artwork.background)});
+    r:size*.72,fill:logoSurface(input.logoColor ?? brief.accent,artwork.background)});
   scene.layers.push({...logo(brief,size,ratios),x,y,fill:artwork.ink});
   return scene;
 }
@@ -233,7 +247,7 @@ function tickTrack(input:FilmInput, schedule:FilmShot[]):Sound[] {
   return ticks;
 }
 
-export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionScene[], warnings:string[] = []):MotionProposal {
+export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionScene[], warnings:string[] = [], authored?:ReadonlyMap<number,MotionScene>):MotionProposal {
   const {edit,brief,storyboard} = input;
   const sounds = tickTrack(input,shots);
   const after = {...edit,...motionSize(edit,brief),scenes:[...edit.scenes ?? [],...scenes],
@@ -264,7 +278,21 @@ export function assembleFilm(input:FilmInput, shots:FilmShot[], scenes:MotionSce
   if (storyboard && brief.parts.includes('timing') && shots.length !== storyboard.shots.length) {
     warnings.push('Some reference cuts would overlap at this duration or shorten the final title hold.');
   }
-  return {after,changes:[scenes.length+' editable '+(scenes.length===1?'scene':'scenes'),
+  const launch = isLaunchFilm(brief);
+  if (launch && brief.pictures.length) {
+    const used = new Set(scenes.flatMap(scene=>sceneAssets(scene,{visibleOnly:true})));
+    const missing = [...new Set(brief.pictures)].filter(src=>!used.has(src)).length;
+    if (missing) warnings.push(missing===1 ? 'One selected product picture is missing from this draft.' :
+      missing+' selected product pictures are missing from this draft.');
+  }
+  const origins:MotionProposal['origins'] = scenes.map((scene,i)=>{
+    const reference = shots[i].reference;
+    const index = reference ? storyboard?.shots.indexOf(reference) : undefined;
+    return {scene:scene.id,kind:authored?.has(i) ? 'planned' : launch && i===scenes.length-1 ? 'title' :
+      authored ? 'fallback' : 'local',
+      ...(index!==undefined && index>=0 && {reference:index+1,uncertain:reference!.confidence<.75})};
+  });
+  return {after,origins,changes:[scenes.length+' editable '+(scenes.length===1?'scene':'scenes'),
     ...(sounds.length?[sounds.length+' synchronized ticks']:[]),...(brief.mode==='overlay'?['Kept the footage, masks and camera audio']:[])],
     warnings,targets:{poses,cuts,frames:timelineFrames(after)}};
 }
@@ -293,10 +321,10 @@ export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {
   if (background==='mixed') throw new SceneError('Use the agent to change the background and layers together.');
   if (background==='keep' && !/\b(?:set|paint|recolou?r|make|turn|change)\b/i.test(message)) return;
   const paint = message.toLowerCase().match(/#[0-9a-f]{6}\b|\b[a-z]+\b/g) ?? [];
-  const choices = paint.filter(word=>word.startsWith('#') || Object.hasOwn(colors,word));
+  const choices = paint.filter(word=>word.startsWith('#') || Object.hasOwn(motionColors,word));
   if (choices.length>1) throw new SceneError('Use the agent to work with more than one color.');
   const [choice] = choices;
-  const color = choice ? colors[choice] ?? choice : /\baccent\b/i.test(message) ? brief.accent : undefined;
+  const color = choice ? motionColors[choice] ?? choice : /\baccent\b/i.test(message) ? brief.accent : undefined;
   if (!color) return;
   const target = resolveTarget(edit,message,brief.target);
   const scene = edit.scenes?.find(item=>item.id===target?.scene);

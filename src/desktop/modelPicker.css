@@ -1,0 +1,43 @@
+.cue-model-trigger {
+  display: inline-flex; align-items: center; gap: .4em; min-width: 0; max-width: 100%;
+  padding: 0 .63em; border: none; border-radius: 9px; background: transparent;
+  color: var(--muted); font: 465 .95em var(--ui-font); letter-spacing: -.012em;
+}
+.cue-model-trigger[data-compact="true"] { padding: 0 .42em; font-size: max(11.5px, .88em); }
+.cue-model-trigger:is(:enabled:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--text); }
+.cue-model-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cue-model-trigger svg { flex: none; }
+.nv-options .cue-model-trigger { margin-left: auto; }
+
+/* The native popover stays in its dialog's focus scope, above clipped composer panels. */
+.card.cue-model-menu {
+  --menu-width: min(244px, 100vw - 16px);
+  width: var(--menu-width); min-width: 0; overscroll-behavior: contain;
+  left: clamp(8px, anchor(left), 100vw - var(--menu-width) - 8px);
+  position-anchor: auto; top: calc(anchor(bottom) + 6px);
+  position-try-fallbacks: flip-block, --cue-model-fit;
+  font: 13px/1.35 var(--ui-font); letter-spacing: -.012em; user-select: none;
+  background: color-mix(in srgb, var(--raised) 94%, transparent); backdrop-filter: blur(22px);
+}
+@position-try --cue-model-fit { top: 8px; bottom: auto; }
+.cue-model-menu [role="group"]:not(:last-child)::after {
+  content: ""; display: block; height: 1px; margin: 5px 3px; background: var(--line);
+}
+.cue-model-heading {
+  display: flex; align-items: center; justify-content: space-between; padding: 6px 9px;
+  font-size: 11.5px; font-weight: 600; color: var(--muted);
+}
+.cue-model-heading span { font-weight: 450; }
+.cue-model-heading [data-status="ready"] { color: var(--ok); }
+.cue-model-heading [data-status="signed-out"] { color: var(--warn); }
+.cue-model-menu button {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 9px;
+  border: none; border-radius: 7px; background: transparent; font-weight: 450;
+}
+.cue-model-menu button[aria-checked="true"] { font-weight: 580; }
+.cue-model-menu button > :is(span, .icon:not(.cue-model-forward, .cue-model-back)) { margin-left: auto; }
+.cue-model-menu button span { color: var(--muted); }
+.cue-model-menu button[aria-checked] svg { color: var(--accent-line); }
+.cue-model-menu button:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.cue-model-menu .cue-model-forward { transform: rotate(-90deg); }
+.cue-model-menu .cue-model-back { transform: rotate(90deg); }

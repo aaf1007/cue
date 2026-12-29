@@ -1,3 +1,9 @@
+import {delegation, validDirection} from '../../shared/direction.ts';
+import {alternateOpening} from '../../shared/opening.ts';
+import {readComment} from '../../shared/comments.ts';
+import type {InstalledSkill} from '../../shared/skillLibrary.ts';
+import {selectSkills, type SkillChoice, type SkillUse} from '../../shared/skillRouting.ts';
+import {summarizeCoverage, type CoverageSummary} from '../../shared/coverage.ts';
 import {recordingSources} from '../../shared/visuals.ts';
 import {MODELS, focusFrame, targetFrame, type AgentTarget, type Suggestion} from '../../shared/assistant.ts';
 import {canon, reviewMoments, type ReviewMoment} from '../../shared/comparison.ts';
@@ -5,10 +11,11 @@ import {plainExchange, recentTurnLimit, type DesktopReply, type DesktopRequest, 
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {plainFirstCut, requestPolicy} from '../../shared/editRequest.ts';
 import {isMotionRequest} from '../../shared/motionBrief.ts';
+import {maxReferenceStills, quickReferenceStills, stillsPerSheet} from '../../shared/storyboard.ts';
 import {sourcePrivacyProblem, sourceRulesForEdit, type SourceRule} from '../../shared/sourcePrivacy.ts';
 import {findSound, soundSpan} from '../../shared/sounds.ts';
 import {clipAtFrame, clipsTotal, type Span} from '../../shared/timing.ts';
-import {timelineFrames, type EditDoc} from '../../shared/types.ts';
+import {timelineFrames, type Comment, type EditDoc} from '../../shared/types.ts';
 
 export type Sharing = DesktopRequest['sharing'];
 export const noSharing: Sharing = {details:false, transcript:false, frames:false, notes:false, history:false};
@@ -22,8 +29,20 @@ export const matchVideoMessage = ({firstCut}: {firstCut:boolean}): string =>
   ' the selected parts of my reference video. Follow my timing choice and keep my footage and words.';
 type Scope = Pick<DesktopRequest, 'project' | 'conversation' | 'turn' | 'base' | 'range' | 'selection'>;
 export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
+  // These are visible notes in the conversation, never provider history
+  // receipts. Images, editable scenes and request IDs stay out of storage.
+  motion?: 'local' | 'agent' | 'kept' | 'discarded';
   policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
   example?:NonNullable<RequestPreview['playback']> & {id:string};
+  direction?: DesktopRequest['direction'];
+  revise?: DesktopRequest['revise'];
+  opening?: 'B';
+  pins?: Comment[];
+  holds?: string[];
+  referenced?: boolean;
+  notes?: DesktopReply['directionNotes'];
+  coverage?: CoverageSummary;
+  roles?: Pick<SkillUse,'name'|'role'|'version'>[];
   date: number;
   answer: string;
   recentTurns?: number;
@@ -32,7 +51,7 @@ export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   plan?: Pick<Suggestion, 'title' | 'summary' | 'changes'>;
   status?: 'proposed' | 'dismissed' | 'applied' | 'undone';
 };
-export type Chat = {id: string; draft: string; turns: Turn[]};
+export type Chat = {id: string; draft: string; turns: Turn[]; pinClip?:string};
 type VideoChats = {chats: Chat[]; warning?: string};
 
 const emptyChat = (draft = ''): Chat => ({id:crypto.randomUUID(), draft, turns:[]});
@@ -43,12 +62,20 @@ const validTarget = (target?: AgentTarget | null): boolean => !target ||
 
 function validChats(video: string, chats: Chat[]): boolean {
   return Array.isArray(chats) && chats.length > 0 && new Set(chats.map(chat => chat?.id)).size === chats.length &&
-    chats.every(chat => typeof chat?.id === 'string' && typeof chat.draft === 'string' &&
+    chats.every(chat => typeof chat?.id === 'string' && typeof chat.draft === 'string' && (chat.pinClip === undefined || typeof chat.pinClip === 'string') &&
       Array.isArray(chat.turns) && chat.turns.every((turn: Turn) =>
         turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
+        (turn.motion === undefined || ['local','agent','kept','discarded'].includes(turn.motion)) &&
         MODELS.some(model => model.id === turn.model) &&
         (turn.policy === undefined || ['Edit', 'Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
+        (turn.notes===undefined || Array.isArray(turn.notes?.assumptions) && turn.notes.assumptions.every(a=>typeof a==='string')) &&
+        (turn.roles===undefined || Array.isArray(turn.roles) && turn.roles.every(r=>typeof r?.version==='string' && typeof r.name==='string')) &&
+        (turn.pins===undefined || Array.isArray(turn.pins) && turn.pins.every(pin=>typeof pin?.id==='string' && readComment(pin)===pin)) &&
+        (turn.holds===undefined || validDirection({mode:'direct',locks:turn.holds})) &&
+        (turn.revise===undefined || (typeof turn.revise?.turn==='string' &&
+          (turn.revise.holds===undefined || validDirection({mode:'direct',locks:turn.revise.holds})))) &&
+        (turn.opening===undefined || turn.opening==='B') &&
         typeof turn.message === 'string' && typeof turn.answer === 'string' && validTarget(turn.selection) && validTarget(turn.target) &&
         (turn.regenerate === undefined || typeof turn.regenerate === 'string' && !turn.target && !turn.plan && !turn.status) &&
         (!turn.plan || typeof turn.plan.title === 'string' && Array.isArray(turn.plan.changes) &&
@@ -105,9 +132,21 @@ export class ChatBook {
     for (const listener of this.listeners) listener();
   }
 
-  change(video: string, id: string, changes: Partial<Pick<Chat, 'draft' | 'turns'>>): void {
+  change(video: string, id: string, changes: Partial<Pick<Chat, 'draft' | 'turns' | 'pinClip'>>): void {
     const {chats} = this.videos.get(video)!;
     this.save(video, chats.map(chat => chat.id === id ? {...chat, ...changes} : chat));
+  }
+
+  // Asking from the player must never send the words left in another draft.
+  pin(video: DesktopVideo, message: string, pinClip?: string, {keepConversation=false}={}): Chat {
+    const {chats} = this.forVideo(video);
+    const chat = chats[0].draft && !keepConversation ? emptyChat() : chats[0];
+    // A preview receipt belongs to this conversation. Park any unsent words
+    // in Previous chats so the pin can refine that preview on its own.
+    const parked = chat.draft ? [{...emptyChat(chat.draft),pinClip:chat.pinClip}] : [];
+    const next = {...chat, draft:message, pinClip};
+    this.save(video.id, [next, ...parked, ...chats.filter(item => item !== chat)]);
+    return next;
   }
 
   open(video: string, id?: string): void {
@@ -116,12 +155,34 @@ export class ChatBook {
     if (next) this.save(video, [next, ...chats.filter(chat => chat !== next)]);
   }
 
-  receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft}: {
+  recordMotion(input: Pick<Turn,'project'|'conversation'|'model'|'base'|'message'|'answer'> &
+    {motion: NonNullable<Turn['motion']>}, acceptedDraft?: string): void {
+    const {project, conversation, model, base, message, answer, motion} = input;
+    const chat = this.videos.get(project)?.chats.find(item => item.id === conversation);
+    if (!chat) return;
+    const note: Turn = {project, conversation, model, base, message, answer, motion,
+      selection:null, turn:crypto.randomUUID(), date:Date.now()};
+    this.change(project, conversation, {turns:[...chat.turns, note],
+      ...(chat.draft === acceptedDraft && {draft:'', pinClip:undefined})});
+  }
+
+  receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft, preview}: {
     playback?: RequestPreview['playback']; nextDraft?: string;
+    preview?: Pick<RequestPreview,'skills'|'coverage'>;
   } = {}): Turn {
     const {project, conversation, turn, base, range, selection, model, policy, message} = request;
     const chat = this.videos.get(project)!.chats.find(chat => chat.id === conversation)!;
     const item: Turn = {project, conversation, turn, base, range, selection, model, policy, message, date:Date.now(), answer:reply.text};
+    if (request.direction) item.direction = request.direction;
+    if (request.reference) item.referenced = true;
+    if (request.revise) {
+      item.revise = request.revise;
+      item.holds = request.revise.holds;
+      item.pins = chat.turns.find(turn=>turn.turn===request.revise?.turn)?.pins;
+    }
+    if (reply.directionNotes) item.notes = reply.directionNotes;
+    if (preview?.coverage) item.coverage = summarizeCoverage(preview.coverage);
+    if (preview?.skills?.length) item.roles = preview.skills.map(({name,role,version})=>({name,role,version}));
     if (!reply.regenerate && plainExchange(request) && reply.recentTurns) item.recentTurns = reply.recentTurns;
     if (reply.regenerate !== undefined) item.regenerate = reply.regenerate;
     else if (matchesRequest(request, reply.suggestion)) {
@@ -132,8 +193,15 @@ export class ChatBook {
       if (request.reference?.kind === 'file' && playback) item.example = {...playback,id:request.reference.id};
     } else if (!reply.suggestion) item.target = reply.target;
     const draft = nextDraft ?? (chat.draft === message ? '' : chat.draft);
-    this.change(project, conversation, {draft, turns:[...chat.turns, item]});
+    this.change(project, conversation, {draft, pinClip:undefined, turns:[...chat.turns, item]});
     return item;
+  }
+
+  updatePreview(item:Turn, changes:Pick<Turn,'opening'|'pins'|'holds'>):Turn {
+    const chat = this.videos.get(item.project)!.chats.find(chat=>chat.id===item.conversation)!;
+    const updated = {...item,...changes};
+    this.change(item.project,chat.id,{turns:chat.turns.map(turn=>turn.turn===item.turn ? updated : turn)});
+    return updated;
   }
 
   mark(item: Turn, status: Turn['status'], applied?: Pick<Turn, 'base' | 'selection' | 'range' | 'target'>): void {
@@ -151,7 +219,8 @@ export class ChatBook {
   }
 }
 
-export type ChatInput = Pick<DesktopRequest, 'model' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+export type ChatInput = Pick<DesktopRequest, 'model' | 'effort' | 'direction' | 'revise' | 'sceneLabels' | 'selection' | 'range' | 'base' | 'sharing' | 'guidance' | 'reference' | 'match'> & {
+  routing?: {library:InstalledSkill[]; choice:SkillChoice};
   video: DesktopVideo; chat: Chat; allowFrames: boolean; allowTranscript: boolean;
 };
 
@@ -159,7 +228,7 @@ export function recentTurns({chat, model, range}: Pick<ChatInput, 'chat' | 'mode
   const last = chat.turns.at(-1);
   const count = last?.recentTurns;
   if (range || !count || !Number.isInteger(count) || count < 1 || count > Math.min(chat.turns.length, recentTurnLimit)) return 0;
-  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate) ? count : 0;
+  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate && !item.motion) ? count : 0;
 }
 
 export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
@@ -167,26 +236,56 @@ export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
   const transcript = input.allowTranscript && choices.transcript;
   const notes = !input.range && choices.details && transcript && choices.notes;
   const recent = plainExchange({...input, sharing:choices}) && recentTurns(input) > 0;
-  const history = choices.history && (recent || (notes && frames && input.chat.turns.length > 0));
+  const history = choices.history && (recent || (notes && frames && input.chat.turns.some(turn => !turn.motion)));
   return {details:choices.details, frames, transcript, notes, history};
 }
 
 export function chatRequest(input: ChatInput): DesktopRequest {
   const {video, chat, model, selection, range, base, guidance} = input;
+  const shot = input.revise ? input.revise.shot : selection?.kind==='clip' ? selection.id : undefined;
+  if (chat.pinClip && (shot !== chat.pinClip || range)) {
+    throw new ChatError('Select the pinned shot again or clear the pin before sending.');
+  }
+  if (input.revise && (input.reference || range || !input.sharing.details)) {
+    throw new ChatError('A revision needs the draft timeline. Finish this preview before changing references or ranges.');
+  }
+  // A selected storyboard shot scopes revisions until the creator clears it
+  // or delegates. Explicit limits and pins take precedence over delegation.
+  const limit = chat.pinClip ?? input.direction?.only;
+  const revise = input.revise?.shot && !limit && delegation(chat.draft) ? {...input.revise,shot:undefined} : input.revise;
+  const only = limit ?? revise?.shot;
+  const direction = only ? {...input.direction ?? {mode:'quick' as const,locks:[]},only} : input.direction;
   const sharing = allowedSharing(input, input.sharing);
   const reference = sharing.details ? input.reference : undefined;
   const count = plainExchange({...input, sharing}) ? recentTurns(input) : 50;
-  const history: DesktopRequest['history'] = sharing.history ? chat.turns.slice(-count).flatMap(item => [
+  const history: DesktopRequest['history'] = sharing.history ? chat.turns.filter(item => !item.motion).slice(-count).flatMap(item => [
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
-    model, policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
+    ...(revise && {revise}),
+    ...(input.routing?.library.length && {skills:selectSkills(input.routing.library,chat.draft,input.routing.choice)}),
+    ...(input.sceneLabels && sharing.details && !range && {sceneLabels:true}),
+    model, ...(direction && {direction}), ...(input.effort && {effort:input.effort}), policy:'Edit', selection, range, base, history, sharing, guidance:sharing.notes ? guidance : undefined,
     ...(reference && !range && input.match && {match:input.match}),
     reference:reference?.kind === 'file' && !input.allowFrames ? {...reference, frames:false} : reference};
 }
 
 export class ChatError extends Error {}
 export class MaskConflict extends ChatError {}
+
+// Only the chosen picture and creator's local pins sit on top of the verified
+// proposal. Rebuild the same edit for playback, acceptance and Undo.
+export function previewEdit(edit:EditDoc,item:Pick<Turn,'opening'|'notes'|'pins'>):EditDoc {
+  const candidate = item.opening ? alternateOpening(edit,item.notes?.teaserShot)?.edit : edit;
+  if (!candidate) throw new ChatError('The alternate opening is no longer available. Review this cut again.');
+  if (!item.pins?.length) return candidate;
+  const pins = item.pins.filter(pin=>!pin.clip || candidate.clips.some(c=>c.id===pin.clip));
+  return pins.length ? {...candidate,comments:[...candidate.comments ?? [],...pins]} : candidate;
+}
+
+export function referenceStillCount(preview: RequestPreview): number {
+  return preview.frames.reduce((count, frame) => count + (frame.reference ? frame.cells ?? 1 : 0), 0);
+}
 
 export function checkPreview(request: DesktopRequest, preview: RequestPreview): void {
   if (!Number.isFinite(preview.expiresAt) || Date.now() >= preview.expiresAt) {
@@ -196,7 +295,19 @@ export function checkPreview(request: DesktopRequest, preview: RequestPreview): 
   const invalidOmissions = omitted !== undefined && (!Array.isArray(omitted) || omitted.some(item =>
     typeof item?.kind !== 'string' || !item.kind.trim() || typeof item.reason !== 'string' || !item.reason.trim()));
   const referenceFrames = request.reference?.kind === 'file' && request.reference.frames;
-  if (request.model !== preview.model || !preview.id || !preview.prompt || invalidOmissions ||
+  const limit = request.motion?.stills.length ?? (referenceFrames === 'detail' ? maxReferenceStills : quickReferenceStills);
+  const count = referenceStillCount(preview);
+  if (count > limit || (request.motion && count !== limit) ||
+    preview.frames.some(frame => frame.cells !== undefined && (!frame.reference || limit <= stillsPerSheet ||
+      !Number.isSafeInteger(frame.cells) || frame.cells < 1 || frame.cells > stillsPerSheet))) {
+    throw new ChatError('The reference images changed. Review the new selection before sending.');
+  }
+  const roles = preview.skills ?? [];
+  const selected = request.skills?.versions ?? [];
+  if (roles.length !== selected.length || roles.some(({id,version},i) => id !== selected[i].id || version !== selected[i].version)) {
+    throw new ChatError('The selected skills changed. Review the new selection before sending.');
+  }
+  if (request.model !== preview.model || request.effort !== preview.effort || !preview.id || !preview.prompt || invalidOmissions ||
     preview.frames.some(frame => !(frame.reference ? referenceFrames : request.sharing.frames) ||
       !/^data:image\/jpeg;base64,[\w+/]+=*$/.test(frame.url))) {
     throw new ChatError('Couldn’t verify the outgoing request. Nothing was sent.');
@@ -209,7 +320,7 @@ function matchesRequest(request: DesktopRequest, plan?: Suggestion): plan is Sug
 
 export function mayApply(request: DesktopRequest, reply: DesktopReply): boolean {
   const plan = reply.suggestion;
-  if (reply.regenerate !== undefined || request.reference || !matchesRequest(request, plan) || plan.automatic !== true) return false;
+  if (reply.regenerate !== undefined || request.reference || request.revise || !matchesRequest(request, plan) || plan.automatic !== true) return false;
   return request.policy === 'Edit' ||
     (request.policy === 'Hybrid' && !!request.selection && canon(request.selection) === canon(plan.target));
 }

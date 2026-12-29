@@ -39,6 +39,7 @@ export function formatForSize({width, height}: VideoSize): VideoFormat {
 
 export function aspect({width, height}: VideoSize): string {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return 'Custom';
+  if (3 * width === 7 * height) return '21:9'; // Widescreen convention used in the brief and presets.
   const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
   const factor = gcd(width, height);
   return (width / factor) + ':' + (height / factor);

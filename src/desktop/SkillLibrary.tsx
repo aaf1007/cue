@@ -1,0 +1,371 @@
+import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
+import type {InstalledSkill, SkillPackage} from '../../shared/skillLibrary.ts';
+import {HttpError, req} from '../api.ts';
+import {IconBack, IconChevron, IconClose} from '../components/icons.tsx';
+import {collapse, diffLines, fromGithub, NO_LICENCE, packageChanges, shortSource, shortVersion} from './skillLibrary.ts';
+import {useDesktopDialog} from './useDesktopDialog.ts';
+import './skillLibrary.css';
+
+type Props = {skills: InstalledSkill[]; onChange: (skills: InstalledSkill[]) => void; onClose: () => void};
+// github is absent for a folder, which only the native chooser can name.
+type Origin = {github?: string; updating?: InstalledSkill; rollback?:boolean};
+type Preview = {token: string; skill: SkillPackage; cancelled?: never} | {cancelled: true};
+// A token can be spent once, even by a failed install. Without one the review can only be repeated.
+type Review = {name: 'review'; origin: Origin; skill: SkillPackage; base?: InstalledSkill; token?: string};
+type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback'; previous?:SkillPackage} | Review
+  | {name: 'restored'; before: InstalledSkill; after: InstalledSkill};
+type Action = 'enable' | 'disable' | 'remove' | 'rollback';
+
+const endpoint = '/api/desktop/skills';
+const explain = (error: unknown): string =>
+  error instanceof HttpError ? error.message : 'Cue couldn’t reach the skill library. Try again.';
+
+export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactElement {
+  const heading = useId();
+  const [view, setView] = useState<View>({name: 'list'});
+  const [reading, setReading] = useState<Origin>();
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [notice, setNotice] = useState('');
+  const [link, setLink] = useState('');
+  const request = useRef<AbortController | null>(null);
+  const writing = useRef(false);
+  // The control to return to. Without one, the next screen starts at its heading.
+  const focus = useRef('');
+  const open = view.name === 'skill' ? skills.find(skill => skill.id === view.id) : undefined;
+  const dialog = useDesktopDialog({busy: saving, onClose: back});
+
+  useEffect(() => () => request.current?.abort(), []);
+  useLayoutEffect(() => {
+    const modal = dialog.ref.current!;
+    const target = focus.current && modal.querySelector<HTMLElement>('[data-focus="' + CSS.escape(focus.current) + '"]');
+    (target || modal.querySelector<HTMLElement>('h2'))?.focus();
+    focus.current = '';
+  }, [view, reading]);
+  // A button disabled for a save drops the focus. If the save failed, the screen is still there.
+  useLayoutEffect(() => {
+    const modal = dialog.ref.current!;
+    if (!saving && (document.activeElement === modal || !modal.contains(document.activeElement))) modal.querySelector<HTMLElement>('h2')?.focus();
+  }, [saving]);
+
+  function show(next: View, from = ''): void {
+    focus.current = from;
+    setProblem('');
+    setNotice('');
+    setView(next);
+  }
+
+  function back(): void {
+    if (reading) return stopReading();
+    if (view.name === 'list' || (view.name === 'skill' && !open)) return onClose();
+    if (view.name === 'skill' && view.confirm) return show({name: 'skill', id: view.id}, view.confirm);
+    if (view.name === 'review' && view.origin.updating) return show({name: 'skill', id: view.origin.updating.id}, 'update');
+    show({name: 'list'}, view.name === 'skill' ? view.id : view.name === 'restored' ? view.after.id : view.origin.github ? 'github' : 'folder');
+  }
+
+  function stopReading(): void {
+    request.current?.abort();
+    request.current = null;
+    focus.current = reading?.updating ? 'update' : reading?.github ? 'github' : 'folder';
+    setReading(undefined);
+  }
+
+  async function review(origin: Origin): Promise<void> {
+    if (request.current || writing.current) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    request.current = controller;
+    setProblem('');
+    setNotice('');
+    setReading(origin);
+    let next: View | undefined;
+    try {
+      const {github,updating,rollback} = origin;
+      if (rollback && updating) {
+        const {id,version} = updating;
+        const previous = await req<SkillPackage>('POST',endpoint+'/previous',{id,version},{},{signal});
+        if (signal.aborted) return;
+        next = {name:'skill',id,confirm:'rollback',previous};
+      } else {
+        const result = await req<Preview>('POST',endpoint+(github ? '/preview' : '/folder'),github ? {github} : {},{},{signal});
+        if (signal.aborted) return;
+        if (!result.cancelled) {
+          const installed = await req<InstalledSkill[]>('GET', endpoint, undefined, {}, {signal});
+          if (signal.aborted) return;
+          onChange(installed);
+          const reviewed = github ? {...origin,github:result.skill.source} : origin;
+          next = {name:'review',origin:reviewed,...result,base:installed.find(skill=>skill.id===result.skill.id)};
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      setProblem(explain(error));
+    }
+    request.current = null;
+    if (next) setView(next);
+    else focus.current = origin.updating ? 'update' : origin.github ? 'github' : 'folder';
+    setReading(undefined);
+  }
+
+  // A failed answer can still mean a saved change, so show what the server has rather than what was asked for.
+  async function save(body: object, done: (skills: InstalledSkill[]) => boolean): Promise<InstalledSkill[] | undefined> {
+    if (writing.current || request.current) return;
+    writing.current = true;
+    setSaving(true);
+    setProblem('');
+    setNotice('');
+    let failure: unknown;
+    try {
+      const installed = await req<InstalledSkill[]>('POST', endpoint, body).catch(error => {
+        failure = error;
+        return req<InstalledSkill[]>('GET', endpoint);
+      });
+      onChange(installed);
+      if (!failure || done(installed)) return installed;
+      setProblem(explain(failure));
+    } catch {
+      setProblem(explain(failure) + ' Cue couldn’t check the installed skills either, so this list may be out of date.');
+    } finally {
+      writing.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function install(shown: Review): Promise<void> {
+    const {token, skill, base} = shown;
+    const saved = await save({action: 'install', token, replace: base?.id},
+      list => list.some(({id, version}) => id === skill.id && version === skill.version));
+    if (!saved) return setView({...shown, token: undefined});
+    if (!shown.origin.updating && shown.origin.github) setLink('');
+    show({name: 'list'}, skill.id);
+    const on = saved.find(({id}) => id === skill.id)?.enabled;
+    setNotice('“' + skill.name + '” is ' + (base ? 'updated' : 'installed') + ' and ' + (on ? 'on.' : 'still off.'));
+  }
+
+  async function manage(action: Action, skill: InstalledSkill): Promise<void> {
+    const previous = action==='rollback' && view.name==='skill' ? view.previous?.version : undefined;
+    const saved = await save({action,id:skill.id,version:skill.version,previous}, list => {
+      const now = list.find(({id}) => id === skill.id);
+      return action === 'remove' ? !now : action === 'rollback' ? !!now && now.version === previous
+        : now?.enabled === (action === 'enable');
+    });
+    if (!saved) return;
+    const after = saved.find(({id}) => id === skill.id);
+    if (action === 'rollback' && after) return show({name: 'restored', before: skill, after});
+    if (action === 'remove') show({name: 'list'});
+    setNotice('“' + skill.name + '” is ' + (action === 'remove' ? 'removed.' : action === 'enable' ? 'on.' : 'off. It stays installed.'));
+  }
+
+  let title = 'Editing skills';
+  let content: React.ReactNode;
+  let actions: React.ReactNode;
+  if (reading) {
+    title = reading.rollback ? 'Comparing versions…' : reading.github ? 'Reading from GitHub…' : 'Choose a skill folder…';
+    content = <>
+      <p>{reading.rollback ? 'Checking the previous version on this Mac.' : reading.github ? 'Cue reads the written guidance in ' + shortSource(reading.github) + '. Nothing is installed yet.'
+        : 'Pick the folder that contains SKILL.md. Nothing is installed until you review it.'}</p>
+      <progress aria-label={title}/>
+    </>;
+    actions = <button type="button" className="cue-pill" onClick={stopReading}>Cancel</button>;
+  } else if (view.name === 'review') {
+    const {skill, base, origin, token} = view;
+    const current = base?.version === skill.version;
+    title = (current ? 'Already installed: ' : base ? 'Update ' : 'Review ') + skill.name;
+    content = <ReviewSkill key={token ?? 'spent'} review={view} current={current}/>;
+    actions = <>
+      <button type="button" className="cue-pill" disabled={saving} onClick={back}>{current ? 'Back' : 'Cancel'}</button>
+      {!current && (token ? <button className="cue-pill cue-primary" disabled={saving}>
+        {saving ? 'Saving…' : base ? 'Update skill' : 'Install skill'}</button>
+        : <button type="button" className="cue-pill cue-primary" onClick={() => void review(origin)}>Review again</button>)}
+    </>;
+    if (token && !current) actions = <form key={token} onSubmit={event => {
+      event.preventDefault();
+      void install(view);
+    }}>
+      <label><input type="checkbox" required disabled={saving}/>
+        <span>I reviewed it. Use it as written guidance only.</span></label>
+      <div>{actions}</div>
+    </form>;
+  } else if (view.name === 'restored') {
+    title = 'Rolled back ' + view.after.name;
+    content = <>
+      <p>Version {shortVersion(view.after.version)} is back and {view.after.enabled ? 'on' : 'still off'}. This is what changed.</p>
+      <Changes before={view.before} after={view.after}/>
+    </>;
+    actions = <button type="button" className="cue-pill cue-primary" onClick={back}>Done</button>;
+  } else if (view.name === 'skill' && open) {
+    const github = fromGithub(open.source) ? open.source : undefined;
+    title = open.name;
+    if (view.confirm) {
+      const remove = view.confirm === 'remove';
+      title = (remove ? 'Remove ' : 'Roll back ') + open.name + '?';
+      content = <>
+        <p>{remove ? 'Cue deletes its copy of this skill' + (open.canRollback ? ' and the previous version it kept' : '') + '. To use it again, review and install it from its source.'
+          : 'Restore version '+shortVersion(view.previous!.version)+' and delete '+shortVersion(open.version)+'? This version will only be available from its source.'}</p>
+        {view.previous && <Changes before={open} after={view.previous}/>}
+        <p>Your existing edits don’t change.{remove && ' To stop using it for now, turn it off instead.'}</p>
+      </>;
+      actions = <>
+        <button type="button" className="cue-pill" disabled={saving} onClick={back}>Cancel</button>
+        <button type="button" className={'cue-pill ' + (remove ? 'cue-skills-danger' : 'cue-primary')} disabled={saving}
+          onClick={() => void manage(remove ? 'remove' : 'rollback', open)}>{saving ? 'Saving…' : remove ? 'Remove skill' : 'Roll back'}</button>
+      </>;
+    } else {
+      content = <><Facts skill={open}/><Instructions text={open.instructions}/></>;
+      actions = <>
+        <button type="button" className="cue-pill cue-skills-danger" data-focus="remove"
+          onClick={() => show({name: 'skill', id: open.id, confirm: 'remove'})}>Remove…</button>
+        {open.canRollback && <button type="button" className="cue-pill" data-focus="rollback"
+          onClick={() => void review({updating:open,rollback:true})}>Roll back…</button>}
+        <button type="button" className="cue-pill" data-focus="update" onClick={() => void review({github, updating: open})}>
+          {github ? 'Check GitHub for an update' : 'Choose an updated folder…'}</button>
+      </>;
+    }
+  } else {
+    content = <>
+      <p>Written guidance Cue can follow when it edits. Turning a skill off keeps it installed, and nothing here changes your existing edits.</p>
+      {skills.length > 0 ? <ul aria-label="Installed skills">
+        {skills.map(skill => <li key={skill.id} data-off={!skill.enabled}>
+          <button type="button" data-focus={skill.id} onClick={() => show({name: 'skill', id: skill.id})}>
+            <span><strong>{skill.name}</strong><span>{skill.description}</span>
+              <small>{shortSource(skill.source)} · {shortVersion(skill.version)}</small></span>
+            <IconChevron size={14}/>
+          </button>
+          <input type="checkbox" role="switch" className="switch" aria-label={'Use ' + skill.name} checked={skill.enabled}
+            onChange={() => void manage(skill.enabled ? 'disable' : 'enable', skill)}/>
+        </li>)}
+      </ul> : <p className="cue-skills-empty">No skills installed yet.</p>}
+      <section aria-labelledby={heading + 'add'}>
+        <h3 id={heading + 'add'}>Add a skill</h3>
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (link.trim()) void review({github: link.trim()});
+        }}>
+          <input aria-label="GitHub repository or skill folder" data-focus="github" value={link} maxLength={1024} spellCheck={false} autoComplete="off"
+            placeholder="Paste a GitHub repository or skill folder link" onChange={event => setLink(event.target.value)}/>
+          <button className="cue-pill" disabled={!link.trim() || saving}>Review link</button>
+        </form>
+        <div>
+          <button type="button" className="cue-pill" data-focus="folder" disabled={saving} onClick={() => void review({})}>Choose folder…</button>
+          <small>You review everything before it’s installed.</small>
+        </div>
+      </section>
+    </>;
+  }
+
+  return <dialog {...dialog} className="cue-modal cue-skills" aria-labelledby={heading}>
+    <header>
+      {!reading && (view.name !== 'list' && (view.name !== 'skill' || open)) &&
+        <button type="button" className="cue-icon" aria-label="Back" title="Back" disabled={saving} onClick={back}><IconBack/></button>}
+      <h2 id={heading} tabIndex={-1}>{title}</h2>
+      <button type="button" className="cue-icon" aria-label="Close" title="Close" disabled={saving} onClick={onClose}><IconClose/></button>
+    </header>
+    <div className="cue-skills-body" aria-busy={saving}>
+      {problem && <p role="alert">{problem}</p>}
+      <p role="status">{notice}</p>
+      {content}
+    </div>
+    {actions && <footer>{actions}</footer>}
+  </dialog>;
+}
+
+function ReviewSkill({review: {skill, base, origin, token}, current}: {review: Review; current: boolean}): React.ReactElement {
+  const {updating} = origin;
+  return <>
+    {!token && !current && <p>Review it again to install it. Each review can be used once and lasts five minutes.</p>}
+    {updating && updating.id !== skill.id && <p className="cue-skills-warning">
+      This isn’t an update to “{updating.name}”. {base ? 'It would update “' + base.name + '”' : 'It would be installed as a separate skill'}, and “{updating.name}” stays as it is.</p>}
+    {base && !current && base.source !== skill.source && <p className="cue-skills-warning">
+      This comes from a different source than the “{base.name}” you have, and would replace it.</p>}
+    {current && <p>You already have this exact version, so there’s nothing to update.</p>}
+    {base && token && !current && <>
+      <p>Replaces version {shortVersion(base.version)}, which Cue keeps so you can roll back
+        {base.canRollback && ', in place of the one it keeps now'}. {!base.enabled && 'The skill stays off. '}Your existing edits don’t change.</p>
+      <Changes before={base} after={skill}/>
+    </>}
+    <p>Cue includes these instructions in requests to the selected model when this skill is active. Check for private details before installing.</p>
+    <Facts skill={skill}/>
+    <Instructions text={skill.instructions}/>
+  </>;
+}
+
+function Facts({skill}: {skill: SkillPackage}): React.ReactElement {
+  return <>
+    {skill.omitted.includes('SKILL.md') && <p className="cue-skills-warning">
+      Written guides only. This package needs external code. Cue skips the main workflow, installation, scripts and rendering steps.
+      Only the listed guides can influence editing decisions.
+    </p>}
+    <p>{skill.description}</p>
+    <dl>
+      <div><dt>Source</dt><dd>{skill.source}</dd></div>
+      <div><dt>Version</dt><dd><code>{skill.version}</code></dd></div>
+      <div><dt>Licence</dt><dd>{skill.license ?? NO_LICENCE}</dd></div>
+      <div><dt>Included files <Help about="included files">The written guides used for this skill. Review the complete instructions below.</Help></dt>
+        <dd><Values items={skill.files}/></dd></div>
+      <div><dt>Left-out files <Help about="left-out files">These files stay out of the instructions. Cue never runs installation or package scripts.</Help></dt>
+        <dd><Values items={skill.omitted}/></dd></div>
+      <div><dt>Declared tools <Help about="declared tools">The skill’s author listed these. Installing it doesn’t turn on any tool.</Help></dt>
+        <dd><Values items={skill.tools}/></dd></div>
+      <div><dt>Proposed access <Help about="proposed access">What the author says the skill wants to see. Your sharing settings still decide what is sent.</Help></dt>
+        <dd><Values items={skill.access}/></dd></div>
+    </dl>
+    {skill.tools.length + skill.access.length > 0 && <p>Declared tools and access are not granted by installing this skill.</p>}
+  </>;
+}
+
+function Values({items}: {items: string[]}): React.ReactElement {
+  if (!items.length) return <>None</>;
+  const list = <ul>{items.map(item => <li key={item}>{item}</li>)}</ul>;
+  return items.length > 6 ? <details><summary>{items.length} items</summary>{list}</details> : list;
+}
+
+function Instructions({text}: {text: string}): React.ReactElement {
+  const id = useId();
+  return <>
+    <h3 id={id}>Full instructions</h3>
+    <pre tabIndex={0} role="region" aria-labelledby={id}>{text}</pre>
+  </>;
+}
+
+const marks = {same: '  ', remove: '− ', add: '+ '};
+
+function Changes({before, after}: {before: SkillPackage; after: SkillPackage}): React.ReactElement {
+  const id = useId();
+  const changes = packageChanges(before, after);
+  const same = before.instructions === after.instructions;
+  return <>
+    {changes.length > 0 && <>
+      <h3>Changed details</h3>
+      <dl>{changes.map(({label, removed, added}) => <div key={label}><dt>{label}</dt><dd><ul>
+        {removed.map(value => <li key={'-' + value}><del>− {value}</del></li>)}
+        {added.map(value => <li key={'+' + value}><ins>+ {value}</ins></li>)}
+      </ul></dd></div>)}</dl>
+    </>}
+    <h3 id={id}>Changed instructions</h3>
+    {same ? <p>None. The instructions are the same in both versions.</p> : <pre tabIndex={0} role="region" aria-labelledby={id}>
+      {collapse(diffLines(before.instructions, after.instructions)).map((part, index) => {
+        if (part.kind === 'gap') return <i key={index}>{part.count} unchanged lines</i>;
+        const Tag = part.kind === 'remove' ? 'del' : part.kind === 'add' ? 'ins' : 'span';
+        return <Tag key={index}>{part.lines.map(line => marks[part.kind] + line).join('\n')}</Tag>;
+      })}
+    </pre>}
+  </>;
+}
+
+// In the top layer, so the scrolling dialog can't cut it off.
+function Help({about, children}: {about: string; children: string}): React.ReactElement {
+  const id = useId();
+  const tip = useRef<HTMLSpanElement>(null);
+  const show = (): void => { if (!tip.current?.matches(':popover-open')) tip.current?.showPopover(); };
+  const hide = (): void => tip.current?.hidePopover();
+  return <span className="cue-skills-help" onMouseEnter={show} onMouseLeave={hide}>
+    <button type="button" aria-label={'About ' + about} aria-describedby={id} onFocus={show} onBlur={hide} onClick={show}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !tip.current?.matches(':popover-open')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        hide();
+      }}>?</button>
+    <span ref={tip} id={id} role="tooltip" popover="manual">{children}</span>
+  </span>;
+}

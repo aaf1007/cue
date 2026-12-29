@@ -43,12 +43,12 @@ export function ProjectDialog({target, styles, onClose, onSaved}: {
     <form onSubmit={event => {event.preventDefault(); void save();}}>
       <h2>{label}</h2>
       <label>Name<input required autoFocus maxLength={255} value={title} onChange={e => setTitle(e.target.value)} disabled={busy}/></label>
-      {target.kind === 'project' && target.item && <label>Default style for new videos
+      {target.kind === 'project' && target.item && <label>Look for new videos
         <select disabled={busy} value={styleId === undefined ? '@default' : styleId ?? ''}
           onChange={({target}) => setStyleId(target.value === '@default' ? undefined : target.value || null)}>
           <option value="@default">Use app default</option>
-          <option value="">No style</option>
-          {styleId && !styles.some(style => style.id === styleId) && <option value={styleId} disabled>Style unavailable</option>}
+          <option value="">No preset</option>
+          {styleId && !styles.some(style => style.id === styleId) && <option value={styleId} disabled>Look unavailable</option>}
           {styles.map(style => <option key={style.id} value={style.id}>{style.title}</option>)}
         </select>
       </label>}

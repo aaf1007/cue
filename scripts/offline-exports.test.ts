@@ -137,6 +137,29 @@ test('the staged headless shell draws a PNG and encodes an MP4 through the priva
     assert.ok(pixel[0] > 230 && pixel[1] < 20 && pixel[2] < 20, 'expected the red test clip');
   }
 
+  await t.test('a graphics-only export preserves the selected palette in tagged BT.709', async () => {
+    const colors = ['#266cf6', '#0fa55e', '#f45b4f', '#f02791'];
+    const graphics: EditDoc = {...edit, clips: [], scenes: [{
+      version: 1, id: 'palette', name: 'Palette', from: 0, frames: 2, width: 160, height: 90,
+      layers: colors.map((fill, i) => ({type: 'rect', id: 'field-' + i, x: i * 40 + 20, y: 45, width: 40, height: 90, fill})),
+    }]};
+    const result = await video(graphics);
+    assert.equal(result.stage, 'done', JSON.stringify(result));
+    const file = path.join(project, result.out);
+    const probe = path.join(checkout, 'node_modules/@seankit/ffprobe-darwin-arm64/bin/ffprobe');
+    const tags = execFileSync(probe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=color_space,color_transfer,color_primaries,color_range', '-of', 'json', file], {encoding: 'utf8'});
+    assert.partialDeepStrictEqual(JSON.parse(tags).streams[0], {
+      color_space: 'bt709', color_primaries: 'bt709', color_transfer: 'bt709', color_range: 'tv',
+    });
+    const rgb = execFileSync(ffmpeg, ['-v', 'error', '-i', file, '-frames:v', '1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1']);
+    colors.forEach((hex, i) => {
+      const offset = 3 * (45 * 160 + 40 * i + 20);
+      const expected = Buffer.from(hex.slice(1), 'hex');
+      assert.ok(expected.every((value, j) => Math.abs(rgb[offset + j] - value) <= 2), hex);
+    });
+  });
+
   const log = t.mock.method(console, 'error', () => {});
   const missing = {...edit, clips: [{...edit.clips[0], src: 'raw/missing.mp4'}]};
   assert.equal((await still(missing)).status, 500);

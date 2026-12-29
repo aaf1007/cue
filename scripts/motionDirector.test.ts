@@ -25,12 +25,48 @@ test('new model artwork compiles without footage and exposes editable source and
   assert.deepEqual(after.clips,[]);
 });
 
+test('questions can inspect a locked shot without instructions or permission to change it',async()=>{
+  const {after} = await compileFilm(input,{scenes:[{name:'Fold',layers}]},signal);
+  const scene = {...after.scenes![0],locked:true};
+  const request = {edit:{...after,scenes:[scene]},brief:{...brief,mode:'revise' as const,
+    target:{scene:scene.id},message:'Why use a circle?'}};
+  const prompt = motionPrompt(request,{advice:true});
+  assert.match(prompt,/Why use a circle/);
+  assert.match(prompt,/#ffcc11/);
+  assert.match(prompt,/Return only \{"text"/);
+  assert.doesNotMatch(prompt,/private-face|private-notes|Return \{"layer"|formula-driven/);
+  assert.throws(()=>motionPrompt(request),/Unlock/);
+  await assert.rejects(compileFilm(request,{layer:{r:40}},signal),/Unlock/);
+});
+
 test('prompt projects only chosen measurements, alias names and explicit copy',()=>{
   const board = toStoryboard({fps:30,audio:'present',onsets:[17],shots:[{fromFrame:0,frames:180,brightness:88,chroma:29,warmth:13,
     motion:1,palette:['#abcdef'],subjects:[{x:.4,y:.4,width:.2,height:.3,confidence:.9}]}]});
   const prompt = motionPrompt({...input,storyboard:board,brief:{...brief,parts:['timing']}});
   assert.ok(prompt.includes('paper fold'));
   for(const secret of ['#abcdef','private-face','private-notes','onsets','subjects','pictures/','private-clip']) assert.ok(!prompt.includes(secret),secret);
+  assert.doesNotMatch(prompt,/Match the measured palette/);
+  const withColors = motionPrompt({...input,storyboard:board,brief:{...brief,parts:['palette']}});
+  assert.match(withColors,/Match the measured palette/);
+  assert.match(withColors,/#abcdef/);
+});
+
+for (const [background,surface,ink] of [
+  ['#fff','#ffffff','#000000'],['#000','#000000','#ffffff'],['none','#000000','#ffffff'],
+  ['transparent','#000000','#ffffff'],['#fff3','#333333','#ffffff'],['#ffffff00','#000000','#ffffff'],
+]) test('the reserved title stays readable over a full-frame layer on '+background,async()=>{
+  const storyboard = toStoryboard({fps:30,shots:[{fromFrame:0,frames:210,brightness:0,chroma:0,warmth:0,
+    motion:0,palette:[ink]}]});
+  const launch = {...defaultMotion('Make a Cue launch film. Match the reference colors.'),logo:brief.logo};
+  const cover = {id:'cover',type:'rect',x:'w/2',y:'h/2',width:'w',height:'h',fill:ink};
+  const {after} = await compileFilm({edit,brief:launch,storyboard},{scenes:[{background,layers:[cover]}]},signal);
+  const scene = after.scenes![0];
+  assert.equal(scene.layers.find(l=>l.id==='title')!.fill,ink);
+  assert.equal(scene.layers[1].id,'title-surface');
+  assert.equal(scene.layers[1].fill,surface);
+  const mark = scene.layers.find(l=>l.id==='mark')!;
+  assert.ok(mark.type==='image' && mark.src===launch.logo);
+  validate(after);
 });
 
 for (const timing of [true,false]) for (const layout of [true,false]) {
@@ -55,11 +91,25 @@ for (const timing of [true,false]) for (const layout of [true,false]) {
 
 test('agent adds original layers within a measured shot and preserves the release film schedule',async()=>{
   const brief={...defaultMotion('Make a Cue launch film'),seconds:7};
-  const {after} = await compileFilm({edit,brief},{scenes:[{shot:1,name:'Fold',layers}]},signal);
+  const {after,origins} = await compileFilm({edit,brief},{scenes:[{shot:1,name:'Fold',layers}]},signal);
+  assert.deepEqual(origins?.map(o=>o.scene),after.scenes!.map(s=>s.id));
+  assert.equal(origins?.[0].kind,'planned');
+  assert.equal(origins?.at(-1)?.kind,'title');
+  assert.ok(origins!.length>2 && origins!.slice(1,-1).every(o=>o.kind==='fallback'));
+  assert.ok(!('origins' in after));
   assert.equal(after.scenes![0].name,'Fold');
   assert.ok(after.scenes![0].layers.find(layer=>layer.id==='mark'));
   assert.equal(timelineFrames(after),210);
   assert.ok(after.sounds?.length);
+});
+
+test('review links kept shots to their actual reference index after cut coalescing',async()=>{
+  const brief={...defaultMotion('Make a launch film'),seconds:1,parts:['timing' as const]};
+  const storyboard = toStoryboard({fps:120,shots:[0,1,36,80].map((fromFrame,i)=>({
+    fromFrame,frames:[1,35,44,40][i],confidence:i===2?.3:.9,brightness:1,chroma:0,warmth:0,motion:0,
+  }))});
+  const {origins} = await compileFilm({edit,brief,storyboard},{scenes:[{shot:1,name:'Fold',layers}]},signal);
+  assert.deepEqual(origins?.map(o=>[o.reference,o.uncertain]),[[1,false],[3,true]]);
 });
 
 for(const [name,value] of [
@@ -144,4 +194,28 @@ test('change the entire motion curve when revising a layer with samples and keys
   assert.equal(layer.samples!.x![0],50);
   assert.equal(layer.samples!.x!.at(-1),80);
   assert.deepEqual(layer.keys,[{at:0,y:80},{at:1,y:130}]);
+});
+
+test('a late still keeps its measured palette and shot number without sharing timestamps',()=>{
+  const storyboard = toStoryboard({fps:30,shots:Array.from({length:150},(_,i)=>({
+    fromFrame:2*i,frames:2,brightness:1,chroma:0,warmth:0,motion:0,palette:[i===149?'#123abc':'#ffffff'],
+  }))});
+  const prompt = motionPrompt({...input,storyboard,brief:{...brief,parts:['palette'],stills:[298,299]}});
+  const {measured} = JSON.parse(prompt.split('\n').at(-1)!);
+  assert.equal(measured.shots.length,128);
+  assert.deepEqual(measured.shots.at(-1),{shot:150,palette:['#123abc'],confidence:storyboard.shots.at(-1)!.confidence});
+});
+
+test('asking about the displayed reference shot includes only allowed measurements even late in a long film',()=>{
+  const storyboard = toStoryboard({fps:30,shots:Array.from({length:150},(_,i)=>({
+    fromFrame:2*i,frames:2,brightness:1,chroma:0,warmth:0,motion:0,palette:[i===149?'#123abc':'#ffffff'],
+  }))});
+  const draft = {...input,storyboard,brief:{...brief,parts:['palette' as const],stills:[]}};
+  const prompt = motionPrompt(draft,{advice:true,referenceShot:150});
+  const reply = JSON.parse(prompt.split('\n').at(-1)!);
+  assert.equal(reply.referenceShot,150);
+  assert.equal(reply.measured.shots.length,128);
+  assert.deepEqual(reply.measured.shots.at(-1),{shot:150,palette:['#123abc'],confidence:0});
+  assert.throws(()=>motionPrompt(draft,{advice:true,referenceShot:151}),/available reference/);
+  assert.throws(()=>motionPrompt(draft,{referenceShot:1}),/available reference/);
 });

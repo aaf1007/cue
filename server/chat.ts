@@ -193,13 +193,15 @@ async function propose(req: Request, role: AgentRole, data: Snapshot, samples: S
   return proposalReply({req, role, data, answer, signal});
 }
 
-export async function proposalReply({req, role, data, answer, signal, validateProposal}: {
+export async function proposalReply({req, role, data, answer, signal, validateProposal, original, direct}: {
   req: Pick<Request, 'project' | 'turn' | 'policy' | 'selection' | 'role' | 'message'>;
   role: AgentRole;
   data: Snapshot;
   answer: Record<string, unknown>;
   signal: AbortSignal;
   validateProposal?: (after: EditDoc) => void;
+  original?: EditDoc;
+  direct?: boolean;
 }): Promise<AgentReply> {
   const reply: AgentReply = {
     type: 'studio_reply', role, text: string(answer.text, 'answer', 30000),
@@ -208,7 +210,7 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
   if (req.policy === 'Ask' || req.role === 'Team review') return reply;
   let {operations, title} = answer;
   if (req.policy === 'Edit' && !data.edit.clips.length && !data.reference && !req.selection &&
-      (operations == null || Array.isArray(operations) && !operations.length) && plainFirstCut(req.message)) {
+      (operations == null || Array.isArray(operations) && !operations.length) && plainFirstCut(req.message,{direct})) {
     const clips = roughCut(data);
     if (clips.length) {
       operations = clips;
@@ -216,6 +218,13 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
       reply.text = data.moments?.size
         ? 'This rough cut keeps your recording order and uses moments picked on your Mac.'
         : 'This rough cut uses your recording order and clip lengths.';
+      if (direct) {
+        const seconds = (n:number) => Number(n.toFixed(2))+'s';
+        const first = clips[0], last = clips.at(-1)!;
+        reply.text = (clips.length===1 ? 'Try a single '+seconds(first.out-first.in)+' shot starting at '+seconds(first.in)+'.' :
+          'I’d open with '+seconds(first.out-first.in)+' from the first take, follow the recording order and give the last shot '+
+          seconds(last.out-last.in)+'.')+' This rough cut keeps the camera sound.';
+      }
     }
   }
   const plan = planEdit({
@@ -225,7 +234,7 @@ export async function proposalReply({req, role, data, answer, signal, validatePr
   if (!plan || !req.project || !req.turn) return reply;
   validateProposal?.(plan.after);
   signal.throwIfAborted();
-  await storeTurn(req.project, req.turn, data.edit, false);
+  await storeTurn(req.project, req.turn, original ?? data.edit, false);
   try {
     signal.throwIfAborted();
     await storeTurn(req.project, req.turn, plan.after, true);

@@ -54,7 +54,7 @@ function matches(query: string, styles: VideoStyle[]): Page[] {
     Agent: 'default model provider claude code codex sign in login permissions privacy sharing frames stills transcript ' + MODELS.map(m => m.label).join(' '),
     Notifications: 'notify alerts export finishes completion',
     Shortcuts: 'keyboard keys find setting ' + shortcutGroups(true).flatMap(g => g.shortcuts.map(s => s.action)).join(' '),
-    'New videos': 'format portrait canvas size resolution starting default style project ' + styles.map(style => style.title).join(' '),
+    'New videos': 'format portrait canvas size resolution starting default style look preset project ' + styles.map(style => style.title).join(' '),
     Playback: 'preview speed rate start muted mute volume audio',
     Export: 'video quality standard high format mp4 mov quicktime include music sound audio',
     Storage: 'library location folder files disk space clear previews cache cached media legacy browser project import a copy',
@@ -485,16 +485,16 @@ function Content({page, props}: {page: Page; props: SettingsProps}): React.React
     </Group>;
     case 'Shortcuts': return <Shortcuts />;
     case 'New videos': {
-      const choices = [{id: '', label: 'No style'}, ...styles.map(({id, title}) => ({id, label: title}))];
+      const choices = [{id: '', label: 'No preset'}, ...styles.map(({id, title}) => ({id, label: title}))];
       const missing = prefs.defaultStyleId && !styles.some(item => item.id === prefs.defaultStyleId);
       return <>
         <DefaultFormat value={prefs.defaultFormat} change={defaultFormat => onChange({defaultFormat})}/>
-        <Group title="Starting style">
-          <Choice label="Style" options={choices} value={missing ? '' : prefs.defaultStyleId ?? ''}
-            note="Applies when neither you nor the project has chosen a style."
+        <Group title="Saved look for new videos">
+          <Choice label="Saved look" options={choices} value={missing ? '' : prefs.defaultStyleId ?? ''}
+            note="Use the same fonts and colors across new videos unless the project specifies its own look."
             change={id => onChange({defaultStyleId: id || null})} />
         </Group>
-        {missing && <p className="pref-note">Your saved style is unavailable. New videos will use no style.
+        {missing && <p className="pref-note">Your saved look is unavailable. New videos will start without it.
           <button className="cue-pill" onClick={() => onChange({defaultStyleId: null})}>Clear default</button></p>}
       </>;
     }

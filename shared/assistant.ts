@@ -19,7 +19,7 @@ export const MODELS = [
 export type StudioModel = (typeof MODELS)[number];
 export type ModelId = StudioModel['id'];
 
-// Values of Claude Code's --effort. Default is the absence of one.
+// Shared CLI effort levels. Leave --effort out for the provider default.
 export const EFFORTS = [
   {id: 'low', label: 'Low'},
   {id: 'medium', label: 'Medium'},
@@ -27,6 +27,7 @@ export const EFFORTS = [
   {id: 'xhigh', label: 'Extra high'},
 ] as const;
 export type Effort = (typeof EFFORTS)[number]['id'];
+export const effortName = (level:Effort):string => EFFORTS.find(option=>option.id===level)!.label;
 
 // The most stills one message carries: of the cut, or of the clips while there is no cut yet.
 export const FRAMES = {cut: 18, clips: 40};

@@ -1,3 +1,6 @@
+import {DirectionBook} from './directionBook.ts';
+import {HelpTips} from './HelpTips.tsx';
+import {EditingProvider} from './EditingContext.tsx';
 import {type MatchSetup} from '../../shared/referenceMatch.ts';
 import React, {lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
@@ -63,6 +66,7 @@ export function DesktopApp(): React.ReactElement {
   const [pendingMatch,setPendingMatch] = useState<{video:string; setup:MatchSetup}>();
   const [briefVideo, setBriefVideo] = useState<{id:string; model:Preferences['model']}>();
   const [book, setBook] = useState(readStyles);
+  const [direction] = useState(()=>new DirectionBook());
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
   const available = useMemo(() => data && usableLibrary(data.library), [data?.library]);
@@ -90,6 +94,7 @@ export function DesktopApp(): React.ReactElement {
   const [lastEdit, setLastEdit] = useState<'agent'|'timeline'>(prefs.view);
   const editor = useRef<EditorHandle | null>(null);
   const styleNavigation = useRef<StyleNavigation>(null);
+  const motionNavigation = useRef<(go:()=>void)=>void>(null);
   const currentScreen = useRef({draft, location, mode:prefs.view});
   const request = useRef(0);
 
@@ -190,7 +195,8 @@ export function DesktopApp(): React.ReactElement {
       prepare?.();
       setLocation({view: !id && editing(next) ? 'library' : next, videoId: id});
     }
-    if (styleNavigation.current) styleNavigation.current.leave(go);
+    if (motionNavigation.current && (next!==view || id!==videoId)) motionNavigation.current(go);
+    else if (styleNavigation.current) styleNavigation.current.leave(go);
     else go();
   }
 
@@ -292,12 +298,15 @@ export function DesktopApp(): React.ReactElement {
   async function applyStyle(next: NonNullable<EditorSnapshot['edit']>): Promise<void> {
     const handle = editor.current;
     if (!snapshot || handle?.project !== videoId || !handle.assistant) throw new Error('Reopen the video to apply this style.');
+    direction.check(videoId,snapshot.edit,next);
     await handle.assistant.apply(snapshot.edit, next);
     open(videoId, lastEdit);
   }
 
   return <div className="cue-desktop" data-view={view} data-collapsed={collapsed}
     data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
+    <HelpTips/>
+    <EditingProvider direction={direction}>
     <Navigation {...{library, summaries, view, collapsed}} activeId={active ? videoId : ''} showRecents={prefs.showRecents}
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
@@ -307,7 +316,7 @@ export function DesktopApp(): React.ReactElement {
     </div>}
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
       {video && project && <div className="cue-surface" hidden={!active}>
-        <VideoWorkspace {...{video, project, editor, prefs, active, configure, references}}
+        <VideoWorkspace {...{video, project, editor, prefs, active, configure, references,motionNavigation}}
           startBrief={briefVideo?.id === video.id && briefVideo.model === prefs.model} onBriefOpened={() => setBriefVideo(undefined)}
           setup={pendingMatch?.video === video.id ? pendingMatch.setup : undefined} onSetup={() => setPendingMatch(undefined)}
           onSaveStyle={style => setBook({styles:saveStyle(style)})} agent={active ? view === 'agent' : lastEdit === 'agent'}
@@ -335,6 +344,7 @@ export function DesktopApp(): React.ReactElement {
         reload();
       }}/>}
     </Suspense>
+    </EditingProvider>
     {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
     <ExportTray videos={available.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
     {!issue && sharingFailed && <div className="cue-app-notice" role="alert">

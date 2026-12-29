@@ -1,0 +1,49 @@
+.cue-desktop .draft-stage.motion-player {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  & .mc-stage { flex: 1; min-height: 0; }
+  & .mc-stage .motion-board:not([hidden]) { --reference-height: min(48cqh,48vh); }
+  & .mc-draft { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; }
+  & .mc-draft strong { margin-right: auto; font-weight: 520; }
+  & .mc-draft .cue-pill { padding: 6px 12px; font-size: 12px; }
+}
+.cue-desktop .cue-motion-thread {
+  & .cue-chat-top strong { margin-right: auto; font-weight: 550; }
+  & .cue-chat-scroll[hidden] { display: none; }
+  & .cue-chat-thread { gap: 1.2em; }
+  & .cue-chat-thread > * { flex-shrink: 0; }
+  & .cue-chat-byline { color: var(--accent-line); }
+  & .mc-guidance[data-continuing=true] { margin-top: -1.2em; }
+  & .mc-guidance .cue-chat-actions .cue-pill { color: var(--text); padding: 5px 12px; background: var(--fill); border: 1px solid var(--line); }
+  & .mc-guidance .cue-chat-actions .cue-pill:hover:enabled { color: var(--accent-line); background: var(--accent-soft); }
+  & .mc-palette { display: flex; gap: 3px; margin: 10px 0 14px; }
+  & .mc-palette span { width: 29px; height: 19px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); }
+  & .cue-chat-answer p { margin: .5em 0; }
+  & .cue-chat-answer details { font-size: .9em; color: var(--muted); }
+  & .cue-chat-answer ul { margin: .3em 0; padding-left: 1.3em; max-height: 10em; overflow: auto; }
+  & summary { cursor: pointer; font-weight: 500; }
+  & .mc-files { display: grid; gap: 9px; margin-top: auto; padding-top: 12px; }
+  & .mc-files:empty { display: none; }
+  & .mc-files, & .mc-files small { font-size: 12px; color: var(--muted); }
+  & .mc-files .motion-kit { border: 0; padding: 0; }
+  & .mc-files .cue-reference label { display: grid; grid-template-columns: minmax(0,1fr); }
+  & .mc-files .cue-motion-reference { min-width: 0; }
+  & :is(.mc-progress,.mc-actions,.mc-assets,.cue-direction-bar) { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  & .mc-assets .cue-pill, & .mc-actions .cue-pill { padding: .5em .95em; font-size: 12px; }
+  & .mc-progress { padding: .65em var(--chat-gutter); justify-content: space-between; font-size: 13px; }
+  & .mc-scope { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; margin: 0 4px 6px; }
+  & .cue-direction-bar { padding: 0; margin: 0; gap: 2px; }
+  & .mc-actions { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 9px; }
+  & .mc-actions .cue-primary { margin-left: auto; }
+  & .motion-outgoing { min-height: 0; flex: 1; overflow: auto; display: block; padding: 8px var(--chat-gutter); }
+  & .motion-outgoing h3 { font-size: 1.1em; }
+  & .motion-outgoing p { margin: 10px 0; }
+  & .motion-outgoing .studio-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; position: sticky; bottom: 0; background: var(--panel); }
+  & .motion-outgoing pre { font: 11px/1.55 ui-monospace, monospace; max-height: 32cqh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+  & .motion-stills { max-height: 30cqh; }
+}
+.cue-desktop .cue-chat-dialog.mc-leave {
+  width: min(430px, 94vw);
+  & p { margin: 0; padding: 12px 20px; color: var(--muted); }
+}

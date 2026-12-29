@@ -1,12 +1,18 @@
-import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
-import {aspect, validFormat, videoSize, type VideoFormat} from '../../shared/videoFormat.ts';
+import type {DirectionMode} from '../../shared/direction.ts';
+import {STYLE_NAMES} from '../../shared/types.ts';
+import {rankSkills, type SkillChoice} from '../../shared/skillRouting.ts';
+import {ModePicker, SkillPicker} from './DirectionControls.tsx';
+import {useEditing} from './EditingContext.tsx';
+import {FormatPicker} from './FormatPicker.tsx';
+import {PixelFields} from '../components/VideoFormat.tsx';
+import {validFormat, type VideoFormat} from '../../shared/videoFormat.ts';
 import {isMotionRequest, isLaunch, outputFormat} from '../../shared/motionBrief.ts';
 import {defaultMatch, validMatch, type MatchSetup} from '../../shared/referenceMatch.ts';
 import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
-import type {ProviderAvailability} from '../../shared/providers.ts';
+import {ModelPicker} from './ModelPicker.tsx';
 import {IconCheck, IconChevron, IconClose, IconDown, IconMedia, IconPlus, IconSend, IconUp} from '../components/icons.tsx';
 import {clock} from '../components/projectList.ts';
 import {ACCEPT} from '../newProject.ts';
@@ -26,6 +32,7 @@ export type NewVideoEntry = {
   styleId?: string | null;
 };
 
+type StartAction = 'tracks' | 'create' | 'review';
 type Props = {
   library: DesktopLibrary;
   entry: NewVideoEntry;
@@ -233,47 +240,39 @@ function Attachments({footage, change, busy}: {
   </ol>;
 }
 
-function Options({styles, style, choice, setChoice, model, onModel, busy, format, setFormat}: Pick<Props, 'styles' | 'model' | 'onModel'> & {
-  format: VideoFormat; setFormat: (value:VideoFormat) => void;
-  style?: VideoStyle; choice?: string | null; setChoice: (id?: string | null) => void; busy: boolean;
-}): React.ReactElement {
-  const [availability, setAvailability] = useState<ProviderAvailability>();
-  const active = MODELS.find(option => option.id === model);
-  const checkAgents = (): void => {
-    desktopApi.agents().then(setAvailability).catch(() => setAvailability(undefined));
-  };
-  const size = videoSize(format);
-  return <div className="nv-options">
-    <label title={size.width+' × '+size.height+' · 30 fps'}>
-      <i className="format-outline" style={{aspectRatio:size.width+' / '+size.height}}/>
-      <span>{aspect(size)}{typeof format==='string' && format.endsWith('4k') && ' 4K'}</span><IconChevron />
-      <FormatSelect label="Format" value={format} disabled={busy} onChange={setFormat}/>
-    </label>
-    <label title="Style">
-      <SymbolIcon name="brush" /><span>{style?.title ?? 'No style'}</span><IconChevron />
-      <select aria-label="Style" disabled={busy} value={choice === undefined ? '@default' : choice ?? ''}
-        onChange={({target}) => setChoice(target.value === '@default' ? undefined : target.value || null)}>
-        <option value="@default">Use default</option>
-        <option value="">No style</option>
-        {styles.map(option => <option key={option.id} value={option.id}>{option.title}</option>)}
-      </select>
-    </label>
-    <label title="Model">
-      <span>{active?.provider} {active?.label}</span><IconChevron />
-      <select aria-label="Model" disabled={busy} value={model} onFocus={checkAgents} onChange={({target}) => {
-        const chosen = MODELS.find(option => option.id === target.value);
-        if (chosen) onModel(chosen.id);
-      }}>
-        {MODELS.map(option => <option key={option.id} value={option.id}>
-          {option.provider} {option.label}{availability && ' · ' + availability[option.provider]}
-        </option>)}
-      </select>
-    </label>
+function SavedLook({styles, style, onChange, busy}: {
+  styles:VideoStyle[]; style?:VideoStyle; onChange:(id:string | null)=>void; busy:boolean;
+}):React.ReactElement | null {
+  const saved = styles.filter(item=>!STYLE_NAMES.some(name=>name===item.id));
+  const ref = useRef<HTMLDivElement>(null);
+  const id = React.useId();
+  if (!style && !saved.length) return null;
+  return <div className="nv-look">
+    <button type="button" popoverTarget={id} className="direction-trigger" disabled={busy}
+      title="Reuse typography, colors or a reference treatment you've saved" aria-label="Saved look" value={style?.id ?? ''}>
+      <SymbolIcon name="brush"/><span>{style?.title ?? 'Saved looks'}</span><IconChevron/>
+    </button>
+    {style && <button type="button" disabled={busy} className="cue-icon" aria-label="Clear saved look"
+      title="Start this video without the current look" onClick={()=>onChange(null)}><IconClose size={14}/></button>}
+    <div className="card direction-menu" id={id} ref={ref} popover="auto">
+      <h3>Saved looks</h3>
+      <p>Reuse colors, type and treatments from a previous edit.</p>
+      {saved.map(item=><button type="button" key={item.id} aria-pressed={item.id===style?.id}
+        onClick={()=>{ref.current?.hidePopover();onChange(item.id);}}>
+        <span>{item.title}</span>{item.id===style?.id && <IconCheck/>}
+      </button>)}
+      {style && <button type="button" onClick={()=>{ref.current?.hidePopover();onChange(null);}}>Clear look</button>}
+    </div>
   </div>;
 }
 
 export function NewVideo({library, entry, defaultStyleId, defaultFormat,
   styles, model, onModel, onCreated, onRefresh, sendBrief}: Props): React.ReactElement {
+  const {book,library:skills,loading} = useEditing();
+  const [chosenMode,setMode] = useState<DirectionMode>();
+  const [skillChoice,chooseSkills] = useState<SkillChoice>();
+  const [pendingLead,pin] = useState<string | null>();
+  const [sceneLabels,setSceneLabels] = useState(false);
   const firstId = entry.projectId ?? entry.media?.[0]?.projectId ?? library.projects[0]?.id;
   const [selection, setSelection] = useState<VideoSelection>(() => ({
     project: library.projects.find(project => project.id === firstId),
@@ -288,19 +287,26 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const manual = useRef(false);
+  const retry = useRef<StartAction>('create');
   const files = useRef<HTMLInputElement>(null);
   const reference = useRef<HTMLInputElement>(null);
   const [example, setExample] = useState<{file:File; project?:string; id?:string}>();
   const [customMatch,setMatch] = useState<MatchSetup['match']>();
   const lastEntry = useRef(entry);
   const {footage} = selection;
+  const motion = !footage.length && (!!example || isMotionRequest(brief));
+  const mode = chosenMode ?? (motion ? 'direct' : 'quick');
   const format = choiceFormat ?? outputFormat(brief) ?? defaultFormat ??
     (!footage.length && isLaunch(brief) ? 'landscape' : 'portrait');
   const project = library.projects.find(item => item.id === selection.project?.id) ?? selection.project;
   const style = resolvedStyle(styles, {choice, projectDefault: project?.defaultStyleId, appDefault: defaultStyleId});
+  const pinned = pendingLead === undefined ? book.projectLead(project?.id) : pendingLead ?? undefined;
+  const routing = skillChoice ?? {lead:pinned};
   const suggested = suggestedTitle(brief, footage);
-  const sending = sendBrief && !!footage.length && !!brief.trim() && brief.length <= 16000 &&
+  const proposal = brief.trim() || !footage.length || mode==='quick' ? brief : 'Make a first cut';
+  const roles = rankSkills(skills,proposal,routing);
+  useEffect(()=>{chooseSkills(undefined);pin(undefined);setSceneLabels(false);},[project?.id]);
+  const sending = sendBrief && !!footage.length && !!proposal.trim() && proposal.length <= 16000 &&
     !example && !(style && 'pattern' in style && style.pattern);
   const recipient = MODELS.find(m => m.id === model)?.provider === 'Claude' ? 'Claude Code' : 'Codex';
   const action = sending ? 'Create video and send to ' + recipient : 'Create video';
@@ -349,16 +355,17 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
 
   const match = customMatch ?? (!example && style && 'pattern' in style ? style.pattern?.choices : undefined) ?? defaultMatch;
 
-  async function start(editManually: boolean, motion = false): Promise<void> {
-    if (busy || !validFormat(format)) return;
-    manual.current = editManually;
+  async function start(intent: StartAction): Promise<void> {
+    if (busy || loading || !validFormat(format)) return;
+    retry.current = intent;
+    const editManually = intent === 'tracks';
     setBusy(true);
     setError('');
     setNotice('');
     let video: DesktopVideo;
     let setup:MatchSetup | undefined;
     try {
-      if (motion || (!footage.length && (example || isMotionRequest(brief)))) {
+      if (motion) {
         setup = {match, motion:true};
       } else if (example || (style && 'pattern' in style && style.pattern && footage.length)) {
         if (!validMatch(match)) throw new Error('Choose something to match.');
@@ -368,7 +375,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
         }
         setup = {match};
       }
-      video = await createDraft({project, footage, brief, format, title: title ?? '', style}, desktopApi, setSelection,
+      video = await createDraft({project, footage, brief:editManually ? brief : proposal, format, title: title ?? '', style}, desktopApi, setSelection,
         async (projectId, selected) => {
           if (!example || !setup) return;
           const id = example.id && example.project === projectId ? example.id :
@@ -384,6 +391,8 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
       return;
     }
     // A failed refresh after a committed video must never offer to create the same video again.
+    if (pendingLead !== undefined) book.pin(video.projectId,pendingLead ?? undefined);
+    book.start(video,{mode,choice:skillChoice,review:intent==='review',sceneLabels:sending && !editManually && sceneLabels});
     onCreated(video, editManually, setup, sending && !editManually ? model : undefined);
   }
 
@@ -403,8 +412,8 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
           onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
         <SymbolIcon name="pencil" />
       </label>
-      <button className="cue-pill nv-manual" disabled={busy || !validFormat(format)} onClick={() => start(true)} aria-label="Edit manually">
-        <SymbolIcon name="timeline" /><span>Edit manually</span>
+      <button className="cue-pill nv-manual" title="Open the timeline and arrange clips yourself" disabled={busy || loading || !validFormat(format)} onClick={() => start('tracks')} aria-label="Show tracks">
+        <SymbolIcon name="timeline" /><span>Show tracks</span>
       </button>
     </header>
     <main className="cue-page cue-panel nv-page" onDragOver={event => {
@@ -422,15 +431,15 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
       <div className="nv-inner">
         <button className="nv-art" onClick={pickFiles} aria-label="Choose footage from disk" disabled={busy}><Landscapes /></button>
         <h1>What are we making?</h1>
-        <p>Drop footage here or start with an idea.</p>
+        <p>Drop footage here or describe an idea.</p>
         <div className="nv-composer" aria-busy={busy}>
           {!!footage.length && <Attachments footage={footage} change={change} busy={busy} />}
-          <textarea aria-label="Describe your video" placeholder="Describe the video you want to make…" value={brief}
+          <textarea aria-label="Describe your video" placeholder="Describe a cut, an animated title or a whole video…" value={brief}
             maxLength={32000} disabled={busy} onChange={event => setBrief(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
                 event.preventDefault();
-                void start(false);
+                void start('create');
               }
             }} />
           <div className="nv-actions">
@@ -438,37 +447,54 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
               add(event.target.files);
               event.target.value = '';
             }} />
-            <button className="cue-pill nv-add" disabled={busy} onClick={pickFiles}><IconPlus size={18} />Add footage</button>
-            <button className="cue-pill" disabled={busy} aria-haspopup="dialog"
+            <button className="cue-pill nv-add" title="Add recordings from this Mac to your video" disabled={busy} onClick={pickFiles}><IconPlus size={18} />Add footage</button>
+            <button className="cue-pill" title="Choose recordings already in this project" disabled={busy} aria-haspopup="dialog"
               onClick={() => setPicker(project ? 'media' : 'project')}><SymbolIcon name="folder" />Project media</button>
-            <button className="cue-pill cue-primary nv-create" disabled={busy || !validFormat(format)} aria-label={action}
-              title={action + ' (⌘↵)'} onClick={() => start(false)}><IconSend size={22} /></button>
+            <input type="file" hidden ref={reference} accept={ACCEPT} onChange={e => {
+              const file = e.target.files?.[0];
+              if (file) {setExample({file});setError('');}
+              e.target.value = '';
+            }}/>
+            <button type="button" className="cue-pill nv-reference" disabled={busy} onClick={()=>reference.current?.click()}
+              title="Borrow timing or a look from another video. It stays off your timeline.">
+              <IconPlus size={16}/>{example ? 'Change reference' : 'Reference'}
+            </button>
+            <button className="cue-pill cue-primary nv-create" disabled={busy || loading || !validFormat(format)} aria-label={action}
+              title={action + ' (⌘↵)'} onClick={() => start('create')}><IconSend size={22} /></button>
           </div>
         </div>
-        {sending && <p className="nv-note">Sends your message, clip timing and style settings to {recipient}. Footage stays on your Mac.</p>}
-        <Options {...{styles, style, choice, model, onModel, busy, format, setFormat}} setChoice={id => {setChoice(id);setMatch(undefined);}} />
-        {typeof format==='object' && <PixelFields size={format} onChange={setFormat} disabled={busy}/>}
-        <div className="nv-example">
-          <input type="file" hidden ref={reference} accept={ACCEPT} onChange={e => {
-            const file = e.target.files?.[0];
-            if (file) {setExample({file});setError('');}
-            e.target.value = '';
-          }}/>
-          <button type="button" className="cue-pill" disabled={busy} onClick={() => reference.current?.click()}>
-            <SymbolIcon name="brush"/>{example ? 'Change reference' : 'Match a finished video…'}
-          </button>
-          {example ? <><span>{example.file.name}</span><button aria-label="Remove reference" className="cue-icon"
-            disabled={busy} onClick={() => setExample(undefined)}><IconClose/></button></> :
-            <span>Optional · stays off the timeline</span>}
-          {!footage.length && <button className="cue-pill nv-motion" disabled={busy || !validFormat(format)} onClick={() => void start(false,true)}>Motion graphics</button>}
+        <div className="nv-options">
+          <ModePicker mode={mode} onChange={setMode} disabled={busy}/>
+          <SkillPicker message={proposal} choice={routing} onChange={chooseSkills} disabled={busy} pinned={pinned}
+            onPin={value=>pin(value ?? null)}/>
+          <FormatPicker value={format} disabled={busy} onChange={setFormat}/>
+          <ModelPicker value={model} onChange={onModel} disabled={busy}/>
         </div>
+        {typeof format==='object' && <PixelFields size={format} onChange={setFormat} disabled={busy}/>}
+        <SavedLook {...{styles,style,busy}} onChange={id=>{setChoice(id);setMatch(undefined);}}/>
+        {example && <div className="nv-example">
+          <SymbolIcon name="brush"/><span>{example.file.name}</span>Reference only
+          <button aria-label="Remove reference" className="cue-icon" title="Remove the reference from this request"
+            disabled={busy} onClick={()=>setExample(undefined)}><IconClose/></button>
+        </div>}
+        {sending && <div className="nv-disclosure">
+          <div>
+            <label title="Include estimated subjects and sample times for this message only">
+              <input type="checkbox" disabled={busy} checked={sceneLabels} onChange={e=>setSceneLabels(e.target.checked)}/>
+              Share scene labels with {recipient}
+            </label>
+            <button type="button" disabled={busy || loading || !validFormat(format)} onClick={()=>start('review')}
+              title="Create the video and check the exact message before sending it">Review first</button>
+          </div>
+          <p>Cue checks each available take on this Mac. {recipient} gets your brief, timing and look settings{roles.length?' plus skill instructions':''}{sceneLabels?' and scene labels':''}. No images or audio are sent.</p>
+        </div>}
         {footage.length > 0 && (example || (style && 'pattern' in style && style.pattern)) &&
           <MatchControls firstCut allowMontage value={match} disabled={busy} onChange={setMatch}/>}
         {footage.some(item => 'media' in item && item.media.protected) &&
           <p className="nv-note">Protected footage needs privacy coverage in the editor.</p>}
         {busy && <p className="nv-note" role="status">{pending ? `Importing ${footageName(pending)}…` : 'Creating video…'}</p>}
         {notice && <p className="nv-note" role="status">{notice}</p>}
-        {error && <p className="nv-note" role="alert">{error} <button className="cue-pill" onClick={() => start(manual.current)}>Retry</button></p>}
+        {error && <p className="nv-note" role="alert">{error} <button className="cue-pill" onClick={() => start(retry.current)}>Retry</button></p>}
       </div>
       {dragging && <div className="nv-drop">Drop footage to add it</div>}
       {picker === 'project' && <ProjectPicker projects={library.projects} selection={selection} choose={choose} close={close} />}

@@ -102,8 +102,8 @@ function DrawingControls({style, update, edit, target, choose, problem}: Props):
 export function StyleControls(props: Props): React.ReactElement {
   const {style, update, phrase, onPhrase} = props;
   const [editing, setEditing] = useState(false);
-  const name = <label className="style-field">Style name
-    <input aria-label="Style name" maxLength={64} value={style.title} onChange={e => update({...style,title:e.target.value})} placeholder="Name your style"/>
+  const name = <label className="style-field">Look name
+    <input aria-label="Look name" maxLength={64} value={style.title} onChange={e => update({...style,title:e.target.value})} placeholder="Name your look"/>
   </label>;
   const {pattern} = style;
   if (pattern) return <fieldset className="style-controls" disabled={props.disabled}>
@@ -112,7 +112,7 @@ export function StyleControls(props: Props): React.ReactElement {
     <p>Keep the measured timing and appearance. Choose which parts to reuse.</p>
     <MatchControls firstCut allowMontage requireValid value={pattern.choices ?? defaultMatch}
       onChange={choices => update({...style,pattern:{...pattern,choices}})}/>
-    <p>Applying a style here preserves the current cut. Use Studio → Match to preview trims and silent inserts.</p>
+    <p>Applying a look here preserves the current cut. Use Studio → Match to preview trims and silent inserts.</p>
     <label className="style-field">Preview text
       <input aria-label="Preview text" maxLength={90} value={phrase} onChange={e => onPhrase(e.target.value)}/>
     </label>
@@ -131,7 +131,7 @@ export function StyleControls(props: Props): React.ReactElement {
         <textarea aria-label="Editing instructions" placeholder="How should Cue edit your footage?" maxLength={2000}
           value={style.instructions} onChange={e => update({...style,instructions:e.target.value})}/>
       </label>
-      <p>Pacing and instructions guide future requests. Applying the style keeps your current cuts and timing.</p>
+      <p>Pacing and instructions guide future requests. Applying this look keeps your current cuts and timing.</p>
     </> : <>
       <Options label="Typeface" items={FONT_NAMES} value={style.font} change={font => update({...style,font})}/>
       <label className="style-row"><span>Text color</span><input type="color" aria-label="Text color" value={style.color} onChange={e => update({...style,color:e.target.value})}/></label>

@@ -93,7 +93,7 @@ async function crashWhileTyping(video, text) {
   const saved = await disk(video);
   const base = await page.evaluate('__studio.savedHash');
   assert.equal(await page.evaluate(draft(video)), null);
-  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.cue-video-bar [aria-label="Show tracks"]');
   await page.waitFor('document.querySelector(".timeline")?.offsetWidth > 0');
   await page.send('Inspector.enable');
   await page.key('t');
@@ -238,10 +238,11 @@ async function retryDeniedSave(video) {
     await page.press('[aria-label="Back to Agent"]');
   }
   await button('.cue-range-tools', 'Comment here');
-  await type('.comment-new textarea', note);
+  await page.press('[data-placing]');
+  await type('.comment-box textarea', note);
   try {
     await chmod(folder, mode & ~0o222);
-    await page.key('Enter', 4);
+    await page.key('Enter');
     await page.waitFor('document.querySelector(".save-failure button")?.offsetWidth > 0', {what: 'Retry after a refused write'});
     const message = await page.evaluate('document.querySelector(".save-failure").innerText');
     assert.ok(!message.includes(root) && !message.includes(video.id), message);

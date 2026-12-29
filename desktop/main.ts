@@ -114,11 +114,11 @@ function showEditor(): void {
 }
 
 function launch(): void {
-  const importURL = editorURL + 'api/desktop/import';
-  session.defaultSession.webRequest.onBeforeRequest({urls:[importURL, importURL + '?*']}, (details, callback) => {
+  const imports = [editorURL + 'api/desktop/import', editorURL + 'api/desktop/skills/folder'];
+  session.defaultSession.webRequest.onBeforeRequest({urls:imports.flatMap(url => [url, url + '?*'])}, (details, callback) => {
     const contents = editor?.webContents;
     // A same-origin subframe can be attributed to the top frame. The editor never embeds frames.
-    callback({cancel: details.url !== importURL || details.method !== 'POST' || details.initiatorOrigin !== 'cue://app' ||
+    callback({cancel: !imports.includes(details.url) || details.method !== 'POST' || details.initiatorOrigin !== 'cue://app' ||
       !contents || contents.isDestroyed() || details.webContents !== contents || contents.getURL() !== editorURL ||
       details.frame !== contents.mainFrame || contents.mainFrame.frames.length !== 0});
   });
@@ -165,8 +165,13 @@ function launch(): void {
       const current = (): boolean => !navigated && !stopping && !quitting && worker === child &&
         editor === owner && !owner.isDestroyed() && !contents.isDestroyed() && contents.getURL() === editorURL;
       void chooseBrowserProject(ready.id, () => dialog.showOpenDialog(owner, {
-        title:'Import Browser Project', buttonLabel:'Import Copy',
-        message:'Choose the project folder containing edit.json. Cue will copy and verify it.',
+        ...(ready.type === 'choose-skill-folder' ? {
+          title:'Review an editing skill', buttonLabel:'Review',
+          message:'Choose a folder containing SKILL.md. Review the instructions before installing.',
+        } : {
+          title:'Import Browser Project', buttonLabel:'Import Copy',
+          message:'Choose the project folder containing edit.json. Cue will copy and verify it.',
+        }),
         properties:['openDirectory', 'noResolveAliases', 'dontAddToRecent'],
       }), current).then(reply => {
         choosing = false;

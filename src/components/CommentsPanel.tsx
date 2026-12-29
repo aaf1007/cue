@@ -1,42 +1,51 @@
 import {hasContent} from '../../shared/types.ts';
 // Comments on the cut: the panel that lists them, the pins over the video and the marks on the timeline's ruler. A new one is
-// for the moment at the playhead, and for a place in the picture when the video is clicked first.
+// for the moment at the playhead when it is typed in the panel, and for a place in the picture when the video is clicked:
+// then it is typed there (CommentBox.tsx).
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {addComment, commentName, commentsInOrder, findComment, patchComment, removeComment, type Placed} from '../../shared/comments.ts';
-import type {EditDoc} from '../../shared/types.ts';
+import type {Comment, EditDoc} from '../../shared/types.ts';
+import {spotIn, type Spot} from '../commentDraft.ts';
 import type {Update} from './EditView.tsx';
 import {timecode} from '../navigation.ts';
 import {newId} from '../util.ts';
-import {IconCheck, IconClose, IconComment, IconPlace, IconTrash} from './icons.tsx';
+import {IconCheck, IconComment, IconPlace, IconTrash} from './icons.tsx';
 import '../comments.css';
 
-type Spot = {x: number; y: number};
 export type Commenting = {
   chosen: string | null;
   choose: (id: string | null) => void;
+  words: string; // typed in the panel so far
+  setWords: (words: string) => void;
   placing: boolean; // the next press on the video is the place the new one is about
-  spot: Spot | null; // that place
   begin: () => void; // a new one, from the keyboard or its button
-  place: (spot: Spot | null) => void;
   stop: () => void;
+  draft: Comment | null; // the one being typed on the picture
+  open: (draft: Comment) => void;
+  close: () => void;
 };
 export function useCommenting(): Commenting {
   const [chosen, choose] = useState<string | null>(null);
+  const [words, setWords] = useState('');
   const [placing, setPlacing] = useState(false);
-  const [spot, setSpot] = useState<Spot | null>(null);
+  const [draft, setDraft] = useState<Comment | null>(null);
   const begin = useCallback(() => {
     choose(null);
     setPlacing(true);
   }, []);
-  const place = useCallback((next: Spot | null) => {
-    setSpot(next);
+  const stop = useCallback(() => setPlacing(false), []);
+  const close = useCallback(() => setDraft(null), []);
+  // Words typed in the panel before the place was picked go along to it.
+  const carried = placing && !draft ? words : '';
+  const open = useCallback((next: Comment) => {
     setPlacing(false);
-  }, []);
-  const stop = useCallback(() => place(null), [place]);
-  return useMemo(() => ({chosen, choose, placing, spot, begin, place, stop}), [chosen, placing, spot, begin, place, stop]);
+    setDraft({...next, text: carried});
+    if (carried) setWords('');
+  }, [carried]);
+  return useMemo(() => ({chosen, choose, words, setWords, placing, begin, stop, draft, open, close}), [chosen, words, placing, begin, stop, draft, open, close]);
 }
 
-const at = (frame: number, fps: number): string => timecode(frame, fps).slice(1).join(':');
+export const at = (frame: number, fps: number): string => timecode(frame, fps).slice(1).join(':');
 const FILTERS = ['open', 'resolved', 'all'] as const;
 type Filter = (typeof FILTERS)[number];
 const NAMES: Record<Filter, string> = {open: 'Open', resolved: 'Resolved', all: 'All'};
@@ -54,9 +63,8 @@ type Props = {
 };
 
 export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update, endGroup, onJump, onAsk, busy}) => {
-  const {chosen, choose, placing, spot, begin, place, stop} = commenting;
+  const {chosen, choose, words, setWords, placing, begin, stop} = commenting;
   const [filter, setFilter] = useState<Filter>('open');
-  const [words, setWords] = useState('');
   const composer = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const all = commentsInOrder(edit);
@@ -64,8 +72,8 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
   // One that is resolved while it is the chosen one stays in view until another is chosen.
   const shown = all.map((one, i) => ({...one, n: i + 1})).filter(({comment: {id, done}}) => filter === 'all' || id === chosen || !!done === (filter === 'resolved'));
   useEffect(() => {
-    if (placing || spot) composer.current?.focus();
-  }, [placing, spot]);
+    if (placing) composer.current?.focus();
+  }, [placing]);
   useEffect(() => {
     if (chosen) list.current?.querySelector(`[data-comment="${CSS.escape(chosen)}"]`)?.scrollIntoView({block: 'nearest'});
   }, [chosen]);
@@ -74,7 +82,7 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
     const text = words.trim();
     if (!text || !hasContent(edit)) return;
     const id = newId('n');
-    update((doc) => addComment(doc, id, {text, ...spot}, frame));
+    update((doc) => addComment(doc, id, {text}, frame));
     setWords('');
     stop();
     setFilter((now) => (now === 'resolved' ? 'open' : now));
@@ -101,8 +109,7 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
             }
           }} />
         <div className="comment-bar">
-          {spot ? <button type="button" className="link" onClick={() => place(null)} title="Comment on the moment only"><IconClose size={12} /> At a place on the video</button>
-            : <button type="button" className={`link ${placing ? 'on' : ''}`} aria-pressed={placing} disabled={!hasContent(edit)} onClick={() => (placing ? stop() : begin())}><IconPlace size={14} /> {placing ? 'Click the video…' : 'Pick a place'}</button>}
+          <button type="button" className={`link ${placing ? 'on' : ''}`} aria-pressed={placing} disabled={!hasContent(edit)} onClick={() => (placing ? stop() : begin())}><IconPlace size={14} /> {placing ? 'Click the video…' : 'Pick a place'}</button>
           <button type="submit" className="primary" disabled={!words.trim()}>Comment</button>
         </div>
       </form>
@@ -143,26 +150,36 @@ export const CommentsPanel: React.FC<Props> = ({edit, frame, commenting, update,
   );
 };
 
-// Over the video, while the panel is open: the ones at a place, around their moment, and where the next one goes.
-export const CommentPins: React.FC<{edit: EditDoc; frame: number; commenting: Commenting}> = ({edit, frame, commenting}) => {
-  const {chosen, choose, placing, spot, place} = commenting;
+type PinsProps = {
+  edit: EditDoc;
+  frame: number;
+  commenting: Commenting;
+  onOpen: (id: string) => void;
+  onPlace: (spot: Spot) => void;
+  focusPlacement?: boolean;
+  children?: React.ReactNode; // the box of the one being typed
+};
+// Over the video: the ones at a place, around their moment, and where the next one goes.
+export const CommentPins: React.FC<PinsProps> = ({edit, frame, commenting, onOpen, onPlace, focusPlacement, children}) => {
+  const {chosen, placing, draft} = commenting;
   const pin = (x: number, y: number): React.CSSProperties => ({left: `${x * 100}%`, top: `${y * 100}%`});
   const near = commentsInOrder(edit).map((one, i) => ({...one, n: i + 1}))
     .filter(({comment: {id, done, x}, frame: when}) => x !== undefined && when != null && Math.abs(when - frame) <= edit.fps && (!done || id === chosen));
   return (
     <div className="comment-pins">
       {near.map(({comment, n}) => (
-        <button key={comment.id} type="button" className={`comment-pin ${comment.id === chosen ? 'on' : ''}`} data-pin={comment.id} style={pin(comment.x!, comment.y!)} title={commentName(comment)} aria-label={`Comment ${n}: ${commentName(comment)}`} onClick={() => choose(comment.id)}>{n}</button>
+        <button key={comment.id} type="button" className={`comment-pin ${comment.id === chosen ? 'on' : ''}`} data-pin={comment.id} style={pin(comment.x!, comment.y!)} title={commentName(comment)} aria-label={`Comment ${n}: ${commentName(comment)}`} onClick={() => onOpen(comment.id)}>{n}</button>
       ))}
-      {spot ? <span className="comment-pin on" style={pin(spot.x, spot.y)}><IconComment size={12} /></span> : null}
+      {draft ? <span className="comment-pin on" style={pin(draft.x!, draft.y!)}><IconComment size={12} /></span> : null}
+      {children}
       {placing ? (
-        <div className="comment-place" data-placing onPointerDown={(e) => {
-          e.preventDefault(); // the words being typed keep the focus
-          if (e.button !== 0) return;
-          const box = e.currentTarget.getBoundingClientRect();
-          const part = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 1000) / 1000;
-          place({x: part((e.clientX - box.left) / box.width), y: part((e.clientY - box.top) / box.height)});
-        }} />
+        <button type="button" className="comment-place" data-placing autoFocus={focusPlacement}
+          aria-label="Click a spot to comment. Press Enter to pin the center or Escape to cancel."
+          onPointerDown={(e) => {
+            e.preventDefault(); // Keep any words in the panel focused until a point is chosen.
+            if (e.button === 0) onPlace(spotIn(e.currentTarget.getBoundingClientRect(), e));
+          }}
+          onClick={e => {if (e.detail === 0) onPlace({x: 0.5, y: 0.5});}} />
       ) : null}
     </div>
   );

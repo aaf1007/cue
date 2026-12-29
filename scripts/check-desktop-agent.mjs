@@ -6,13 +6,13 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {sleep} from './cdp.mjs';
-import {desktopSample, makeCueRoot, startCue} from './desktop-test.mjs';
+import {desktopSample, inspectRequestImages, makeCueRoot, startCue} from './desktop-test.mjs';
 
 const root = await makeCueRoot();
 const staged = !process.argv.includes('--packaged');
 const bin = path.join(root, '.local/bin');
 const message = '[aria-label="Message Cue"]';
-const model = '.cue-composer select[aria-label="Model"]';
+const model = '.cue-composer button[aria-label="Model"]';
 const policy = '.cue-composer select[aria-label="Edit approval"]';
 const draft = 'What would make a strong opening?';
 const title = 'Private interview';
@@ -47,6 +47,11 @@ async function fill(selector, text) {
 }
 
 async function select(selector, value) {
+  if (selector === model) {
+    await page.press(model);
+    await page.press('.cue-model-menu:popover-open button[value="' + value + '"]');
+    return;
+  }
   await page.evaluate(`{
     const field = ${q(selector)};
     field.value = ${JSON.stringify(value)};
@@ -62,7 +67,7 @@ const log = path.join(root, 'calls.jsonl');
 const sendButton = 'button[aria-label="Send message"]';
 const answer = '.cue-chat-answer:last-of-type';
 const prompt = '.cue-message-context .cue-outgoing pre';
-const option = id => model + ' option[value="' + id + '"]';
+const option = id => '.cue-composer [role="group"][aria-label="' + (id.startsWith('claude') ? 'Claude Code' : 'Codex') + '"] [role="status"]';
 const codex = 'gpt-6-luna';
 const claude = 'claude-opus-5-5';
 const expired = provider => path.join(root, provider + '.expired');
@@ -106,7 +111,7 @@ async function setup() {
   await page.waitFor(has('.cue-agent-setup', 'Sign in to Claude Code'));
   await rm(expired('claude'));
   await button('.cue-agent-setup', 'Check again');
-  await page.waitFor(has(option(claude), 'Ready'));
+  await page.waitFor(has(option(claude), 'Signed in'));
   assert.ok(await page.evaluate(has(option(codex), 'Not installed')));
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   await rm(path.join(bin, 'claude'));
@@ -129,8 +134,8 @@ async function setup() {
   await page.close();
   await launch();
   await page.waitFor(ready);
-  await page.waitFor(has(option(codex), 'Ready'));
-  assert.ok(await page.evaluate(has(option(claude), 'Ready')));
+  await page.waitFor(has(option(codex), 'Signed in'));
+  assert.ok(await page.evaluate(has(option(claude), 'Signed in')));
   assert.equal(await page.evaluate(q(model) + '.value'), codex);
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   assert.deepEqual(await requests(), []);
@@ -216,7 +221,9 @@ async function send(plan, reply, gate) {
   assert.equal(await page.evaluate('!!' + q('dialog[open], .cue-message-context')), false);
   if (plan.input) assert.equal(call.input, plan.input, 'CLI stdin differs from the inspected message');
   else assert.equal(JSON.parse(call.input.trim().split('\n').at(-1)).request, plan.text);
-  assert.deepEqual(call.files, plan.images.map((_, index) => index + '.jpg'));
+  // Directory listings sort 10.jpg before 2.jpg. Check dispatch order using
+  // the actual --image arguments and bytes below.
+  assert.deepEqual(call.files, plan.images.map((_, index) => index + '.jpg').sort());
   assert.deepEqual(call.images.map(data => 'data:image/jpeg;base64,' + data), plan.images);
   if (!gate) await page.waitFor(has(answer, reply.text));
   return call.input;
@@ -239,7 +246,7 @@ async function advice(origin) {
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   await rm(expired('codex'));
   await button('.cue-agent-setup', 'Check again');
-  await page.waitFor(has(option(codex), 'Ready'));
+  await page.waitFor(has(option(codex), 'Signed in'));
   assert.deepEqual(await requests(), []);
   assert.equal(await page.evaluate(q(message) + '.value'), draft);
   // Even a provider ignoring the advice-only instruction cannot change the edit.
@@ -373,7 +380,7 @@ async function motion(origin) {
 }
 
 const mute = {text:'I muted the selected shot.', title:'Mute the shot', operations:[{op:'clip', id:'clip1', set:{muted:true}}]};
-const timeline = '[aria-label="Edit timeline"]';
+const timeline = '.cue-video-bar [aria-label="Show tracks"]';
 const agent = '[aria-label="Back to Agent"]';
 
 async function smallEdits(origin) {
@@ -525,7 +532,7 @@ async function reuseDrawing(origin, {exportCuts}) {
     return file;
   };
   const firstFile = exportCuts && await render(origin);
-  await button('.cue-nav-list', 'Styles');
+  await button('.cue-nav-list', 'Saved looks');
   await page.press('[aria-label="Customize Bold"]');
   const drawing = '[aria-label="Drawing from caption"]';
   await page.waitFor('!!' + q(drawing));
@@ -535,8 +542,8 @@ async function reuseDrawing(origin, {exportCuts}) {
     input.dispatchEvent(new Event('change', {bubbles:true}));
   })()`);
   await page.waitFor('!!' + q('[aria-label="Saved timing"]'));
-  await fill('[aria-label="Style name"]', styleName);
-  await button('.style-bar', 'Save style');
+  await fill('[aria-label="Look name"]', styleName);
+  await button('.style-bar', 'Save look');
   await page.waitFor('!!' + stored);
   const raw = await page.evaluate(stored);
   const [style] = JSON.parse(raw);
@@ -561,13 +568,13 @@ async function reuseDrawing(origin, {exportCuts}) {
   await send(plan,reply);
   await compare({reply,current:'0 clips',proposed:'1 clip · 4.00 s'});
   const plain = await apply(sibling,before);
-  await button('.cue-nav-list', 'Styles');
+  await button('.cue-nav-list', 'Saved looks');
   await page.press('[aria-label="Customize ' + styleName + '"]');
   await page.waitFor('!!' + q('[aria-label="Target caption"]'));
   await select('[aria-label="Target caption"]',plain.edit.texts[0].id);
   await button('.style-words','New');
   await button('.style-words','words');
-  await button('.style-bar','Apply style');
+  await button('.style-bar','Apply look');
   await page.waitFor(ready + ' && __studio.edit.preset?.title === ' + JSON.stringify(styleName));
   const changed = await snapshot(sibling);
   const [caption] = changed.edit.texts;
@@ -595,7 +602,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   const start = await snapshot(sibling);
   const match = await preview({text:'Use the text styling from my other cut.', details:'Timeline'});
   await page.press('fieldset .cue-request-more summary');
-  const picker = '[aria-label="Style reference"]';
+  const picker = '[aria-label="Reference video"]';
   await page.waitFor(q(picker) + '?.options.length >= 2 && !' + q(picker) + '.disabled');
   await select(picker, origin.id);
   await page.waitFor(q(prompt) + '?.textContent.includes(\'"reference":\')');
@@ -652,6 +659,31 @@ async function reuseDrawing(origin, {exportCuts}) {
   assert.deepEqual(context.reference.shots.map(s => s.frames),[60,15,30]);
   assert.deepEqual(context.reference.shots[0].effects.move,{type:'pan-right',amount:1});
   assert.ok(context.attachedFrames.every(description => description.startsWith('Style reference at ')));
+  const detail = '.cue-reference-detail button:last-child';
+  const sheets = '.cue-request-frames figure[data-sheet] img';
+  await page.press(detail);
+  await page.waitFor(has('.cue-outgoing', '105 reference stills in 12 sheets'));
+  assert.equal(await page.evaluate('document.querySelectorAll("'+sheets+'").length'), 12);
+  await inspectRequestImages(page, '.cue-request-frames');
+  await page.press('[aria-label="Reference stills"]');
+  await page.waitFor(has('.cue-outgoing', '0 stills'));
+  assert.equal(await page.evaluate('document.querySelectorAll(".cue-request-frames img").length'), 0);
+  await page.press('[aria-label="Reference stills"]');
+  await page.waitFor(has('.cue-outgoing', '6 stills'));
+  await page.press(detail);
+  await page.waitFor(has('.cue-outgoing', '105 reference stills in 12 sheets'));
+  if (process.argv.includes('--screenshots')) {
+    const folder = await mkdtemp(path.join(tmpdir(), 'cue-reference-'));
+    for (const [name, selector] of [['choices',detail],['sheets',sheets]]) {
+      await page.evaluate(q(selector)+'.scrollIntoView({block:"center"})');
+      await writeFile(path.join(folder, name+'.png'), await page.screenshot());
+    }
+    console.log(folder);
+  }
+  request.images = await page.evaluate('[...document.querySelectorAll(".cue-request-frames img")].map(i => i.src)');
+  request.input = await page.evaluate(q(prompt) + '.textContent');
+  assert.match(request.input, /Sheet 12 · shot 3/);
+  assert.doesNotMatch(request.input, /Private example|Secret example|\.mp4|New words here|Numbered source/);
   const graded = {text:'Estimated the grade, movement, captions and pacing.', title:'Match finished video',
     operations:[{op:'matchReference',parts:['shots','motion','text','pacing']}]};
   await send(request, graded);
@@ -690,7 +722,7 @@ async function reuseDrawing(origin, {exportCuts}) {
   await page.waitFor(has(answer, 'Undone'));
   assert.deepEqual((await snapshot(sibling)).edit, prior.edit);
   assert.deepEqual(await saved(origin), original);
-  console.log('ok    Imported a finished MP4, reviewed six opt-in stills, preserved timing and undid the grade');
+  console.log('ok    Switched between six and 105 stills, verified the sent sheets, preserved timing and undid the grade');
 }
 
 // The original report had 23 recordings, a three-minute take and an empty cut.
@@ -711,7 +743,7 @@ async function dayInMyLife() {
   await page.choose('.nv-add',files);
   await page.waitFor(has('.nv-page',path.basename(files.at(-1))));
   await fill('[aria-label="Describe your video"]',text);
-  const modelId = await page.evaluate(q('.nv-options select[aria-label="Model"]') + '.value');
+  const modelId = await page.evaluate(q('.nv-options button[aria-label="Model"]') + '.value');
   const provider = modelId.startsWith('claude') ? 'Claude Code' : 'Codex';
   const input = await send({provider, modelId, text, create:true, images:[]},
     {text:'Try selecting a few moments and making a montage.',operations:[]},'diml');

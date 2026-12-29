@@ -38,7 +38,7 @@ try {
   await page.viewport(1280,800);
   await page.choose('.nv-add',host);
   await page.choose('.nv-add',insert);
-  await page.choose('.nv-example button',ref);
+  await page.choose('.nv-reference',ref);
   await page.waitFor(q('.nv-example span') + '?.innerText === "Example.mp4"');
   await page.press('.nv-inner .cue-choices label:last-child input');
   await shot('setup');
@@ -63,9 +63,9 @@ try {
   await page.waitFor(q('input[aria-label="Compare at time"]') + '.valueAsNumber === 75 && Math.abs(' +
     q('.match-players figure video') + '.currentTime - .5) < .04');
   console.log('ok    The muted reference loops with the same shot timing during playback and scrubbing');
-  await page.press('[aria-label="Style name"]');
+  await page.press('[aria-label="Look name"]');
   await page.type('Local sample');
-  await button('Save style');
+  await button('Save look');
   await page.waitFor(q('.studio-save') + '?.innerText.includes("Saved")');
   await button('Apply match');
   await page.waitFor(clean+' && __studio.edit.clips.length === 1');
@@ -160,11 +160,8 @@ try {
   await page.press('.cue-nav-list > button:first-child');
   await page.waitFor(q('.nv-add')+'?.offsetWidth > 0');
   await page.choose('.nv-add',host);
-  await page.evaluate(`(() => {
-    const picker = document.querySelector('.nv-options select[aria-label="Style"]');
-    picker.value = Array.from(picker.options).find(option => option.textContent === 'Local sample').value;
-    picker.dispatchEvent(new Event('change',{bubbles:true}));
-  })()`);
+  await page.press('[aria-label="Saved look"]');
+  await pressText(page,'.nv-look .direction-menu:popover-open button','Local sample');
   await page.waitFor(q('.nv-inner .cue-match-controls')+'?.offsetWidth > 0');
   await page.press('.nv-create');
   await page.waitFor(q('.studio-panel')+'?.innerText.includes("3 reference shots")');

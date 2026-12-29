@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {EventEmitter, once} from 'node:events';
-import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {link, mkdir, mkdtemp, symlink, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -145,6 +145,64 @@ test('the selected folder becomes one verified independent video, returning only
   assert.deepEqual(prepared, [result.videoId], 'Only a successful import should start preview preparation');
   assert.equal(await readFile(path.join(VIDEOS, result.videoId, 'edit.json'), 'utf8'), edit);
   assert.equal(await readFile(path.join(source, 'edit.json'), 'utf8'), edit);
+});
+
+function folderRequest(body: unknown = {}, suffix = ''): Promise<Response> {
+  return proxyRequest(new Request(editorURL + 'api/desktop/skills/folder' + suffix, {
+    method:'POST', body:JSON.stringify(body), headers:{'content-type':'application/json'},
+  }), backend);
+}
+
+async function skillFolder(directory: string | null): Promise<Response> {
+  const message = once(port, 'out', {signal:AbortSignal.timeout(2000)});
+  const response = folderRequest();
+  const [prompt] = await message;
+  assert.deepEqual(prompt, {type:'choose-skill-folder', id:prompt.id});
+  assert.match(prompt.id, /^[a-f0-9-]{36}$/);
+  reply({type:'browser-project', id:'wrong', directory:root});
+  assert.equal((await request()).status, 409);
+  reply({type:'browser-project', id:prompt.id, directory});
+  return response;
+}
+
+test('a native folder choice previews only referenced guidance, without disclosing paths or installing', async () => {
+  const folder = path.join(root, 'Daylight');
+  await mkdir(folder);
+  await writeFile(path.join(folder, 'SKILL.md'), '---\nname: Daylight\ndescription: Watch daylight\n---\nSee [tips](tips.md)');
+  await writeFile(path.join(folder, 'tips.md'), 'Watch the light.');
+  await writeFile(path.join(folder, 'private.md'), 'x'.repeat(200_000));
+  assert.equal((await folderRequest({directory:folder})).status, 400);
+  assert.equal((await folderRequest({}, '?path=anything')).status, 400);
+  assert.deepEqual(await (await skillFolder(null)).json(), {cancelled:true});
+  const response = await skillFolder(folder);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const review = await response.json();
+  assert.match(review.token, /^[a-f0-9-]{36}$/);
+  assert.equal(review.skill.source, 'Local folder · Daylight');
+  assert.match(review.skill.instructions, /Watch the light/);
+  assert.deepEqual(review.skill.omitted, ['private.md']);
+  assert.equal(JSON.stringify(review).includes(root), false);
+  assert.deepEqual(await (await proxyRequest(new Request(editorURL + 'api/desktop/skills'), backend)).json(), []);
+});
+
+test('the native chooser refuses symlinks, hard links, and the global skill directory', async () => {
+  const secret = path.join(root, 'secret');
+  await writeFile(secret, 'secret content');
+  for (const name of ['symbolic', 'hard', 'linked-root', '.agents/skills/skill']) {
+    const folder = path.join(root, name);
+    if (name === 'linked-root') await symlink(source, folder);
+    else {
+      await mkdir(folder, {recursive:true});
+      if (name === 'symbolic') await symlink(secret, path.join(folder, 'SKILL.md'));
+      if (name === 'hard') await link(secret, path.join(folder, 'SKILL.md'));
+    }
+    const response = await skillFolder(folder);
+    assert.equal(response.status, 422);
+    const {error} = await response.json();
+    assert.match(error, /links|global/);
+    assert.equal(error.includes(root), false);
+  }
 });
 
 test('shutdown releases a waiting request and rejects further prompts', async () => {

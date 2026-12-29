@@ -1,3 +1,5 @@
+import {selectSkills} from '../shared/skillRouting.ts';
+import type {InstalledSkill} from '../shared/skillLibrary.ts';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
@@ -14,6 +16,7 @@ import {MODELS, type AgentReply} from '../shared/assistant.ts';
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../shared/desktopAgent.ts';
 import type {DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
 import {STARTER_STYLES} from '../shared/desktopStyle.ts';
+import {defaultMotion, type MotionProposal, type MotionRequest} from '../shared/motionBrief.ts';
 import type {EditDoc} from '../shared/types.ts';
 
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-agent-')));
@@ -66,6 +69,9 @@ const app = express();
 app.use(express.json());
 await registerDesktopLibrary(app);
 registerDesktopAgent(app);
+const {registerSkillLibrary} = await import('../server/skillLibrary.ts');
+app.use('/api/desktop/skills', (_req,res,next) => { res.set('Cache-Control','no-store'); next(); });
+registerSkillLibrary(app);
 app.use('/api/desktop/videos/:id/mask-corrections', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -204,8 +210,8 @@ test('preview expires without starting either tool', async t => {
   assert.deepEqual(await calls(), []);
 });
 
-function recordingSample(color: string): Buffer {
-  return execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=' + color + ':s=64x96:d=2:r=30',
+function recordingSample(color: string, seconds = 2): Buffer {
+  return execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', `color=c=${color}:s=64x96:d=${seconds}:r=30`,
     '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
 }
 const sample = recordingSample('black');
@@ -271,6 +277,275 @@ test('details disclose only safe aliases and typed fields despite word echoes in
 });
 
 const contextOf = ({prompt}: RequestPreview) => JSON.parse(prompt.trim().split('\n').at(-1)!);
+
+const sketch = (input:MotionRequest):Promise<MotionProposal> => api('motion/draft',input);
+
+function motionRequest({project,base,brief,conversation,motionPreview,reference}:MotionRequest):DesktopRequest {
+  assert.ok(conversation);
+  return {project,base,conversation,motionPreview,turn:randomUUID(),message:brief.message,motion:brief,
+    model:'gpt-6-luna',policy:'Review',selection:null,history:[],sharing:{...none,details:true},
+    ...(reference && {reference:{kind:'file',id:reference,frames:!!brief.stills.length}})};
+}
+
+function revision(input:MotionRequest, prior:MotionProposal, message:string, index=0, layer?:string):MotionRequest {
+  assert.ok(prior.previewId);
+  return {...input,motionPreview:prior.previewId,brief:{...input.brief,mode:'revise',message,stills:[],
+    target:{scene:prior.after.scenes![index].id,layer}}};
+}
+
+test('motion previews support successive reviewed and local changes, retries and exact apply checks',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const file = projectPath(id,'edit.json');
+  const original = await fs.readFile(file,'utf8');
+  const input = {project:id,base,conversation,brief:defaultMotion('Make a two second launch film for Cue.')};
+  const first = await sketch(input);
+  const request = revision(input,first,'Change the background to #aa55ee.');
+  await install({reply:{background:'#aa55ee'}});
+  const prepared = await preview(motionRequest(request));
+  assert.equal(contextOf(prepared).selection.background,first.after.scenes![0].background);
+  assert.deepEqual(await calls(),[]);
+  for (const token of [id,conversation,first.previewId!,base]) assert.ok(!prepared.prompt.includes(token));
+  const {motion:second} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(second?.previewId);
+  assert.equal(second.after.scenes![0].background,'#aa55ee');
+  assert.deepEqual(second.after.scenes!.slice(1),first.after.scenes!.slice(1));
+  assert.deepEqual(await api('motion/draft',{...request,check:second.scope}),{ok:true});
+  assert.equal((await sketch(request)).scope,second.scope);
+  const followup = revision(input,second,'Make the background #00abab.',1);
+  const third = await sketch(followup);
+  assert.ok(third.previewId);
+  assert.equal(new Set([first.previewId,second.previewId,third.previewId]).size,3);
+  assert.deepEqual(third.after.scenes![0],second.after.scenes![0]);
+  assert.equal(third.after.scenes![1].background,'#00abab');
+  assert.deepEqual(await api('motion/draft',{...followup,check:third.scope}),{ok:true});
+  for (const motionPreview of [undefined,first.previewId,third.previewId]) {
+    assert.equal((await post('motion/draft',{...followup,motionPreview,check:third.scope})).status,409);
+  }
+  const branch = await sketch(revision(input,first,'Make the background #112233.',1));
+  assert.deepEqual(branch.after.scenes![0],first.after.scenes![0]);
+  assert.equal(branch.after.scenes![1].background,'#112233');
+  assert.equal(await fs.readFile(file,'utf8'),original);
+  assert.equal((await calls()).length,2);
+});
+
+test('a reviewed suggestion is context for one request and cannot retarget a revision',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const input = {project:id,base,conversation,brief:defaultMotion('Make a launch film for Cue.')};
+  const first = await sketch(input);
+  const request = motionRequest(revision(input,first,'Use your suggested background.',2));
+  const motionSuggestion = 'Shot 1 sets the pace. Keep it. Change the background to blue here.';
+  for (const invalid of [true,'','A'.repeat(30001),{scene:1}]) {
+    assert.equal((await post('requests',{...request,motionSuggestion:invalid})).status,400);
+  }
+  for (const invalid of [{policy:'Edit'},{motion:undefined,motionPreview:undefined}]) {
+    assert.equal((await post('requests',{...request,motionSuggestion,...invalid})).status,400);
+  }
+  await install({reply:{background:'#1122ff'}});
+  const prepared = await preview({...request,motionSuggestion});
+  const context = contextOf(prepared);
+  assert.equal(context.suggestion,motionSuggestion);
+  assert.equal(context.request,request.message);
+  assert.equal(context.selection.name,first.after.scenes![2].name);
+  const {motion} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(motion?.after.scenes);
+  assert.deepEqual(motion.after.scenes[0],first.after.scenes![0]);
+  assert.equal(motion.after.scenes[2].background,'#1122ff');
+  assert.equal(contextOf(await preview({...request,turn:randomUUID()})).suggestion,undefined);
+});
+
+test('motion questions use the pending shot and cannot produce an edit, even if the model tries',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const file = projectPath(id,'edit.json');
+  const saved = await fs.readFile(file,'utf8');
+  const input = {project:id,base,conversation,brief:defaultMotion('Make a launch film for Cue.')};
+  const first = await sketch(input);
+  const question = motionRequest(revision(input,first,'Why this background?'));
+  const text = 'The cooler background gives the logo contrast.';
+  await install({reply:{text,background:'#aa55ee',operations:[{op:'remove'}]}});
+  const prepared = await preview({...question,policy:'Ask',direction:{mode:'direct',locks:[]}});
+  assert.equal(contextOf(prepared).selection.background,first.after.scenes![0].background);
+  assert.doesNotMatch(prepared.prompt,/Make each shot|Design an original animation/);
+  assert.deepEqual(prepared.frames,[]);
+  assert.deepEqual(await api(dispatch(prepared.id)),{type:'studio_reply',role:'Director',text});
+  const followUp = {...motionRequest(revision(input,first,'How would that help?')),policy:'Ask' as const};
+  const quoted = await preview({...followUp,motionSuggestion:text});
+  assert.equal(contextOf(quoted).suggestion,text);
+  assert.deepEqual(contextOf(quoted).selection,contextOf(prepared).selection);
+  assert.deepEqual(quoted.frames,[]);
+  assert.deepEqual(await api(dispatch(quoted.id)),{type:'studio_reply',role:'Director',text});
+  assert.equal(contextOf(await preview({...followUp,turn:randomUUID()})).suggestion,undefined);
+  const second = await sketch(revision(input,first,'Make the background #e4b844.',1));
+  assert.deepEqual(second.after.scenes![0],first.after.scenes![0]);
+  assert.equal(second.after.scenes![1].background,'#e4b844');
+  assert.equal(await fs.readFile(file,'utf8'),saved);
+  assert.equal((await post('requests',{...question,policy:'Edit'})).status,400);
+});
+
+test('motion previews reject a provider document replacement and preserve the original layer for retry',async()=>{
+  const {project:id,conversation,base} = await draft((await video((await project()).id)).id);
+  const input = {project:id,conversation,base,brief:defaultMotion('Animate the mark.')};
+  const first = await sketch(input);
+  const request = revision(input,first,'Make the mark teal.',0,'mark');
+  const body = motionRequest(request);
+  await install({reply:{layer:{fill:'#0d9488'},after:{scenes:[]}}});
+  const prepared = await preview(body);
+  assert.equal((await post(dispatch(prepared.id))).status,422);
+  const retry = await sketch(request);
+  assert.equal(retry.after.scenes![0].layers[0].fill,'#0d9488');
+  const invalid = {...request,brief:{...request.brief,target:{scene:'missing'}}};
+  assert.equal((await post('motion/draft',invalid)).status,422);
+  assert.equal((await post('requests',motionRequest(invalid))).status,422);
+});
+
+test('motion previews reject crossed conversations, arbitrary documents and stale sends before login',async()=>{
+  const owner = await project();
+  const {project:id,conversation,base} = await draft((await video(owner.id)).id);
+  const sibling = await draft((await video(owner.id)).id);
+  assert.equal(base,sibling.base);
+  const input = {project:id,base,conversation,brief:defaultMotion('Animate the mark.')};
+  const first = await sketch(input);
+  assert.equal((await post('motion/draft',{...input,conversation:randomUUID(),check:first.scope})).status,409);
+  const request = revision(input,first,'Make the mark #bb33dd.',0,'mark');
+  const body = motionRequest(request);
+  for (const replaced of [{conversation:randomUUID()},{project:sibling.project},{motionPreview:randomUUID()},
+    {base:'0123456789ab'}]) {
+    assert.equal((await post('motion/draft',{...request,...replaced})).status,409);
+    assert.equal((await post('requests',{...body,...replaced})).status,409);
+  }
+  for (const invalid of [{conversation:undefined},{motionPreview:first.after},{after:first.after},
+    {brief:input.brief},{brief:{...request.brief,target:undefined}}]) {
+    assert.equal((await post('motion/draft',{...request,...invalid})).status,400);
+  }
+  for (const invalid of [{motion:undefined},{motion:input.brief},{motion:{...request.brief,target:undefined}},
+    {motionPreview:first.after},{draft:first.after},{sharing:all}]) {
+    assert.equal((await post('requests',{...body,...invalid})).status,400);
+  }
+  const edited = await sketch(request);
+  const prepared = await preview(body);
+  const file = projectPath(id,'edit.json');
+  await fs.appendFile(file,' ');
+  assert.equal((await post(dispatch(prepared.id))).status,409);
+  assert.equal((await post('motion/draft',{...request,check:edited.scope})).status,409);
+  assert.equal((await post('motion/draft',{...request,base:editHash(await fs.readFile(file,'utf8'))})).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('motion previews expire and evict older drafts without reverting to the saved cut',async t=>{
+  const {project:id,base,conversation} = await draft((await video((await project()).id)).id);
+  const input = {project:id,base,conversation,brief:defaultMotion('Animate the mark.')};
+  const first = await sketch(input);
+  const earlier = revision(input,first,'Make the background teal.');
+  const unused = await sketch(input);
+  for (let index=0;index<30;index++) await sketch(input);
+  const latest = await sketch(earlier);
+  assert.deepEqual(await api('motion/draft',{...earlier,check:latest.scope}),{ok:true});
+  assert.equal((await post('motion/draft',revision(input,unused,'Make the background red.'))).status,409);
+  const request = revision(input,latest,'Make the background pink.');
+  const {id:ticket} = await preview(motionRequest(request));
+  await cancel(ticket);
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+31*60_000});
+  assert.equal((await post('motion/draft',request)).status,409);
+  assert.equal((await post('requests',motionRequest(request))).status,409);
+});
+
+for (const speech of [false,true]) test('a finished revision can still be kept after the parent expires · speech '+speech,async t=>{
+  const {body:{project,base,conversation}} = await footage();
+  const input:MotionRequest = {project,base,conversation,brief:{...defaultMotion('Animate the mark.'),mode:'overlay',
+    word:speech?'CachedSecret':undefined}};
+  const first = await sketch(input);
+  const next = revision(input,first,'Make the mark blue.',0,'mark');
+  delete next.brief.word;
+  const result = await sketch(next);
+  const keep = {...next,check:result.scope};
+  t.mock.timers.enable({apis:['Date'],now:Date.now()+31*60_000});
+  assert.equal((await post('motion/draft',next)).status,409);
+  assert.deepEqual(await api('motion/draft',keep),{ok:true});
+  for (const changed of [{conversation:randomUUID()},{motionPreview:randomUUID()},
+    {brief:{...next.brief,message:'Make the mark orange.'}},{check:first.scope}]) {
+    assert.equal((await post('motion/draft',{...keep,...changed})).status,409);
+  }
+  assert.equal((await post('requests',motionRequest(next))).status,409);
+  await fs.appendFile(projectPath(project,speech?'.studio/speech.json':'edit.json'),' ');
+  assert.equal((await post('motion/draft',keep)).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('motion previews retain speech timing without sharing the anchor phrase and reject late source changes',async()=>{
+  const {body:{project,base,conversation},file} = await footage();
+  const original = await fs.readFile(file,'utf8');
+  const input:MotionRequest = {project,base,conversation,brief:{...defaultMotion('Animate the mark.'),mode:'overlay',word:'CachedSecret'}};
+  const first = await sketch(input);
+  assert.equal(first.after.scenes![0].from,3);
+  const next = revision(input,first,'Make the mark blue.',0,'mark');
+  delete next.brief.word;
+  const second = await sketch(next);
+  assert.equal(second.after.scenes![0].from,3);
+  const request = revision(next,second,'Move the mark up.',0,'mark');
+  const prepared = await preview(motionRequest(request));
+  assert.doesNotMatch(prepared.prompt,/Secret/);
+  const released = path.join(root,randomUUID());
+  const event = {type:'item.completed',item:{type:'agent_message',text:JSON.stringify({layer:{y:200}})}};
+  await install({send:untilReleased(released,'console.log(JSON.stringify('+JSON.stringify(event)+'))')});
+  const sending = post(dispatch(prepared.id));
+  await waitForCalls(2);
+  try {
+    await fs.appendFile(projectPath(project,'.studio/speech.json'),' ');
+  } finally {
+    await fs.writeFile(released,'');
+  }
+  assert.equal((await sending).status,409);
+  assert.equal((await post('motion/draft',{...next,check:second.scope})).status,409);
+  assert.equal(await fs.readFile(file,'utf8'),original);
+});
+
+test('motion previews preserve clip locks when a local revision follows a reviewed draft',async()=>{
+  const {body:{project,base,conversation},file} = await footage();
+  const brief = defaultMotion('Animate the mark.');
+  const {after} = await sketch({project,base,brief:{...brief,mode:'overlay'}});
+  const raw = JSON.stringify(after);
+  await fs.writeFile(file,raw);
+  const input = {project,base:editHash(raw),conversation,brief};
+  await install({reply:{scenes:[{name:'Closing',layers:[{type:'circle',id:'dot',r:20}]}]}});
+  const prepared = await preview({...motionRequest(input),direction:{mode:'direct',locks:['ClipSecret']}});
+  const {motion} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(motion?.previewId);
+  const locked = revision(input,motion,'Make the mark blue.',0,'mark');
+  const refused = await post('motion/draft',locked);
+  assert.equal(refused.status,422);
+  assert.match(await refused.text(),/locked shot/);
+  const allowed = await sketch(revision(input,motion,'Make the dot blue.',1,'dot'));
+  assert.deepEqual(allowed.after.scenes![0],after.scenes![0]);
+  assert.equal(await fs.readFile(file,'utf8'),raw);
+});
+
+test('motion previews keep saved scene locks and reject asset changes, including a logo reassigned as a picture',async()=>{
+  const {project:id,base,conversation} = await draft((await video((await project()).id)).id);
+  const brief = defaultMotion('Animate the mark.');
+  const legacy = await sketch({project:id,base,brief});
+  assert.equal(legacy.previewId,undefined);
+  assert.deepEqual(await api('motion/draft',{project:id,base,brief,check:legacy.scope}),{ok:true});
+  legacy.after.scenes![0].locked = true;
+  const raw = JSON.stringify(legacy.after);
+  await fs.writeFile(projectPath(id,'edit.json'),raw);
+  const logo = 'pictures/mark-a1b2c3d4.png';
+  const file = projectPath(id,logo);
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=96x64','-frames:v','1',file]);
+  const input = {project:id,base:editHash(raw),conversation,brief:{...brief,logo}};
+  const first = await sketch(input);
+  const locked = revision(input,first,'Make the background teal.');
+  assert.equal((await post('motion/draft',locked)).status,422);
+  assert.equal((await post('requests',motionRequest(locked))).status,422);
+  const request = revision(input,first,'Make the background teal.',1);
+  const reassigned = {...request,brief:{...request.brief,logo:undefined,pictures:[logo]}};
+  assert.equal((await post('motion/draft',reassigned)).status,409);
+  assert.equal((await post('requests',motionRequest(reassigned))).status,409);
+  const result = await sketch(request);
+  assert.deepEqual(result.after.scenes![0],legacy.after.scenes![0]);
+  await fs.appendFile(file,' ');
+  assert.equal((await post('motion/draft',{...request,check:result.scope})).status,409);
+  assert.equal((await post('requests',motionRequest(request))).status,409);
+});
 
 test('edit details distinguish styled cuts without sharing words, preset identity or arbitrary nested data', async () => {
   const {body, edit, file} = await footage();
@@ -1005,6 +1280,34 @@ async function assertStale(body: DesktopRequest, reply: DesktopReply): Promise<v
   for (const after of [true, false]) await assert.rejects(fs.stat(turnFile(body.project, body.turn, after)), {code: 'ENOENT'});
 }
 
+test('replacing a preview used for scene labels invalidates the reviewed request before login', {
+  skip:process.platform!=='darwin' && 'Vision needs a Mac',
+}, async t=>{
+  const {makeProxies,listMedia} = await import('../server/media.ts');
+  const {owner,source} = await footage();
+  // Simulate an original that only Vision fails to decode.
+  const tool = path.join(root,'tools/mac/caption-layout');
+  await fs.mkdir(path.dirname(tool),{recursive:true});
+  await fs.writeFile(tool, `#!${process.execPath}
+console.log(JSON.stringify(process.argv[2].includes('/proxies/') ? [{at:0.5,labels:['bridge']}] : []));`, {mode:0o755});
+  t.after(()=>fs.rm(tool));
+  const cut = await video(owner.id,[source.mediaId]);
+  await makeProxies(owner.id,()=>{},source.src);
+  const copy = (await listMedia(owner.id))[0].proxy!;
+  assert.ok(copy);
+  const body: DesktopRequest = {...await draft(cut.id),direction:{mode:'direct',locks:[]},
+    sceneLabels:true,sharing:{...none,details:true}};
+  await install();
+  const first = await preview(body);
+  assert.match(first.prompt,/bridge/);
+  const cached = await preview(body);
+  assert.deepEqual(cached.coverage,first.coverage);
+  assert.doesNotMatch(JSON.stringify(cached),/FileSecret|proxies|mp4/);
+  await fs.writeFile(projectPath(owner.id,copy),otherSample);
+  assert.equal((await post(dispatch(cached.id))).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
 test('finishing the selected original’s preview during a turn preserves the paid proposal', async () => {
   const {makeProxies, listMedia} = await import('../server/media.ts');
   const {body, owner, source} = await footage();
@@ -1238,8 +1541,13 @@ for (const change of ['edit', 'protection'] as const) {
   });
 }
 
-test('a long cut includes the selected caption’s shot in the still budget, without revealing real IDs', async () => {
-  const {body, edit, file} = await footage();
+for (const detail of [false,true]) test('a long cut keeps the selected shot and explains its still budget ' +
+  (detail ? 'with 128 reference stills' : 'without a reference'), async () => {
+  const {body, edit, file, owner} = await footage();
+  if (detail) {
+    const imported = await importDesktopMedia(owner.id, 'ReferenceSecret.mp4', Readable.from([recordingSample('blue',5)]));
+    body.reference = {kind:'file', id:imported.mediaId, frames:'detail'};
+  }
   const shot = edit.clips[0];
   edit.clips = Array.from({length:25}, (_,i) => ({...shot, id:'ShotSecret' + i, in:i * .07, out:i * .07 + .06}));
   edit.texts[0].clip = edit.clips[2].id;
@@ -1248,8 +1556,12 @@ test('a long cut includes the selected caption’s shot in the still budget, wit
   await fs.writeFile(file, raw);
   const result = await preview({...body, base: editHash(raw), selection:{kind:'text',id:edit.texts[0].id},
     sharing:{...none, frames:true, details:true}});
-  const times = result.frames.map(frame => frame.description);
-  assert.equal(times.length, 18);
+  assert.equal(result.frames.length, 18);
+  const times = result.frames.filter(frame => !frame.reference).map(frame => frame.description);
+  assert.equal(times.length, detail ? 3 : 18);
+  const notice = result.omitted?.find(item => item.kind === 'Frames');
+  assert.match(notice?.reason ?? '', detail ? /15 of 18 slots.*3 footage stills/ : /18 stills/);
+  if (detail) assert.deepEqual(result.frames.slice(3).map(frame => frame.cells), [...Array(14).fill(9),2]);
   assert.ok(times.includes('source1 at 0.17s in source'), times.join(', '));
   assert.equal(times[0], 'source1 at 0.03s in source');
   assert.equal(times.at(-1), 'source1 at 1.71s in source');
@@ -1290,6 +1602,79 @@ async function finishedExample() {
   }
   return {...target, body, imported, protectReference};
 }
+
+test('a reference question may point at a measured shot without authorizing its still or changing the draft',async()=>{
+  const {body:{project,base,conversation},imported} = await finishedExample();
+  const reference = imported.mediaId;
+  const {sourceRevision} = await api<{sourceRevision:string}>('motion/storyboard',{project,base,reference});
+  const brief = {...defaultMotion('Why does this shot work?'),referenceRevision:sourceRevision,starts:[0]};
+  const request = motionRequest({project,base,conversation,reference,brief});
+  const question = {...request,policy:'Ask' as const,referenceShot:1};
+  for (const invalid of [{policy:'Review'},{reference:undefined},{motion:undefined},
+    ...[0,-1,1.2,'1',true,null].map(referenceShot=>({referenceShot}))]) {
+    assert.equal((await post('requests',{...question,...invalid})).status,400);
+  }
+  assert.equal((await post('requests',{...question,referenceShot:2})).status,422);
+  await install({reply:{text:'The cut gives the eye a pause.'}});
+  const prepared = await preview(question);
+  assert.equal(contextOf(prepared).referenceShot,1);
+  assert.deepEqual(prepared.frames,[]);
+  assert.equal((await api<DesktopReply>(dispatch(prepared.id))).text,'The cut gives the eye a pause.');
+  assert.equal((await calls()).at(-1)!.images.length,0);
+});
+
+test('motion previews from a reviewed reference bind its cuts and protections without carrying stills into a revision',async()=>{
+  const {body:{project,base,conversation},imported,protectReference} = await finishedExample();
+  const reference = imported.mediaId;
+  const {sourceRevision} = await api<{sourceRevision:string}>('motion/storyboard',{project,base,reference});
+  const brief = {...defaultMotion('Animate a small disc.'),referenceRevision:sourceRevision,starts:[0],stills:[0]};
+  const input = {project,base,conversation,reference,brief};
+  await install({reply:{scenes:[{name:'Orbit',background:'#223344',layers:[
+    {type:'circle',id:'disc',r:44,x:320,y:210,fill:'#fbaa21'},
+  ]}]}});
+  const prepared = await preview(motionRequest(input));
+  assert.equal(prepared.frames.length,1);
+  const {motion:first} = await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(first?.previewId);
+  assert.deepEqual((await calls()).at(-1)!.images,prepared.frames.map(item=>item.url.split(',')[1]));
+  await api('sharing',disabled);
+  // Studio's original apply path does not pass a conversation.
+  assert.deepEqual(await api('motion/draft',{...input,conversation:undefined,check:first.scope}),{ok:true});
+  const request = revision(input,first,'Make the disc #00aaee.',0,'disc');
+  for (const invalid of [
+    {...request,brief:{...request.brief,starts:[0,15]}},
+    {...request,brief:{...request.brief,referenceRevision:'old'}},
+    {...request,reference:undefined,brief:{...request.brief,referenceRevision:undefined,starts:undefined}},
+  ]) assert.equal((await post('motion/draft',invalid)).status,409);
+  const second = await sketch(request);
+  assert.equal(second.after.scenes![0].layers[0].fill,'#00aaee');
+  const next = revision(input,second,'Move the disc to the right.',0,'disc');
+  const turn = motionRequest(next);
+  assert.equal((await post('requests',{...turn,reference:{kind:'file',id:reference,frames:true}})).status,400);
+  const withStill = motionRequest({...next,brief:{...next.brief,stills:[0]}});
+  assert.equal((await post('requests',withStill)).status,403);
+  await api('sharing',enabled);
+  const optedIn = await preview(withStill);
+  assert.equal(optedIn.frames.length,1);
+  await api('sharing',disabled);
+  assert.equal((await post(dispatch(optedIn.id))).status,410);
+  await install({reply:{layer:{x:500}}});
+  const clean = await preview(turn);
+  assert.deepEqual(clean.frames,[]);
+  assert.equal(contextOf(clean).selection.layer.fill,'#00aaee');
+  assert.doesNotMatch(clean.prompt,/Secret|\.mp4/);
+  const {motion:third} = await api<DesktopReply>(dispatch(clean.id));
+  assert.ok(third?.previewId);
+  assert.equal(third.after.scenes![0].layers[0].x,500);
+  assert.deepEqual((await calls()).at(-1)!.images,[]);
+  assert.deepEqual(await api('motion/draft',{...next,check:third.scope}),{ok:true});
+  const repeat = await preview(motionRequest(next));
+  await protectReference();
+  assert.equal((await post(dispatch(repeat.id))).status,409);
+  assert.equal((await post('motion/draft',{...next,check:third.scope})).status,409);
+  assert.equal((await post('requests',motionRequest(next))).status,409);
+  assert.equal((await calls()).length,4);
+});
 
 test('the first cut can style new shots while a selected reference stays off the timeline', async () => {
   const {owner, source, imported, body} = await finishedExample();
@@ -1367,6 +1752,16 @@ test('a finished import supplies measurements, never an editable source, name, t
   assert.deepEqual(await fs.readFile(projectPath(owner.id, imported.src)), otherSample);
 });
 
+async function verifyImageDispatch(provider:'claude'|'codex', result:RequestPreview):Promise<void> {
+  assert.deepEqual(await calls(), []);
+  await api(dispatch(result.id));
+  const call = (await calls()).at(-1)!;
+  const images = provider === 'codex' ? call.images : JSON.parse(call.input).message.content
+    .filter((entry: {type:string}) => entry.type === 'image').map((entry: {source:{data:string}}) => entry.source.data);
+  assert.deepEqual(images, result.frames.map(frame => frame.url.split(',')[1]));
+  assert.doesNotMatch(call.input, /ReferenceSecret|FileSecret/);
+}
+
 for (const provider of ['claude','codex'] as const) test(provider + ' receives only the approved reference JPEGs when footage stills are off', async () => {
   const {body, imported} = await finishedExample();
   await install({provider});
@@ -1378,13 +1773,43 @@ for (const provider of ['claude','codex'] as const) test(provider + ' receives o
     assert.equal(frame.reference, true);
     assert.match(frame.description, /^Style reference at [0-9.]+s$/);
   }
-  assert.deepEqual(await calls(), []);
-  await api(dispatch(result.id));
-  const call = (await calls()).at(-1)!;
-  const images = provider === 'codex' ? call.images : JSON.parse(call.input).message.content
-    .filter((entry: {type:string}) => entry.type === 'image').map((entry: {source:{data:string}}) => entry.source.data);
-  assert.deepEqual(images, result.frames.map(frame => frame.url.split(',')[1]));
-  assert.doesNotMatch(call.input, /ReferenceSecret|FileSecret/);
+  await verifyImageDispatch(provider, result);
+});
+
+for (const provider of ['claude','codex'] as const) test(provider + ' receives the reviewed reference sheets after the footage sample', async () => {
+  const {body, imported} = await finishedExample();
+  await install({provider});
+  const request: DesktopRequest = {...body, model:provider === 'claude' ? 'claude-opus-5-5' : body.model,
+    sharing:{...body.sharing, frames:true}, reference:{kind:'file', id:imported.mediaId, frames:'detail'}};
+  const result = await preview(request);
+  const [footage,...sheets] = result.frames;
+  assert.match(footage.description, /^source1/);
+  assert.ok(!footage.reference);
+  assert.deepEqual(sheets.map(sheet => sheet.cells), [9,9,9,9,9,9,6]);
+  assert.ok(sheets.every(frame => frame.reference));
+  assert.match(result.prompt, /Sheet 1 · shot 1 at 0\.000s/);
+  assert.match(result.prompt, /shot 1 at 1\.967s/);
+  await verifyImageDispatch(provider, result);
+});
+
+test('chat reference detail is opt-in, revoked on a switch and unavailable for protected files', async () => {
+  const {body, imported, protectReference} = await finishedExample();
+  const reference = {kind:'file', id:imported.mediaId, frames:'detail'} as const;
+  assert.equal((await post('requests', {...body,reference:{...reference,frames:'all'}})).status, 400);
+  const large = await preview({...body,reference});
+  assert.ok(large.frames.every(frame => frame.reference));
+  const small = await preview({...body,reference:{...reference,frames:true}});
+  assert.equal(small.frames.length,6);
+  assert.ok(small.frames.every(frame => !frame.cells));
+  assert.equal((await post(dispatch(large.id))).status,410);
+  const pending = await preview({...body,reference});
+  await api('sharing', disabled);
+  assert.equal((await post(dispatch(pending.id))).status,410);
+  assert.equal((await post('requests', {...body,reference})).status,403);
+  await api('sharing', enabled);
+  await protectReference();
+  assert.equal((await post('requests', {...body,reference})).status,409);
+  assert.deepEqual(await calls(),[]);
 });
 
 test('finished file stills require their own consent and respect revocation even with destination frames off', async () => {
@@ -1520,4 +1945,233 @@ test('missing or protected footage cannot silently promote the next recording to
   assert.equal((await post('match',input)).status,409);
   await fs.rm(projectPath(owner.id,source.src));
   assert.equal((await post('match',input)).status,409);
+});
+
+test('a locked shot blocks a provider edit before a preview is persisted, without leaking its ID', async () => {
+  const {body, file} = await footage();
+  const original = await fs.readFile(file, 'utf8');
+  const request: DesktopRequest = {...body, direction:{mode:'quick',locks:['ClipSecret']}, sharing:{...none,details:true}};
+  await install({reply:{text:'Muted',operations:[{op:'clip',id:'clip1',set:{muted:true}}]}});
+  const result = await preview(request);
+  assert.match(result.prompt,/Preserve these shots exactly.*clip1/);
+  assert.doesNotMatch(result.prompt,/Secret/);
+  const refused = await post(dispatch(result.id));
+  assert.equal(refused.status,422);
+  assert.match(await refused.text(), /locked shot/);
+  await assert.rejects(fs.stat(turnFile(body.project,body.turn)),{code:'ENOENT'});
+  assert.equal(await fs.readFile(file,'utf8'), original);
+  const early = await post('requests',{...request,direction:{...request.direction,only:'ClipSecret'}});
+  assert.equal(early.status,422);
+  assert.equal((await calls()).filter(call=>call.input).length,1);
+});
+
+for (const [message, automatic] of [
+  ['This feels rushed',false], ['Trim the last two seconds',true], ['You decide',true],
+] as const) test('Direct with me follows existing approvals for '+message, async () => {
+  const {body} = await footage();
+  await install({reply:{text:'Try it quietly.',question:'Keep the silence?',assumptions:['Quiet train',42],
+    operations:[{op:'clip',id:'clip1',set:{muted:true}}]}});
+  const result = await preview({...body,message,policy:'Edit',sharing:{...none,details:true},
+    direction:{mode:'direct',locks:[],only:'ClipSecret'}});
+  assert.match(result.prompt,/Edit only clip1/);
+  const reply = await api<DesktopReply>(dispatch(result.id));
+  assert.equal(reply.suggestion?.automatic,automatic);
+  assert.equal(reply.directionNotes?.question,automatic ? undefined : 'Keep the silence?');
+  assert.deepEqual(reply.directionNotes?.assumptions,['Quiet train']);
+  assert.equal(reply.text.includes('Keep the silence?'), !automatic);
+});
+
+test('first-cut coverage separates eligible, missing and protected recordings before dispatch', async () => {
+  const {owner, source, protect} = await footage();
+  const second = await importDesktopMedia(owner.id,'SeaSecret.mp4',Readable.from([otherSample]));
+  const missing = await importDesktopMedia(owner.id,'GoneSecret.mp4',Readable.from([recordingSample('purple')]));
+  const cut = await video(owner.id,[source.mediaId,second.mediaId,missing.mediaId]);
+  await fs.rm(projectPath(owner.id,missing.src));
+  await protect();
+  const body: DesktopRequest = {...await draft(cut.id),direction:{mode:'direct',locks:[]},
+    policy:'Edit',message:'Make a first cut',sharing:{...none,details:true}};
+  const local = await preview(body);
+  assert.equal(local.coverage?.unavailable,1);
+  assert.equal(local.coverage?.protected,1);
+  assert.deepEqual(local.coverage?.takes.map(take => [take.alias,take.evidence.status]),[['source1','timing']]);
+  assert.doesNotMatch(local.prompt,/"observations":|Secret|source2/);
+  assert.deepEqual(local.frames,[]);
+  assert.deepEqual(await calls(),[]);
+  assert.equal((await post('requests',{...body,sceneLabels:true,sharing:none})).status,400);
+  const shared = await preview({...body,sceneLabels:true});
+  assert.match(shared.prompt,/uncertain scene labels/);
+  assert.deepEqual(shared.frames,[]);
+  assert.doesNotMatch(shared.prompt,/Secret|source2/);
+});
+
+async function addSkill(name: string, advice: string): Promise<InstalledSkill[]> {
+  const text = '---\nname: ' + name + '\ndescription: Shape the creative direction.\nallowed-tools: Read Bash\naccess: transcript\n---\n' + advice;
+  const {token} = await api<{token:string}>('skills/preview',{folder:'PrivateFolder',files:[{path:'SKILL.md',text},{path:'ignore.js'}]});
+  return api('skills',{action:'install',token});
+}
+
+test('only reviewed guidance reaches a single planner, with one lead and no extra context or tools', async () => {
+  const {body} = await footage();
+  await addSkill('Cinematic','Hold the last scene.');
+  const library = await addSkill('Pacing','Vary the beats.');
+  const message = 'Cinematic pacing';
+  const skills = selectSkills(library,message,{lead:'cinematic'});
+  const req = {...body, message, skills, sharing:none};
+  const local = await preview(req);
+  assert.deepEqual(local.skills?.map(({role,id}) => [role,id]), [['lead','cinematic'],['specialist','pacing']]);
+  assert.match(local.prompt,/Hold the last scene/);
+  assert.match(local.prompt,/Vary the beats/);
+  assert.doesNotMatch(local.prompt,/Secret|PrivateFolder|ignore\.js|Read Bash/);
+  assert.deepEqual(contextOf(local), {request:message});
+  assert.deepEqual(local.frames,[]);
+  assert.equal((await post('requests',{...req,skills:{...skills,instructions:'unsafe'}})).status,400);
+  await install();
+  await api(dispatch(local.id));
+  assert.deepEqual((await calls()).map(item=>item.input),['',local.prompt]);
+  await api('skills',{action:'remove',id:'cinematic'});
+  const updated = await api<InstalledSkill[]>('skills',{action:'disable',id:'pacing'});
+  const cleared = await preview({...req,turn:randomUUID(),skills:selectSkills(updated,message,{})});
+  assert.doesNotMatch(cleared.prompt,/Vary the beats|Hold the last scene/);
+  assert.equal(cleared.skills,undefined);
+});
+
+test('a skill disabled during login revokes its preview before the prompt is sent', async () => {
+  const {body} = await footage();
+  const library = await addSkill('Whisper','Try a quieter ending.');
+  const skills = selectSkills(library,body.message,{lead:'whisper'});
+  const release = path.join(root,randomUUID());
+  await install({status:untilReleased(release,'console.error("Logged in using ChatGPT")')});
+  const {id} = await preview({...body,skills});
+  const sending = post(dispatch(id));
+  await waitForCalls(1);
+  try {
+    await api('skills',{action:'disable',id:'whisper'});
+  } finally {
+    await fs.writeFile(release,'');
+  }
+  const result = await sending;
+  assert.equal(result.status,409);
+  assert.match(await result.text(),/skills changed/);
+  assert.deepEqual((await calls()).map(call => call.input),['']);
+});
+
+test('removing the active lead during generation disqualifies the proposed edit and receipt', async () => {
+  const {body} = await footage();
+  const library = await addSkill('Travel','Start with the destination.');
+  const req = {...body,skills:selectSkills(library,body.message,{lead:'travel'})};
+  const reply = await whileWaiting(req, () => api('skills',{action:'remove',id:'travel'}));
+  await assertStale(req,reply);
+});
+
+for (const [provider,model] of [['codex','gpt-6.3-astra'],['claude','claude-opus-5-6']] as const)
+test('desktop effort is bound to the '+provider+' request and cannot override provider flags', async () => {
+  const body = await draft((await video((await project()).id)).id);
+  const req: DesktopRequest = {...body,model,effort:'xhigh'};
+  assert.equal((await post('requests',{...req,effort:'--dangerously-skip-permissions'})).status,400);
+  assert.equal((await post('requests',{...req,effort:'unrecognized'})).status,400);
+  await install({provider});
+  const local = await preview(req);
+  assert.equal(local.effort,'xhigh');
+  await api(dispatch(local.id));
+  const [,sent] = await calls();
+  assert.equal(sent.args[sent.args.indexOf('--effort')+1],'xhigh');
+});
+
+async function pairedDraft() {
+  const {owner,source,protect} = await footage();
+  const other = await importDesktopMedia(owner.id,'PrivateTeaser.mp4',Readable.from([otherSample]));
+  const id = (await video(owner.id,[source.mediaId,other.mediaId])).id;
+  const request:DesktopRequest = {...await draft(id),direction:{mode:'direct',locks:[]},policy:'Edit',
+    message:'Make a first cut',sharing:{...none,details:true}};
+  await install({reply:{text:'Start slowly.',teaserShot:2,operations:[
+    {op:'addClip',id:'first',src:'source1',in:0,out:1.75},
+    {op:'addClip',id:'end',src:'source2',in:.2,out:1.4},
+  ]}});
+  const reply = await api<DesktopReply>(dispatch((await preview(request)).id));
+  assert.equal(reply.suggestion?.automatic,false);
+  const afterFile = turnFile(id,request.turn,true);
+  const proposed:EditDoc = JSON.parse(await fs.readFile(afterFile,'utf8'));
+  const shot = proposed.clips[1].id;
+  const revise:DesktopRequest = {...request,turn:randomUUID(),message:'Let this shot breathe',
+    direction:{mode:'direct',locks:[],only:shot},revise:{turn:request.turn,shot,opening:'B',teaserShot:2}};
+  return {request,revise,afterFile,protect,proposed};
+}
+
+test('revise the selected preview shot with a silent teaser, keeping one undo to the saved cut',async()=>{
+  const {revise,proposed} = await pairedDraft();
+  const original = await fs.readFile(projectPath(revise.project,'edit.json'),'utf8');
+  await install({reply:{text:'Extended the ending.',operations:[{op:'clip',id:'clip2',set:{out:1.8}}]}});
+  const step = await preview(revise);
+  const context = contextOf(step);
+  assert.equal(context.selection.id,'clip2');
+  assert.equal(context.edit.clips[0].visuals[0].src,'source2');
+  assert.ok(!step.prompt.includes(proposed.clips[0].id));
+  assert.doesNotMatch(step.prompt,/PrivateTeaser|FileSecret/);
+  const reply = await api<DesktopReply>(dispatch(step.id));
+  assert.equal(reply.suggestion?.automatic,false);
+  const stored = async (next:boolean)=>JSON.parse(await fs.readFile(turnFile(revise.project,revise.turn,next),'utf8'));
+  assert.deepEqual((await stored(false)).clips,[]);
+  const after = await stored(true);
+  assert.equal(after.clips[0].visuals[0].src,proposed.clips[1].src);
+  assert.equal(after.clips[1].out,1.8);
+  assert.equal(await fs.readFile(projectPath(revise.project,'edit.json'),'utf8'),original);
+  const again = await preview({...revise,turn:randomUUID(),revise:{turn:revise.turn,shot:revise.revise!.shot}});
+  assert.equal(contextOf(again).edit.clips[1].out,1.8);
+});
+
+test('draft locks protect the chosen opening before Keep, independently of the saved edit',async()=>{
+  const {revise,proposed} = await pairedDraft();
+  const id = proposed.clips[0].id;
+  const request:DesktopRequest = {...revise,revise:{...revise.revise!,holds:[id],shot:undefined},
+    direction:{mode:'direct',locks:[]}};
+  const invalid = (holds:string[])=>post('requests',{...request,revise:{...request.revise,holds}});
+  assert.equal((await invalid(['missing'])).status,400);
+  assert.equal((await invalid([id,id])).status,400);
+  assert.equal((await post('requests',{...request,revise:{...request.revise,shot:id},
+    direction:{mode:'direct',locks:[],only:id}})).status,422);
+  await install({reply:{text:'Changed the opening.',operations:[{op:'clip',id:'clip1',set:{muted:true}}]}});
+  const step = await preview(request);
+  assert.match(step.prompt,/Preserve these shots exactly.*clip1/);
+  assert.ok(!step.prompt.includes(id));
+  const refused = await post(dispatch(step.id));
+  assert.equal(refused.status,422);
+  assert.match(await refused.text(),/locked shot/);
+  await assert.rejects(fs.stat(turnFile(revise.project,revise.turn)),{code:'ENOENT'});
+  await install({reply:{text:'Extended the ending.',operations:[{op:'clip',id:'clip2',set:{out:1.8}}]}});
+  const reply = await api<DesktopReply>(dispatch((await preview({...request,turn:randomUUID()})).id));
+  assert.equal(reply.suggestion?.automatic,false);
+});
+
+test('an altered, cross-chat, hidden or newly protected preview cannot be used for a revision',async()=>{
+  const {revise,afterFile,proposed,protect} = await pairedDraft();
+  assert.equal((await post('requests',{...revise,conversation:randomUUID()})).status,409);
+  assert.equal((await post('requests',{...revise,sharing:none})).status,400);
+  assert.equal((await post('requests',{...revise,revise:{turn:'../escape'}})).status,400);
+  assert.equal((await post('requests',{...revise,revise:{turn:revise.revise!.turn,shot:'other'}})).status,400);
+  const prepared = await preview(revise);
+  await fs.writeFile(afterFile,JSON.stringify({...proposed,notes:'Tampered'}));
+  assert.equal((await post(dispatch(prepared.id))).status,409);
+  assert.equal((await post('requests',revise)).status,409);
+  await fs.writeFile(afterFile,JSON.stringify(proposed));
+  const valid = await preview(revise);
+  await protect();
+  assert.equal((await post(dispatch(valid.id))).status,409);
+  assert.equal((await calls()).filter(c=>c.input).length,1);
+});
+
+test('an unconstrained cinematic request gets a playable pitch when the model provides only tips',async()=>{
+  const {owner,source} = await footage();
+  const other = await importDesktopMedia(owner.id,'Second.mp4',Readable.from([otherSample]));
+  const cut = await video(owner.id,[source.mediaId,other.mediaId]);
+  const req:DesktopRequest = {...await draft(cut.id),direction:{mode:'direct',locks:[]},policy:'Edit',
+    message:'Make a cinematic reel with a strong opening',sharing:{...none,details:true}};
+  await install({reply:{text:'What clips do you have? Import some clips.',operations:[]}});
+  const reply = await api<DesktopReply>(dispatch((await preview(req)).id));
+  assert.equal(reply.suggestion?.automatic,false);
+  assert.match(reply.text,/first take.*last shot/);
+  assert.match(reply.directionNotes?.question ?? '',/Shot 2 runs/);
+  assert.equal(reply.text.match(/\?/g)?.length,1);
+  assert.doesNotMatch(reply.text,/Import|tell me/);
+  const limited = {...req,turn:randomUUID(),message:'Make a cinematic reel without the first recording'};
+  assert.equal((await api<DesktopReply>(dispatch((await preview(limited)).id))).suggestion,undefined);
 });

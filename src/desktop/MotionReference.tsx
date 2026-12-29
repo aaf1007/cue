@@ -11,12 +11,13 @@ import {StyleReferencePicker} from './StyleReferencePicker.tsx';
 import './storyboard.css';
 
 type Props = {
-  display?:HTMLElement|null; compare?:boolean;
+  inline?:boolean; display?:HTMLElement|null; compare?:boolean; focusShot?:number;
   project:string; video:string; base:string; usedSources:ReadonlySet<string>;
   reference?:string; brief:MotionBrief; allowFrames:boolean; disabled:boolean;
   onChange:(reference:string|undefined, brief:MotionBrief, board?:Board) => void;
   onBusy:(busy:boolean) => void;
   onSeek?:(seconds:number) => void;
+  onViewShot?:(shot:number)=>void;
 };
 
 const labels:Record<MotionPart,string> = {
@@ -27,7 +28,7 @@ const reset = (brief:MotionBrief):MotionBrief => ({...brief,starts:undefined,sti
 
 type Review = BoardResult & {key:string;source:string;file:DesktopMedia};
 
-export function MotionReference({display,compare,project,video,base,usedSources,reference,brief,allowFrames,disabled,onChange,onBusy,onSeek}:Props):
+export function MotionReference({inline,display,compare,focusShot,project,video,base,usedSources,reference,brief,allowFrames,disabled,onChange,onBusy,onSeek,onViewShot}:Props):
   React.ReactElement {
   const [review,setReview] = useState<Review>();
   const [issue,setIssue] = useState('');
@@ -125,39 +126,41 @@ export function MotionReference({display,compare,project,video,base,usedSources,
 
   const stills = allowFrames ? brief.stills : [];
   const update = (patch:Partial<MotionBrief>) => onChange(reference,{...brief,stills,...patch},board);
-  const resetCuts = reference && brief.starts && <button className="mr-reset" type="button" disabled={disabled || busy}
+  const followUp = inline && compare;
+  const resetCuts = !compare && reference && brief.starts && <button className="mr-reset" type="button" disabled={disabled || busy}
     onClick={() => onChange(reference,{...brief,starts:undefined,stills:[]})}>Restore detected cuts</button>;
-  const sharing = stills.length ? (brief.parts.length ? 'Measurements and ' : '') + stills.length +
+  const sharing = followUp ? 'Choose stills for this message only. The draft keeps its reference and cuts.' : stills.length ? (brief.parts.length ? 'Measurements and ' : '') + stills.length +
     (stills.length === 1 ? ' selected still.' : ' selected stills.') : brief.parts.length ?
       'Measurements only.' : 'No measurements or stills selected.';
   const reviewer = review && !used && review.source === source && review.sourceRevision === brief.referenceRevision && <details key={source} open={!!display || compare}>
         <summary>Review {review.storyboard.shots.length} {review.storyboard.shots.length === 1 ? 'shot' : 'shots'}
           {allowFrames && ' and choose stills'}</summary>
-        <Storyboard storyboard={review.storyboard} src={libraryUrl(review.file)} disabled={disabled || busy}
+        <Storyboard inline={inline && !!display} lockCuts={compare} onViewShot={onViewShot} storyboard={review.storyboard} focusShot={focusShot} src={libraryUrl(review.file)} disabled={disabled || busy}
           allowFrames={allowFrames} selected={stills} onSelected={frames => update({stills:frames})} onSeek={onSeek}
           onChange={starts => onChange(reference,{...brief,starts,stills:[]})}/>
         {resetCuts}
       </details>;
   return <div className="cue-motion-reference">
-    <fieldset disabled={disabled}>
+    {!followUp && <fieldset disabled={disabled || compare}>
       <StyleReferencePicker key={project} project={project} usedSources={usedSources} cuts={[]} enabled local allowFrames={false}
         needsReference={false} value={reference ? {kind:'file',id:reference,frames:false} : undefined}
         importing={importing} onImport={setImporting} onChange={item => choose(item?.kind === 'file' ? item.id : undefined)}/>
-    </fieldset>
+    </fieldset>}
     {issue && <div className="mr-issue" role="alert">{issue}
       {reference && <button type="button" disabled={disabled || busy} onClick={() => setRetry(retry+1)}>Retry</button>}
       {resetCuts}
     </div>}
     {reference && <>
-      <fieldset className="mr-parts" disabled={disabled || importing}>
+      {!followUp && <fieldset className="mr-parts" disabled={disabled || importing || compare}>
         <legend>What to match</legend>
         <div>{motionParts.map(part => <label key={part}>
-          <input type="checkbox" checked={brief.parts.includes(part)}
+          <input type="checkbox" value={part} checked={brief.parts.includes(part)}
             onChange={event => update({parts:event.currentTarget.checked ?
               [...brief.parts,part] : brief.parts.filter(value => value !== part)})}/>{labels[part]}
         </label>)}</div>
-      </fieldset>
+      </fieldset>}
       <small>{sharing} Video and audio stay on this Mac.</small>
+      {!allowFrames && <small>To choose reference images, turn on Allow frame sharing in Settings → Agent.</small>}
       {measuring && <div role="status">{brief.starts ? 'Remeasuring your cuts…' : 'Measuring shots on this Mac…'}</div>}
       {reviewer && (display ? createPortal(reviewer,display) : reviewer)}
     </>}

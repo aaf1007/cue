@@ -11,6 +11,60 @@ import AVFoundation
 import Foundation
 import Vision
 
+struct Scene: Encodable {
+  let at: Double
+  var labels: [String]?
+  var score: Float?
+}
+
+// Vision reports a night sky in a covered lens, even through its noise or a faint glow.
+// A frame of one colour, or a dark one with no edge in it, shows nothing.
+func blank(_ image: CGImage) -> Bool {
+  let w = image.width, h = image.height, side = 32
+  guard w >= side, h >= side, let c = CGContext(data:nil, width:w, height:h, bitsPerComponent:8, bytesPerRow:w*4,
+    space:CGColorSpace(name:CGColorSpace.sRGB)!, bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+  c.draw(image, in:CGRect(x:0, y:0, width:w, height:h))
+  let data = c.data!.assumingMemoryBound(to:UInt8.self)
+  // Averaging each cell takes the noise out. Scaling the picture down would keep some.
+  var sums = [Int](repeating:0, count:side * side * 3), counts = [Int](repeating:0, count:side * side)
+  for y in 0..<h {
+    for x in 0..<w {
+      let cell = y * side / h * side + x * side / w, i = 4 * (y * w + x)
+      counts[cell] += 1
+      for channel in 0..<3 { sums[cell * 3 + channel] += Int(data[i + channel]) }
+    }
+  }
+  let cells = sums.indices.map { sums[$0] / counts[$0 / 3] }
+  var step = 0
+  for i in cells.indices {
+    if i / 3 % side > 0 { step = max(step, abs(cells[i] - cells[i - 3])) }
+    if i >= side * 3 { step = max(step, abs(cells[i] - cells[i - side * 3])) }
+  }
+  let flat = (0..<3).allSatisfy { channel in
+    let values = stride(from:channel, to:cells.count, by:3).map { cells[$0] }
+    return values.max()! - values.min()! < 12
+  }
+  return flat || (cells.max()! < 100 && step < 12)
+}
+
+// An absent label list means Vision could not run. An empty one means it saw nothing it was sure of.
+func scene(_ image: CGImage, _ at: Double) -> Scene {
+  var scene = Scene(at:at)
+  if blank(image) { scene.labels = []; return scene }
+  let handler = VNImageRequestHandler(cgImage:image, options:[:])
+  let classify = VNClassifyImageRequest()
+  guard (try? handler.perform([classify])) != nil, let found = classify.results else { return scene }
+  scene.labels = found.filter {
+    $0.confidence >= 0.3 && $0.hasMinimumRecall(0.01, forPrecision:0.7) && !$0.identifier.hasSuffix("_other")
+  }.sorted { ($1.confidence, $0.identifier) < ($0.confidence, $1.identifier) }.prefix(10).map { $0.identifier }
+  if #available(macOS 15, *) {
+    let rate = VNCalculateImageAestheticsScoresRequest()
+    try? handler.perform([rate])
+    scene.score = rate.results?.first?.overallScore
+  }
+  return scene
+}
+
 struct Box: Encodable {
   let x: Double
   let y: Double
@@ -75,6 +129,23 @@ func ink(_ image: CGImage, _ box: CGRect) -> [Int]? {
     generator.maximumSize = CGSize(width:720, height:960)
     generator.requestedTimeToleranceBefore = CMTime(value:1, timescale:30)
     generator.requestedTimeToleranceAfter = generator.requestedTimeToleranceBefore
+    if CommandLine.arguments.contains("--scenes") {
+      let times = CommandLine.arguments.dropFirst(3).compactMap(Double.init)
+      generator.maximumSize = CGSize(width:480, height:480)
+      // The nearest quick frame will do, as each one reports its own time.
+      let tolerance = CMTime(seconds:times.count > 1 ? min(0.5, (times[1] - times[0]) / 4) : 0.5, preferredTimescale:600)
+      generator.requestedTimeToleranceBefore = tolerance
+      generator.requestedTimeToleranceAfter = tolerance
+      let scenes = times.compactMap { time in
+        autoreleasepool { () -> Scene? in
+          var actual = CMTime.zero
+          guard let image = try? generator.copyCGImage(at:CMTime(seconds:time, preferredTimescale:600), actualTime:&actual) else { return nil }
+          return scene(image, actual.seconds)
+        }
+      }
+      FileHandle.standardOutput.write(try JSONEncoder().encode(scenes))
+      return
+    }
     if #available(macOS 15, *), CommandLine.arguments.contains("--quality") {
       generator.maximumSize = CGSize(width:480, height:480)
       var scores = [Float?]()

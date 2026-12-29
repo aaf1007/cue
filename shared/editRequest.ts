@@ -25,7 +25,7 @@ export function requestPolicy(message: string, policy: EditPolicy): EditPolicy {
 
 // Local assembly is only a fallback for an unconstrained first cut. Preserve
 // exclusions, length limits and other specific instructions for the provider.
-export function plainFirstCut(message: string): boolean {
+export function plainFirstCut(message: string, {direct=false}={}): boolean {
   if (message === firstCutRequest('')) return true;
   const request = normalizeRequest(message).replace(/[- ]+/g, ' ').replace(/[.!?]+$/, '');
   if (!/^(?:make|create|build|assemble|cut|edit|put together|turn) /.test(request)) return false;
@@ -33,5 +33,7 @@ export function plainFirstCut(message: string): boolean {
     .replace(/^(?:these|my|the) (?:clips|recordings|videos|footage) into /, '')
     .replace(/ (?:from|using|with) (?:my|these|the|this|all) (?:clips|footage|recordings|videos)$/, '')
     .replace(/^(?:a|an|the|my|this) /, '');
+  // These broader creative prompts may produce a preview, never an automatic fallback edit.
+  if (direct && /^(?:(?:quiet|cinematic|short|vertical) )*(?:reel|video|montage|story|edit)(?: with a strong opening)?$/.test(target)) return true;
   return /^(?:(?:short|quick|rough|first|diml|ditl|day in (?:my|the) life|vertical) )*(?:cut|video|reel|montage|vlog|edit|diml|ditl|day in (?:my|the) life)$/.test(target);
 }

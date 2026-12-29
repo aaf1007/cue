@@ -1,4 +1,7 @@
+import {demoForBrand,isLaunch} from './launchRequest.ts';
+import {numberedShot,preservesShot,wholeShotLabel} from './shotNumber.ts';
 import type {SpokenWord} from './captions.ts';
+import {maxReferenceStills} from './storyboard.ts';
 import {isPictureSrc} from './cards.ts';
 import {allLayers,sceneSpans} from './motionTimeline.ts';
 import {SceneError, type MotionScene, type SceneLayer} from './scene.ts';
@@ -30,18 +33,29 @@ export type MotionBrief = {
   word?:string;
 };
 
+// Review metadata only. Neither playback nor export needs the original workflow.
+export type ShotOrigin = {
+  scene:string;
+  kind:'planned'|'local'|'fallback'|'title';
+  reference?:number;
+  uncertain?:boolean;
+};
 export type MotionProposal = {
+  origins?:ShotOrigin[];
   after:EditDoc;
   changes:string[];
   warnings:string[];
   targets:MotionTargets;
   scope?:string;
+  previewId?:string;
 };
 export type MotionRequest = {
   project:string;
   base:string;
   brief:MotionBrief;
   reference?:string;
+  conversation?:string;
+  motionPreview?:string;
 };
 
 const numbers = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];
@@ -91,15 +105,65 @@ export function motionPreferences(message:string):Partial<Pick<MotionBrief,'form
   return {...(duration && {seconds:Math.min(60,Math.max(.1,duration))}), ...(format && {format})};
 }
 
-export function defaultMotion(message:string):MotionBrief {
-  return {message,mode:'compose',format:'project',seconds:7,...motionPreferences(message),
-    at:0,brand:'Cue',copy:'',accent:'#ff623f',pictures:[],parts:['timing','movement','layout','typography','sound'],stills:[]};
+// Only prefill names in a clear brand position. A destination or generic
+// description in “make a trailer for …” is not an approved end title.
+export const brandPlaceholder = 'Your brand';
+function motionBrand(message:string):string|undefined {
+  const named = /\b(?:brand(?: name)?\s*(?:[:=]|is\b)|(?:app|product|brand|company)\s+(?:named|called))\s*/i.exec(message);
+  const prefix = named ?? demoForBrand.exec(message) ?? /\b(?:launch(?: video| film| trailer)?|trailer|brand reveal|logo reveal|promo video)\s+for\s+/i.exec(message);
+  if (!prefix) {
+    const leading = /(?:^|\b(?:a|an|the)\s+)(\p{Lu}[\p{L}\d-]*(?: +\p{Lu}[\p{L}\d-]*){0,2}) +launch\b/u.exec(message);
+    return leading && leading[1].length<=64 && !/^(A|The|New|Product|Brand|Video|App|Logo|Quick|Short|Make|Create|Design|My)$/i.test(leading[1])
+      ? leading[1] : undefined;
+  }
+  const rest = message.slice(prefix.index+prefix[0].length).trimStart();
+  const quoted = /^["“]([^"”\u0000-\u001f]{1,64})["”]/.exec(rest);
+  if (quoted) return quoted[1].trim() || undefined;
+  const name = rest.split(/[,.!?;:\n]|\s+(?:in|with|on|for|using|that|like|to|and (?:then|use|keep|make|match|add|show)|based on|from|at|without)\b/i,1)[0].trim();
+  if (!name || name.length>64 || /[\u0000-\u001f]/.test(name)) return;
+  if (!named && (!/^\p{Lu}/u.test(name) || /^(?:your|my|our|the|a|an|instagram|youtube|tiktok|reels|shorts|linkedin|social media)\b/i.test(name))) return;
+  return name;
 }
 
-export const isLaunch = (message:string):boolean =>
-  !/\b(?:one|single)\s+(?:(?:continuous|unbroken|uncut)\s+)?(?:shot|scene|take)\b/i.test(message) &&
-  /\b(?:launch(?!\s+(?:a|an|the)\b)|montage|trailer|brand reveal|logo reveal)\b/i.test(message);
+export function suggestedBrand(message:string,approved?:string):string {
+  return motionBrand(message) ?? approved ?? (isLaunch(message) ? brandPlaceholder : 'Cue');
+}
 
+// Only suggest color measurements on a clear request. Matching a reference's
+// style often means keeping the new brand's own colors. Stills stay opt-in.
+function requestsPalette(message:string):boolean {
+  // Normalize common ways of naming a palette or source, then look within
+  // one direction at a time. "No captions, same colors" still asks for color.
+  const text = message.toLowerCase().replace(/["“][^"”]*["”]|(?:^|\s)'[^']*'/g,' ').replace(/’/g,"'")
+    .replace(/\bcolou?r(?:ing|s)?(?:\s+(?:palette|scheme))?\b/g,'palette')
+    .replace(/\b(?:(?:test|attached|reference|source|example)\s+)?(?:video|film|clip)\b|\b(?:source|example)\b/g,'reference')
+    .replace(/\breference's\b/g,'reference').replace(/\s+/g,' ')
+    .replace(/\b(?:pacing|timing|motion|layout) and palette\b|\bpalette and (?:pacing|timing|motion|layout)\b/g,'palette');
+  if (/[?:]\s*(?:absolutely )?(?:no|not)\b/.test(text)) return false;
+  let requested = false;
+  for (const phrase of text.split(/[,;.!?\n]|\bbut\b/)) {
+    if (!phrase.includes('palette')) continue;
+    if (/\b(?:no|not|never|avoid|skip|ignore|without|except|stop|refrain|rather than|instead of)\b|n't\b/.test(phrase)) return false;
+    const fromSource = /\bpalette (?:used |the same |should )?(?:as|of|from|in|to|match) (?:in )?(?:(?:the|this|that|my) )?reference(?:$| (?:and|for|throughout)\b)/.test(phrase.trim());
+    if (fromSource && /\b(?:same|use|copy|match|keep|follow)\b/.test(phrase)) requested = true;
+    if (/\b(?:use|match|keep|copy|follow) (?:the |this |that )?(?:[\p{L}\d-]+ )?(?:reference|its) palette\b/u.test(phrase) ||
+        /\bmatch (?:the )?palette$/.test(phrase.trim())) requested = true;
+  }
+  return requested;
+}
+
+export function suggestedMotionParts(message:string, current:readonly MotionPart[]=motionParts):MotionPart[] {
+  const palette = requestsPalette(message);
+  return motionParts.filter(part=>part==='palette' ? palette : current.includes(part));
+}
+
+export function defaultMotion(message:string,approved?:string):MotionBrief {
+  const brand = suggestedBrand(message,approved);
+  return {message,mode:'compose',format:'project',seconds:7,...motionPreferences(message),
+    at:0,brand,copy:'',accent:'#ff623f',pictures:[],parts:suggestedMotionParts(message),stills:[]};
+}
+
+export {isLaunch};
 export const isLaunchFilm = (brief:MotionBrief):boolean => brief.mode==='compose' && isLaunch(brief.message);
 export const isMotionRequest = (text:string):boolean => isLaunch(text) ||
   /\b(?:animat(?:e|ed|ion)|motion graphics?|kinetic|logo|waveform|skyline|storyboard|route across|shot .{1,12}background)\b/i.test(text);
@@ -118,7 +182,7 @@ export function readMotionBrief(input:unknown):MotionBrief {
     (value.brandNotes !== undefined && (typeof value.brandNotes!=='string' || value.brandNotes.length>2000 || value.brandNotes.includes('\0'))) ||
     (value.logo !== undefined && !isPictureSrc(value.logo)) || !Array.isArray(value.pictures) || value.pictures.length > 6 ||
     !value.pictures.every(isPictureSrc) || !Array.isArray(value.parts) || !value.parts.every(part=>motionParts.includes(part)) ||
-    new Set(value.parts).size !== value.parts.length || !frames(value.stills,6) ||
+    new Set(value.parts).size !== value.parts.length || !frames(value.stills,maxReferenceStills) ||
     (value.starts !== undefined && (!frames(value.starts,4096) || value.starts[0] !== 0 ||
       value.starts.some((frame,i,starts)=>i>0 && frame<=starts[i-1]))) ||
     (value.referenceRevision !== undefined && !plain(value.referenceRevision,256)) ||
@@ -143,7 +207,16 @@ function requestedChanges(message:string):string {
     .filter(Boolean).join('; ');
 }
 
+export const motionColors:Readonly<Record<string,string>> = {
+  blue:'#2563eb',red:'#dc2626',orange:'#f97316',pink:'#ec4899',green:'#16a34a',teal:'#0d9488',yellow:'#facc15',
+  white:'#ffffff',black:'#000000',cream:'#f7edd4',violet:'#6d28d9',purple:'#9333ea',navy:'#131f47',
+};
+
 export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
+  // “Make shot seven blue” means its backdrop. Keep requests that mention
+  // any layer or a second operation on the normal selection path.
+  const paint = /^(?:(?:can|could|would) you )?(?:please )?(?:make|turn|change|set) (.+?) (?:to )?(#[0-9a-f]{6}|[a-z]+)[.!?]?$/i.exec(message.trim());
+  if (paint && wholeShotLabel(paint[1]) && (paint[2].startsWith('#') || Object.hasOwn(motionColors,paint[2].toLowerCase()))) return 'only';
   if (!/\b(?:background|backdrop)\b/i.test(message)) return 'none';
   if (/\b(?:keep(?:ing)?|preserv(?:e|ing)|leav(?:e|ing)|without (?:changing|touching)|do not (?:change|touch)|don['’]t (?:change|touch))\s+(?:(?:the|its|current|original)\s+)*(?:background|backdrop)\b|\b(?:background|backdrop)\s+(?:unchanged|untouched|intact|as is)\b/i.test(message)) return 'keep';
   const changes = requestedChanges(message);
@@ -156,22 +229,19 @@ export function backgroundRequest(message:string):'none'|'keep'|'only'|'mixed' {
 // independently when a scene is moved on the timeline.
 function requestedShot(edit:EditDoc,message:string):string|null|undefined {
   const scenes = sceneSpans(edit).sort((a,b)=>a.from-b.from).map(item=>item.scene);
-  const number = message.match(/\b(?:shot|scene)\s*#?\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i);
-  if (number) return scenes[parseNumber(number[1])-1]?.id ?? null;
-  const ordinal = message.match(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+(?:shot|scene)\b/i);
-  if (ordinal) {
-    const index = 'first second third fourth fifth sixth seventh eighth ninth tenth'.split(' ').indexOf(ordinal[1].toLowerCase());
-    return scenes[index]?.id ?? null;
-  }
-  if (/\bmiddle (?:shot|scene)\b/i.test(message)) return scenes.length%2===1 ? scenes[Math.floor(scenes.length/2)].id : null;
+  const changes = requestedChanges(message);
+  const number = numberedShot(changes);
+  if (number===null) return null;
+  if (number!==undefined) return scenes[number-1]?.id ?? null;
+  if (/\bmiddle (?:shot|scene)\b/i.test(changes)) return scenes.length%2===1 ? scenes[Math.floor(scenes.length/2)].id : null;
   // This also runs on each keystroke. "Final" alone can become "final keyframe".
-  if (/\b(?:last|final)\s+(?:shot|scene|mark|logo|title|card)\b|\bthe ending\b|\bending\s*[.!?]?$/i.test(message)) return scenes.at(-1)?.id;
+  if (/\b(?:last|final)\s+(?:shot|scene|mark|logo|title|card)\b|\bthe ending\b|\bending\s*[.!?]?$/i.test(changes)) return scenes.at(-1)?.id;
   // The subject can have a different name in each shot. An instruction to
   // preserve every earlier shot identifies the final instance unambiguously.
   const preserve = message.match(/\b(?:keep|preserve|leave)\s+(?:the\s+)?first\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:shots|scenes)\b/i);
   if (preserve && parseNumber(preserve[1]) === scenes.length - 1 &&
       /\b(?:last|final)\s+(?!keyframes?\b|frames?\b)\w+/i.test(message)) return scenes.at(-1)?.id;
-  const words = normalizedWords(message);
+  const words = normalizedWords(changes);
   const named = scenes.filter(item=>words.includes(normalizedWords(item.name)));
   return named.length===1 ? named[0].id : undefined;
 }
@@ -199,6 +269,8 @@ export function motionSelection(edit:EditDoc, message:string, selected?:MotionTa
   const scene = scenes.find(item=>item.id===(named??selected?.scene)) ?? (!selected && scenes.length===1 ? scenes[0] : undefined);
   if (!scene && selected) throw new SceneError('Choose a shot in the timeline.');
   if (!scene) return;
+  const index = sceneSpans(edit).sort((a,b)=>a.from-b.from).findIndex(shot=>shot.scene.id===scene.id);
+  if (preservesShot(message,index)) throw new SceneError('This message asks to keep that shot. Choose another shot or clarify the change.');
   const background = backgroundRequest(message);
   const requested = background==='only' ? [] : requestedLayers(scene,message);
   if (selected?.layer !== undefined) {

@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {DesktopReference} from '../../shared/desktopAgent.ts';
+import {maxReferenceStills, quickReferenceStills} from '../../shared/storyboard.ts';
 import type {DesktopMedia, DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {ACCEPT} from '../newProject.ts';
 import {desktopApi} from './api.ts';
@@ -52,7 +53,7 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
       if (abort.signal.aborted) return;
       setFiles(rows);
       if (!rows.some(row => row.id === mediaId && eligible(row))) {
-        setIssue('This file is in Library but isn’t available as a style reference.');
+        setIssue('This file is in Library but isn’t available as a reference.');
         return;
       }
       onChange({kind:'file', id:mediaId, frames:false});
@@ -69,8 +70,8 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
   return <>
     <div className="cue-reference">
       <label>
-        Style reference
-        <select aria-label="Style reference" title={title} disabled={!enabled || importing}
+        Reference video
+        <select aria-label="Reference video" title={title ?? 'Choose an imported video or saved edit to guide this request'} disabled={!enabled || importing}
           value={needsReference ? 'choose' : option}
           onChange={event => {
             const id = event.target.value;
@@ -96,17 +97,29 @@ export function StyleReferencePicker({project, usedSources, cuts, enabled, allow
         if (file) void add(file);
       }}/>
       <button type="button" className="cue-pill" disabled={!enabled || importing} onClick={() => picker.current?.click()}
-        title="Add a finished video to this project’s Library without putting it on the timeline">
-        {importing ? 'Importing…' : 'Import video…'}
+        title="Borrow timing or visual details from a video. It stays off the timeline.">
+        {importing ? 'Importing…' : 'Add reference…'}
       </button>
     </div>
     {enabled && issue && <p className="cue-chat-error" role="alert">{issue}</p>}
     {!local && value?.kind === 'file' && <>
       <div className="cue-choices">
-        <label><input type="checkbox" aria-label="Reference stills" checked={value.frames} disabled={!allowFrames || importing}
+        <label title="Share selected images from this reference with the model for this request.">
+          <input type="checkbox" aria-label="Reference stills" checked={!!value.frames} disabled={!allowFrames || importing}
           onChange={event => onChange({...value, frames:event.target.checked})}/>Reference stills</label>
       </div>
-      <p className="cue-chat-caption">Cue estimates cuts, transitions, movement, color and caption layout on this Mac. Optional stills help match fonts and framing. They can show faces and words.</p>
+      {value.frames && <div className="cue-reference-detail" role="group" aria-label="Reference coverage">
+        <button type="button" disabled={!allowFrames || importing} aria-pressed={value.frames === true}
+          title="Sample the beginning, middle and end for a quick look at the style."
+          onClick={() => onChange({...value, frames:true})}>Quick sample<small>Up to {quickReferenceStills} stills</small></button>
+        <button type="button" disabled={!allowFrames || importing} aria-pressed={value.frames === 'detail'}
+          title="Cover more cuts and compare movement within shots. More images can take longer and use more tokens."
+          onClick={() => onChange({...value, frames:'detail'})}>Motion detail<small>Up to {maxReferenceStills} stills</small></button>
+      </div>}
+      <p className="cue-chat-caption">{!value.frames ?
+        'Cue measures cuts, movement, color and caption layout locally. Add stills to show the model the reference.' :
+        value.frames === 'detail' ? 'See more cuts and movement within shots. This can take longer and use more tokens.' :
+          'Sample the beginning, middle and end to show framing and typography.'} Stills can show faces and words.</p>
     </>}
   </>;
 }

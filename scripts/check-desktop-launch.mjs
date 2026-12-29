@@ -90,7 +90,7 @@ async function firstCut(page, root) {
   const clean = '!__studio.dirty && !__studio.saving';
   const correct = '__studio.edit.clips.length === 1 && __studio.edit.clips[0].in === 5 && __studio.edit.clips[0].out === 13';
   await page.waitFor(correct + ' && ' + clean);
-  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.cue-video-bar [aria-label="Show tracks"]');
   const edge = await page.point('[data-clip-id] .handle.r');
   await page.drag(edge.x, edge.y, edge.x - 36, edge.y);
   await page.waitFor('__studio.edit.clips[0].out < 13 && ' + clean);

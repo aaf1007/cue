@@ -40,6 +40,7 @@ test('custom size is exact and invalid dimensions cannot enter a motion request'
   const brief = defaultMotion('Animate the type on a 720 × 1280 canvas.');
   assert.deepEqual(motionSize(emptyEdit(),readMotionBrief(brief)),{width:720,height:1280});
   assert.equal(aspect({width:720,height:1280}),'9:16');
+  assert.equal(aspect(videoSize('wide')),'21:9');
   for (const width of [-2,0,3,2.5,Infinity,NaN,'720',8194,null]) {
     assert.throws(() => readMotionBrief({...brief,format:{width,height:720}}));
   }

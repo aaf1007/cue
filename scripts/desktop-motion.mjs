@@ -5,7 +5,7 @@ import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {yellowLoop} from '../shared/motionExamples.ts';
 import {bindMotion} from '../shared/originalMotion.ts';
-import {compareMotionPixels} from './desktopMotion.ts';
+import {alignMotionClip, compareMotionPixels} from './desktopMotion.ts';
 
 // Two pens meet under the phrase. The lower right hook waits for the left
 // to arrive. This description lives only in the check, outside Cue's bundle.
@@ -235,9 +235,7 @@ const crop = {width: 1080, height: 512, top: 960};
 function measure({crop, layers, targets, draw}) {
   const frame = document.querySelector('.player-wrap [data-overlay]').getBoundingClientRect();
   const scale = frame.width / crop.width;
-  // The centered player can start at a fractional CSS pixel. Snap the screenshot
-  // to its painted edge before scaling, or the light panel can add a white column.
-  const clip = {x: Math.round(frame.left), y: Math.round(frame.top + crop.top * scale),
+  const clip = {x: frame.left, y: frame.top + crop.top * scale,
     width: frame.width, height: crop.height * scale, scale: 1 / (scale * devicePixelRatio)};
   const spans = document.querySelectorAll('.player-wrap [data-text-part=text] > span > span');
   const words = Array.from(spans, span => {
@@ -273,7 +271,7 @@ function measure({crop, layers, targets, draw}) {
   return {clip, words, png: canvas.toDataURL().split(',')[1]};
 }
 
-async function capture(page, root, [frame, said, ...draw]) {
+async function capture(page, root, [frame, said, ...draw], displayScale) {
   await seek(page, frame);
   const wrapped = frame < 42;
   const layers = wrapped ? loop.layers : hooks.layers;
@@ -289,7 +287,9 @@ async function capture(page, root, [frame, said, ...draw]) {
     const y = (wrapped ? 0.58 : 0.68) * 1920 - crop.top + line * 66 * 1.2;
     assert.ok(row.every(word => Math.abs(word.y - y) < 3), 'wrong caption row at frame ' + frame);
   }
-  const shot = await page.send('Page.captureScreenshot', {format: 'png', clip, captureBeyondViewport: true});
+  const shot = await page.send('Page.captureScreenshot', {
+    format: 'png', clip: alignMotionClip(clip, displayScale), captureBeyondViewport: true,
+  });
   const preview = Buffer.from(shot.data, 'base64');
   await writeFile(path.join(root, 'motion-' + frame + '.png'), preview);
   return {frame, words, said, preview, reference: Buffer.from(png, 'base64')};
@@ -298,9 +298,9 @@ async function capture(page, root, [frame, said, ...draw]) {
 const binary = name => path.resolve('node_modules/@seankit', name + '-darwin-arm64/bin', name);
 const bytes = crop.width * crop.height * 3;
 
-function rgb(args, input) {
+function rgb(args) {
   const data = execFileSync(binary('ffmpeg'), ['-v', 'error', ...args, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'],
-    {input, maxBuffer: bytes * (moments.length + 1)});
+    {maxBuffer: bytes * (moments.length + 1), timeout: 60000, killSignal: 'SIGKILL'});
   assert.equal(data.length, bytes * moments.length, 'one RGB crop per motion sample');
   return index => data.subarray(index * bytes, (index + 1) * bytes);
 }
@@ -314,6 +314,8 @@ async function compareExport(page, root, file) {
   const overlay = 'document.querySelector(".player-wrap [data-overlay]").getBoundingClientRect()';
   // Collapse the tracks so their height stays fixed when resizing the window.
   await page.press('[aria-label="Hide timeline"]');
+  // Read the native pixel ratio before viewport() overrides it with 1.
+  const displayScale = await page.evaluate('devicePixelRatio');
   await page.viewport(1920, 1200);
   await page.waitFor('innerHeight === 1200 && !!document.querySelector(".tl-closed")');
   // The CSS canvas resizes synchronously. Its player overlay follows in ResizeObserver.
@@ -325,10 +327,16 @@ async function compareExport(page, root, file) {
   const select = moments.map(([frame]) => 'eq(n,' + frame + ')').join('+');
   const mp4 = rgb(['-i', file, '-vf', `select='${select}',crop=${crop.width}:${crop.height}:0:${crop.top}`, '-fps_mode', 'passthrough']);
   const samples = [];
-  for (const moment of moments) samples.push(await capture(page, root, moment));
-  const decode = key => rgb(['-f', 'image2pipe', '-c:v', 'png', '-i', '-'], Buffer.concat(samples.map(s => s[key])));
-  const preview = decode('preview');
-  const reference = decode('reference');
+  for (const moment of moments) samples.push(await capture(page, root, moment, displayScale));
+  // With synchronous stdin, FFmpeg can wait for EOF after the last PNG.
+  // Give it the complete sequence in the disposable test folder instead.
+  const decode = async key => {
+    const sequence = path.join(root, 'motion-' + key + '.pngs');
+    await writeFile(sequence, Buffer.concat(samples.map(sample => sample[key])));
+    return rgb(['-f', 'image2pipe', '-c:v', 'png', '-i', sequence]);
+  };
+  const preview = await decode('preview');
+  const reference = await decode('reference');
   for (const [i, {frame, words, said}] of samples.entries()) {
     compareMotionPixels({width: crop.width, frame, words, said, reference: reference(i), preview: preview(i), mp4: mp4(i)});
   }

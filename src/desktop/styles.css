@@ -49,6 +49,7 @@
   section + section { margin-top: .72em; }
   .style-row { min-height: 2.16em; margin-bottom: .92em; }
   .cue-pill { font-size: .9em; }
+  .looks-intro { margin: 0 0 1.25em; max-width: 72ch; font-size: .96em; line-height: 1.48; color: var(--muted); }
   .style-empty { display: grid; justify-items: center; gap: 18px; padding-top: 18vh; }
 }
 .cue-desktop .style-gallery .style-grid {

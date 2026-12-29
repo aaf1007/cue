@@ -1,30 +1,46 @@
+import type {MotionThread, PausedBrief} from './MotionChat.tsx';
+import {createPortal} from 'react-dom';
+import {EditProgress} from './EditProgress.tsx';
+import {DraftStage} from './DraftStage.tsx';
+import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import {recordingSources} from '../../shared/visuals.ts';
 import React, {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore} from 'react';
 import {MODELS, targetFrame, type AgentTarget, type ModelId, type StudioModel} from '../../shared/assistant.ts';
 import {canon} from '../../shared/comparison.ts';
 import {sharesFrames, type DesktopRequest} from '../../shared/desktopAgent.ts';
-import {plainFirstCut} from '../../shared/editRequest.ts';
+import {plainFirstCut, requestPolicy} from '../../shared/editRequest.ts';
+import type {MatchSetup} from '../../shared/referenceMatch.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
-import type {EditDoc} from '../../shared/types.ts';
+import {coverageLabel, summarizeCoverage} from '../../shared/coverage.ts';
+import {hasContent, type EditDoc} from '../../shared/types.ts';
 import {api, onEvent} from '../api.ts';
 import {AssistantText} from '../components/AssistantText.tsx';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import type {EditorHandle} from '../components/EditView.tsx';
-import {IconCheck, IconChevron, IconClose, IconCompose, IconHistory, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
+import {IconCheck, IconClose, IconCompose, IconHistory, IconNotes, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
 import {
   ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkPreview, checkRestore, checkReview, checkWatch,
-  matchVideoMessage, mayApply, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
+  matchVideoMessage, mayApply, previewEdit, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
 } from './agentChat.ts';
 import {MessageContext, type MessageInput, type Outgoing} from './MessageContext.tsx';
 import {ChatDialog, ComparisonDialog, messageOf, providerName, revoke, type Comparison} from './AgentDialogs.tsx';
 import {desktopApi} from './api.ts';
+import {ModePicker, SkillPicker} from './DirectionControls.tsx';
+import {Decisions} from './Decisions.tsx';
+import {checkDirection, delegateMessage} from '../../shared/direction.ts';
+import {activeDirection, answerPrompt, awaiting} from './directionBook.ts';
+import {useEditing} from './EditingContext.tsx';
 import './agentChat.css';
 
 type Props = {
   video: DesktopVideo;
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   hidden: boolean;
+  renderMotion?:(thread:MotionThread)=>React.ReactNode;
+  stage?: HTMLDivElement | null;
+  statusHost?: HTMLElement | null;
+  muted?: boolean;
   getEditor: () => EditorHandle | null;
   onBusy: (busy: boolean) => void;
   model: ModelId;
@@ -45,10 +61,15 @@ type Props = {
   revision: number;
 };
 
-type Dispatch = {id?: string; dispatched?: boolean; nextDraft?: string; request: DesktopRequest; controller: AbortController};
+type Dispatch = {id?: string; coverage?:string; committing?:boolean; dispatched?: boolean; nextDraft?: string; request: DesktopRequest; controller: AbortController};
 type Problem = {message: string; repair?: boolean};
 const messageLimit = 16000;
-const statusNames = {missing:'Not installed', 'signed-out':'Sign in', ready:'Ready', unknown:'Check required'};
+// An explicit skill preview in Quick draft gets the same player and revision
+// controls as Direct with me. The mode for the next request stays unchanged.
+function playableTurn(item:Turn):boolean {
+  return !!item.revise || item.direction?.mode==='direct' ||
+    !!item.roles?.length && requestPolicy(item.message,'Edit')==='Review';
+}
 const time = (frames: number, fps: number): string => {
   const seconds = frames / fps;
   return Math.floor(seconds / 60) + ':' + (seconds % 60).toFixed(2).padStart(5, '0');
@@ -66,17 +87,25 @@ function Setup({model, status, onCheck, onManual}: {
     <p>Sign in from Terminal using <code>{claude ? 'claude auth login' : 'codex login'}</code></p>
     <div className="cue-chat-actions">
       <button className="cue-pill" onClick={onCheck}>Check again</button>
-      <button className="cue-pill" onClick={onManual}>Edit manually</button>
+      <button className="cue-pill" onClick={onManual} title="Open the timeline and arrange clips yourself">Show tracks</button>
     </div>
   </div>;
 }
 
-function Answer({item, disabled, stale, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
-  item: Turn; disabled: boolean; stale: boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
+function UserMessage({message}:{message:string}) {
+  // Keep the complete coordinates in the outgoing message and in What Cue sees.
+  const point = /\n\nAt ([\d.]+) s into the cut(?:, [\d.]+ s into the selected shot)?, at x [\d.]+, y [\d.]+ of the picture \(0 to 1 from its top left\)\.$/.exec(message);
+  return <div className="cue-chat-user">{point ? <>{message.slice(0,point.index)}
+    <span className="cue-pin-time" title={point[0].trim()}>Pinned at {time(Number(point[1]),1)}</span>
+  </> : message}</div>;
+}
+
+function Answer({item, localCue, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
+  item: Turn; localCue?:string; disabled: boolean; stale: boolean; viewing:boolean; earlier:boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
   onReview: () => void; onDismiss: () => void; onRepeat: () => void; onUndo: () => void;
 }): React.ReactElement {
   const model = MODELS.find(m => m.id === item.model)!;
-  const proposed = !!item.plan && item.status === 'proposed';
+  const proposed = !earlier && !viewing && !!item.plan && item.status === 'proposed';
   const applied = !!item.plan && item.status === 'applied';
   const advice = !item.plan && !!item.target;
   // Resolving the focus frame of a drawing can inspect every caption. Skip it while typing.
@@ -86,17 +115,23 @@ function Answer({item, disabled, stale, edit, onRestore, onFocus, onReview, onDi
   const outdated = (stale && (proposed || advice)) || (applied && !watch);
   const retry = item.regenerate !== undefined || outdated;
   return <>
-    <div className="cue-chat-user">{item.message}</div>
+    {item.message && <UserMessage message={item.message}/>}
     <article className="cue-chat-answer">
       <div className="cue-chat-byline" data-provider={model.provider}>
         <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true" stroke="currentColor" strokeLinecap="round" strokeWidth="2">
           <path d="M3 8v4m4-9v14m4-12v10m4-8v6m3-4v2"/>
         </svg>
-        <b title={model.label}>{providerName(model)}</b>
+        {item.motion && item.motion!=='agent' ? <b>Cue</b> : <b title={model.label}>{providerName(model)}</b>}
         <time dateTime={new Date(item.date).toISOString()}>{new Date(item.date).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>
       </div>
+      {item.coverage && <p className="cue-chat-caption">On this Mac · {coverageLabel(item.coverage)}</p>}
+      {item.roles?.map(role=><span className="cue-chat-caption" key={role.name} title={role.version}>
+        {role.name} · {role.role} · {role.version.slice(0,7)} </span>)}
+      {localCue && <p className="cue-chat-caption" title="Estimated from a few frames on your Mac. These labels can be wrong.">{localCue}</p>}
       <AssistantText text={item.answer}/>
-      {(proposed || applied) && item.plan && <div className="cue-plan-label">{item.plan.title}{item.plan.summary && ' · ' + item.plan.summary}</div>}
+      {item.notes?.assumptions.map((assumption,index)=><p key={index} className="cue-chat-caption">{assumption}</p>)}
+      {earlier && <p className="cue-chat-caption">Earlier draft</p>}
+      {(viewing || proposed || applied) && item.plan && <div className="cue-plan-label">{item.plan.title}{item.plan.summary && ' · ' + item.plan.summary}</div>}
       {retry && <p className="cue-chat-caption">{item.regenerate || (restore
         ? 'Restore the original selection' + (item.range && edit ? ' (' + time(item.range.from, edit.fps) + '–' + time(item.range.to, edit.fps) + ')' : '') + ' to review this suggestion.'
         : 'The cut or selection changed. Select a new moment and ask again.')}</p>}
@@ -116,16 +151,32 @@ function Answer({item, disabled, stale, edit, onRestore, onFocus, onReview, onDi
   </>;
 }
 
-export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
+export type AgentChatHandle = ChatHandle & {reviewReference:(setup:MatchSetup)=>void};
+type Attachment = {video:string;chat:string;setup:MatchSetup};
+export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const {video, hidden, getEditor, onBusy, model, revision, range, guidance, allowFrames, allowTranscript} = props;
+  const {book:director,library,loading} = useEditing();
+  const direction = director.read(video.id);
+  const blocked = director.unreadable(video.id);
+  const pending = director.next(video.id);
+  const pinned = director.projectLead(video.projectId);
+  const choice = pending?.choice ?? {lead:pinned};
   const [book] = useState(() => new ChatBook());
   const {chats, warning} = useSyncExternalStore(book.subscribe, () => book.forVideo(video));
   const chat = chats[0];
   const tooLong = chat.draft.length > messageLimit;
   const [agents, setAgents] = useState<ProviderAvailability>();
   const [check, checkAgain] = useReducer(count => count + 1, 0);
+  const [decisions,setDecisions] = useState(false);
+  const question = direction.mode==='direct' ? awaiting(direction) : undefined;
+  const replyPrompt = question && answerPrompt(question.question);
   const [history, setHistory] = useState(false);
   const [request, setRequest] = useState<MessageInput>();
+  const [paused,pause] = useState<PausedBrief>();
+  const [attachment,attach] = useState<Attachment>();
+  const handoff = attachment?.video===video.id && attachment.chat===chat.id ? attachment.setup : undefined;
+  const opened = useRef<MatchSetup|undefined>(undefined);
+  const [pin, setPin] = useState<{video:string;chat:string;message:string}>();
   const [outgoing, setOutgoing] = useState<Outgoing>();
   const [expanded, setExpanded] = useState(false);
   const resetContext = (): void => {
@@ -133,7 +184,12 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     setOutgoing(undefined);
     setExpanded(false);
   };
-  const [comparison, setComparison] = useState<Comparison & {protections: string}>();
+  const [cue,setCue] = useState<{turn:string;text:string}>();
+  const [comparison, setComparison] = useState<Comparison & {protections: string; previous?:EditDoc}>();
+  const [shot,setShot] = useState<string>();
+  const draft = props.stage && comparison && !comparison.item.range && !comparison.item.referenced &&
+    playableTurn(comparison.item) && hasContent(comparison.after) ? comparison : undefined;
+  const selectDraft = (id?:string) => {resetContext();setShot(id);};
   const [working, setWorking] = useState('');
   const [problems, setProblems] = useState<Record<string, Problem>>({});
   const address = JSON.stringify([video.id, chat.id]);
@@ -150,11 +206,17 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   const scope = useRef(new AbortController());
   const editor = getEditor();
   const current = editor?.project === video.id ? editor.current() : null;
-  const ready = !!current && !!editor?.assistant && status === 'ready' && !busy;
+  const ready = !loading && !blocked && !!current && !!editor?.assistant && status === 'ready' && !busy;
   const canSend = ready && !tooLong && !!chat.draft.trim() && (!request || outgoing?.request.message === chat.draft);
-  const motion = !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
-    opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0});
+  const resume = paused && paused.video===video.id && paused.conversation===chat.id && paused.base===current?.base &&
+    paused.draft===chat.draft ? paused : undefined;
+  const motion = !draft && !handoff && !chat.pinClip && !pending?.only && !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
+    (!!resume || opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0}) ||
+      !!current.edit.scenes?.length && !current.edit.clips.length && !!chat.draft.trim());
   const selection = current ? editor?.assistant?.selection() ?? null : null;
+  const selectedShot = draft ? shot : selection?.kind==='clip' ? selection.id : undefined;
+  const pinMoved = chat.pinClip && (range || selectedShot !== chat.pinClip);
+  const shotMoved = pending?.only && (range || selectedShot !== pending.only);
   const previous = chat.turns.at(-1);
   const continuing = recentTurns({chat, model, range}) > 0;
   const missedCut = previous?.policy === 'Ask' && !previous.plan && !previous.regenerate && !chat.draft &&
@@ -173,7 +235,8 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
 
   // Changing tools invalidates local preparation and automatic edits. A reply
   // that is already on its way still belongs to its original chat.
-  const context = canon([video.id, video.mediaIds, chat.id, hidden, revision, range, guidance, model]);
+  const cutScope = canon([video.id, video.mediaIds, chat.id, hidden, revision, range, guidance, !!props.stage,direction.locks]);
+  const context = canon([cutScope,model,library.map(s=>[s.id,s.version,s.enabled])]);
   // A sibling can protect shared footage without changing this cut or its selection.
   const snapshot = request ?? comparison;
   const permissionChanged = !!request && (request.allowFrames !== allowFrames || request.allowTranscript !== allowTranscript);
@@ -185,10 +248,15 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     scope.current = lifetime;
     setWorking('');
     resetContext();
-    setComparison(undefined);
     setHistory(false);
+    setDecisions(false);
     return () => lifetime.abort();
   }, [context, protectionsChanged, permissionChanged]);
+  useLayoutEffect(()=>{
+    setComparison(undefined);
+    setCue(undefined);
+    setShot(undefined);
+  },[cutScope,protectionsChanged]);
 
   // The example may live outside the selected recordings, so a new mask on
   // that file need not change the current editor's own rules.
@@ -205,6 +273,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     job.controller.abort();
     if (job.id) revoke(job.id);
     book.cancel(job.request);
+    director.discardQuestion(job.request.project,job.request.turn);
     setSending(jobs => jobs.filter(entry => entry !== job));
     report('Request stopped. Your draft is still here.', {key:JSON.stringify([job.request.project, job.request.conversation])});
   };
@@ -218,7 +287,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
   useEffect(() => onBusy(busy), [busy, onBusy]);
   useLayoutEffect(() => {
     if (list.current && !hidden) list.current.scrollTop = list.current.scrollHeight;
-  }, [chat.id, chat.turns, hidden, busy, problem, status]);
+  }, [chat.id, chat.turns, hidden, busy, problem, status, !!props.renderMotion]);
   useLayoutEffect(() => {
     const pane = list.current;
     if (hidden || !pane) return;
@@ -234,7 +303,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       pane.removeEventListener('scroll', remember);
       resize.disconnect();
     };
-  }, [hidden]);
+  }, [hidden, !!props.renderMotion]);
 
   const append = (message: string): void => {
     resetContext();
@@ -255,17 +324,19 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     return {...live, assistant:live.assistant};
   };
 
-  const review = async (item: Turn, action: 'compare' | 'apply' | 'undo' | 'focus' | 'restore', options: {viewed?: Comparison; automatic?: Dispatch} = {}): Promise<void> => {
+  const review = async (item: Turn, action: 'compare' | 'apply' | 'undo' | 'focus' | 'restore', options: {viewed?: Comparison; automatic?: Dispatch; lockOpening?:boolean} = {}): Promise<void> => {
     if (hidden || item.regenerate !== undefined || item.project !== video.id || item.conversation !== book.forVideo(video).chats[0].id) return;
     const {viewed, automatic} = options;
     const lifetime = scope.current.signal;
     const signal = automatic ? AbortSignal.any([lifetime, automatic.controller.signal]) : lifetime;
-    setWorking(action === 'undo' ? 'Undoing…' : action === 'apply' ? 'Applying…' : 'Checking the cut…');
+    setWorking(action === 'compare' ? 'Building preview…' : 'Checking the cut…');
     report('');
     try {
       const origin = requireEditor();
       const watching = action === 'focus' && item.status === 'applied';
       const proposal = item.plan && !watching ? await api.turn(item.project, item.turn) : undefined;
+      signal.throwIfAborted();
+      const ancestor = item.revise && !watching && action!=='undo' ? await api.turn(item.project,item.revise.turn) : undefined;
       signal.throwIfAborted();
       const example = action === 'compare' && item.example ? (await desktopApi.media(video.projectId,signal)).find(row =>
         row.id === item.example?.id && row.sourceRevision === item.example.sourceRevision &&
@@ -297,8 +368,9 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         return;
       }
       const undo = action === 'undo';
-      const before = item.status === 'applied' ? record.after : record.before;
-      const comparison = {...snapshot, before, after:undo ? record.before : record.after};
+      const candidate = previewEdit(record.after,item);
+      const before = item.status === 'applied' ? candidate : record.before;
+      const comparison = {...snapshot, before, after:undo ? record.before : candidate};
       if (action === 'restore') {
         checkRestore(comparison);
         if (canon(selection) !== canon(target)) throw new ChatError('Your selection changed. Try restoring it again.');
@@ -313,14 +385,43 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         live.assistant.focus(item.target);
         return;
       }
+      let previous:EditDoc | undefined;
+      if (!undo && item.revise) {
+        if (!ancestor?.after) throw new ChatError('This revision has lost its original preview.');
+        previous = checkReview({...comparison,before:ancestor.before,after:previewEdit(ancestor.after,{
+          opening:item.revise.opening,notes:{teaserShot:item.revise.teaserShot,assumptions:[]},
+        })});
+      }
+      if (!undo) {
+        director.check(video.id,before,after);
+        checkDirection(previous ?? before,after,{locks:item.revise?.holds ?? [],only:item.direction?.only});
+      }
       if (action === 'compare') {
         live.assistant.pause();
-        setComparison({item, example, media:disk.media, before, after, protections:JSON.stringify(localRules)});
+        resetContext();
+        setShot(undefined);
+        setComparison({item,example,media:disk.media,before,after:record.after,previous,protections:JSON.stringify(localRules)});
         return;
       }
       if (!undo && item.policy === 'Ask') throw new ChatError('Send a new request to edit this video.');
       const cue = undo ? undefined : appliedTarget(before, after, item.target);
+      if (automatic) automatic.committing = true;
+      setWorking(undo ? 'Undoing…' : 'Applying changes…');
       await live.assistant.apply(before, after, target, signal);
+      if (!undo && item.holds?.length) {
+        const locks = new Set(director.read(video.id).locks);
+        for (const id of item.holds) if (after.clips.some(clip=>clip.id===id)) locks.add(id);
+        director.update(video.id,{locks:[...locks]});
+      }
+      if (!undo && options.lockOpening!==undefined && !hasContent(before) && after.clips.length) {
+        const first = after.clips[0];
+        let revision = item.revise;
+        for (const ancestor of chat.turns.toReversed()) {
+          if (!revision || revision.opening) break;
+          if (ancestor.turn===revision.turn) revision = ancestor.revise;
+        }
+        director.keepOpening(video.id,item.turn,item.opening || revision?.opening || 'A',options.lockOpening ? first.id : undefined);
+      }
       const saved = live.current();
       // Watch and Undo refer to the saved result, not the cut that preceded it.
       book.mark(item, undo ? 'undone' : 'applied', !undo && saved && canon(saved.edit) === canon(after)
@@ -363,12 +464,20 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       }
       // Navigation cancels local preparation. A dispatched reply may finish in
       // its own chat, but cannot apply to a different selection or a later cut.
+      director.consume(video.id,pending);
+      if (preview.coverage) job.coverage = coverageLabel(summarizeCoverage(preview.coverage));
       job.dispatched = true;
       setSending(jobs => [...jobs]);
       const reply = await desktopApi.send(preview.id, job.controller.signal);
       if (job.controller.signal.aborted) return;
-      const item = book.receive(request, reply, {playback:preview.playback, nextDraft:job.nextDraft});
+      if (handoff && !reply.regenerate) attach(previous=>previous?.setup===handoff ? undefined : previous);
+      const item = book.receive(request, reply, {preview,playback:preview.playback, nextDraft:job.nextDraft});
+      if (!lifetime.aborted) {
+        if (reply.localCue) setCue({turn:item.turn,text:reply.localCue});
+        director.record(request,reply,preview);
+      }
       if (!lifetime.aborted && mayApply(request, reply)) await review(item, 'apply', {automatic:job});
+      else if (!lifetime.aborted && props.stage && item.plan && !range && playableTurn(item)) await review(item,'compare',{automatic:job});
     } catch (error) {
       if (job.controller.signal.aborted) {
         if (job.id && !job.dispatched) revoke(job.id);
@@ -386,8 +495,10 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     }
   };
 
-  const compose = async (message: string, action: 'send' | 'context'): Promise<void> => {
+  const compose = async (message: string, action: 'send' | 'context', brief?: {sceneLabels?:boolean}): Promise<void> => {
     if (!ready || hidden || message.length > messageLimit || action === 'send' && !message.trim()) return;
+    if (shotMoved && !chat.pinClip) return report('Select the original shot or clear the shot limit.');
+    if (pinMoved) return report('Return to the pinned shot before sending.');
     if (message !== chat.draft) {
       if (book.forVideo(video).chats[0].draft) return;
       book.change(video.id, chat.id, {draft:message});
@@ -407,10 +518,15 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       const latest = book.forVideo(video).chats[0];
       if (latest.id !== chat.id || latest.draft !== message) return;
       const {edit, base} = live.current()!;
-      const input: MessageInput = {video, chat:latest, model, base, selection:target, range, guidance,
-        firstCut:!edit.clips.length, cut:canon(edit), usedSources:recordingSources(edit),
-        allowFrames, allowTranscript, sharing:{...noSharing, details:true, history:continuing}, protections:JSON.stringify(live.assistant.sourceRules())};
-      if (action === 'context' || message === matchVideoMessage(input)) {
+      const revise = draft && {turn:draft.item.turn,shot,opening:draft.item.opening,holds:draft.item.holds,
+        teaserShot:draft.item.opening ? draft.item.notes?.teaserShot : undefined};
+      if (handoff && (range || revise)) throw new ChatError('Clear the range or finish the draft before reviewing this reference.');
+      const input: MessageInput = {video, revise, reference:handoff?.reference, match:handoff?.match, chat:latest, model, effort:modelEffort(model), base, selection:target, range, guidance,
+        direction:activeDirection(direction,edit.clips.map(c=>c.id),pending?.only),
+        routing:{library,choice},sceneLabels:!draft && !hasContent(edit) && !range && brief?.sceneLabels,
+        firstCut:!draft && !hasContent(edit), cut:canon(edit), usedSources:recordingSources(draft?.after ?? edit),
+        allowFrames, allowTranscript, sharing:{...noSharing, details:true, history:!handoff && continuing}, protections:JSON.stringify(live.assistant.sourceRules())};
+      if (action === 'context' || handoff || message === matchVideoMessage(input)) {
         setRequest(input);
         setExpanded(true);
       } else {
@@ -440,13 +556,49 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     else append(message);
   };
   useImperativeHandle(ref, () => ({
-    send: (message, options) => options?.firstCut ? startCut() : append(message),
+    reviewReference:setup=>{
+      if (!setup.reference || setup.match.montage) return;
+      resetContext();
+      setComparison(undefined);
+      director.choose(video.id,{only:undefined});
+      const message = matchVideoMessage({firstCut:!current?.edit.clips.length});
+      const latest = book.forVideo(video).chats[0];
+      const next = latest.pinClip ? book.pin(video,message) : latest;
+      if (!next.draft) book.change(video.id,next.id,{draft:message});
+      attach({video:video.id,chat:next.id,setup});
+    },
+    send: (message, options) => {
+      if (options?.firstCut) return startCut();
+      if (!options?.fromPin) return append(message);
+      resetContext();
+      attach(undefined);
+      const next = book.pin(video,message,options.pinClip);
+      setPin({video:video.id,chat:next.id,message});
+    },
   }));
 
-  // Only the foreground Create and send action can start a brief. Never
+  // Handing a reference to chat only prepares context. A different model,
+  // mode or skill can invalidate that preview, but must never send without it.
+  useEffect(()=>{
+    if (!handoff || opened.current===handoff || !ready || hidden || range || draft || request) return;
+    opened.current = handoff;
+    void compose(chat.draft,'context');
+  },[handoff,ready,hidden,range,draft,request,chat.draft]);
+
+  // Wait for the editor's selection and range changes before taking the
+  // snapshot. A reopened draft never triggers an automatic send.
+  useEffect(() => {
+    if (!pin) return;
+    setPin(undefined);
+    if (pin.video !== video.id || pin.chat !== chat.id || chat.draft !== pin.message || hidden) return;
+    if (ready && !pinMoved) void compose(pin.message, 'send');
+    else report('Your note is in chat. Check the selected shot and send when ready.');
+  }, [pin]);
+
+  // Only a foreground action in New video can start a brief. Never
   // dispatch on cold start, on a background import, or when reopening a draft.
   useEffect(() => {
-    if (!props.startBrief || !status || !current || busy) return;
+    if (loading || !props.startBrief || !status || !current || busy) return;
     if (!canSend || hidden || request || chat.turns.length || chat.draft !== video.brief || current.edit.clips.length) {
       props.onBriefOpened?.();
       return;
@@ -454,17 +606,21 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     // Loading the editor and its protections can register separate revisions.
     // Consume the brief only after the local save survives that handover.
     const {signal} = scope.current;
-    void compose(chat.draft, 'send').finally(() => {
+    // Pass the opt-in to this handoff alone. Reset or changing models
+    // must never restore a sharing choice from the creation screen.
+    void compose(chat.draft, pending?.review ? 'context' : 'send', pending).finally(() => {
       if (!signal.aborted) props.onBriefOpened?.();
     });
-  }, [props.startBrief, status, current, chat, hidden, busy, canSend, request]);
+  }, [loading, props.startBrief, status, current, chat, hidden, busy, canSend, request]);
 
   const focus = (target: AgentTarget): void => {
     const live = getEditor();
     if (live?.project !== video.id || !live.assistant || !current || live.current()?.edit !== current.edit) return;
-    if (canon(target) === canon(live.assistant.selection())) live.assistant.focus(target);
+    if (draft && target.kind==='clip') return selectDraft(target.id);
+    if (targetFrame(current.edit,target) !== undefined) live.assistant.focus(target);
   };
   const open = (id?: string): void => {
+    attach(undefined);
     book.open(video.id, id);
     requestAnimationFrame(() => box.current?.focus());
   };
@@ -473,13 +629,44 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
     box.current?.focus();
   };
   const extras = outgoing?.request.sharing;
-  const included = [extras?.frames && 'stills', extras?.transcript && 'transcript',
+  const included = [outgoing?.request.sceneLabels && 'scene labels', extras?.frames && 'stills', extras?.transcript && 'transcript',
     extras?.notes && 'notes', (extras?.history ?? continuing) && 'chat', outgoing?.request.reference && 'reference'].filter(Boolean);
-  const details = current?.edit.clips.length ? 'Timeline' : 'Clip list';
+  const step = working || (active && (active.dispatched ? 'Waiting for '+providerName(selected)+'…' :
+    active.request.sharing.details && !active.request.revise && current && !hasContent(current.edit) && video.mediaIds.length ?
+      'Inspecting footage on this Mac…' : 'Preparing your message…'));
+  const revised = new Set(chat.turns.filter(t=>t.status==='applied' || t.status==='proposed').map(t=>t.revise?.turn));
+  const fresh = (item:Turn) => !!current && sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range});
+  const dismiss = (item:Turn) => {
+    if (draft?.item.turn===item.turn) {resetContext();setComparison(undefined);}
+    book.mark(item,'dismissed');
+    director.discardQuestion(video.id,item.turn);
+  };
+  const delegate = (action:'choice'|'rest') => {
+    const text = delegateMessage(action,question?.question);
+    if (chat.draft || request || !ready) return append(text);
+    void compose(text,'send');
+  };
+  const historyItems = chat.turns.map(item => {
+    return <Answer key={item.turn} item={item} disabled={busy || !!props.renderMotion} stale={!fresh(item)} edit={current?.edit}
+      localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
+      viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
+      onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
+      onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>dismiss(item)}
+      onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
+  });
+  if (props.renderMotion && props.stage && !hidden) return <aside className="chat cue-panel cue-chat cue-motion-thread motion-studio" aria-label="Video conversation">
+    {warning && <p className="cue-chat-error" role="alert">{warning}</p>}
+    {props.renderMotion({chat,book,resume,pause,statusHost:props.statusHost,history:historyItems,stage:props.stage,onModel:props.onModel,enableFrames:()=>props.onEnableSharing('frames')})}
+  </aside>;
+  const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
   return <aside className="chat cue-panel cue-chat" hidden={hidden} aria-label="Video conversation">
+    {!hidden && props.statusHost && <EditProgress host={props.statusHost} stage={props.stage} step={step}
+      last={previous} problem={problem?.message} current={!!previous && fresh(previous)} preview={!!draft}
+      stop={active && !active.committing ? ()=>cancel(active) : undefined} undo={()=>previous && void review(previous,'undo')}
+      review={()=>previous && void review(previous,'compare')}/>}
     <div className="cue-chat-top">
-      <button className="cue-pill" onClick={props.onMedia}>
+      <button className="cue-pill" title="Choose recordings for this video or import more" onClick={props.onMedia}>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.1">
           <rect x="2" y="1.8" width="12" height="12.4" rx="2"/><path d="M5 2v12m6-12v12M2 5h3m6 0h3M2 8h12M2 11h3m6 0h3"/>
         </svg>
@@ -487,25 +674,27 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
       </button>
       {props.onFind && <button className="cue-pill cue-chat-find" onClick={props.onFind} aria-label="Find a moment"
         title="Find a moment locally without sharing"><IconSearch size={15}/><span>Find a moment</span></button>}
-      <button className="cue-pill cue-chat-styles" onClick={props.onStyles}>
+      <button className="cue-pill cue-chat-styles" title="Reuse colors, typography and treatments" onClick={props.onStyles}>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
           <path d="m7 6 4.2-4.2a1.9 1.9 0 0 1 2.7 2.7L9.7 8.7m-5-4.6 7.2 7.2-2 2-7.2-7.2zM3.8 7.2 1 10l2.5 1.3.9 2.6 2.8.8 1.7-2.3"/>
         </svg>
-        Styles{current?.edit.preset && ' · 1'}
+        Saved looks{current?.edit.preset && ' · 1'}
       </button>
       <div className="cue-chat-tools">
-        <button className="cue-icon" onClick={() => setHistory(true)} title="Previous chats" aria-label="Previous chats"><IconHistory size={18}/></button>
-        <button className="cue-icon" onClick={() => open()} title="New chat" aria-label="New chat"><IconCompose size={17}/></button>
+        <button className="cue-icon" onClick={() => setHistory(true)} title="Reopen another conversation about this video" aria-label="Previous chats"><IconHistory size={18}/></button>
+        <button className="cue-icon" onClick={() => open()} title="Start a fresh conversation. This cut, decisions and locks stay with the video." aria-label="New chat"><IconCompose size={17}/></button>
       </div>
     </div>
-    {warning && <div role="alert" className="cue-chat-error">{warning}</div>}
+    {(warning || director.warning) && <div role="alert" className="cue-chat-error">{warning || director.warning}</div>}
+    {blocked && <div role="alert" className="cue-chat-error">Cue couldn’t read the saved decisions and locks for this video.
+      <button className="cue-pill" onClick={()=>director.reset(video.id)}>Reset decisions and locks</button>
+    </div>}
     <div ref={list} className="cue-chat-scroll">
       <div className={'cue-chat-thread' + (!active && !chat.turns.length ? ' is-empty' : '')} role="log" aria-label="Conversation">
-        {!chat.turns.length && !active && <div className="cue-chat-start">
+        {!chat.turns.length && !active && !question && <div className="cue-chat-start">
           {!video.mediaIds.length ? <>
             <h2>{current?.edit.scenes?.length ? 'Refine your animation' : 'Start with an idea or footage'}</h2>
-            <p>Describe a graphic, add your logo or import a recording.</p>
-            {props.onMotion && <button className="cue-pill" onClick={()=>props.onMotion?.(chat.draft)}>Motion graphics</button>}
+            <p>Describe an animated title or logo below, or add a recording to edit.</p>
             <button className="cue-pill" onClick={props.onMedia}><IconPlus/>Add footage</button>
           </> : <>
             <h2>{current?.edit.clips.length ? 'What would you like to change?' : 'Ready for a first cut?'}</h2>
@@ -517,45 +706,100 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
               const message = matchVideoMessage({firstCut:!current?.edit.clips.length});
               if (ready) void compose(message, 'context');
               else append(message);
-            }}>Match a video</button>}
+            }} title="Borrow the pacing or look of another video without adding it to the cut">Add reference</button>}
           </>}
         </div>}
-        {chat.turns.map(item => {
-          const stale = !current || !sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range});
-          return <Answer key={item.turn} item={item} disabled={busy} stale={stale} edit={current?.edit}
-            onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
-            onFocus={() => void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={() => book.mark(item, 'dismissed')}
-            onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
-        })}
+        {historyItems}
+        {!busy && !blocked && direction.mode==='direct' && (question || draft || previous && current && hasContent(current.edit)) && <div className="cue-question">
+          {question && previous?.turn!==question.turn && <p>{question.question}</p>}
+          <div className="cue-chat-actions">
+            {question && replyPrompt && !chat.draft.includes(replyPrompt) && <button type="button"
+              title="Quote this question in your draft and type your answer" onClick={()=>{if (draft) selectDraft();append(replyPrompt);}}>Answer</button>}
+            {question && <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
+              title="Send this question to Cue to decide it and stay in Direct with me" onClick={()=>delegate('choice')}>You decide</button>}
+            <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
+              title="Ask Cue to finish in Quick draft. Keep your locks and any open preview."
+              onClick={()=>delegate('rest')}>Handle the rest</button>
+          </div>
+        </div>}
         {missedCut && <div className="cue-chat-actions">
           <button className="cue-pill cue-watch" disabled={!ready} onClick={startCut}>
             <IconPlay size={13}/>Make this cut
           </button>
         </div>}
-        {active && chat.turns.at(-1)?.turn !== active.request.turn && <><div className="cue-chat-user">{active.request.message}</div>
+        {active && chat.turns.at(-1)?.turn !== active.request.turn && <><UserMessage message={active.request.message}/>
           <div role="status" className="cue-chat-pending">
-            <span aria-hidden="true"/>{active.dispatched ? 'Thinking…' : active.request.sharing.details && !current?.edit.clips.length ?
-              'Finding moments on this Mac…' : 'Preparing your message…'}
+            <span aria-hidden="true"/>{active.coverage ? 'On this Mac · '+active.coverage : step}
           </div></>}
         {!active && status !== 'ready' && <Setup model={selected} status={status} onCheck={checkAgain} onManual={props.onManual}/>}
         {working && <div role="status">{working}</div>}
         {problem?.message && <div role="alert" className="cue-chat-error">{problem.message}
-          {problem.repair && <div className="cue-chat-actions"><button className="cue-pill" onClick={props.onManual}>Edit timeline</button></div>}
+          {problem.repair && <div className="cue-chat-actions"><button className="cue-pill" onClick={props.onManual} title="Open the tracks to correct the privacy mask">Show tracks</button></div>}
         </div>}
       </div>
     </div>
-    {!protectionsChanged && !permissionChanged && request && <div className="cue-context-area" hidden={!expanded}>
+    {!pinMoved && !protectionsChanged && !permissionChanged && request && <div className="cue-context-area" hidden={!expanded}>
       <MessageContext input={request} chat={chat} references={props.references} ready={outgoing} setReady={setOutgoing}
-        model={selected} onCollapse={collapseContext} onClose={resetContext} onEnableSharing={choice => {
+        onReferenceChange={handoff ? (reference,match)=>{
+          if (!reference) return attach(undefined);
+          const setup = {match,reference:reference.kind==='file' ? {...reference,frames:false} : reference};
+          opened.current = setup;
+          attach({video:video.id,chat:chat.id,setup});
+        } : undefined}
+        model={selected} onCollapse={collapseContext} onClose={()=>{attach(undefined);resetContext();}} onEnableSharing={choice => {
           props.onEnableSharing(choice);
           setRequest({...request, [choice === 'frames' ? 'allowFrames' : 'allowTranscript']:true});
         }}/>
     </div>}
     <form className="cue-composer" onSubmit={event => {event.preventDefault(); submit();}}>
-      {(selection || range) && <div className="cue-chat-target">
-        {selection && <><button type="button" onClick={() => focus(selection)}>Selected {selection.kind}</button>
+      <div className="cue-direction-bar">
+        <ModePicker compact mode={direction.mode} disabled={busy || blocked} onChange={mode=>{
+          resetContext();
+          director.update(video.id,{mode});
+        }}/>
+        <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
+          onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
+            resetContext();
+            director.choose(video.id,{choice});
+          }} shot={!!selectedShot} onPreview={(draft ?? current?.edit.clips.length) && !range && !chat.pinClip ? target=>{
+            const only = target==='shot' ? selectedShot : undefined;
+            if (draft && !only) selectDraft();
+            director.choose(video.id,{only});
+            append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
+          } : undefined}/>
+        <button type="button" className="cue-choices-button" aria-label="Decisions and locks" disabled={blocked}
+          title="Reopen a choice, review assumptions or unlock a shot" onClick={()=>setDecisions(true)}>
+          <IconNotes size={15}/>{direction.decisions.length || direction.locks.length || ''}
+        </button>
+      </div>
+      {handoff && !request && <div className="cue-chat-target">
+        <button type="button" disabled={!ready || tooLong} onClick={()=>void compose(chat.draft,'context')}>Review reference</button>
+        <button type="button" onClick={()=>attach(undefined)}>Remove reference</button>
+      </div>}
+      {pending?.only && !chat.pinClip && <div className="cue-chat-target">
+        <button type="button" onClick={()=>focus({kind:'clip',id:pending.only!})}>{shotMoved ? 'Return to original shot' : 'This shot only'}</button>
+        <button type="button" onClick={()=>{resetContext();director.choose(video.id,{only:undefined});}}>Clear limit</button>
+      </div>}
+      {pinMoved && <div className="cue-chat-target">
+        <button type="button" onClick={() => {props.setRange(undefined); focus({kind:'clip',id:chat.pinClip!});}}>Return to pinned shot</button>
+        <button type="button" onClick={() => book.change(video.id,chat.id,{pinClip:undefined})}>Clear pin</button>
+      </div>}
+      {draft && <div className="cue-chat-target">
+        <button type="button" onClick={()=>shot ? selectDraft() : box.current?.focus()}
+          title={shot ? 'Clear the shot limit and refine the full preview' : 'Describe a change to the preview in the player'}>
+          {shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' only ×' : 'Refining preview'}
+        </button>
+      </div>}
+      {!draft && (selection || range) && <div className="cue-chat-target">
+        {selection && <><button type="button" onClick={() => focus(selection)}>Selected {selection.kind}
+          {selection.kind==='clip' && current && ' · Shot '+(current.edit.clips.findIndex(c=>c.id===selection.id)+1)}</button>
           <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></>}
         {range && <span>{time(range.from,current?.edit.fps ?? 30)}–{time(range.to,current?.edit.fps ?? 30)}</span>}
+      </div>}
+      {resume && motion && <div className="cue-chat-target">
+        <button type="button" onClick={submit} title="Resume this brief. Choose any stills again before sharing.">
+          Resume {resume.reference?'with reference':'draft'}</button>
+        <button type="button" aria-label="Forget draft settings" title="Keep the text only" onClick={()=>pause(undefined)}><IconClose/></button>
       </div>}
       {tooLong && <p className="cue-chat-error" role="alert">Shorten your message to 16,000 characters before sending.</p>}
       <textarea ref={box} rows={2} maxLength={messageLimit} aria-label="Message Cue" placeholder={active ? 'Draft a follow-up…' : 'Message Cue…'}
@@ -564,7 +808,7 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
           // The submitted message is immutable. Keep the next draft separate,
           // even if it happens to be identical to the message in flight.
           if (active) active.nextDraft = draft;
-          book.change(video.id, chat.id, {draft});
+          book.change(video.id, chat.id, draft ? {draft} : {draft,pinClip:undefined});
         }}
         onKeyDown={event => {
           event.stopPropagation();
@@ -572,23 +816,18 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); submit();}
         }}/>
       <div className="cue-composer-tools">
-        <button type="button" className="cue-icon" aria-label="Add media" title="Add media" onClick={props.onMedia}><IconPlus size={17}/></button>
-        <label className="cue-chat-select" title={providerName(selected) + ' · ' + selected.label}>
-          <span>{selected.provider} {selected.label}</span><IconChevron size={13}/>
-          <select aria-label="Model" value={selected.id} disabled={busy} onChange={event => props.onModel(event.target.value as ModelId)}>
-            {MODELS.map(item => <option key={item.id} value={item.id}>{providerName(item)} · {item.label} · {agents ? statusNames[agents[item.provider]] : 'Checking…'}</option>)}
-          </select>
-        </label>
+        <button type="button" className="cue-icon" aria-label="Add media" title="Choose footage for this video or import more" onClick={props.onMedia}><IconPlus size={17}/></button>
+        <ModelPicker value={selected.id} onChange={props.onModel} agents={agents} disabled={busy} compact onEffortChange={resetContext}/>
         {!active && <button type="button" className="cue-context-button" aria-label="Message context"
           aria-expanded={expanded} disabled={!ready || tooLong}
-          title={contextLabel + (included.length ? ' · ' + included.join(', ') : ' · Check what Cue sends. Stills and transcript start off.')}
+          title={'What Cue sees · ' + contextLabel + (included.length ? ' · ' + included.join(', ') : ' · Check what Cue sends. Stills and transcript start off.')}
           onClick={() => {
             if (!request) void compose(chat.draft, 'context');
             else setExpanded(!expanded);
           }}>
-          <IconSettings size={16}/><span>{contextLabel}</span>{included.length > 0 && <b>+{included.length}</b>}
+          <IconSettings size={16}/><span>What Cue sees</span>{included.length > 0 && <b>+{included.length}</b>}
         </button>}
-        {active ? <button type="button" className="cue-icon cue-primary" aria-label="Stop request" title="Stop request"
+        {active ? <button type="button" disabled={active.committing} className="cue-icon cue-primary" aria-label="Stop request" title="Stop request"
           onClick={event => {
             // Cancelling makes this same control a submit button before the click finishes.
             event.preventDefault();
@@ -598,6 +837,11 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
             title={motion ? 'Review motion brief' : 'Send to ' + providerName(selected) + ' (Enter)'} disabled={!motion && !canSend}><IconSend size={18}/></button>}
       </div>
     </form>
+    {decisions && <Decisions video={video.id} edit={current?.edit} busy={busy} onClose={()=>{
+      setDecisions(false);
+      resetContext();
+      requestAnimationFrame(()=>box.current?.focus());
+    }} onUse={append}/>}
     {history && <ChatDialog title="Previous chats" onClose={() => setHistory(false)}>
       <div className="cue-chat-history">
         {chats.length === 1 && <p>No other chats for this video yet.</p>}
@@ -607,7 +851,20 @@ export const AgentChat = forwardRef<ChatHandle, Props>((props, ref) => {
         </button>)}
       </div>
     </ChatDialog>}
-    {!protectionsChanged && comparison && <ComparisonDialog comparison={comparison} busy={busy} onClose={() => setComparison(undefined)}
+    {!protectionsChanged && draft && props.stage && createPortal(<DraftStage key={draft.item.turn} comparison={draft}
+      previous={draft.previous} muted={props.muted} busy={busy} locks={direction.locks} selected={shot} onSelect={selectDraft}
+      onUpdate={changes=>{
+        resetContext();
+        setComparison({...draft,item:book.updatePreview(draft.item,changes)});
+      }}
+      onDiscard={()=>dismiss(draft.item)}
+      onKeep={lockOpening=>void review(draft.item,'apply',{viewed:draft,lockOpening})}
+      onRefine={()=>box.current?.focus()} onAsk={(message,clip)=>{
+        selectDraft(clip);
+        const next = book.pin(video,message,clip,{keepConversation:true});
+        setPin({video:video.id,chat:next.id,message});
+      }}/>,props.stage)}
+    {!protectionsChanged && !draft && comparison && <ComparisonDialog comparison={comparison} busy={busy} onClose={() => setComparison(undefined)}
       onApply={() => void review(comparison.item, 'apply', {viewed:comparison})}/>}
   </aside>;
 });

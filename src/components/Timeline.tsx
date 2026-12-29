@@ -162,7 +162,7 @@ const ClipBlock: React.FC<{
         onSelect(!e.detail);
       }}
       onKeyDown={onKeyDown}
-      title={`${file}\n${clip.in.toFixed(2)}–${clip.out.toFixed(2)} s of the recording, ${seconds} s on screen${speed !== 1 ? ` at ${speed}x` : ''}${clip.note ? `\n${clip.note}` : ''}`}
+      title={`Click to select this shot for editing or chat. Drag to reorder.\n${file}\n${clip.in.toFixed(2)}–${clip.out.toFixed(2)} s of the recording, ${seconds} s on screen${speed !== 1 ? ` at ${speed}x` : ''}${clip.note ? `\n${clip.note}` : ''}`}
       {...attributes}
       {...listeners}
       aria-label={`Shot ${place}: ${words || file}, ${seconds} seconds${clip.muted ? ', camera audio muted' : ''}`}
@@ -400,7 +400,7 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
       <div className="tl-scroll" ref={scroller} onClick={() => performance.now() - dragEnded.current > 300 && onSelect(null)}>
         <div className="tl-grid" style={{gridTemplateColumns: `auto minmax(${widthPx}px, 1fr)`}}>
           <div className="tl-corner" ref={corner} />
-          <div className="ruler" onPointerDown={scrub} onClick={(e) => e.stopPropagation()} style={{'--tick': `${(step * pps) / parts}px`, '--pad': `${PAD}px`} as React.CSSProperties}>
+          <div className="ruler" title="Click to jump to a frame or drag to scrub through the video" onPointerDown={scrub} onClick={(e) => e.stopPropagation()} style={{'--tick': `${(step * pps) / parts}px`, '--pad': `${PAD}px`} as React.CSSProperties}>
             {ticks.map((s) => (
               <div key={s} className="tick" style={{left: PAD + s * pps}}><span>{rulerLabel(s)}</span></div>
             ))}

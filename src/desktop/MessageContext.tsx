@@ -1,15 +1,17 @@
 import React, {useLayoutEffect, useRef, useState} from 'react';
-import type {StudioModel} from '../../shared/assistant.ts';
+import {coverageLabel, summarizeCoverage} from '../../shared/coverage.ts';
+import {effortName, type StudioModel} from '../../shared/assistant.ts';
 import {plainExchange, type DesktopReference, type DesktopRequest, type RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
-import {defaultMatch, validMatch} from '../../shared/referenceMatch.ts';
+import {defaultMatch, validMatch, type MatchChoices} from '../../shared/referenceMatch.ts';
 import {transitionName} from '../../shared/transitions.ts';
-import {allowedSharing, chatRequest, checkPreview, matchVideoMessage, recentTurns, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
+import {allowedSharing, chatRequest, checkPreview, matchVideoMessage, recentTurns, referenceStillCount, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
 import {desktopApi} from './api.ts';
 import {messageOf, providerName, revoke} from './AgentDialogs.tsx';
 import {MatchControls} from './MatchControls.tsx';
 import {StyleReferencePicker} from './StyleReferencePicker.tsx';
+import {RequestImages} from './RequestImages.tsx';
 
 export type Outgoing = {request: DesktopRequest; preview?: RequestPreview; claim: (signal: AbortSignal) => Promise<RequestPreview>};
 export type MessageInput = ChatInput & {firstCut:boolean; usedSources:ReadonlySet<string>; cut:string; protections:string};
@@ -21,22 +23,24 @@ type RequestProps = {
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   model: StudioModel;
   onEnableSharing: (choice: 'frames' | 'transcript') => void;
+  onReferenceChange?:(reference:DesktopReference|undefined,match:MatchChoices)=>void;
   onCollapse: () => void;
   onClose: () => void;
 };
 
 // Optional inline controls. The normal send path needs no intermediate UI.
-export function MessageContext({input, chat, ready, setReady, references = [], model, onEnableSharing, onCollapse, onClose}: RequestProps): React.ReactElement {
+export function MessageContext({input, chat, ready, setReady, references = [], model, onEnableSharing, onReferenceChange, onCollapse, onClose}: RequestProps): React.ReactElement {
   const [sharing, setSharing] = useState(input.sharing);
-  const [match, setMatch] = useState(defaultMatch);
-  const [reference, setReference] = useState<DesktopReference>();
+  const [sceneLabels, setSceneLabels] = useState(!!input.sceneLabels);
+  const [match, setMatch] = useState(input.match ?? defaultMatch);
+  const [reference, setReference] = useState<DesktopReference | undefined>(input.reference);
   const [importing, setImporting] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const needsReference = !reference && (choosing || chat.draft === matchVideoMessage(input));
+  const needsReference = !input.revise && !reference && (choosing || chat.draft === matchVideoMessage(input));
   const missing = reference?.kind === 'cut' && !references.some(item => item.id === reference.id);
   const [problem, setProblem] = useState('');
   const prompt = useRef<HTMLPreElement>(null);
-  const [more, setMore] = useState(needsReference);
+  const [more, setMore] = useState(needsReference || !!input.reference);
   const provider = providerName(model);
   const heading = 'Cue’s message to ' + provider;
   useLayoutEffect(() => {
@@ -51,7 +55,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       return;
     }
     const abort = new AbortController();
-    const request = chatRequest({...input, chat, sharing, reference, match});
+    const request = chatRequest({...input, chat, sharing, sceneLabels, reference, match});
     let token: string | undefined;
     let timer: number | undefined;
     let pending: Promise<RequestPreview> | undefined;
@@ -99,19 +103,21 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       abort.abort();
       if (token) revoke(token);
     };
-  }, [input, chat, sharing, reference, match, missing, importing, needsReference, setReady]);
+  }, [input, chat, sharing, sceneLabels, reference, match, missing, importing, needsReference, setReady]);
 
-  const recent = plainExchange({...input, sharing, reference}) ? recentTurns(input) : 0;
+  const recent = plainExchange({...input, sharing, sceneLabels, reference}) ? recentTurns(input) : 0;
   const choices: [keyof Sharing, string, boolean?][] = [
-    ['details', input.firstCut ? 'Clip list' : 'Timeline'],
+    ['details', input.revise ? 'Preview timeline' : input.firstCut ? 'Clip list' : 'Timeline', !!input.revise],
     ['frames', 'Still frames'],
     ['transcript', 'Transcript'],
     ['notes', 'Notes & style guidance', !!input.range || !sharing.details || !sharing.transcript],
-    ['history', 'Previous messages', !!input.range || !input.chat.turns.length || !sharing.notes || !sharing.frames],
+    ['history', 'Previous messages', !!input.range || !input.chat.turns.some(turn => !turn.motion) || !sharing.notes || !sharing.frames],
   ];
   const change = (key: keyof Sharing, checked: boolean): void => {
     if (key === 'details' && !checked) {
+      onReferenceChange?.(undefined,match);
       setReference(undefined);
+      setSceneLabels(false);
       setChoosing(false);
     }
     if (checked && ((key === 'frames' && !input.allowFrames) || (key === 'transcript' && !input.allowTranscript))) {
@@ -119,7 +125,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       setSharing({...sharing, [key]:true, history:false});
       return;
     }
-    setSharing(allowedSharing({...input, reference}, {...sharing, [key]:checked}));
+    setSharing(allowedSharing({...input, sceneLabels, reference}, {...sharing, [key]:checked}));
   };
   const choice = ([key, label, disabled]: typeof choices[number]): React.ReactElement =>
     <label key={key}><input type="checkbox" checked={sharing[key]} aria-label={label}
@@ -127,14 +133,21 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
   const preview = ready?.preview;
   const analysis = preview?.analysis;
   const sourceCount = preview?.sourceCount;
+  const sheets = preview?.frames.filter(frame => frame.cells).length ?? 0;
+  const footageStills = preview?.frames.filter(frame => !frame.reference).length ?? 0;
   return <section className="cue-request-content cue-message-context" aria-label="Included context"
     onKeyDown={event => {
       if (event.key === 'Escape' && !importing) {event.stopPropagation(); onCollapse();}
     }}>
       <button type="button" className="cue-context-reset" disabled={importing} onClick={onClose}>Reset</button>
       <fieldset>
-        <legend>Include with this message</legend>
+        <legend>What Cue sees</legend>
         <div className="cue-choices">{choices.slice(0,3).map(choice)}{recent > 0 && choice(['history', 'Recent chat'])}</div>
+        {sharing.details && input.firstCut && input.direction && !input.range && <div className="cue-choices">
+          <label><input type="checkbox" checked={sceneLabels} aria-label="Scene labels" disabled={importing}
+            onChange={event=>{setSceneLabels(event.target.checked); setSharing({...sharing,history:false});}}/>
+            Scene labels · text only, this message</label>
+        </div>}
         {recent > 0 && sharing.history && <p className="cue-chat-caption">
           Includes the last {recent === 1 ? 'message and reply' : recent + ' messages and replies'} with this model.
         </p>}
@@ -150,14 +163,15 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
           Selecting {[!input.allowFrames && 'stills', !input.allowTranscript && 'a transcript'].filter(Boolean).join(' or ')} also enables sharing in Settings. Both start off for each message.
         </p>}
         <details className="cue-request-more" open={more} onToggle={event => setMore(event.currentTarget.open)}>
-          <summary>Style reference, notes and history{(reference || sharing.notes) &&
+          <summary>{input.revise ? 'Notes and history' : 'Reference, notes and history'}{(reference || sharing.notes) &&
             ' · ' + [reference && 'reference', sharing.notes && 'notes', sharing.history && 'history'].filter(Boolean).join(', ') + ' included'}</summary>
-          <StyleReferencePicker project={input.video.projectId} usedSources={input.usedSources} cuts={references}
+          {!input.revise && <StyleReferencePicker project={input.video.projectId} usedSources={input.usedSources} cuts={references}
             enabled={sharing.details} allowFrames value={reference} importing={importing}
             needsReference={needsReference}
             onImport={busy => {
               setImporting(busy);
               if (busy) {
+                onReferenceChange?.(undefined,match);
                 setReference(undefined);
                 setChoosing(true);
               }
@@ -167,8 +181,12 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
               if (next && recent) setSharing({...sharing, history:false});
               setChoosing(false);
               setReference(next);
-            }}/>
-          {reference && !input.range && <MatchControls value={match} onChange={setMatch} firstCut={input.firstCut}/>}
+              onReferenceChange?.(next,match);
+            }}/> }
+          {reference && !input.range && <MatchControls value={match} onChange={value=>{
+            setMatch(value);
+            onReferenceChange?.(reference,value);
+          }} firstCut={input.firstCut}/>}
           {analysis && <div className="cue-reference-summary" role="status">
             <b>{analysis.shots} estimated {analysis.shots === 1 ? 'shot' : 'shots'} · {analysis.seconds} s</b>
             <span>{analysis.medianSeconds} s median shot{analysis.looks.length ? ' · ' + analysis.looks.join(', ') : ' · No clear grade'}</span>
@@ -182,7 +200,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
           <p className="cue-chat-caption">
             {reference?.kind === 'cut' && ' The reference shares timing, text styling, shot effects and transitions only. Its words, media and notes stay private.'}
             {!sharing.details ? ' Select ' + choices[0][1] + ' to choose a reference.' :
-              !reference && ' Imported references stay in this project’s Library, off the timeline.'}
+              !input.revise && !reference && ' Imported references stay in this project’s Library, off the timeline.'}
             {input.range ? ' A range excludes notes and previous messages.' :
               ' Notes require ' + choices[0][1] + ' and Transcript. Sharing conversations with attachments also requires notes and stills.'}
           </p>
@@ -190,6 +208,21 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
       </fieldset>
       {problem ? <p className="cue-chat-error" role="alert">{problem}</p> : preview ?
         <section className="cue-outgoing" aria-label="Outgoing content">
+          <p className="cue-chat-caption">{model.label}{preview.effort && ' · '+effortName(preview.effort)+' effort'}</p>
+          {preview.coverage && <details className="cue-request-more">
+            <summary>On this Mac · {coverageLabel(summarizeCoverage(preview.coverage))}</summary>
+            <p className="cue-chat-caption">{sceneLabels ? 'Sharing estimated labels and sample times.' : 'Labels stay on this Mac.'} Labels can be wrong.</p>
+            {preview.coverage.takes.map(({alias,evidence},index)=><p key={alias} className="cue-chat-caption">
+              <b>Clip {index+1} · </b>{evidence.status==='visual' ? evidence.samples.filter(s=>s.labels.length)
+                .map(s=>s.at.toFixed(1)+'s '+s.labels.join(', ')).join(' · ') :
+                evidence.samples.length ? 'Timing only · no clear subject' : 'Timing only · couldn’t inspect frames'}
+            </p>)}
+          </details>}
+          {preview.skills?.map(skill=><details className="cue-request-more" key={skill.id}>
+            <summary>{skill.name} · {skill.role} · {skill.version.slice(0,7)}</summary>
+            <p className="cue-chat-caption">{skill.reason}. Only written guidance is included.</p>
+            {skill.omitted.length>0 && <p className="cue-chat-caption">Skipped {skill.omitted.join(', ')}</p>}
+          </details>)}
           {!!preview.omitted?.length && <div className="cue-omissions" role="status">
             <b>Not included</b>
             <ul>{preview.omitted.map(({kind, reason}, index) =>
@@ -199,16 +232,16 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
             // The provider instructions come first. Open at the message and included context.
             if (event.currentTarget.open && prompt.current) prompt.current.scrollTop = prompt.current.scrollHeight;
           }}>
-            <summary>{heading} · {preview.frames.length} still{preview.frames.length === 1 ? '' : 's'}</summary>
+            <summary>{heading} · {sheets ? <>
+              {referenceStillCount(preview)} reference stills in {sheets} sheets
+              {!!footageStills && ' · '+footageStills+' footage still'+(footageStills === 1 ? '' : 's')}
+            </> : preview.frames.length+' still'+(preview.frames.length === 1 ? '' : 's')}</summary>
             <p className="cue-chat-caption">The {provider} CLI may add its own instructions.</p>
             <pre tabIndex={0} aria-label={heading} ref={prompt}>{preview.prompt}</pre>
           </details>
-          {preview.frames.length > 0 && <div className="cue-request-frames">
-            {preview.frames.map(({description,url}, index) =>
-              <figure key={index}><img src={url} alt={description}/><figcaption>{description}</figcaption></figure>)}
-          </div>}
+          <RequestImages key={preview.id} frames={preview.frames} className="cue-request-frames"/>
         </section> : <p role="status">{importing ? 'Importing into Library…' : needsReference ?
-          'Choose a style reference.' : !chat.draft.trim() ? 'Type a message to see the outgoing content.' : reference?.kind === 'file' ?
+          'Choose a reference video.' : !chat.draft.trim() ? 'Type a message to see the outgoing content.' : reference?.kind === 'file' ?
           'Analyzing the reference on this Mac…' : input.firstCut && sharing.details && !sharing.frames && !sharing.transcript ?
           'Finding moments on this Mac…' : 'Preparing a local preview…'}</p>}
   </section>;

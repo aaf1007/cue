@@ -134,7 +134,7 @@ async function run() {
   await page.press('.cue-recent [aria-label^="Main cut"]');
   await page.waitFor(playable);
   await page.waitFor(element(entry) + '?.offsetWidth > 0');
-  await page.press('[aria-label="Edit timeline"]');
+  await page.press('.cue-video-bar [aria-label="Show tracks"]');
   const withMask = box => ({...a.edit, clips: [{...a.edit.clips[0], blur: [box]}]});
   await moveMask(moved);
   await page.press('.cue-privacy button:not(.cue-primary)');

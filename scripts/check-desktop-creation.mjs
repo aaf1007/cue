@@ -77,24 +77,16 @@ async function newInLake() {
   await press('[aria-label="New video in Lake"]');
 }
 
-async function chooseStyle(value) {
-  await evaluate(`(() => {
-    const choice = document.querySelector('[aria-label="Style"]');
-    choice.value = ${JSON.stringify(value)};
-    choice.dispatchEvent(new Event('change',{bubbles:true}));
-  })()`);
-}
-
 try {
   await setup();
-  await test('Choosing the same style again overrides a manual No style selection', async () => {
+  await test('Choosing the same style again overrides a manual No preset selection', async () => {
     for (let i = 0; i < 2; i++) {
       await press(nav(3));
       await press('[aria-label="Customize Serif"]');
       await press('.style-bar .cue-primary');
       await waitFor(view('new'));
-      assert.equal(await evaluate(`document.querySelector('[aria-label="Style"]').value`), 'serif');
-      await chooseStyle('');
+      assert.equal(await evaluate(`document.querySelector('[aria-label="Saved look"]').value`), 'serif');
+      await press('[aria-label="Clear saved look"]');
     }
   });
   await test('A late response leaves the current video open', async () => {
@@ -125,7 +117,7 @@ try {
   });
   await test('Settings, keyboard and sidebar navigation respect unsaved style edits', async () => {
     await press(nav(3));
-    await press('[aria-label="New style"]');
+    await press('[aria-label="New look"]');
     for (const action of [() => press('.cue-nav-footer .cue-nav-link'), () => page.key('n',4), () => press(nav(2))]) {
       await action();
       await waitFor(visible('dialog.style-menu[open]'), {timeout:1800});
@@ -136,7 +128,7 @@ try {
     await press('dialog.style-menu[open] button:last-of-type');
     await waitFor(view('library'));
   });
-  await test('Project rename, explicit No style and inheriting the app style stay distinct', async () => {
+  await test('Project rename, explicit No preset and inheriting the app style stay distinct', async () => {
     for (const value of [undefined, '', '@default']) {
       await waitFor('!!document.querySelector(\'[aria-label="Rename project Lake"]\')');
       await evaluate('document.querySelector(\'[aria-label="Rename project Lake"]\').click()');

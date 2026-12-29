@@ -28,7 +28,31 @@
 .comment-pins > .comment-pin { position: absolute; display: grid; place-items: center; min-width: 26px; width: auto; height: 26px; min-height: 0; padding: 0 6px; transform: translateY(-100%); border: 2px solid var(--of-ink); border-radius: 13px 13px 13px 2px; background: var(--accent); color: var(--on-accent); font-size: var(--size-s); font-weight: 600; box-shadow: var(--shadow-pop); pointer-events: auto; }
 .comment-pins > span.comment-pin { pointer-events: none; }
 .comment-pins > .comment-pin.on { z-index: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
-.comment-place { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; }
+.comment-pins > .comment-place, .comment-pins > .comment-place:hover {
+  position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; padding: 0; border: 0;
+  background: none; pointer-events: auto; cursor: crosshair; outline: 2px solid var(--accent); outline-offset: -2px;
+}
+
+/* The box beside a place: under it, or over its pin in the lower half, and always whole inside the picture, which cuts off
+   what leaves it. The words scroll, so its height is known. */
+.comment-box { --w: min(236px, 100% - 16px); --h: 112px; position: absolute; z-index: 2; left: clamp(8px, var(--x) * 100% - 20px, 100% - var(--w) - 8px); top: clamp(8px, var(--y) * 100% + 10px, 100% - var(--h) - 8px); display: flex; flex-direction: column; gap: 8px; width: var(--w); height: var(--h); padding: 8px; border: 1px solid var(--line); border-radius: var(--rm); background: var(--raised); color: var(--text); box-shadow: var(--shadow-pop); pointer-events: auto; cursor: default; }
+.comment-box.above { top: clamp(8px, var(--y) * 100% - var(--h) - 34px, 100% - var(--h) - 8px); }
+html[data-theme="dark"] .comment-box { color-scheme: dark; }
+.comment-box > textarea { flex: 1; min-height: 0; width: 100%; padding: 6px 8px; resize: none; }
+.comment-box > div { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.comment-box > div > button { height: 28px; min-height: 0; padding: 0 10px; font-size: var(--size-s); white-space: nowrap; }
+.comment-box > div > .icon-btn { width: 28px; margin-right: auto; padding: 0; }
+/* On a picture this narrow, Esc or a click elsewhere cancels, and the two that matter share the row. */
+.comment-box { container-type: inline-size; }
+@container (max-width: 150px) {
+  .comment-box > div > .icon-btn { display: none; }
+  .comment-box > div { gap: 2px; }
+  .comment-box > div > button { flex: 1 1 auto; padding: 0 2px; font-size: 11px; }
+}
+@container (max-width: 100px) {
+  .comment-box > div { flex-direction: column; align-items: stretch; }
+  .comment-box > div > button { flex: none; height: 22px; }
+}
 
 .ruler > .comment-mark { position: absolute; bottom: 2px; z-index: 1; width: 11px; height: 11px; min-height: 0; padding: 0; border-radius: 6px 6px 6px 1px; background: var(--accent); }
 .ruler > .comment-mark:hover { background: var(--accent-line); }

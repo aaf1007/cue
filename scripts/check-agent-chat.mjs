@@ -14,6 +14,7 @@ const fixture = `
   import './src/styles.css';
   import './src/assistant.css';
   import './src/desktop/shell.css';
+  import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {AgentChat} from './src/desktop/AgentChat.tsx';
   import {api} from './src/api.ts';
   import {desktopApi} from './src/desktop/api.ts';
@@ -50,11 +51,11 @@ const fixture = `
   window.render=changes=>{
     Object.assign(props,changes);
     root.render(<div className="cue-desktop" style={{display:'grid',gridTemplate:'1fr / 1fr',padding:12}}>
-      <AgentChat ref={ref} {...props}/>
+      <EditingProvider initialSkills={[]}><AgentChat ref={ref} {...props}/></EditingProvider>
     </div>);
   };
   window.changeDefaults = changes => flushSync(()=>render(changes));
-  const preview = (id,req)=>({id,model:req.model,prompt:'Exact outgoing text — '+req.message+(req.sharing.details?' with selection':''),
+  const preview = (id,req)=>({id,model:req.model,effort:req.effort,prompt:'Exact outgoing text — '+req.message+(req.sharing.details?' with selection':''),
     sourceCount:req.sharing.details ? props.video.mediaIds.length : undefined,
     frames:req.reference?.frames?[{reference:true,description:'Style reference at 0.73s',url:document.createElement('canvas').toDataURL('image/jpeg')}]:
       req.sharing.frames?[{description:'Selected frame',url:document.createElement('canvas').toDataURL('image/jpeg')}]:[],
@@ -114,6 +115,7 @@ const {outputFiles} = await build({
   stdin:{contents:fixture,loader:'tsx',resolveDir:process.cwd()}, bundle:true, write:false, outdir:'test',
   loader:{'.woff2':'dataurl'}, define:{'process.env.NODE_ENV':'"production"'},
   plugins:[{name:'fake-player',setup(build) {
+    build.onLoad({filter:/\/DraftStage\.tsx$/},()=>({contents:'export function DraftStage(){ throw Error("This fixture has no playback stage"); }'}));
     build.onResolve({filter:/\/CutPlayer\.tsx$/},()=>({path:'fake-player',namespace:'local'}));
     build.onLoad({filter:/.*/,namespace:'local'},()=>({contents:player,loader:'tsx',resolveDir:process.cwd()}));
   }}],
@@ -166,7 +168,7 @@ try {
   await text('Check again');
   assert.ok(await evaluate('document.querySelector("aside.cue-chat").getBoundingClientRect().height>700'));
   assert.equal(await evaluate(draft+'.value'),'Keep the laugh at the end.');
-  await click('Edit manually');
+  await click('Show tracks');
   await click('Add footage');
   assert.deepEqual(await evaluate('actions.splice(0)'),['manual','media']);
   await shot('setup');
@@ -246,9 +248,9 @@ try {
   // Switching videos remounts the editor. Neither the range nor the selection survives.
   await evaluate('state.selection=null;render({video:state.two,range:undefined})');
   await wait(draft+'.value==="A different story"');
-  await evaluate(`const model=document.querySelector('[aria-label="Model"]');
-    model.value="claude-opus-5-5";model.dispatchEvent(new Event("change",{bubbles:true}))`);
-  await wait('document.querySelector(".cue-chat-select span").innerText.includes("Claude")');
+  await click('Model');
+  await evaluate('document.querySelector(`[role="menuitemradio"][value="claude-opus-5-5"]`).click()');
+  await wait('document.querySelector(".cue-model-trigger").innerText.includes("Opus 5.5")');
   assert.equal(await evaluate('state.sendSignal.aborted || revoked.includes(sent.at(-1))'),false,'sibling cancelled the paid request');
   await evaluate('state.reply()');
   await wait('Object.values(localStorage).some(value=>value.includes("The laugh stays in."))');
@@ -279,7 +281,7 @@ try {
   await wait('!!state.readTurn');
   await evaluate('state.savedRules=state.rules;state.holdTurn=false;state.readTurn();state.readTurn=null');
   await text('protected footage');
-  await click('Edit timeline');
+  await click('Show tracks');
   assert.deepEqual(await evaluate('actions.splice(0)'),['manual']);
   assert.equal(await evaluate('state.players'),0);
   await evaluate('state.savedRules=[]');
@@ -383,7 +385,7 @@ try {
   await wait('!!state.readTurn');
   await click('Stop request');
   await evaluate('state.readTurn()');
-  await wait('!document.body.innerText.includes("Applying…")');
+  await wait('!document.body.innerText.includes("Checking the cut…")');
   assert.deepEqual(await evaluate('actions'),[]);
   assert.equal(await evaluate(draft+'.value'),'Cancel this edit');
   assert.ok(await evaluate('!document.querySelector(".cue-chat-answer:last-of-type .cue-watch")'));
@@ -423,11 +425,11 @@ try {
   // A first cut can use source aliases and durations without a transcript or stills.
   await click('New chat');
   await evaluate('state.localRules=[];state.selection=null;state.edit={...state.before,clips:[]};render({range:undefined,allowTranscript:true,guidance:"Private style instructions",references:[{id:"ref-1",title:"Library / First version"}]})');
-  const reference = label('Style reference');
+  const reference = label('Reference video');
   const cannotSend = label('Send message') + '.disabled';
   const beforeMatch = await evaluate('requests.length');
-  await click('Match a video');
-  await text('Choose a style reference');
+  await click('Add reference');
+  await text('Choose a reference video');
   assert.ok(await evaluate(cannotSend));
   assert.ok(await evaluate(label('Clip list') + '.checked'));
   await wait('!' + reference + '.disabled');

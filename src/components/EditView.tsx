@@ -58,7 +58,9 @@ import type {AssistantEditor} from './ChatPanel.tsx';
 import type {SourceRule} from '../../shared/sourcePrivacy.ts';
 import {read, useWorkspace, write} from '../workspace.ts';
 import {useSendFrames} from './SendFrames.tsx';
-import {CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
+import {draftComment, draftRequest, saveDraft, type Spot} from '../commentDraft.ts';
+import {CommentBox, usePictureClick} from './CommentBox.tsx';
+import {at as clock, CommentPins, CommentsPanel, useCommenting} from './CommentsPanel.tsx';
 import {CanvasZoom, FrameMenu, SafeGuides, SideTabs, Strip, type ClipTab, type TextTab} from './WorkspaceChrome.tsx';
 
 // What the Inspector, the lane and the canvas act on.
@@ -110,7 +112,7 @@ type Props = {
   project: string;
   desktop?: DesktopControls;
   setContext: (c: string) => void;
-  ask: (message: string, options: {frames: boolean; firstCut?: boolean}) => void;
+  ask: (message: string, options: {frames: boolean; firstCut?: boolean; fromPin?: boolean; pinClip?: string}) => void; // fromPin: about one point of the picture, from its comment box
   assistantBusy: boolean;
   register: (h: EditorHandle | null) => void;
   onUnsaved: (project: string) => void; // changes couldn't be saved as the editor closed (kept in `leftover`)
@@ -1217,13 +1219,15 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   }, [playPart]);
 
   // A new comment on this moment, and one that is there.
-  const {begin: beginComment, choose: chooseComment} = commenting;
+  const {begin: beginComment, stop: stopPlacing, placing, choose: chooseComment, open: openDraft, close: closeDraft, draft} = commenting;
+  useEffect(() => stopPlacing(), [agent, desktop?.active, stopPlacing]);
   const newComment = useCallback((): void => {
-    if (!editRef.current || !hasContent(editRef.current)) return;
+    if (!editRef.current || !hasContent(editRef.current) || draft) return;
+    if (agent && placing) return stopPlacing();
     pausePlayback();
-    showComments();
+    if (!agent) showComments();
     beginComment();
-  }, [pausePlayback, showComments, beginComment]);
+  }, [agent, draft, placing, stopPlacing, pausePlayback, showComments, beginComment]);
   const openComment = useCallback((id: string): void => {
     const e = editRef.current;
     const comment = e && findComment(e, id);
@@ -1232,6 +1236,29 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     chooseComment(id);
     if (at != null) jumpTo(at);
   }, [showComments, chooseComment, jumpTo]);
+  // One typed on the picture, on the frame it shows now.
+  const commentAt = useCallback((spot: Spot): void => {
+    const e = editRef.current;
+    if (!e || !hasContent(e)) return;
+    pausePlayback();
+    openDraft(draftComment(e, newId('n'), spot, player.current?.getCurrentFrame() ?? frameRef.current));
+  }, [pausePlayback, openDraft]);
+  const pictureClick = usePictureClick(agent, pausePlayback, commentAt);
+  const lostShot = (): void => flash('That shot is no longer in the cut. Click the picture to place the comment again.', 4000, true);
+  const saveComment = (text: string): void => {
+    if (!draft || !editRef.current || !saveDraft(editRef.current, draft, text)) return lostShot();
+    update((doc) => saveDraft(doc, draft, text) ?? doc);
+    closeDraft();
+    chooseComment(draft.id);
+  };
+  const askAboutPoint = (text: string): void => {
+    const message = draft && editRef.current && draftRequest(editRef.current, draft, text);
+    if (!message || !draft) return lostShot();
+    closeDraft();
+    setSelection(draft.clip ? {kind:'clip', id:draft.clip} : null);
+    desktop?.setRange(undefined);
+    ask(message, {frames:false, fromPin:true, pinClip:draft.clip});
+  };
 
   // Keyboard. Nothing here while focus is in a field or the typing box.
   const onKeysRef = useRef(onKeys);
@@ -1241,7 +1268,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     const onKey = (e: KeyboardEvent) => {
       // Nor for a key already handled or part of a composition, nor behind an open dialog (after a click in one the
       // focus is on the page, so its keys come here).
-      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [role="dialog"]')) return;
+      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open], [role="dialog"], .draft-stage')) return;
       const t = e.target as HTMLElement;
       const field = t.closest('input, textarea, select, [contenteditable]');
       if (field && !(field === mousePicker() && e.key !== 'Tab')) return;
@@ -1269,7 +1296,8 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         e.preventDefault();
         onKeysRef.current();
       } else if (e.key === 'Escape') {
-        if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
+        if (placing) stopPlacing();
+        else if (typingRef.current) finishTyping(); // e.g. the typing box lost focus mid-composition
         else pick(null);
       } else if (e.key === 'Enter' && sel?.kind === 'text') {
         e.preventDefault();
@@ -1307,7 +1335,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [desktop?.active, undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, trimTo, nudge, togglePlay, jumpTo, pick]);
+  }, [desktop?.active, undo, redo, deleteSelected, duplicateSelected, splitAtPlayhead, startTyping, finishTyping, addCaptionAtPlayhead, newComment, placing, stopPlacing, trimTo, nudge, togglePlay, jumpTo, pick]);
 
   // For the test scripts (scripts/ui-check.mjs, playback-check.mjs): live reads of the editor's state.
   useEffect(() => {
@@ -1578,8 +1606,9 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
       />}
 
       <section className="stage">
+        {desktop?.agent && <div ref={desktop.onStage} className="cue-stage-host"/>}
         {desktop?.agent && <CutHeader format={frameMenu} versions={!!comparing}
-          comments={ws.side === 'comments'} onChat={desktop.onChat}
+          comments={ws.side === 'comments'} onChat={desktop.onChat} onComments={() => {stopPlacing(); showComments();}}
           onDraw={playerObj && !privacy?.problem ? drawHere : undefined}
           onHistory={() => comparing ? closeVersions() : void openVersions()}/>}
         <div className={!agent && zoom > 1 ? 'player-wrap zoomed' : 'player-wrap'}>
@@ -1596,7 +1625,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
               {agent && <button className="cue-pill" onClick={desktop?.onTimeline}>Open timeline</button>}
             </div>
           ) : hasContent(edit) && inputProps ? (
-            <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': agent ? 1 : zoom} as React.CSSProperties}>
+            <div className="canvas" style={{'--fw': edit.width, '--fh': edit.height, '--zoom': agent ? 1 : zoom} as React.CSSProperties} {...pictureClick}>
             <CanvasUIContext.Provider value={canvasUI}>
               <Player
                 key={playerKey}
@@ -1625,13 +1654,17 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
                 style={{width: '100%', height: '100%'}}
               />
               {guides && !agent ? <SafeGuides /> : null}
-              {ws.side === 'comments' && ws.sideOpen ? <CommentPins edit={edit} frame={frame} commenting={commenting} /> : null}
+              {agent || draft || (ws.side === 'comments' && ws.sideOpen) ? (
+                <CommentPins edit={edit} frame={frame} commenting={commenting} focusPlacement={agent && ws.side !== 'comments'} onOpen={agent ? openComment : chooseComment} onPlace={commentAt}>
+                  {draft ? <CommentBox draft={draft} when={clock(commentFrame(edit, draft) ?? frame, edit.fps)} asks={desktop ? 'Ask Cue' : 'Ask'} busy={assistantBusy}
+                    onSave={saveComment} onAsk={askAboutPoint} onCancel={closeDraft} /> : null}
+                </CommentPins>
+              ) : null}
             </CanvasUIContext.Provider>
             </div>
           ) : (
             <div className="player-empty">
               <p className={assistantBusy ? 'working' : ''}>{assistantBusy ? 'Working on it…' : media.length ? 'Nothing in the cut yet' : 'No footage yet'}</p>
-              {desktop?.onMotion && !assistantBusy && <button className="cue-pill" onClick={() => desktop.onMotion?.()}>Create motion graphics</button>}
               {assistantBusy ? null : desktop?.agent ? (
                 media.length ? <button className="cue-pill cue-primary" onClick={() => ask('Make a first cut', {frames:false, firstCut:true})}>Make a first cut</button> :
                   <button className="cue-pill cue-primary" onClick={desktop.onMedia}>Add footage</button>
@@ -1646,6 +1679,15 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
             </div>
           )}
         </div>
+        {desktop?.agent && !!edit.clips.length && !privacy?.problem && desktop.storyboard?.({
+          edit,media,frame,selected:selection?.kind==='clip' ? selection.id : undefined,
+          onSelect:shot=>{
+            jumpTo(shot.from);
+            setSelection({kind:'clip',id:shot.clip.id});
+            desktop.setRange(undefined);
+            desktop.onChat();
+          },
+        })}
         {desktop && !agent && <div className="cue-stage-playback">
           {playTime}
           <PreviewSpeed rate={desktop.rate} onPreview={desktop.onPreview}/>
@@ -1654,7 +1696,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         {desktop?.agent ? <AgentTransport frame={frame} duration={hasContent(edit) ? duration : 0} fps={edit.fps}
           muted={desktop.muted} rate={desktop.rate} playing={playing || waiting} enabled={!!playerObj && !privacy?.problem}
           range={desktop.range} setRange={desktop.setRange} toggle={togglePlay} jump={jumpTo} onPreview={desktop.onPreview}
-          onFullscreen={() => player.current?.requestFullscreen()} onComment={newComment}/> :
+          onFullscreen={() => player.current?.requestFullscreen()} placing={placing} onComment={draft ? undefined : newComment}/> :
           <Strip ws={ws} selected={selection?.kind} laid={laid} clipTab={clipTab} textTab={textTab} onClipTab={setClipTab} onTextTab={setTextTab}
             onFind={() => setFinding(true)} comments={openComments(edit).length} warnings={checkEdit(edit).length} busy={assistantBusy} />}
       </section>

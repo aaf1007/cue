@@ -1,3 +1,4 @@
+import type {MotionThread} from './MotionChat.tsx';
 import {type MatchSetup} from '../../shared/referenceMatch.ts';
 import {type DesktopStyle} from '../../shared/desktopStyle.ts';
 import {EditStudio, type StudioTab} from './EditStudio.tsx';
@@ -14,7 +15,9 @@ import {KeyboardGuide} from '../components/KeyboardGuide.tsx';
 import {TopbarSlots} from '../components/slots.ts';
 import {SideResizer} from '../components/WorkspaceChrome.tsx';
 import {useWorkspaceState, workspaceClasses, WorkspaceContext} from '../workspace.ts';
-import {AgentChat} from './AgentChat.tsx';
+import {useEditing} from './EditingContext.tsx';
+import {ShotStrip, type Storyboard} from './ShotStrip.tsx';
+import {AgentChat, type AgentChatHandle} from './AgentChat.tsx';
 import {desktopApi} from './api.ts';
 import type {DesktopExportDefaults} from './exportOptions.ts';
 import {MomentPicker} from './MomentPicker.tsx';
@@ -31,6 +34,8 @@ export type DesktopControls = {
   setRange: (value?: FrameRange) => void;
   onPreview: (change: Partial<Preferences>) => void;
   onChange: () => void; onMedia: () => void; onTimeline: () => void; onChat: () => void;
+  onStage?:(host:HTMLDivElement|null)=>void;
+  storyboard?:(props:Storyboard)=>React.ReactNode;
   onMotion?: (scene?:string)=>void;
   onRefresh: () => Promise<void>;
 };
@@ -38,24 +43,27 @@ type Props = {
   video: DesktopVideo; project: DesktopProject; prefs: Preferences; active: boolean; agent: boolean;
   setup?:MatchSetup; onSetup:()=>void; onSaveStyle:(style:DesktopStyle)=>void;
   startBrief: boolean; onBriefOpened: () => void;
+  motionNavigation?:MotionThread['navigation'];
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   editor: React.RefObject<EditorHandle | null>;
   configure: (change: Partial<Preferences>) => void;
   onMode: (view: 'agent'|'timeline') => void; onRefresh: () => Promise<void>; onIssue: (text: string) => void;
   onLibrary: () => void; onRename: () => void; onStyles: () => void;
 };
-type MotionSelection = {scene?:string; message?:string};
+type MotionSelection = {conversation?:boolean; scene?:string; message?:string};
 type FootageAction = {motion?:MotionSelection; kind: 'find' | 'media' | StudioTab; setup?:MatchSetup; video: DesktopVideo; edit: EditDoc; media: DesktopMedia[]};
 const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
 
-export function VideoWorkspace({video, project, editor, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
+export function VideoWorkspace({video, project, editor, motionNavigation, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
   onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
+  const {book:director} = useEditing();
   const ws = useWorkspaceState();
-  const chat = useRef<ChatHandle>(null);
+  const chat = useRef<AgentChatHandle>(null);
   const fallback = useRef<EditorHandle | null>(null);
   const register = useCallback((value: EditorHandle | null): void => {editor.current = value;}, [editor]);
   const standIn = useCallback((value: EditorHandle | null): void => {fallback.current = value;}, []);
   const getEditor = useCallback(() => editor.current ?? fallback.current, [editor]);
+  const [stage,setStage] = useState<HTMLDivElement|null>(null);
   const [status, setStatus] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [actions, setActions] = useState<HTMLElement | null>(null);
@@ -119,7 +127,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
   useEffect(() => {
     if (!active || !edit || !setup || opening.current === setup) return;
     opening.current = setup;
-    void openFootage(setup.motion ? 'Motion':'Match',setup);
+    void openFootage(setup.motion ? 'Motion':'Match',setup,setup.motion ? {conversation:true} : undefined);
   },[active,edit,setup,onSetup]);
   useLayoutEffect(() => {
     // Undo can restore the exact same object. A picker invalidated by an edit must stay closed.
@@ -137,10 +145,23 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
     exportOptions:{title: video.title, projectTitle: project.title, format:prefs.exportFormat, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
+    onStage:setStage,
+    storyboard:props=><ShotStrip {...props} project={video.id} locks={director.read(video.id).locks}
+      onLock={busy || director.unreadable(video.id) ? undefined : id=>director.toggleLock(video.id,id)}/>,
     onMotion:scene => void openFootage('Motion',undefined,{scene}),
     onMedia:showMedia, onTimeline:() => onMode('timeline'), onChat:ws.showChat, onRefresh,
   };
 
+  const inline = !!(agent && active && stage && footage?.kind==='Motion' && footage.motion?.conversation && footage.video.id===video.id);
+  const studio = (thread?:MotionThread) => footage && footage.kind !== 'media' && footage.kind !== 'find' && active && footage.video.id === video.id &&
+        <EditStudio thread={thread && {...thread,navigation:motionNavigation}} key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
+          motion={footage.motion} model={prefs.model} allowFrames={prefs.allowFrames} rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
+          setRange={desktop.setRange} onReviewReference={setup=>{
+            closed();
+            mark(undefined);
+            ws.showChat();
+            chat.current?.reviewReference(setup);
+          }}/>;
   return <WorkspaceContext.Provider value={ws}>
     <header className="cue-bar cue-video-bar">
       <div className="cue-path">
@@ -150,14 +171,14 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
       </div>
       <div className="topbar-status" ref={setStatus}/>
       <div className="topbar-tools" ref={setTools}/>
-      <button className="cue-pill studio-open" disabled={!edit || busy} onClick={() => void openFootage('Match',setup)}
-        title="Create motion graphics, match a reference, edit the script or design a cover">Studio</button>
+      <button className="cue-pill studio-open" disabled={!edit || busy || inline} onClick={() => void openFootage('Match',setup)}
+        title="Borrow a look or rhythm, animate a title, edit the script or design a cover">Studio</button>
       <div className="topbar-slot" ref={setActions}>
-        {agent ? <button className="cue-pill cue-toggle-timeline" aria-label="Edit timeline" title="Edit timeline" onClick={switchView}>
+        {agent ? <button className="cue-pill cue-toggle-timeline" disabled={inline} aria-label="Show tracks" title="Open your saved cut to trim and reorder clips, edit captions and adjust sound" onClick={switchView}>
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
             <rect x="2" y="2" width="14" height="14" rx="2"/><path d="M2 11h14M7 11v5"/>
-          </svg><span>Edit timeline</span></button> :
-          <button className="cue-pill cue-back-to-agent" aria-label="Back to Agent" title="Back to Agent" onClick={switchView}>
+          </svg><span>Show tracks</span></button> :
+          <button className="cue-pill cue-back-to-agent" aria-label="Back to Agent" title="Return to the storyboard, video player and chat" onClick={switchView}>
             <IconBack/><span>Back to Agent</span>
           </button>}
       </div>
@@ -167,11 +188,12 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
         <main className="main">
           <EditorBoundary key={video.id} project={video.id} standIn={standIn} setContext={ignoreContext}>
             <EditView project={video.id} desktop={desktop} register={register} setContext={ignoreContext} ask={ask}
-              assistantBusy={busy} onUnsaved={onUnsaved} onRestored={changed} onKeys={() => setKeys(true)}/>
+              assistantBusy={busy || inline} onUnsaved={onUnsaved} onRestored={changed} onKeys={() => setKeys(true)}/>
           </EditorBoundary>
         </main>
       </TopbarSlots.Provider>
-      <AgentChat onMotion={message=>void openFootage('Motion',undefined,{message})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
+      <AgentChat statusHost={status} stage={agent ? stage : null} muted={prefs.muted} renderMotion={inline ? studio : undefined}
+        onMotion={message=>void openFootage('Motion',undefined,{message,conversation:true})} ref={chat} video={video} references={references} hidden={!active} getEditor={getEditor} onBusy={setBusy}
         startBrief={startBrief} onBriefOpened={onBriefOpened}
         model={prefs.model} onModel={model => configure({model})}
         onEnableSharing={choice => configure(choice === 'frames' ? {allowFrames:true} : {allowTranscript:true})}
@@ -179,10 +201,7 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
         range={selected} setRange={desktop.setRange} guidance={edit && styleGuidance(edit)} allowFrames={prefs.allowFrames}
         allowTranscript={prefs.allowTranscript} revision={revision}/>
       {!agent && <SideResizer/>}
-      {footage && footage.kind !== 'media' && footage.kind !== 'find' && active && footage.video.id === video.id &&
-        <EditStudio key={video.id} tab={footage.kind} initial={footage.setup} video={footage.video} edit={footage.edit}
-          motion={footage.motion} model={prefs.model} allowFrames={prefs.allowFrames} rows={footage.media} cuts={references ?? []} handle={editor.current} onClose={closed} onSaveStyle={onSaveStyle}
-          setRange={desktop.setRange}/>}
+      {!inline && studio()}
       {keys && <KeyboardGuide onClose={() => setKeys(false)}/>}
       {footage?.kind === 'media' && <VideoMedia video={footage.video} edit={footage.edit} rows={footage.media}
         onClose={closed} onSaved={async () => {
@@ -193,7 +212,9 @@ export function VideoWorkspace({video, project, editor, active, agent, prefs, co
           onApply={async (next, focus) => {
             const handle = editor.current;
             if (!handle?.assistant || handle.project !== video.id) throw new Error('Reopen the video before adding this moment.');
-            await handle.assistant.apply(footage.edit, styleNewItems(footage.edit, next));
+            const after = styleNewItems(footage.edit,next);
+            director.check(video.id,footage.edit,after);
+            await handle.assistant.apply(footage.edit,after);
             handle.assistant.focus(focus);
           }}/>}
     </div>

@@ -1,3 +1,6 @@
+import type {MotionThread} from './MotionChat.tsx';
+import {ModePicker} from './DirectionControls.tsx';
+import {useEditing} from './EditingContext.tsx';
 import type {ModelId} from '../../shared/assistant.ts';
 import {MotionStudio} from './MotionStudio.tsx';
 import React, {useEffect, useRef, useState} from 'react';
@@ -22,14 +25,17 @@ import './editStudio.css';
 
 export type StudioTab = 'Match'|'Motion'|'Script'|'Cover';
 type Props = {
+  thread?:MotionThread;
   motion?:{scene?:string;message?:string}; model:ModelId; allowFrames:boolean;
   tab:StudioTab; video:DesktopVideo; edit:EditDoc; rows:DesktopMedia[]; handle:EditorHandle|null;
+  onReviewReference:(setup:MatchSetup)=>void;
   initial?:MatchSetup; cuts:Pick<DesktopVideo,'id'|'title'>[];
   onSaveStyle:(style:DesktopStyle)=>void; onClose:()=>void; setRange:(range:FrameRange)=>void;
 };
 
 export function EditStudio(props:Props):React.ReactElement {
   const {video, edit, rows, handle, initial, cuts, onSaveStyle, onClose, setRange} = props;
+  const {book} = useEditing();
   const [tab,setTab] = useState(props.tab);
   const [draft,setDraft] = useState(edit);
   const [leaving,setLeaving] = useState<StudioTab|'close'>();
@@ -98,7 +104,7 @@ export function EditStudio(props:Props):React.ReactElement {
     return () => request.current?.abort();
   },[]);
 
-  async function apply(after:EditDoc):Promise<void> {
+  async function apply(after:EditDoc,onApplied?:()=>void):Promise<void> {
     setApplying(true);
     setIssue('');
     const controller = new AbortController();
@@ -112,7 +118,9 @@ export function EditStudio(props:Props):React.ReactElement {
       if (problem) throw new Error(problem);
       const available = new Set(disk.media.filter(row => !row.missing).map(item => item.src));
       if ([...recordingSources(after)].some(src => !available.has(src))) throw new Error('Relink missing footage first.');
+      book.check(video.id,edit,after);
       await handle.assistant.apply(edit,after,undefined,controller.signal);
+      onApplied?.();
       onClose();
     } catch (error) {
       if (!controller.signal.aborted) {setIssue(messageOf(error));setApplying(false);}
@@ -150,7 +158,15 @@ export function EditStudio(props:Props):React.ReactElement {
       setIssue('');
     } catch (error) {setIssue(messageOf(error));}
   }
-  if (tab === 'Motion') return <MotionStudio video={video} edit={edit} initial={props.motion}
+  const collaborate = reference && !match.montage && validMatch(match) && <div className="studio-actions">
+    <ModePicker mode={book.read(video.id).mode} disabled={busy || book.unreadable(video.id)}
+      onChange={mode=>book.update(video.id,{mode})}/>
+    <button className="cue-pill" disabled={busy || unavailableTake || (first && !main.length)}
+      title="Review your reference and what to borrow in chat. Nothing is sent until you press Send."
+      onClick={()=>props.onReviewReference({match,reference:reference.kind==='file'?{...reference,frames:false}:reference})}>
+      Review with Cue</button>
+  </div>;
+  if (tab === 'Motion') return <MotionStudio thread={props.thread} video={video} edit={edit} initial={props.motion}
     reference={initial?.reference?.kind==='file'?initial.reference.id:undefined}
     media={media} base={base} applying={applying} issue={issue} model={props.model} allowFrames={props.allowFrames}
     start={handle?.frame?.()??0} onApply={apply} onClose={onClose}/>;
@@ -184,22 +200,23 @@ export function EditStudio(props:Props):React.ReactElement {
             <button className="cue-pill cue-primary" disabled={busy || !preview.changes.length}
               onClick={() => void apply(preview.after)}>{applying ? 'Applying…' : 'Apply match'}</button>
           </div>
+          {collaborate}
           {example && preview.pattern && <div className="studio-save">
             <strong>Save these measurements</strong>
-            <p>Keep timing and appearance in Styles. No source footage or words are saved.</p>
-            {saved ? <p role="status">Saved “{saved}” in Styles</p> : <>
-              <input aria-label="Style name" type="text" placeholder="Style name" maxLength={64} value={styleName}
+            <p>Keep the timing and appearance in Saved looks. No source footage or words are saved.</p>
+            {saved ? <p role="status">Added “{saved}” to Saved looks</p> : <>
+              <input aria-label="Look name" type="text" placeholder="Look name" maxLength={64} value={styleName}
                 onChange={e => setStyleName(e.target.value)}/>
-              <button className="cue-pill" disabled={busy || !styleName.trim()} onClick={save}>Save style</button></>}
+              <button className="cue-pill" disabled={busy || !styleName.trim()} onClick={save}>Save look</button></>}
           </div>}
         </section>
       </div> : <section className="studio-setup">
-        <h3>Match a finished video</h3>
-        <p>Preview a local edit before applying it. Nothing is sent to an agent.</p>
+        <h3>What should we borrow?</h3>
+        <p>Add a reference for timing, color or titles. This preview runs on your Mac. Your reference stays off the timeline.</p>
         <StyleReferencePicker project={video.projectId} usedSources={recordingSources(edit)}
           enabled={!progress && !applying} local allowFrames={false} cuts={cuts} value={reference}
           onChange={value => setSetup({...setup,reference:value})} importing={importing} onImport={setImporting} needsReference={false}/>
-        {!reference && hasPattern && <p>Using saved style “{edit.preset?.title}”</p>}
+        {!reference && hasPattern && <p>Using saved look “{edit.preset?.title}”</p>}
         <MatchControls value={match} onChange={value => setSetup({...setup,match:value})} firstCut={first}
           allowMontage={!hasContent(edit)} disabled={busy}/>
         {first && <p>{main.length > 1 ? main.length + (match.montage ? ' recordings selected' : ' recordings in order') :
@@ -214,6 +231,7 @@ export function EditStudio(props:Props):React.ReactElement {
             onClick={() => void analyze()}>Preview match</button>
           {progress && <span role="status">{progress}</span>}
         </div>
+        {collaborate}
       </section>)}
       {tab === 'Script' && <ScriptPanel {...{video,edit,media,rows,applying,apply,draft,setDraft}} rules={snapshot?.savedRules} start={handle?.frame?.() ?? 0}
         onSelect={range => {handle?.seek?.(range.from);setRange(range);onClose();}}/>}

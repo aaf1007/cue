@@ -2,6 +2,9 @@ import {randomUUID} from 'node:crypto';
 import type {Express, Response} from 'express';
 import {isSelectedDirectory} from '../desktop/import.ts';
 import {importBrowserProject} from './desktopMigration.ts';
+import {readSkillFolder} from './skillFolder.ts';
+import {SkillImportError} from './skillImportSource.ts';
+import {registerSkillLibrary} from './skillLibrary.ts';
 import {DESKTOP} from './paths.ts';
 
 const unavailable = 'Cue couldn’t open the folder chooser. Try again from the editor.';
@@ -26,7 +29,7 @@ export function registerDesktopTransfer(app: Express, preparePreviews: (videoId:
     pending.finish(Object.keys(data).length === 3 ? data.directory : undefined);
   });
 
-  function choose(res: Response): Promise<unknown> {
+  function choose(res: Response, type: 'choose-browser-project' | 'choose-skill-folder'): Promise<unknown> {
     return new Promise(resolve => {
       const id = randomUUID();
       const cancel = (): void => finish(undefined);
@@ -40,29 +43,34 @@ export function registerDesktopTransfer(app: Express, preparePreviews: (videoId:
       pending = {id, finish};
       res.once('close', cancel);
       try {
-        host.postMessage({type:'choose-browser-project', id});
+        host.postMessage({type, id});
       } catch {
         cancel();
       }
     });
   }
 
-  app.post('/api/desktop/import', async (req, res) => {
+  const preview = registerSkillLibrary(app);
+  const skillRoute = '/api/desktop/skills/folder';
+  const projectRoute = '/api/desktop/import';
+  app.post([projectRoute, skillRoute], async (req, res) => {
+    const skill = req.originalUrl === skillRoute;
     res.set('Cache-Control', 'no-store');
-    if (req.originalUrl !== '/api/desktop/import' || !req.is('application/json') ||
+    if ((!skill && req.originalUrl !== projectRoute) || !req.is('application/json') ||
         !req.body || typeof req.body !== 'object' || Array.isArray(req.body) || Object.keys(req.body).length) {
       return res.status(400).json({error:'Choose a folder using the desktop app.'});
     }
     if (stopping) return res.status(503).json({error:unavailable});
-    if (busy) return res.status(409).json({error:'A project import is already in progress.'});
+    if (busy) return res.status(409).json({error:'A folder import is already in progress.'});
 
     busy = true;
     try {
-      const directory = await choose(res);
+      const directory = await choose(res, skill ? 'choose-skill-folder' : 'choose-browser-project');
       if (res.destroyed) return;
       if (directory === timedOut) return res.status(408).json({error:'The folder selection timed out. Choose the folder again.'});
       if (directory === null) return res.json({cancelled:true});
       if (stopping || !isSelectedDirectory(directory)) return res.status(503).json({error:unavailable});
+      if (skill) return res.json(await preview(() => readSkillFolder(directory)));
       host.postMessage({importing: true});
       try {
         const imported = await importBrowserProject(directory);
@@ -72,6 +80,8 @@ export function registerDesktopTransfer(app: Express, preparePreviews: (videoId:
         host.postMessage({importing: false});
       }
     } catch (error) {
+      if (skill) return res.status(422).json({error:error instanceof SkillImportError ? error.message :
+        'Could not read this folder. Choose a skill you can open on this Mac.'});
       // The importer translates filesystem and media errors to path-free guidance.
       return res.status(422).json({error:error instanceof Error ? error.message : 'Could not verify this project.'});
     } finally {
