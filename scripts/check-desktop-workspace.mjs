@@ -32,6 +32,15 @@ async function resizeSidebar(width) {
 }
 
 async function checkEditorLayout() {
+  const tabs = await page.evaluate(`[...document.querySelectorAll('.asset-tabs [role="tab"]')].map(tab => ({
+    name: tab.innerText, icon: !!tab.querySelector('svg[aria-hidden="true"]'),
+    overflow: tab.scrollWidth - tab.clientWidth, selected: tab.ariaSelected === 'true'
+  }))`);
+  assert.equal(tabs.length, 9);
+  assert.equal(tabs.filter(tab => tab.selected).length, 1);
+  for (const tab of tabs) assert.ok(tab.icon && tab.overflow <= 1, tab.name + ' fits beside its icon');
+  assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.tick > span')).backgroundColor ===
+    getComputedStyle(document.querySelector('.ruler')).backgroundColor`), true, 'Timestamps blend into the ruler');
   const [editor, timeline, canvas, playback, side] = await Promise.all(
     ['.edit', '.timeline', '.stage .canvas', '.cue-stage-playback', '.ws-chat-slot'].map(rect));
   assert.ok(Math.abs(timeline.width - editor.width) < 2, 'The timeline spans the editor');

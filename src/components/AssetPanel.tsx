@@ -41,6 +41,7 @@ const TABS: [id: LibraryTab, name: string, icon: React.ReactNode][] = [
 
 type Props = {
   ws: Workspace;
+  tabIcon?: (tab: LibraryTab) => React.ReactNode;
   importVideos: React.RefObject<(() => void) | null>;
   project: string;
   edit: EditDoc;
@@ -105,7 +106,7 @@ const Sample: React.FC<{kind: Tile['kind']; look: Look}> = ({kind, look}) => {
   );
 };
 
-export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onDraw, onAddLaid, onAddSound, under, onStyle, update, endGroup}) => {
+export const AssetPanel: React.FC<Props> = ({ws, tabIcon, importVideos, project, edit, frame, cut, onPlayCut, onPlayShot, onShowShot, selectedId, onPreview, media, unreadable, preparing, onAdd, onProxies, onRefresh, onAddText, onAddCaption, onDraw, onAddLaid, onAddSound, under, onStyle, update, endGroup}) => {
   const tab = ws.library;
   const tabs = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
@@ -156,7 +157,7 @@ export const AssetPanel: React.FC<Props> = ({ws, importVideos, project, edit, fr
       <nav ref={tabs} className="asset-tabs" role="tablist" aria-label="Library">
         {TABS.map(([id, name, icon]) => (
           <button key={id} role="tab" data-tab={id} aria-selected={tab === id} className={`asset-tab ${tab === id ? 'on' : ''}`} onClick={() => ws.showLibrary(id)}>
-            {icon}
+            {tabIcon?.(id) ?? icon}
             <span>{name}</span>
           </button>
         ))}

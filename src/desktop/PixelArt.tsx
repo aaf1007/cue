@@ -1,4 +1,5 @@
 import React from 'react';
+import type {LibraryTab} from '../workspace.ts';
 
 // A 16-unit grid keeps the same silhouettes in the sidebar and the miniature theme previews.
 const symbols = {
@@ -13,7 +14,23 @@ const symbols = {
   </>,
   skills: <path fill="light-dark(#079458, #26ce82)" d="M10 1h2v2h2v1h-2v2h-2V4H8V3h2zM4 2h1v2h1v2h1v1h1v1h1v1H7v1H6v2H5v2H4v-2H3v-2H2V9H0V8h1V7h1V6h1V4h1zM11 9h1v2h2v1h1v1h-2v1h-1v2h-1v-2h-1v-1H8v-1h1v-1h2z" />,
   project: <path fill="light-dark(#cb680e, #ff993f)" fillRule="evenodd" d="M2 1h6v1h1v1h6v11h-1v1H2v-1H1V2h1zM2 6v7h12V6z" />,
+  images: <path fill="light-dark(#8054db, #a57bff)" fillRule="evenodd" d="M2 2h12v1h1v11H1V3h1zM2 12l4-5 3 3 2-2 3 4zM10 4h2v2h-2z" />,
+  sounds: <path fill="light-dark(#079458, #2bcf87)" d="M6 3h3V2h4V1h2v10h-1v1h-3v-1h-1V9h1V8h2V5H9v1H7v7H6v1H2v-1H1v-2h1v-1h3V3z" />,
+  captions: <path fill="light-dark(#cb680e, #f99e40)" fillRule="evenodd" d="M1 2h14v11H6v1H4v1H3v-2H1ZM3 6h6v1H3zm7 0h3v1h-3zM3 9h3v1H3zm4 0h6v1H7z" />,
+  text: <path fill="light-dark(#007fb7, #4fc8fd)" d="M1 2h14v4h-2V4H9v8h2v2H5v-2h2V4H3v2H1z" />,
+  overlays: <path fill="light-dark(#dd3070, #ff659b)" fillRule="evenodd" d="M1 1h10v3H4v7H1zM5 5h10v10H5zM7 7h6v6H7z" />,
+  transitions: <path fill="light-dark(#6c52db, #9c87ff)" d="M1 2h7v2H6v2H5v2H4v2H3v2H2v2H1zM15 2v12H6v-2h2v-2h1V8h1V6h1V4h2V2Z" />,
 };
+
+const tabIcons: Record<LibraryTab, keyof typeof symbols> = {
+  media: 'video', images: 'images', sounds: 'sounds',
+  captions: 'captions', text: 'text', overlays: 'overlays',
+  effects: 'skills', transitions: 'transitions', styles: 'looks',
+};
+
+export function assetIcon(tab: LibraryTab): React.ReactElement {
+  return <PixelIcon name={tabIcons[tab]} size={16} />;
+}
 
 export function PixelIcon({name, size = 25}: {name: keyof typeof symbols; size?: number}): React.ReactElement {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" shapeRendering="crispEdges" stroke="none">
