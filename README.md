@@ -1,18 +1,51 @@
 # Cue
 
-Cue is a local video editor for footage and motion graphics. The Mac app and browser Studio share the same timeline and renderer. Each keeps its own library.
+**A video editor for Mac.** Describe a rough cut, choose the shots you want to keep, then fine-tune each frame on the timeline.
+
+[**Download Cue for Mac**](https://github.com/aaf1007/cue/releases) · [Watch the launch film](#cut-by-feel) · [Build from source](#build-and-check-the-mac-app)
+
+<a href="https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-edit.mp4">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/aaf1007/cue/releases/download/pr-assets/agent-dark.png">
+    <img src="https://github.com/aaf1007/cue/releases/download/pr-assets/agent-light.png" alt="A six-shot surf diary in Cue, with the selected wave in the player and editing instructions beside it" width="100%">
+  </picture>
+</a>
 
 ## Cue Desktop for Apple silicon
 
-[**Download Cue 0.2.0 Preview for Mac**](https://github.com/aaf1007/cue/releases/download/v0.2.0/Cue-0.2.0-arm64.dmg) · 261 MB · Apple silicon · macOS 26 or later
+**macOS 26 or later** · Public preview · Apple silicon
 
-Quit Cue if it’s running. Open the disk image, drag **Cue** into **Applications** and choose **Replace** if prompted. Open Cue from Applications. This preview is signed with Developer ID and notarized by Apple.
+Open [Releases](https://github.com/aaf1007/cue/releases) and download the `arm64.dmg` from the newest numbered preview. Quit Cue, open the disk image, and drag **Cue** into **Applications**. Choose **Replace** if prompted. Each numbered release includes checksums and sources for the bundled media tools.
 
-[Release notes](https://github.com/aaf1007/cue/releases/tag/v0.2.0) · [SHA-256 checksums](https://github.com/aaf1007/cue/releases/download/v0.2.0/SHA256SUMS.txt) · [Media tool sources](https://github.com/aaf1007/cue/releases/download/v0.2.0/Cue-0.2.0-media-sources.tar.gz)
+You can cut footage, add captions, draw on a frame, and export locally without an account. To edit by conversation, sign in to Claude Code or Codex on your Mac. **What Cue sees** lets you review the material included in a request.
 
-[Cue 0.2.0](https://github.com/aaf1007/cue/tree/v0.2.0) adds reference matching, freehand drawing, motion graphics, Script, Cover, custom canvas sizes, QuickTime export and automatic updates.
+## Make your first cut
 
-Open **Cue.app** and choose **New video**. Choose a project, add footage, then click **Show tracks** to open the timeline. Click the ruler to seek. Click a clip to select it for editing. Add a shot from the media bin, trim it and click **Export** to review the destination, name, quality and sound. The bundled player, renderer, fonts and media tools let you edit and export without an internet connection or an agent account.
+1. **Add footage.** Choose **New video**, name your project, and drop in a few clips.
+2. **Pick a starting point.** Choose **Show tracks** to edit by hand. With a connected agent, try **Quick draft** for a first pass or **Direct with me** to make choices as you go.
+3. **Refine the timing.** Select a shot in the storyboard. Open **Show tracks** to trim it in place. **Back to Agent** keeps your selection and undo history.
+4. **Export.** Choose MP4 or MOV, check the frame size and sound, and save a copy.
+
+> “Open on the empty beach. Hold the first wave a little longer. End on the walk back to shore.”
+
+![Selecting a shot in the storyboard and opening it on the timeline](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-edit.gif)
+
+[Storyboard to timeline · 7 seconds](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-edit.mp4) &nbsp; · &nbsp; [Switch from dark to light · 6 seconds](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-appearance.mp4)
+
+Choose **Settings → General → Appearance** for Light, Dark, or System. Your accent color stays the same when you switch.
+
+## Cut by feel
+
+[![Play the Cue launch film, with the Cue mark rising over a pixel hillside](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-sunrise.png)](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-launch.mp4)
+
+[**Watch the launch film** · 7 seconds · 1080p60](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-launch.mp4)
+
+Made with Cue’s motion layers and renderer. The film’s pixel landscapes inspired the desktop interface. The recordings above show the working app with sample footage and a scripted conversation.
+
+## Guides
+
+<details>
+<summary><strong>Editing on Mac</strong> · Footage, privacy, directing, motion graphics, and backups</summary>
 
 - **One recording, several videos.** Select footage in **Library** and choose **New video** for each story. Each video gets its own timeline, versions, conversations and exports. **Show tracks** and **Back to Agent** keep the same cut and undo history.
 - **Find a moment.** Search available words, audition a passage and adjust the range before inserting it. English speech recognition requires Apple silicon and macOS 26 or later. The first transcription may download an Apple language model. You can always set times by hand. Optional text to speech uses [uv](https://docs.astral.sh/uv/) and separate voice downloads.
@@ -29,7 +62,7 @@ Open **Cue.app** and choose **New video**. Choose a project, add footage, then c
 
 ### Mac updates
 
-**Upgrading from 0.1.0?** Install the [0.2.0 preview](#cue-desktop-for-apple-silicon) manually once. It opens your existing library and can download future previews and stable releases automatically.
+**Upgrading from 0.1.0?** Install the [current Mac preview](#cue-desktop-for-apple-silicon) manually once. It opens your existing library and can download future previews and stable releases automatically.
 
 After that, Cue checks GitHub 30 seconds after launch and every six hours while open. It downloads eligible updates in the background. Quit normally to install an update, then reopen Cue. Your library stays in place. Checks send no filenames, footage or chat content.
 
@@ -150,6 +183,11 @@ A failed save leaves your cut open for **Retry**. If the app offers a recovered 
 
 Some older builds cannot read projects that track removed recordings or unverified missing originals. They can list the project as unavailable. Always roll back with the matching backup. Avoid mixing files across versions or editing Cue’s internal records.
 
+</details>
+
+<details>
+<summary><strong>Mac development</strong> · Local setup, tests, releases, and performance</summary>
+
 ### Build and check the Mac app
 
 Use an Apple silicon Mac with macOS 26, the matching SDK, Swift, Node.js 26, npm and FFmpeg (`brew install ffmpeg`). Install Chrome for the browser tests. The first build downloads Electron and the pinned Chromium renderer.
@@ -245,6 +283,11 @@ After packaging, run `node scripts/benchmark-desktop.mjs` to time ten pairs of f
 Both players use the same production client build, cut and proxy. The Mac runs first. The browser test launches headless Chrome and an isolated Studio server, which both count toward its memory total. OS caches stay warm. Capturing frames adds overhead and can miss pictures. A second pass with capture off measures the player clock and decoder counters. Audio timing is sampled inside the player with muted output.
 
 Keep the Cue window visible through both passes. macOS can stop painting a covered or minimized window while the media clock advances. Each phase reports any `hidden` intervals in milliseconds from its start. The scores include those intervals. Repeat an interrupted run to measure visible playback.
+
+</details>
+
+<details>
+<summary><strong>Browser Studio</strong> · Run locally, edit a practice project, and export</summary>
 
 ## Browser Studio
 
@@ -366,6 +409,11 @@ The source check reads the Git index and rejects unexpected files, binary data a
 ```sh
 install -m 755 scripts/protect-push.sh "$(git rev-parse --git-path hooks)/pre-push"
 ```
+
+</details>
+
+<details>
+<summary><strong>Design notes</strong> · Reference matching, motion graphics, and evaluation</summary>
 
 ## Reference matching and motion graphics PRD
 
@@ -507,5 +555,7 @@ The reference is 1280 × 720 at 60 fps. These are zero-based scene starts. Frame
 - Repeat with a previously unseen, authorized film and another kit. Annotate it independently before generating. Record failed attempts and have reviewers judge the motion and legibility blind. Keep this result separate from the style study.
 
 For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/finishedReference.test.ts` and `node scripts/benchmark-agent.ts --video`. The first includes the real opening when the file is supplied. The second covers synthetic cuts and transitions. Both are detector checks. Full recreation requires the rendered comparison above.
+
+</details>
 
 </details>
