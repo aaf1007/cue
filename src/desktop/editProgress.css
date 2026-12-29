@@ -13,7 +13,7 @@
   }
 }
 .cue-video-bar .cue-work-state {
-  min-width: 0; overflow: hidden;
+  color: var(--muted); min-width: 0; overflow: hidden;
   & button { background: var(--accent-soft); padding: 3px 7px; border-radius: 7px; font: inherit; color: var(--text); }
   & button:hover { background: var(--hover); }
 }

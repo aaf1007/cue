@@ -10,6 +10,7 @@ import {onEvent} from '../api.ts';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import {EditView, type EditorHandle} from '../components/EditView.tsx';
 import {EditorBoundary} from '../components/EditorBoundary.tsx';
+import {IconFolder} from '../components/homeIcons.tsx';
 import {IconBack, IconChevron} from '../components/icons.tsx';
 import {KeyboardGuide} from '../components/KeyboardGuide.tsx';
 import {TopbarSlots} from '../components/slots.ts';
@@ -165,7 +166,7 @@ export function VideoWorkspace({video, project, editor, motionNavigation, active
   return <WorkspaceContext.Provider value={ws}>
     <header className="cue-bar cue-video-bar">
       <div className="cue-path">
-        <button onClick={onLibrary} title={project.title}>{project.title}</button>
+        <button onClick={onLibrary} title={project.title}><IconFolder />{project.title}</button>
         <span>/</span>
         <button onClick={onRename} title={video.title}><strong>{video.title}</strong><IconChevron size={15}/></button>
       </div>

@@ -70,7 +70,7 @@ export function ShotStrip({project,edit,media,frame,locks,fixed,changed,selected
           title={'Jump to '+previewClock(from,edit.fps)+' and select '+name.toLowerCase()+' in chat'}
           aria-pressed={selected===clip.id} aria-current={active===index ? 'time' : undefined} onClick={()=>onSelect(shot)}>
           <Still input={input} at={at}/>
-          <span className="shot-meta"><b>{index+1}</b><span>{duration}</span></span>
+          <span className="shot-meta"><b><span>Shot </span>{index+1}</b><span>{duration}</span></span>
         </button>
         {(onLock || isLocked) && <button className="shot-lock" type="button" disabled={disabled || saved || !onLock}
           aria-label={(isLocked?'Unlock ':'Lock ')+name.toLowerCase()} aria-pressed={isLocked}

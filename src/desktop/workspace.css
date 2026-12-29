@@ -30,6 +30,9 @@
   font: 400 1em/1.35 var(--ui-font);
   text-overflow: ellipsis;
 }
+.cue-video-bar .cue-path button:first-child { white-space: nowrap; }
+.cue-video-bar .cue-path button:first-child svg { display: inline-block; vertical-align: -3px; margin-right: 6px; stroke-width: 1.15; }
+.cue-video-bar .studio-open { background: transparent; }
 .cue-video-bar .cue-path button:hover { background: var(--hover); color: var(--text); }
 .cue-video-bar .cue-path span { opacity: .48; }
 .cue-video-bar .cue-path button:last-child { display: flex; align-items: center; gap: 7px; color: var(--text); }
@@ -59,6 +62,9 @@
 .cue-agent .stage {
   /* Center the scaled player on a whole pixel, with integer space above and below it. */
   width: round(down, 100%, 2px);
+  --shot-rail: clamp(98px, 25cqw, 125px);
+  /* Keep the portrait player centered as the rail grows, until width is at a premium. */
+  --shot-balance: clamp(0px, 100cqw - 550px, 27px);
   --cut-head: round(calc(var(--cue-size) * 4.08), 1px);
   --transport-height: round(calc(var(--cue-size) * 8.6), 1px);
   --transport-gap: round(calc(var(--cue-size) * 1.22), 1px);
@@ -69,7 +75,7 @@
   inset: var(--cut-head) 20px calc(var(--transport-height) + 2 * var(--transport-gap));
   padding: 0;
 }
-.cue-agent .canvas { overflow: hidden; border-radius: 12px; box-shadow: 0 2px 8px #1416252b; }
+.cue-agent .canvas { overflow: hidden; border-radius: 11px; box-shadow: none; }
 .cue-agent .player-empty { color: var(--muted); font-size: 15px; }
 .cue-workspace .player-wrap:has(.cue-privacy) { overflow: auto; }
 .cue-privacy { max-width: 40ch; margin: auto; padding: 8px; }
@@ -80,20 +86,18 @@
   gap: 6px;
   user-select: none;
 }
-.cue-cut-head { position: absolute; inset: 0 1.25em auto; height: var(--cut-head); font-size: calc(var(--cue-size) * .94); }
-.cue-cut-head > .tb-frame { margin: 0 0 0 auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cue-cut-head { position: absolute; inset: 0 min(40px, 6cqw) auto; height: var(--cut-head); font-size: calc(var(--cue-size) * .94); }
+.cue-cut-head > .tb-frame { margin: 0 0 0 auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.cue-cut-head > .tb-frame:not(:hover, .open) { background: transparent; }
 .cue-cut-head .tb-frame .tb-ratio { display: none; }
-.cue-cut-head .cue-pill, .cue-range-tools .cue-pill:first-child { padding: 0 10px; background: none; box-shadow: none; }
+.cue-cut-head .cue-pill, .cue-range-tools .cue-pill { padding: 0 10px; background: transparent; }
+.cue-cut-head .cue-pill:first-child { padding-left: 0; font-weight: 560; }
 .cue-transport {
   position: absolute;
   inset: auto calc(var(--cue-size) * 1.35) var(--transport-gap);
   height: var(--transport-height);
-  padding: .53em 1.15em .7em;
-  border: 1px solid var(--line);
-  border-radius: 20px;
+  padding: .53em 1px .7em;
   color: var(--text);
-  background: var(--cue-control);
-  box-shadow: 0 2px 8px #14162508;
   font-size: max(12px, calc(var(--cue-size) * .88));
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -124,7 +128,7 @@
 .cue-preview-speed select { position: absolute; inset: 0; width: 100%; opacity: 0; }
 .cue-range-tools { margin: .58em 0 0 -4px; }
 .cue-range-tools .cue-pill { font-size: inherit; }
-.cue-range-tools .cue-pill:first-child { color: var(--muted); }
+.cue-range-tools .cue-pill:first-child { color: var(--muted); padding-left: 4px; }
 .cue-range-tools .cue-pill:last-child { margin-left: auto; }
 @container stage (width < 420px) {
   .cue-agent .stage .player-wrap { inset-inline: 10px; }
