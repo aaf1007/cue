@@ -36,10 +36,20 @@ test('gradient pixels match between preview and composition, with isolated masks
       builder.onLoad({filter:/\/remotion\/fonts\.ts$/},()=>({contents:'export const bundledFont = () => null'}));
     }}],
   });
-  const page = await launch();
+  // Match the stills check so GPU raster noise cannot affect exact pixel comparisons.
+  const page = await launch({args:['--disable-gpu-rasterization','--num-raster-threads=1']});
   const screenshot = async () => {
     await page.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
-    return page.screenshot({x:0,y:0,width:400,height:100});
+    const png:Buffer = await page.screenshot({x:0,y:0,width:400,height:100});
+    const rgba:number[] = await page.evaluate(`(async()=>{
+      const png = Uint8Array.from(atob('${png.toString('base64')}'), c => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([png],{type:'image/png'}));
+      const canvas = new OffscreenCanvas(bitmap.width,bitmap.height);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap,0,0);
+      return Array.from(ctx.getImageData(0,0,bitmap.width,bitmap.height).data);
+    })()`);
+    return Buffer.from(rgba);
   };
   try {
     await page.evaluate(result.outputFiles[0].text);
@@ -47,16 +57,12 @@ test('gradient pixels match between preview and composition, with isolated masks
     assert.equal(ids.length,8);
     assert.equal(new Set(ids).size,8);
     const start = await screenshot();
-    const pixels = await page.evaluate(`(async()=>{
-      const png = Uint8Array.from(atob('${start.toString('base64')}'), c => c.charCodeAt(0));
-      const canvas = document.createElement('canvas');
-      canvas.width=400;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(await createImageBitmap(new Blob([png],{type:'image/png'})),0,0);
-      const pixel = (x,y) => [...ctx.getImageData(x,y,1,1).data].slice(0,3);
-      return [[4,50],[95,50],[104,50],[195,50],[250,4],[250,95],[350,50],[350,0]].map(p=>pixel(...p));
-    })()`);
-    const [left,right,copyLeft,copyRight,top,bottom,center,edge] = pixels;
+    const pixel = (x:number,y:number) => {
+      const offset = (y*400+x)*4;
+      return [...start.subarray(offset,offset+3)];
+    };
+    const [left,right,copyLeft,copyRight,top,bottom,center,edge] =
+      [[4,50],[95,50],[104,50],[195,50],[250,4],[250,95],[350,50],[350,0]].map(([x,y])=>pixel(x,y));
     assert.deepEqual([left,right],[copyLeft,copyRight]);
     assert.ok(left[0]>225 && left[2]<30 && right[2]>225 && right[0]<30);
     assert.ok(top[0]>225 && bottom[2]>225);
