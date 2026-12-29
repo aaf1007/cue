@@ -25,6 +25,10 @@
   & .shot-card:is([data-locked=true],:hover,:focus-within) .shot-lock { opacity: 1; }
   & .shot-lock:enabled:hover { background: var(--accent); color: var(--on-accent); }
 }
+/* Soften aliasing from reducing a full video frame to a 40px still on standard-density displays. */
+@media (resolution < 1.5dppx) {
+  .cue-desktop .shot-picture > div { filter: blur(.55px); }
+}
 @container stage (width < 500px) {
   .cue-desktop .shot-strip .shot-meta b span { display: none; }
 }
