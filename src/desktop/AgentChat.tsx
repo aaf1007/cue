@@ -1,6 +1,7 @@
 import type {MotionThread, PausedBrief} from './MotionChat.tsx';
 import {createPortal} from 'react-dom';
 import {EditProgress} from './EditProgress.tsx';
+import {SelectedShot} from './ShotStrip.tsx';
 import {PixelCamera} from './PixelArt.tsx';
 import {DraftStage} from './DraftStage.tsx';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
@@ -658,6 +659,11 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const pendingQuestion = !busy && !blocked && !props.renderMotion && question && previous?.turn === question.turn
     ? question.question : undefined;
   const inCard = pendingQuestion && (previous?.answer === pendingQuestion || previous?.answer.endsWith('\n\n' + pendingQuestion));
+  const shotSource = selectedShot && current && !hidden && !protectionsChanged && !props.renderMotion ? editor?.snapshot?.() : undefined;
+  const shotPreview = useMemo(() => draft && shot && !protectionsChanged ? previewEdit(draft.after, draft.item) : undefined,
+    [draft, shot, protectionsChanged]);
+  const thumbnail = shotSource && selectedShot && <SelectedShot {...shotSource} clipId={selectedShot}
+    edit={shotPreview ?? shotSource.edit} media={draft?.media ?? shotSource.media}/>;
   const historyItems = chat.turns.map(item => {
     const text = item === previous && inCard ? item.answer.slice(0, -pendingQuestion.length).trimEnd() : item.answer;
     return <Answer key={item.turn} item={item} text={text} disabled={busy || !!props.renderMotion} stale={!fresh(item)} edit={current?.edit}
@@ -764,27 +770,27 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
           setRequest({...request, [choice === 'frames' ? 'allowFrames' : 'allowTranscript']:true});
         }}/>
     </div>}
-    <form className="cue-composer" onSubmit={event => {event.preventDefault(); submit();}}>
-      <div className="cue-direction-bar">
-        <ModePicker compact mode={direction.mode} disabled={busy || blocked} onChange={mode=>{
+    <div className="cue-direction-bar">
+      <ModePicker compact mode={direction.mode} disabled={busy || blocked} onChange={mode=>{
+        resetContext();
+        director.update(video.id,{mode});
+      }}/>
+      <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
+        onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
           resetContext();
-          director.update(video.id,{mode});
-        }}/>
-        <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
-          onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
-            resetContext();
-            director.choose(video.id,{choice});
-          }} shot={!!selectedShot} onPreview={(draft ?? current?.edit.clips.length) && !range && !chat.pinClip ? target=>{
-            const only = target==='shot' ? selectedShot : undefined;
-            if (draft && !only) selectDraft();
-            director.choose(video.id,{only});
-            append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
-          } : undefined}/>
-        <button type="button" className="cue-choices-button" aria-label="Decisions and locks" disabled={blocked}
-          title="Reopen a choice, review assumptions or unlock a shot" onClick={()=>setDecisions(true)}>
-          <IconNotes size={15}/>{direction.decisions.length || direction.locks.length || ''}
-        </button>
-      </div>
+          director.choose(video.id,{choice});
+        }} shot={!!selectedShot} onPreview={(draft ?? current?.edit.clips.length) && !range && !chat.pinClip ? target=>{
+          const only = target==='shot' ? selectedShot : undefined;
+          if (draft && !only) selectDraft();
+          director.choose(video.id,{only});
+          append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
+        } : undefined}/>
+      <button type="button" className="cue-choices-button" aria-label="Decisions and locks" disabled={blocked}
+        title="Reopen a choice, review assumptions or unlock a shot" onClick={()=>setDecisions(true)}>
+        <IconNotes size={15}/>{direction.decisions.length || direction.locks.length || ''}
+      </button>
+    </div>
+    <form className="cue-composer" onSubmit={event => {event.preventDefault(); submit();}}>
       {handoff && !request && <div className="cue-chat-target">
         <button type="button" disabled={!ready || tooLong} onClick={()=>void compose(chat.draft,'context')}>Review reference</button>
         <button type="button" onClick={()=>attach(undefined)}>Remove reference</button>
@@ -800,13 +806,13 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       {draft && <div className="cue-chat-target">
         <button type="button" onClick={()=>shot ? selectDraft() : box.current?.focus()}
           title={shot ? 'Clear the shot limit and refine the full preview' : 'Describe a change to the preview in the player'}>
-          {shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' only ×' : 'Refining preview'}
+          {thumbnail}{shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' only ×' : 'Refining preview'}
         </button>
       </div>}
       {!draft && (selection || range) && <div className="cue-chat-target">
-        {selection && <><button type="button" onClick={() => focus(selection)}>Selected {selection.kind}
+        {selection && <span className="cue-selected-target"><button type="button" onClick={() => focus(selection)}>{thumbnail}Selected {selection.kind}
           {selection.kind==='clip' && current && ' · Shot '+(current.edit.clips.findIndex(c=>c.id===selection.id)+1)}</button>
-          <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></>}
+          <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></span>}
         {range && <span>{time(range.from,current?.edit.fps ?? 30)}–{time(range.to,current?.edit.fps ?? 30)}</span>}
       </div>}
       {resume && motion && <div className="cue-chat-target">

@@ -170,6 +170,7 @@ try {
   await page.waitFor(q('[aria-label="Preview playhead"]')+'.valueAsNumber>3');
   await page.press('.draft-stage .shot-card:nth-child(2) .shot-jump');
   await page.waitFor(q('[aria-label="Preview playhead"]')+'.valueAsNumber===60');
+  await page.waitFor(q('.cue-target-still video')+'?.readyState >= 2', {what:'Preview shot in the message composer'});
   await model({text:'More time for the middle shot.',operations:[{op:'clip',id:'clip2',set:{out:1.5}}]});
   await page.press(screen);
   await page.press('.comment-box textarea');

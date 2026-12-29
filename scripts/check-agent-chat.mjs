@@ -116,6 +116,7 @@ const {outputFiles} = await build({
   loader:{'.woff2':'dataurl'}, define:{'process.env.NODE_ENV':'"production"'},
   plugins:[{name:'fake-player',setup(build) {
     build.onLoad({filter:/\/DraftStage\.tsx$/},()=>({contents:'export function DraftStage(){ throw Error("This fixture has no playback stage"); }'}));
+    build.onLoad({filter:/\/ShotStrip\.tsx$/},()=>({contents:'export function SelectedShot(){ throw Error("This fixture has no editor snapshot"); }'}));
     build.onResolve({filter:/\/CutPlayer\.tsx$/},()=>({path:'fake-player',namespace:'local'}));
     build.onLoad({filter:/.*/,namespace:'local'},()=>({contents:player,loader:'tsx',resolveDir:process.cwd()}));
   }}],

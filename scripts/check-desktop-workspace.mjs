@@ -145,6 +145,7 @@ async function run() {
   await page.waitFor('document.querySelector(".shot-picture video")?.readyState >= 2');
   await page.press('.shot-jump');
   await page.waitFor('__studio.selection?.id===__studio.edit.clips[0].id && __studio.frame===0');
+  await page.waitFor('document.querySelector(".cue-target-still video")?.readyState >= 2', {what:'Saved shot in the message composer'});
   await page.press('[aria-label="Lock shot 1"]');
   await page.waitFor(`!!document.querySelector('[aria-label="Unlock shot 1"]')`);
   await page.press('[aria-label="Unlock shot 1"]');
