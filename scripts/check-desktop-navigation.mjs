@@ -100,7 +100,7 @@ try {
   await evaluate('document.fonts.ready.then(() => {window.screenNode = document.querySelector("main")})');
   await pageX(288);
   assert.equal(await evaluate(q('.cue-page') + '.getBoundingClientRect().y'), 56);
-  assert.equal(await evaluate(q('.cue-page') + '.getBoundingClientRect().bottom'), 843);
+  assert.equal(await evaluate(q('.cue-page') + '.getBoundingClientRect().bottom'), 855);
   assert.equal(await evaluate('getComputedStyle(' + q('.fixture-chat') + ').overflow'), 'auto',
     'screen styles take precedence even when the shared stylesheet loads last');
   assert.equal(await evaluate(q('nav [aria-current="page"] img') + '.getAttribute("src")'), '/media/v0/thumbs/cover.jpg?v=rev%3A0');
@@ -177,7 +177,7 @@ try {
   await key('Enter');
   await action(['rename', 'video', 'v0']);
   await clicked(label('Hide sidebar'));
-  await pageX(12);
+  await pageX(0);
   assert.equal(await evaluate(q(resize)), null);
   await key('k', 4);
   await searchFor('why she');
@@ -195,7 +195,7 @@ try {
   await pageX(288);
 
   await page.viewport(860, 650);
-  await pageX(12);
+  await pageX(0);
   assert.equal(await evaluate(q(resize)), null);
   await clicked(label('Show sidebar'));
   await waitFor('!!document.querySelector("dialog:modal nav")');
@@ -240,7 +240,7 @@ try {
   await clicked('.cue-nav-footer .cue-nav-link');
   await action(['settings']);
   await evaluate('render({view:"timeline"})');
-  await pageX(12);
+  await pageX(0);
   assert.equal(await evaluate('!!document.querySelector("nav,.cue-brand")'), false);
   assert.ok(await evaluate('document.querySelector(".cue-bar span").getBoundingClientRect().left >= 90'));
   assert.ok(await evaluate('screenNode === document.querySelector("main")'));

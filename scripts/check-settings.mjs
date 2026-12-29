@@ -112,9 +112,23 @@ const codex = MODELS.filter(m => m.provider === 'Codex').at(-1);
 try {
   await mount();
   const panel = await evaluate('document.querySelector("main").getBoundingClientRect().toJSON()');
-  assert.deepEqual([panel.x,panel.y,panel.right,panel.bottom],[288,56,1428,843]);
+  assert.deepEqual([panel.x,panel.y,panel.right,panel.bottom],[288,56,1440,855]);
   await noOverflow();
+  const system = value => page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-color-scheme', value}]});
+  const appearance = async (choice, resolved) => {
+    await waitFor(`localStorage.getItem("studio.theme") === "${choice}" && document.documentElement.dataset.theme === "${resolved}"`);
+    const surface = await evaluate('getComputedStyle(document.querySelector("main")).backgroundColor');
+    assert.equal(surface, resolved === 'dark' ? 'rgb(20, 20, 20)' : 'rgb(255, 255, 255)');
+  };
+  await system('dark');
+  await appearance('light', 'light');
   await shot('general');
+  await click('System');
+  await appearance('system', 'dark');
+  await system('light');
+  await appearance('system', 'light');
+  await click('Light');
+  await appearance('light', 'light');
   await click('Purple');
   await click('Reduce motion');
   await click('Full editor');
@@ -123,7 +137,7 @@ try {
   await waitFor(`saved().accent === 'purple' && saved().reduceMotion && saved().view === 'timeline' &&
     saved().startup === 'library' && !saved().showRecents`);
   await click('Dark');
-  await waitFor('document.documentElement.dataset.theme === "dark"');
+  await appearance('dark', 'dark');
   const highlight = 'getComputedStyle(findUI("Dark").querySelector(".pref-art-frame")).boxShadow';
   const hovered = await evaluate(highlight);
   await page.mouse('mouseMoved', 0, 0);
@@ -229,7 +243,7 @@ try {
   const before = await evaluate('saved()');
   await mount();
   assert.deepEqual(await evaluate('saved()'), before);
-  assert.equal(await evaluate('document.documentElement.dataset.theme'), 'dark');
+  await appearance('dark', 'dark');
   for (const section of ['Agent','Export']) {
     await key('f', 4);
     await page.type(section);

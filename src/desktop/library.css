@@ -15,7 +15,6 @@
 .cue-desktop .cl-search input::-webkit-search-cancel-button { display: none; }
 .cue-desktop .cl-search .cue-icon { width: 22px; height: 22px; }
 .cue-desktop .cl-library { container-type: inline-size; letter-spacing: -.015em; }
-html:not([data-theme="dark"]) .cue-desktop .cl-library { background: linear-gradient(122deg, #ffffffde, #ffffffe3 55%, #ffffffcb); }
 .cue-desktop .cl-shelf { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .cue-desktop .cl-toolbar, .cue-desktop .cl-tabs, .cue-desktop .cl-tabs button, .cue-desktop .cl-sort,
 .cue-desktop .cl-footer, .cue-desktop .cl-notice, .cue-desktop .cl-order, .cue-desktop .cl-order-row,

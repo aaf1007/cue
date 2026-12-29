@@ -54,14 +54,7 @@
   container: nv-area / size;
   overflow: auto;
   overscroll-behavior: contain;
-  background:
-    radial-gradient(ellipse at 24% 88%, #fff7f2b0, transparent 52%),
-    radial-gradient(ellipse at 69% 4%, #eff4ffaf, transparent 59%), var(--cue-glass);
-}
-html[data-theme="dark"] .cue-desktop .nv-page {
-  background:
-    radial-gradient(ellipse at 24% 98%, #5533373d, transparent 55%),
-    radial-gradient(ellipse at 69% 4%, #31467852, transparent 59%), var(--cue-glass);
+  box-shadow: inset 1px 0 var(--cue-stroke);
 }
 .cue-desktop .nv-inner {
   display: flex;

@@ -1,6 +1,6 @@
 .cue-desktop .cue-video-bar {
   gap: 9px;
-  padding-right: 4px;
+  font-size: max(13px, .9em);
   position: relative;
   z-index: 30;
 }
@@ -47,14 +47,14 @@
 .cue-workspace.cue-agent .edit {
   grid-template: "stage side" minmax(0, 1fr) / minmax(0, 57fr) minmax(320px, 43fr);
   padding: 0;
-  gap: round(calc(var(--cue-size) * .76), 1px);
+  gap: 0;
 }
 .cue-agent .edit > :is(.ws-chat-slot, .inspector, .versions) { margin: 0; }
 .cue-agent .edit-loading > :is(.assets, .inspector, .timeline, .ws-sidetabs) { display: none; }
 .cue-agent .edit .stage, .cue-agent .edit > :is(.versions, .comments), .cue-agent .cue-chat {
   border: 0;
-  border-radius: 20px;
-  box-shadow: inset 0 0 0 1px var(--cue-stroke), 0 2px 12px #212c450e;
+  border-radius: 0;
+  box-shadow: inset 1px 0 var(--cue-stroke);
 }
 .cue-agent .stage {
   /* Center the scaled player on a whole pixel, with integer space above and below it. */
@@ -62,7 +62,7 @@
   --cut-head: round(calc(var(--cue-size) * 4.08), 1px);
   --transport-height: round(calc(var(--cue-size) * 8.6), 1px);
   --transport-gap: round(calc(var(--cue-size) * 1.22), 1px);
-  background: var(--cue-glass);
+  background: var(--panel);
   overflow: hidden;
 }
 .cue-agent .stage .player-wrap {

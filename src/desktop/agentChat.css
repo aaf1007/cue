@@ -2,12 +2,11 @@
   --chat-gutter: calc(var(--cue-size) * 1.22);
   container: cue-chat / size;
   border: 0;
-  background: color-mix(in srgb, var(--panel) 61%, transparent);
+  background: light-dark(#fdfdfd, var(--cue-ground));
   color: var(--text);
   font: var(--cue-size)/1.5 var(--ui-font);
   letter-spacing: -.012em;
 }
-html[data-theme="dark"] .cue-desktop .cue-chat { background: var(--cue-glass); }
 .cue-desktop .cue-chat[hidden] { display: none; }
 
 .cue-desktop :is(.cue-chat,.cue-studio-host) {
