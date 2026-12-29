@@ -1,15 +1,10 @@
+[![Cue — play the desktop launch film](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-halftone.png)](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-Desktop.mp4)
+
 # Cue
 
 **A video editor for Mac.** Describe a rough cut, choose the shots you want to keep, then fine-tune each frame on the timeline.
 
 [**Download Cue for Mac**](https://github.com/aaf1007/cue/releases) · [Watch the launch film](#cut-by-feel) · [Build from source](#build-and-check-the-mac-app)
-
-<a href="https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-edit.mp4">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/aaf1007/cue/releases/download/pr-assets/agent-dark.png">
-    <img src="https://github.com/aaf1007/cue/releases/download/pr-assets/agent-light.png" alt="A six-shot surf diary in Cue, with the selected wave in the player and editing instructions beside it" width="100%">
-  </picture>
-</a>
 
 ## Cue Desktop for Apple silicon
 
@@ -18,6 +13,13 @@
 Open [Releases](https://github.com/aaf1007/cue/releases) and download the `arm64.dmg` from the newest numbered preview. Quit Cue, open the disk image, and drag **Cue** into **Applications**. Choose **Replace** if prompted. Each numbered release includes checksums and sources for the bundled media tools.
 
 You can cut footage, add captions, draw on a frame, and export locally without an account. To edit by conversation, sign in to Claude Code or Codex on your Mac. **What Cue sees** lets you review the material included in a request.
+
+<a href="https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-edit.mp4">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/aaf1007/cue/releases/download/pr-assets/agent-dark.png">
+    <img src="https://github.com/aaf1007/cue/releases/download/pr-assets/agent-light.png" alt="A six-shot surf diary in Cue, with the selected wave in the player and editing instructions beside it" width="100%">
+  </picture>
+</a>
 
 ## Make your first cut
 
@@ -36,9 +38,7 @@ Choose **Settings → General → Appearance** for Light, Dark, or System. Your 
 
 ## Cut by feel
 
-[![Play the Cue launch film, with the Cue mark rising over a pixel hillside](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-sunrise.png)](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-launch.mp4)
-
-[**Watch the launch film** · 7 seconds · 1080p60](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-launch.mp4)
+[**Watch the launch film** · 7 seconds · 1080p60](https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-Desktop.mp4)
 
 Made with Cue’s motion layers and renderer. The film’s pixel landscapes inspired the desktop interface. The recordings above show the working app with sample footage and a scripted conversation.
 
