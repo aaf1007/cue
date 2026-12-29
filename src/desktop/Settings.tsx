@@ -8,6 +8,7 @@ import {req} from '../api.ts';
 import {IconCheck, IconClose, IconExport, IconKeyboard, IconSearch} from '../components/icons.tsx';
 import {shortcutGroups} from '../keyboard.ts';
 import type {Theme} from '../theme.ts';
+import {PixelCamera, PixelIcon} from './PixelArt.tsx';
 import {Brand, SidebarResizer} from './Navigation.tsx';
 import {desktopApi} from './api.ts';
 import type {VideoStyle} from './newVideo.ts';
@@ -199,35 +200,24 @@ function Choice<T extends string>({label, value, options, change, note}: Caption
 
 // The little workspace uses an illustration so it never needs access to a video or its poster.
 function ThemeArt({dark}: {dark: boolean}): React.ReactElement {
-  const sky = React.useId();
-  const paper = dark ? '#292b38' : '#fff';
-  const tint = dark ? '#636778' : '#a8b4c8';
-  const fill = dark ? '#3d4153' : '#dae2f2';
-  return <svg className="pref-art" viewBox="0 0 300 180" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
-    <defs><linearGradient id={sky} x2="0" y2="1">
-      <stop stopColor={dark ? '#152665' : '#66bfff'} />
-      <stop offset=".35" stopColor={dark ? '#5764ce' : '#a5dbff'} />
-      <stop offset=".65" stopColor={dark ? '#b68fea' : '#ffdbcd'} />
-    </linearGradient></defs>
-    <path fill={'url(#' + sky + ')'} d="M0 0h300v180H0Z" />
-    {dark && Array.from({length: 38}, (_, i) => <circle key={i} cx={i*67%300} cy={(i*i*11+5)%65} r={i%3 ? .7 : 1} fill="#fff" opacity=".75" />)}
-    <circle cx="262" cy="35" r="18" fill={dark ? '#c6c6ff' : '#fff8d9'} opacity=".94" />
-    <path fill={dark ? '#5148a0' : '#a7a9e0'} d="M0 99 45 68 62 78 94 59 176 84 207 71 231 75 263 51 300 75V180H0Z" />
-    <path fill={dark ? '#35368a' : '#878cdd'} d="M0 75 6 71 18 84 36 92 80 86 195 112 250 72 264 80 291 58 300 54V180H0Z" />
-    <path fill={dark ? '#272462' : '#647dd7'} d="M0 92Q23 92 53 122L218 112Q244 113 300 79V180H0Z" />
-    <path fill={dark ? '#162050' : '#424cb4'} d="M0 120Q25 124 57 144L210 161Q244 131 300 116V180H0Z" />
-    <rect x="33" y="31" width="234" height="164" rx="13" fill={dark ? '#191c25' : '#eef2fa'} stroke="#fff" strokeOpacity=".35" strokeWidth="2" />
-    {['#ff6057','#ffbd34','#27c83e'].map((color,i) => <circle key={color} cx={49+i*11} cy="45" r="3.6" fill={color} />)}
-    <path stroke={tint} strokeWidth="4" strokeLinecap="round" d="M100 45h18m9 0h26" />
-    <rect x="226" y="39" width="31" height="12" rx="6" fill="var(--accent)" />
-    <rect x="42" y="58" width="43" height="13" fill={fill} rx="4" />
-    {[0,1,2,3,4].map(i => <g key={i} transform={'translate(46 ' + (62+i*15) + ')'}>
-      <rect width="5" height="5" rx="1.4" fill={i < 3 ? 'var(--accent)' : tint} />
-      <path stroke={tint} strokeWidth="4" strokeLinecap="round" d={i%2 ? 'M11 2h15' : 'M11 2h21'} />
-    </g>)}
-    <rect x="91" y="55" width="91" height="145" rx="7" fill={paper} />
-    <rect x="186" y="55" width="74" height="145" rx="7" fill={paper} />
-    <svg x="107" y="63" width="59" height="93">
+  const tint = 'var(--muted)';
+  const fill = 'var(--cue-selection)';
+  return <svg className="pref-art" viewBox="0 0 300 180" aria-hidden="true" preserveAspectRatio="xMidYMid slice"
+    style={{colorScheme: dark ? 'dark' : 'light'}}>
+    <rect width="300" height="180" fill="var(--cue-ground)" />
+    {['#ff6057','#ffbd34','#27c83e'].map((color,i) => <circle key={color} cx={18+i*11} cy="17" r="3.6" fill={color} />)}
+    <path stroke={tint} strokeWidth="4" strokeLinecap="round" d="M82 17h18m9 0h26" />
+    <rect x="251" y="11" width="35" height="12" rx="6" fill={fill} />
+    <rect x="8" y="37" width="55" height="18" fill={fill} rx="4" />
+    {(['video','library','looks','skills','project'] as const).map((name,i) =>
+      <g key={name} transform={`translate(13 ${41 + i*20 + (name === 'project' ? 12 : 0)})`}>
+        <PixelIcon name={name} size={10} />
+        <path stroke={tint} strokeWidth="4" strokeLinecap="round" d={i%2 ? 'M16 5h17' : 'M16 5h25'} />
+      </g>)}
+    <rect x="70" y="32" width="113" height="148" fill="var(--panel)" />
+    <path fill="none" stroke="var(--cue-stroke)" d="M70 180V32H300M183 32v148" />
+    {[0,1,2,3].map(i => <rect key={i} x="79" y={63+i*24} width="13" height="21" rx="2" fill={i ? fill : tint} />)}
+    <svg x="108" y="63" width="59" height="93">
       <rect width="59" height="93" rx="5" fill="#a9d7ef" />
       <path fill="#778795" d="M0 7 10 0 17 6 20 3 40 18 52 17 59 12V54H0Z" />
       <path fill="#fff9ec" d="M4 9 10 0 17 6 20 3 37 21 19 9 16 12 12 6Z" />
@@ -238,15 +228,15 @@ function ThemeArt({dark}: {dark: boolean}): React.ReactElement {
       <path fill="#d19849" d="M0 84 19 74 36 74 59 56V88Q59 93 54 93H5Q0 93 0 88Z" />
       <path fill="#233626" d="M0 85 6 52 12 81 16 62 20 90 42 75 47 58 50 73 55 51 59 88Q59 93 54 93H5Q0 93 0 88Z" />
     </svg>
-    <path stroke={fill} strokeWidth="3" d="M98 165h76" />
-    <path stroke="var(--accent)" strokeWidth="3" d="M98 165h29" />
-    <circle cx="127" cy="165" r="3.5" fill="var(--accent)" />
-    <rect x="207" y="66" width="45" height="21" rx="6" fill="var(--accent)" />
-    <path stroke="var(--on-accent)" strokeWidth="3" strokeLinecap="round" d="M214 73h30M214 80h21" />
-    <circle fill="#f18a52" cx="197" cy="100" r="3.3" />
-    <path stroke={tint} strokeWidth="3.7" strokeLinecap="round" d="M206 100h18M196 112h52M196 120h41M196 128h29" />
-    <rect x="193" y="140" width="60" height="35" fill={fill} rx="6" opacity=".5" />
-    <circle cx="243" cy="165" r="5.5" fill="var(--accent)" />
+    <path stroke={fill} strokeWidth="3" d="M80 165h93" />
+    <path stroke="var(--text)" strokeWidth="3" d="M80 165h47" />
+    <circle cx="127" cy="165" r="3.5" fill="var(--text)" />
+    <rect x="221" y="44" width="65" height="22" rx="9" fill="var(--accent)" />
+    <path stroke="var(--on-accent)" strokeWidth="3" strokeLinecap="round" d="M230 52h42M230 59h30" />
+    <svg x="193" y="75" width="15" height="13"><PixelCamera /></svg>
+    <path stroke={tint} strokeWidth="3.7" strokeLinecap="round" d="M214 82h18M214 94h63M214 102h54M214 110h37" />
+    <rect x="193" y="131" width="97" height="40" fill={fill} rx="9" />
+    <circle cx="278" cy="159" r="5.5" fill="var(--accent)" />
   </svg>;
 }
 

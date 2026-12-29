@@ -121,7 +121,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px 0 90px;
+  padding: 0 clamp(8px, var(--cue-sidebar-width) - 190px, 18px) 0 90px;
 }
 .cue-desktop .cue-brand[data-collapsed="true"] { padding: 0; justify-content: flex-end; }
 .cue-desktop .cue-brand .cue-icon { width: 32px; height: 32px; }
@@ -130,8 +130,8 @@
   align-items: center;
   gap: .31em;
   letter-spacing: -.058em;
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 660;
 }
 .cue-desktop .cue-wordmark svg { width: 1.27em; height: 1.27em; }
 
@@ -159,7 +159,7 @@
 .cue-desktop .cue-nav {
   display: flex;
   flex-direction: column;
-  padding: .35em .85em .35em;
+  padding: 8px 14px 14px;
 }
 .cue-desktop .cue-nav-list {
   flex: 1;
@@ -171,23 +171,23 @@
 .cue-desktop .cue-nav .cue-nav-link {
   display: flex;
   align-items: center;
-  gap: .78em;
+  gap: 13px;
   width: 100%;
-  height: 2.68em;
+  height: 43px;
   min-height: 0;
   min-width: 0;
-  padding: 0 .8em;
+  padding: 0 13px;
   border: 0;
   border-radius: 9px;
   background: transparent;
   color: var(--text);
   text-align: left;
-  font-size: inherit;
+  font-size: clamp(13px, .97em, 15px);
   line-height: 1.2;
-  font-weight: 460;
+  font-weight: 495;
 }
-.cue-desktop .cue-nav-list > .cue-nav-link:first-child { font-weight: 520; }
-.cue-desktop .cue-nav-list .cue-nav-link > svg { flex: none; width: 1.24em; height: 1.24em; color: var(--accent-line); stroke-width: 1.55; }
+.cue-desktop .cue-nav-list > .cue-nav-link + .cue-nav-link { margin-top: 2px; }
+.cue-desktop .cue-nav-list .cue-nav-link > svg { flex: none; color: var(--glyph); stroke-width: 1.55; }
 .cue-desktop .cue-nav-list .cue-nav-link > .icon { stroke-width: 1.1; }
 .cue-desktop .cue-nav .cue-nav-link:hover { background: var(--hover); }
 .cue-desktop .cue-nav .cue-nav-link:active { background: var(--fill-on); }
@@ -202,14 +202,14 @@
   align-items: center;
   justify-content: space-between;
   height: 2em;
-  margin: 1.85em 0 .4em;
-  padding: 0 .3em 0 .9em;
+  margin: 26px 0 5px;
+  padding: 0 3px 0 13px;
   color: var(--muted);
-  font-size: max(11px, .86em);
+  font-size: max(12px, .87em);
   font-weight: 530;
 }
 .cue-desktop .cue-nav h2 .icon { stroke-width: 1.1; }
-.cue-desktop .cue-nav p { margin: 8px 12px; font-size: 14px; color: var(--muted); }
+.cue-desktop .cue-nav p { margin: 8px 12px; font-size: 13px; color: var(--muted); }
 .cue-desktop .cue-nav-row { position: relative; }
 .cue-desktop .cue-nav-title, .cue-desktop .cue-nav-info small > span, .cue-desktop .cue-nav-search small {
   min-width: 0;
@@ -227,29 +227,29 @@
   font-variant-numeric: tabular-nums;
 }
 .cue-desktop .cue-recent .cue-nav-link {
-  height: 4.1em;
-  padding: 0 .65em;
-  gap: .7em;
+  height: 59px;
+  padding: 0 9px;
+  gap: 12px;
   border-radius: 11px;
   color: var(--muted);
   font-size: .96em;
   font-weight: 430;
 }
-.cue-desktop .cue-recent .cue-nav-info { flex-direction: column; gap: .32em; }
+.cue-desktop .cue-recent .cue-nav-info { flex-direction: column; gap: 3px; }
 .cue-desktop .cue-nav-poster {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
-  width: 2.38em;
-  height: 3em;
-  border-radius: 5px;
+  width: 36px;
+  height: 38px;
+  border-radius: 7px;
   overflow: hidden;
   color: var(--muted);
   background: var(--fill-hover);
 }
 .cue-desktop .cue-nav-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.cue-desktop .cue-folder .cue-nav-link[aria-expanded] { font-weight: 540; gap: .58em; }
+.cue-desktop .cue-folder .cue-nav-link[aria-expanded] { font-weight: 520; gap: 14px; }
 .cue-desktop .cue-folder [aria-expanded] > .icon { margin-left: auto; opacity: .75; }
 .cue-desktop .cue-folder [aria-expanded="false"] > .icon { transform: rotate(-90deg); }
 .cue-desktop .cue-nav-children { margin-left: 20px; padding-left: 5px; border-left: 1px solid var(--line); }
@@ -284,9 +284,9 @@
   justify-content: space-between;
   margin-top: 10px;
   padding: 10px 2px 0 0;
-  border-top: 1px solid var(--line);
 }
-.cue-desktop .cue-nav-footer .cue-nav-link { width: auto; height: 32px; gap: 7px; padding: 0 .8em; color: var(--muted); font-size: .92em; }
+.cue-desktop .cue-nav-footer .cue-nav-link { width: auto; gap: 13px; padding: 0 17px; }
+.cue-desktop .cue-nav-footer svg { color: var(--glyph); }
 .cue-desktop .cue-nav-footer .icon { stroke-width: 1.05; }
 
 .cue-desktop :is(.cue-drawer, .cue-nav-search) {
