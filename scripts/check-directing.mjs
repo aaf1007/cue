@@ -127,6 +127,12 @@ try {
   await capture('working');
   await rm(gate);
   await wait(pitch.question);
+  await page.waitFor(q('.cue-question p')+'?.innerText === '+JSON.stringify(pitch.question));
+  assert.equal(await page.evaluate('getComputedStyle(' + q('.cue-question .cue-primary') + ').color'),
+    'rgb(255, 255, 255)', 'The answer label uses white ink on the default blue accent');
+  const transcript = await page.evaluate(q('.cue-chat-thread')+'.innerText');
+  assert.equal(transcript.split(pitch.question).length, 2, 'The open question appears once, with its answer buttons');
+  assert.ok(transcript.includes(pitch.text), 'The reply survives moving the question into its card');
   await page.waitFor(q(screen+' video')+'?.readyState>=2 && document.querySelectorAll(".draft-stage .shot-card").length===3');
   await capture('a');
   assert.equal(await page.evaluate(q('.cue-work-state')+'.innerText'),'Preview · Keep to save');
