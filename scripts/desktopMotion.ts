@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
 
+type ScreenshotClip = {x: number; y: number; width: number; height: number; scale: number};
+
+export function alignMotionClip(clip: ScreenshotClip, displayScale: number): ScreenshotClip {
+  // Chromium paints the frame edge before scaling the screenshot. Rounding on
+  // the output grid can include a column of the light panel in the caption mask.
+  const snap = (value: number) => Math.round(value * displayScale) / displayScale;
+  return {...clip, x: snap(clip.x), y: snap(clip.y)};
+}
+
 type WordBox = {x: number; y: number; width: number; height: number};
 type Masks = Record<'yellow' | 'pink' | 'green' | 'highlight' | 'white', Set<number>>;
 type Sample = {

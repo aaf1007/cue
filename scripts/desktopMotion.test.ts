@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {compareMotionPixels} from './desktopMotion.ts';
+import {alignMotionClip, compareMotionPixels} from './desktopMotion.ts';
+
+for (const [displayScale, x, y] of [[1, 611, 549], [2, 610.5, 549.5]]) {
+  test(`the half-size player crop starts on the painted edge at ${displayScale}×`, () => {
+    const clip = {x: 610.703125, y: 549.375, width: 540, height: 256, scale: 2};
+    assert.deepEqual(alignMotionClip(clip, displayScale), {...clip, x, y});
+  });
+}
 
 const width = 160;
 const words = [
