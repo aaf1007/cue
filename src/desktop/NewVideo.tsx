@@ -12,6 +12,7 @@ import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
+import {PixelGarden} from './PixelArt.tsx';
 import {ModelPicker} from './ModelPicker.tsx';
 import {IconCheck, IconChevron, IconClose, IconDown, IconMedia, IconPlus, IconSend, IconUp} from '../components/icons.tsx';
 import {clock} from '../components/projectList.ts';
@@ -47,6 +48,7 @@ type Props = {
 };
 
 const paths = {
+  link: 'M10 7H7a5 5 0 0 0 0 10h3M14 7h3a5 5 0 0 1 0 10h-3M8 12h8',
   folder: 'M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
   timeline: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 15h18',
   portrait: 'M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2Z',
@@ -57,71 +59,6 @@ const paths = {
 function SymbolIcon({name}: {name: keyof typeof paths}): React.ReactElement {
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
     strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
-}
-
-function Landscapes(): React.ReactElement {
-  return <svg className="films" aria-hidden="true" viewBox="0 0 220 131" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-   <linearGradient id="nv-sun" x2="0" y2="1"><stop stopColor="#fd9977"/><stop offset=".6" stopColor="#ffce91"/><stop offset="1" stopColor="#ffebbe"/></linearGradient>
-   <linearGradient id="nv-sea" x2=".1" y2="1"><stop stopColor="#7167ad"/><stop offset="1" stopColor="#573c77"/></linearGradient>
-   <linearGradient id="nv-alpine" x2=".15" y2="1"><stop stopColor="#438bfb"/><stop offset=".62" stopColor="#9acfff"/><stop offset="1" stopColor="#e7f3ff"/></linearGradient>
-   <linearGradient id="nv-lake" x2="0" y2="1"><stop stopColor="#6dcbf8"/><stop offset="1" stopColor="#0469ce"/></linearGradient>
-   <linearGradient id="nv-teal" x2=".12" y2="1"><stop stopColor="#60cbc3"/><stop offset=".63" stopColor="#ccf3d8"/><stop offset="1" stopColor="#60c6be"/></linearGradient>
-   <linearGradient id="nv-disc" x2="0" y2="1"><stop stopColor="#ffffff" stopOpacity=".93"/><stop offset="1" stopColor="#e8f4ff" stopOpacity=".87"/></linearGradient>
-   <filter id="nv-back" x="-60%" y="-60%" width="220%" height="240%"><feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#1e385e" floodOpacity=".16"/><feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#2f516f" floodOpacity=".10"/></filter>
-   <filter id="nv-over" x="-60%" y="-60%" width="220%" height="240%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" floodColor="#15335c" floodOpacity=".22"/><feDropShadow dx="0" dy="8" stdDeviation="7" floodColor="#113260" floodOpacity=".13"/></filter>
-   <clipPath id="nv-slide"><rect width="73" height="85" rx="9"/></clipPath>
-   <clipPath id="nv-mainSlide"><rect width="98" height="76" rx="10"/></clipPath>
-   <path id="nv-tree" d="M0 0l-3 8h1l-3 6h2l-4 7h14l-4-7h2l-3-6h1z"/>
-  </defs>
-  <g className="rearLeft" filter="url(#nv-back)"><g transform="translate(16 28) rotate(-14 36 42)">
-   <rect x="-3" y="-3" width="79" height="91" rx="12" fill="white"/>
-   <g clipPath="url(#nv-slide)">
-    <rect width="73" height="85" fill="url(#nv-sun)"/>
-    <circle cx="23" cy="31" r="11" fill="#fff4cc"/>
-    <path d="M0 27c11-3 14 1 20 1L0 30zm17-12c7-2 15-2 22-1l-4 1z" fill="#fff4e1" opacity=".62"/>
-    <path d="M0 44l11-4 14 3 14-6 9 1 25-12v50H0z" fill="#eb886b"/>
-    <path d="M0 45l17 2 9-1 16-3 12-1 19-3v39H0z" fill="#bb6372"/>
-    <path d="M0 51l17 1 26-2 30-5v45H0z" fill="url(#nv-sea)"/>
-    <path d="M0 54l18 1h-18zm18 1.5l16-.4-11 1.5h-6zm-5 6l21-1-3 1zm5-3l9-.6 6 .5zM0 66l26-.5-15 1z" fill="#ffb888"/>
-    <path d="M0 58l9 5 6 1 4 3 10 2 16 7 28 10H0z" fill="#413658"/>
-   </g></g></g>
-  <g className="rearRight" filter="url(#nv-back)"><g transform="translate(131 23) rotate(14 36 42)">
-   <rect x="-3" y="-3" width="79" height="91" rx="12" fill="white"/>
-   <g clipPath="url(#nv-slide)">
-    <rect width="73" height="85" fill="url(#nv-teal)"/>
-    <path d="M0 20l18 8 10-3 17 7 12-8 8 4 8-3v50H0z" fill="#71c1b2"/>
-    <path d="M0 33l32 6 12 3 16-3 13-10v50H0z" fill="#3f9e91"/>
-    <path d="M0 53l34-2 10 1 29-11v46H0z" fill="#167677"/>
-    <g fill="#105960">
-     <use href="#nv-tree" transform="translate(65 33) scale(1.15)"/><use href="#nv-tree" transform="translate(57 44) scale(.76)"/><use href="#nv-tree" transform="translate(71 39) scale(.91)"/>
-     <path d="M0 66l56-10 17-6v37H0z"/>
-    </g>
-    <path d="M0 61h73v29H0z" fill="#4bb3b4"/><path d="M0 67h70l-28 2zm36 5h42l-14 1zm-9 5h38l-22 1z" fill="#bdeae1"/>
-    <path d="M44 17q4-2 7 0 2-4 6-4m-1 9q2-1 4 0 1-2 3-2" stroke="#265c6f" strokeWidth="1.3" strokeLinecap="round"/>
-   </g></g></g>
-  <g className="front" filter="url(#nv-over)"><g transform="translate(61 21)">
-   <rect x="-3.4" y="-3.4" width="104.8" height="82.8" rx="13.4" fill="#fff"/>
-   <g clipPath="url(#nv-mainSlide)">
-    <rect width="98" height="76" fill="url(#nv-alpine)"/>
-    <path d="M0 26l7-2h18l-14 2zM56 13l7-1 3-2 8 1 9 2z" fill="white" opacity=".45"/>
-    <path d="M0 46l16-9 8 2 17-11 10 5 5-4 8 2 12-9 3 2 4-1 15 17v24H0z" fill="#739de7"/>
-    <path d="M37 50l19-18 6-3 5-6 3 2 7-9 4 8 6 2 11 19v11z" fill="#497fd4"/>
-    <path d="M55 34l12-11 3 2 7-9 4 8 6 2 7 12-12-10 1 6-6-7-1-5-5 8-3-3z" fill="#e0f0fc"/>
-    <path d="M0 30l20-13 12 14 6 1 22 24H0z" fill="#3775ca"/>
-    <path d="M0 30l20-13 12 14 6 1 3 5-8-3-5 1-8-12-4 7-2-3-8 6z" fill="#e8f4ff"/>
-    <path d="M0 36l15 6 8-2 26 15 13-3 10-5 14-3 12-9v41H0z" fill="#164d9e"/>
-    <path d="M0 52l33 3 65-2v25H0z" fill="url(#nv-lake)"/>
-    <path d="M0 53l34 2-18 5L0 61zm98 0H63l28 6 7 1z" fill="#287cca"/>
-    <path d="M16 61l42-2-13 2zm8 6 49-2-19 2zm29-4 36-1-14 2z" fill="#ccefff" opacity=".5"/>
-    <g fill="#123974"><use href="#nv-tree" transform="translate(3 33) scale(1.27)"/><use href="#nv-tree" transform="translate(11 43) scale(.85)"/><use href="#nv-tree" transform="translate(19 50) scale(.6)"/><use href="#nv-tree" transform="translate(95 40) scale(.9)"/>
-     <path d="M0 55l17 4 16 7-33 5zM98 56l-19 4-5 2 24 1z"/>
-    </g>
-   </g>
-   <circle cx="49" cy="38.5" r="16.1" stroke="white" strokeWidth="1.1" fill="url(#nv-disc)"/>
-   <path d="M45 32.4c0-1.2 1.1-1.8 2.2-1.2l10 6c1 .6 1 1.9 0 2.5l-10 6a1.45 1.45 0 0 1-2.2-1.2z" fill="#2478e4"/>
-  </g></g>
-  </svg>;
 }
 
 function Picker({title, close, children, busy}: {
@@ -429,7 +366,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
       add(event.dataTransfer.files);
     }}>
       <div className="nv-inner">
-        <button className="nv-art" onClick={pickFiles} aria-label="Choose footage from disk" disabled={busy}><Landscapes /></button>
+        <button className="nv-art" onClick={pickFiles} aria-label="Choose footage from disk" disabled={busy}><PixelGarden /></button>
         <h1>What are we making?</h1>
         <p>Drop footage here or describe an idea.</p>
         <div className="nv-composer" aria-busy={busy}>
@@ -457,7 +394,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
             }}/>
             <button type="button" className="cue-pill nv-reference" disabled={busy} onClick={()=>reference.current?.click()}
               title="Borrow timing or a look from another video. It stays off your timeline.">
-              <IconPlus size={16}/>{example ? 'Change reference' : 'Reference'}
+              <SymbolIcon name="link" />{example ? 'Change reference' : 'Reference'}
             </button>
             <button className="cue-pill cue-primary nv-create" disabled={busy || loading || !validFormat(format)} aria-label={action}
               title={action + ' (⌘↵)'} onClick={() => start('create')}><IconSend size={22} /></button>

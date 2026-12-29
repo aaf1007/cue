@@ -30,3 +30,33 @@ export function PixelCamera(): React.ReactElement {
     <path fill="#183eb1" d="M3 17h1v1h13v1H4v-1H3z" />
   </svg>;
 }
+
+function CherryTree(): React.ReactElement {
+  return <g>
+    <path fill="#fff6be" d="M8 15h3v8H8z" />
+    <path fill="#ffc1df" d="M7 0h3v1h3v1h2v1h2v2h1v2h1v6h-1v2h-2v2h-2v1h-2v1H6v-1H4v-1H3v-2H1v-2H0V7h1V5h2V3h2V2h2z" />
+    <path fill="#ed83b7" d="M5 5h1v1H5zM11 2h1v1h-1zM16 6h1v1h-1zM2 12h1v2H2zM9 10h1v1H9zM12 14h1v1h-1zM5 16h1v1H5zM15 9h1v2h-1zM8 14h1v1H8z" />
+    <path fill="#fff9c9" d="M6 3h1v1H6zM8 1h1v1H8zM14 5h1v1h-1zM10 7h1v1h-1zM4 9h1v1H4zM6 13h1v1H6zM13 11h1v1h-1zM15 13h1v1h-1zM10 16h1v1h-1z" />
+  </g>;
+}
+
+export function PixelGarden(): React.ReactElement {
+  return <svg aria-hidden="true" viewBox="0 0 128 56" shapeRendering="crispEdges">
+    <rect width="128" height="56" fill="#05bbfe" />
+    {['#45d3ff', '#7ae0ff', '#a7eafa'].map((color, i) =>
+      <g fill={color} key={color} transform={`translate(${-i * 7} ${4 + i * 14})`}>
+        <rect y="1" width="152" height="16" />
+        {[0,32,64,96,128].map(x => <path key={x} transform={`translate(${x} 0)`}
+          d="M0 0h5v1h2V0h6v1h2V0h6v1h2V0h3v1h2v-2h2v1h2v2H0zM13-1h2v1h-2zM24-1h1v1h-1z" />)}
+      </g>)}
+    <path fill="#fff3a4" d="M106 0h14v2h2v5h-1v2h-2v1h-2v1h-7v-1h-2V9h-2V7h-1V2h1z" />
+    <path fill="#fffacc" d="M109 0h10v2h2v4h-2v2h-2v1h-7V8h-2V6h-1V2h2z" />
+    <path fill="#caf43b" d="M0 46h2v-1h8v-1h6v-1h4v-1h5v-1h5v-1h7v-1h7v-1h6v-1h7v-1h19v1h8v1h10v1h7v1h5v1h6v1h5v1h5v1h5v1h2v12H0z" />
+    <g transform="translate(0 23)"><CherryTree /></g>
+    <g transform="translate(20 20) scale(.92)"><CherryTree /></g>
+    <g transform="translate(102 21) scale(1.03)"><CherryTree /></g>
+    <path fill="#98cb2e" d="M49 39.5h29v2H49z" />
+    <svg className="nv-camera" x="45.25" y="9" width="37.5" height="33"><PixelCamera /></svg>
+    <path fill="white" d="m44 11 1.3 2.6 2.4 1.4-2.4 1.2-1.3 2.5-1.2-2.5-2.4-1.2 2.4-1.4zM89 20l1 2 2 1-2 1-1 2-1-2-2-1 2-1z" />
+  </svg>;
+}

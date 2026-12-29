@@ -1,16 +1,27 @@
 import React, {useId, useRef, useState} from 'react';
 import type {DirectionMode} from '../../shared/direction.ts';
 import {changeSpecialist, rankSkills, type SkillChoice} from '../../shared/skillRouting.ts';
-import {IconChat, IconCheck, IconChevron, IconPlay, IconSpark} from '../components/icons.tsx';
+import {IconCheck, IconChevron, IconSpark} from '../components/icons.tsx';
 import {useEditing} from './EditingContext.tsx';
 import './directionControls.css';
 
 type Control = {disabled?:boolean; compact?:boolean};
 type ModeProps = Control & {mode:DirectionMode; onChange:(mode:DirectionMode)=>void};
 const modes = [
-  {id:'quick',name:'Quick draft',icon:IconPlay,detail:'Make a cut and explain the choices. Skip the questions.'},
-  {id:'direct',name:'Direct with me',icon:IconChat,detail:'Inspect the footage, pitch a playable cut and refine it together.'},
+  {id:'quick',name:'Quick draft',detail:'Make a cut and explain the choices. Skip the questions.'},
+  {id:'direct',name:'Direct with me',detail:'Inspect the footage, pitch a playable cut and refine it together.'},
 ] as const;
+
+const glyphs = {
+  quick: 'M2 7v2M4.4 4v8M6.8 6v4M9.2 2v12M11.6 5v6M14 7v2',
+  direct: 'M2 14V3q0-1 1-1h10q1 0 1 1v8q0 1-1 1H5zM5 5h6M5 8h4',
+  skills: 'M8 1.5 11 6H5zM2 9h4.5v4.5H2zM14 11.25a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0z',
+};
+
+function DirectionIcon({name, size = 15}: {name:keyof typeof glyphs; size?:number}): React.ReactElement {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 16 16" stroke="currentColor" strokeWidth="1.25"
+    strokeLinecap="round" strokeLinejoin="round" fill="none"><path d={glyphs[name]} /></svg>;
+}
 
 export function ModePicker({mode,onChange,disabled,compact}:ModeProps):React.ReactElement {
   const id = useId();
@@ -19,7 +30,7 @@ export function ModePicker({mode,onChange,disabled,compact}:ModeProps):React.Rea
   return <>
     <button className="direction-trigger" type="button" popoverTarget={id} aria-label={'Editing mode · '+selected.name}
       title={selected.detail} disabled={disabled} data-compact={compact}>
-      <selected.icon size={15}/><span>{selected.name}</span><IconChevron size={13}/>
+      <DirectionIcon name={selected.id}/><span>{selected.name}</span><IconChevron size={13}/>
     </button>
     <div id={id} ref={menu} popover="auto" className="card direction-menu" aria-label="Editing mode" role="group"
       onKeyDown={e=>e.stopPropagation()}>
@@ -27,7 +38,7 @@ export function ModePicker({mode,onChange,disabled,compact}:ModeProps):React.Rea
         menu.current?.hidePopover();
         onChange(m.id);
       }}>
-        <m.icon size={17}/><span><b>{m.name}</b><small>{m.detail}</small></span>{mode===m.id && <IconCheck/>}
+        <DirectionIcon name={m.id} size={17}/><span><b>{m.name}</b><small>{m.detail}</small></span>{mode===m.id && <IconCheck/>}
       </button>)}
       <p>Switch any time. Your cut and locked shots stay in place.</p>
     </div>
@@ -62,7 +73,7 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
     <button className="direction-trigger" type="button" popoverTarget={id} disabled={disabled || loading} data-compact={compact}
       aria-label={'Skills · '+title} title={roles.length ? roles.map(r=>r.name+' · '+r.role+' · '+r.reason).join('\n') :
         'Cue looks for skills that fit your message. Choose your own lead or add a specialist.'}>
-      <IconSpark size={15}/><span>{(!compact || !lead) && 'Skills · '}{title}{specialists.length>0 && ' +'+specialists.length}</span><IconChevron size={13}/>
+      <DirectionIcon name="skills"/><span>{(!compact || !lead) && 'Skills · '}{title}{specialists.length>0 && ' +'+specialists.length}</span><IconChevron size={13}/>
     </button>
     <div id={id} ref={menu} role="group" aria-label="Editing skills" className="card direction-menu" popover="auto"
       onKeyDown={e=>e.stopPropagation()} onToggle={e=>{if (e.newState==='closed') setQuery('');}}>
