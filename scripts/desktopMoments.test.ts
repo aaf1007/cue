@@ -54,6 +54,27 @@ for (const changed of [{id:'sibling'}, {projectId:'different'}, {mediaIds:['two'
   });
 }
 
+test('only a verified original can gain its first playback copy', () => {
+  const original = {...one, sourceRevision:'original'};
+  const proxy = {...original, proxy:'proxies/One.mp4', revision:'preview'};
+  const scope = {video,sources:[two,original]};
+  assertCurrentSources(scope,[video],[two,proxy]);
+  for (const change of [{revision:'another'}, {proxy:null}, {sourceRevision:'replacement'}, {protected:true}]) {
+    assert.throws(() => assertCurrentSources({video,sources:[two,proxy]},[video],[two,{...proxy,...change}]),MediaChanged);
+  }
+  for (const change of [{proxy:null}, {revision:undefined}, {sourceRevision:'replacement'}, {missing:true},
+    {protected:true}, {proxy:'proxies/Two.mp4'}, {duration:1}]) {
+    assert.throws(() => assertCurrentSources(scope,[video],[two,{...proxy,...change}]),MediaChanged);
+  }
+  for (const revision of [42,{}]) {
+    assert.throws(() => assertCurrentSources(scope,[video],[two,{...proxy,revision} as DesktopMedia]),MediaChanged);
+  }
+  for (const sourceRevision of [undefined,'',' ']) {
+    assert.throws(() => assertCurrentSources({video,sources:[two,{...original,sourceRevision}]},
+      [video],[two,{...proxy,sourceRevision}]),MediaChanged);
+  }
+});
+
 test('all occurrences include source, excerpt and bounded listening time beyond the sentence', () => {
   const hits = candidates([two,one], new Map([['two',words.slice(0,4)],['one',words]]), ' first TEN ');
   assert.deepEqual(hits.map(({source,range}) => [source.id,range.start,range.end]), [['two',1,4],['one',1,6.5],['one',5,10.5]]);

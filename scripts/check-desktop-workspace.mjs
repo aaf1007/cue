@@ -1,6 +1,6 @@
 // Drive the same Mac shell used by creators. A new isolated profile never sees an installed agent or a real library.
 import assert from 'node:assert/strict';
-import {readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {readdir, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {desktopSample, makeCueRoot, pressText, startCue} from './desktop-test.mjs';
 
@@ -127,10 +127,25 @@ async function run() {
   assert.equal(await page.evaluate(`document.querySelector('${message}').value`),draft);
   await shot('agent-empty');
   console.log('ok    Preserved the brief through browsing and created a video without sending a request');
+  // Hold back the real completed file until the picker is open, independent of encoder speed.
+  const recording = `fetch('/api/desktop/projects/${project.id}/media').then(r=>r.json()).then(rows=>rows[0])`;
+  const prepared = await page.waitFor(recording + '.then(row=>row.proxy && row)', {timeout:40000});
+  const proxy = path.join(root,'videos',project.id,prepared.proxy);
+  const pending = path.join(root,'pending.mp4');
+  await rename(proxy,pending);
+  const original = await page.evaluate(recording);
+  assert.equal(original.proxy,null);
+  assert.ok(original.sourceRevision);
   await page.press('button[aria-label="Find a moment"]');
+  await type('.cm-query input','wave');
   await page.press('.cm-source');
   await type('[aria-label="In seconds"]','5');
   await type('[aria-label="Out seconds"]','13');
+  await rename(pending,proxy);
+  const refreshed = await page.waitFor(recording + '.then(row=>row.proxy && row)');
+  assert.equal(refreshed.sourceRevision,original.sourceRevision);
+  assert.notEqual(refreshed.revision,original.revision);
+  assert.equal(await page.evaluate('document.querySelector(".cm-query input").value'),'wave');
   await page.press('.cm-play button');
   await page.waitFor(`(() => {
     const audition = document.querySelector('.cm-audition video');
@@ -138,6 +153,23 @@ async function run() {
       audition.currentTime > 5.15 && audition.currentTime < 13;
   })()`, {what:'Play range starts inside the selected source interval'});
   await page.evaluate('document.querySelector(".cm-audition video").pause()');
+  // A proxy disappearing after playback must block even a previously approved range.
+  await rename(proxy,pending);
+  await page.press('.cm-audition .cue-primary');
+  await page.waitFor('!!document.querySelector(".cue-moments [role=alert]")');
+  assert.equal(await page.evaluate('__studio.edit.clips.length'),0);
+  await page.press('.cue-moments [aria-label="Close"]');
+
+  // Reproduce #43 with the first manual selection after the proxy becomes available.
+  await page.press('button[aria-label="Find a moment"]');
+  await type('.cm-query input','wave');
+  await rename(pending,proxy);
+  await page.waitFor(recording + '.then(row=>row.proxy)');
+  await page.press('.cm-source');
+  await page.waitFor('document.querySelector(".cm-audition video")?.currentSrc.includes("/proxies/")');
+  assert.equal(await page.evaluate('document.querySelector(".cm-query input").value'),'wave');
+  await type('[aria-label="In seconds"]','5');
+  await type('[aria-label="Out seconds"]','13');
   await shot('find');
   await page.press('.cm-audition .cue-primary');
   await page.waitFor('__studio.edit.clips.length === 1 && ' + clean + ' && ' + preview);
