@@ -13,7 +13,7 @@
   }
 }
 .cue-video-bar .cue-work-state {
-  min-width: 0; overflow: hidden;
+  color: var(--muted); min-width: 0; overflow: hidden;
   & button { background: var(--accent-soft); padding: 3px 7px; border-radius: 7px; font: inherit; color: var(--text); }
   & button:hover { background: var(--hover); }
 }
@@ -28,7 +28,7 @@
   height: 46px; font-size: 13px; gap: 10px;
   & button { margin-left: auto; height: 26px; font-size: 12px; }
 }
-.cue-chat-user .cue-pin-time { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.cue-chat-user .cue-pin-time { display: block; margin-top: 4px; font-size: 12px; }
 @keyframes cue-work-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   .cue-desktop :is(.cue-work-state,.cue-work-overlay) i { animation: none; }

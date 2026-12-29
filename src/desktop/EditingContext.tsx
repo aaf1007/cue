@@ -4,7 +4,10 @@ import {req} from '../api.ts';
 import {DirectionBook} from './directionBook.ts';
 
 const SkillLibrary = lazy(async () => ({default:(await import('./SkillLibrary.tsx')).SkillLibrary}));
-type Editing = {book:DirectionBook; library:InstalledSkill[]; loading:boolean; manage:()=>void};
+type Editing = {
+  book:DirectionBook; library:InstalledSkill[]; loading:boolean; manage:()=>void;
+  draftPoster: HTMLSpanElement | null; setDraftPoster: (host: HTMLSpanElement | null) => void;
+};
 const EditingContext = createContext<Editing | null>(null);
 
 export function EditingProvider({children,initialSkills,direction}:{
@@ -15,6 +18,7 @@ export function EditingProvider({children,initialSkills,direction}:{
   const [failure,setFailure] = useState<'warn'|'dismissed'>();
   const [retry,setRetry] = useState(0);
   const [manager,setManager] = useState(false);
+  const [draftPoster,setDraftPoster] = useState<HTMLSpanElement | null>(null);
   function reload():void {
     setFailure(undefined);
     setRetry(value=>value+1);
@@ -31,7 +35,7 @@ export function EditingProvider({children,initialSkills,direction}:{
     if (failure) reload();
     setManager(true);
   };
-  return <EditingContext.Provider value={{book,library:skills ?? [],loading:!skills && failure!=='dismissed',manage}}>
+  return <EditingContext.Provider value={{book,library:skills ?? [],loading:!skills && failure!=='dismissed',manage,draftPoster,setDraftPoster}}>
     {children}
     {failure==='warn' && <div className="cue-app-notice" role="alert">Couldn’t load your skills. Cue can still use built-in direction.
       <button className="cue-pill" onClick={reload}>Retry</button>

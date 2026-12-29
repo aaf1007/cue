@@ -32,6 +32,15 @@ async function resizeSidebar(width) {
 }
 
 async function checkEditorLayout() {
+  const tabs = await page.evaluate(`[...document.querySelectorAll('.asset-tabs [role="tab"]')].map(tab => ({
+    name: tab.innerText, icon: !!tab.querySelector('svg[aria-hidden="true"]'),
+    overflow: tab.scrollWidth - tab.clientWidth, selected: tab.ariaSelected === 'true'
+  }))`);
+  assert.equal(tabs.length, 9);
+  assert.equal(tabs.filter(tab => tab.selected).length, 1);
+  for (const tab of tabs) assert.ok(tab.icon && tab.overflow <= 1, tab.name + ' fits beside its icon');
+  assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.tick > span')).backgroundColor ===
+    getComputedStyle(document.querySelector('.ruler')).backgroundColor`), true, 'Timestamps blend into the ruler');
   const [editor, timeline, canvas, playback, side] = await Promise.all(
     ['.edit', '.timeline', '.stage .canvas', '.cue-stage-playback', '.ws-chat-slot'].map(rect));
   assert.ok(Math.abs(timeline.width - editor.width) < 2, 'The timeline spans the editor');
@@ -145,6 +154,7 @@ async function run() {
   await page.waitFor('document.querySelector(".shot-picture video")?.readyState >= 2');
   await page.press('.shot-jump');
   await page.waitFor('__studio.selection?.id===__studio.edit.clips[0].id && __studio.frame===0');
+  await page.waitFor('document.querySelector(".cue-target-still video")?.readyState >= 2', {what:'Saved shot in the message composer'});
   await page.press('[aria-label="Lock shot 1"]');
   await page.waitFor(`!!document.querySelector('[aria-label="Unlock shot 1"]')`);
   await page.press('[aria-label="Unlock shot 1"]');
@@ -153,6 +163,10 @@ async function run() {
   await page.evaluate('__studio.player.seekTo(56); window.originalPlayer = __studio.player; true');
   await page.waitFor('__studio.frame === 56');
   await shot('agent');
+  const projectLink = '.cue-path button:first-child';
+  const folder = await rect(projectLink + ' svg');
+  const link = await rect(projectLink);
+  assert.ok(Math.abs(folder.top + folder.bottom - link.top - link.bottom) < 5, 'Project icon stays on the title line');
   const previewRect = await rect('.stage .canvas');
   assert.ok(previewRect.height >= 495 && previewRect.bottom < (await rect('.cue-transport')).top,
     'The preview fills the space between the header and playback controls');
@@ -194,7 +208,23 @@ async function run() {
   await button('.cue-cut-head button','Back to chat');
   console.log('ok    Comment here kept chat in place. The clicked point was saved and available under Show comments');
   await type(message,'A private second draft');
-  const state = await page.evaluate('[__studio.frame,__studio.selection,__studio.undoDepth,__studio.savedHash]');
+  const editState = () => page.evaluate('[__studio.frame,__studio.selection,__studio.undoDepth,__studio.savedHash]');
+  const state = await editState();
+  const sameState = async () => {
+    assert.equal(await page.evaluate('__studio.player === originalPlayer'),true);
+    assert.deepEqual(await editState(), state);
+  };
+  for (const mode of ['Light', 'Dark']) {
+    await page.press('.cue-nav-footer .cue-nav-link');
+    await page.waitFor('!!document.querySelector(".pref-themes")');
+    await button('.pref-themes button', mode);
+    await page.waitFor('document.documentElement.dataset.theme === ' + html(mode.toLowerCase()));
+    await button('.cue-settings-bar button', 'Done');
+    await page.waitFor(view('agent') + ' && ' + preview);
+    await sameState();
+    assert.equal(await page.evaluate(`document.querySelector('${message}').value`),'A private second draft');
+  }
+  console.log('ok    The player, edit history and unsent message survive switching appearance');
   await resizeSidebar(292);
   await page.evaluate(`document.querySelector('${sidebarHandle}').focus()`);
   await page.key('ArrowLeft');
@@ -202,10 +232,6 @@ async function run() {
   await page.press('.cue-video-bar [aria-label="Show tracks"]');
   await page.waitFor('!!document.querySelector(".timeline")');
   assert.equal(await page.evaluate('document.querySelector(".cue-sidebar-resize")'), null);
-  const sameState = async () => {
-    assert.equal(await page.evaluate('__studio.player === originalPlayer'),true);
-    assert.deepEqual(await page.evaluate('[__studio.frame,__studio.selection,__studio.undoDepth,__studio.savedHash]'),state);
-  };
   await sameState();
   await shot('timeline');
   await checkEditorLayout();
@@ -290,6 +316,7 @@ async function run() {
   page = await launch();
   await page.waitFor(editorReady + ' && ' + preview);
   assert.equal(await sidebarWidth(), 276, 'Relaunch keeps the sidebar width');
+  assert.equal(await page.evaluate('document.documentElement.dataset.theme'), 'dark');
   const handle = await page.point(sidebarHandle);
   await page.dblclick(handle.x, handle.y);
   assert.equal(await page.evaluate('localStorage.getItem("cue.sidebarWidth")'), null);

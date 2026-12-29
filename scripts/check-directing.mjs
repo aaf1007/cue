@@ -127,7 +127,15 @@ try {
   await capture('working');
   await rm(gate);
   await wait(pitch.question);
+  await page.waitFor(q('.cue-question p')+'?.innerText === '+JSON.stringify(pitch.question));
+  assert.equal(await page.evaluate('getComputedStyle(' + q('.cue-question .cue-primary') + ').color'),
+    'rgb(255, 255, 255)', 'The answer label uses white ink on the default blue accent');
+  const transcript = await page.evaluate(q('.cue-chat-thread')+'.innerText');
+  assert.equal(transcript.split(pitch.question).length, 2, 'The open question appears once, with its answer buttons');
+  assert.ok(transcript.includes(pitch.text), 'The reply survives moving the question into its card');
   await page.waitFor(q(screen+' video')+'?.readyState>=2 && document.querySelectorAll(".draft-stage .shot-card").length===3');
+  const draftPoster = '.cue-recent [aria-current="page"] .cue-nav-poster video';
+  await page.waitFor(q(draftPoster)+'?.readyState >= 2', {what:'Composited opening in the active Recent row'});
   await capture('a');
   assert.equal(await page.evaluate(q('.cue-work-state')+'.innerText'),'Preview · Keep to save');
   assert.equal(await page.evaluate('!!'+q('.cue-export-button')+'?.offsetWidth'),false);
@@ -164,6 +172,7 @@ try {
   await page.waitFor(q('[aria-label="Preview playhead"]')+'.valueAsNumber>3');
   await page.press('.draft-stage .shot-card:nth-child(2) .shot-jump');
   await page.waitFor(q('[aria-label="Preview playhead"]')+'.valueAsNumber===60');
+  await page.waitFor(q('.cue-chat .cue-target-still video')+'?.readyState >= 2', {what:'Preview shot in the message composer'});
   await model({text:'More time for the middle shot.',operations:[{op:'clip',id:'clip2',set:{out:1.5}}]});
   await page.press(screen);
   await page.press('.comment-box textarea');
@@ -183,6 +192,7 @@ try {
   await capture('revised');
   await click(preview,'Keep');
   await page.waitFor(ready+' && __studio.edit.clips.length===3 && !!'+q('[aria-label="Unlock shot 1"]'));
+  assert.equal(await page.evaluate('!!'+q(draftPoster)),false,'Keeping the cut releases the draft poster');
   const kept = await page.evaluate('__studio.edit');
   assert.equal(kept.clips[0].visuals[0].src,kept.clips[2].src);
   assert.equal(kept.clips[1].out,1.5);

@@ -27,7 +27,7 @@
   }
   & :is(.ms-switch, .ms-strip) button:disabled { opacity: .6; cursor: default; }
   & :is(.ms-switch, .ms-strip) button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
-  & .ms-switch button[aria-pressed=true] { background: var(--cue-selection); box-shadow: var(--cue-selected-shadow); font-weight: 550; }
+  & .ms-switch button[aria-pressed=true] { background: var(--cue-selection); font-weight: 550; }
   & .ms-screen.review-player {
     display: block;
     position: relative;

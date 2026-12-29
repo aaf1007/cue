@@ -1,26 +1,36 @@
 .cue-desktop .shot-strip {
-  display: flex; align-items: center; gap: 7px; padding: 3px; overflow: auto hidden;
+  display: flex; align-items: center; gap: 8px; overflow: auto hidden;
   min-width: 0; scrollbar-width: none; overscroll-behavior-x: contain; font-variant-numeric: tabular-nums;
   & .shot-card { flex: none; position: relative; height: 100%; }
   & button.shot-jump {
-    background: var(--cue-control); color: var(--text); display: flex; align-items: center; gap: 8px;
-    min-width: 83px; height: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 3px 8px 3px 3px;
-    font-size: 11px; letter-spacing: -.01em; overflow: hidden;
+    background: transparent; color: var(--text); display: flex; align-items: center; gap: 11px;
+    min-width: 83px; height: 100%; border: 0; border-radius: 10px; padding: 6px 8px;
+    font-size: 12px; letter-spacing: -.02em; overflow: hidden; white-space: nowrap;
   }
   & .shot-jump:enabled:hover { background: var(--hover); }
-  & .shot-jump[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent-line); }
-  & .shot-jump[aria-current] { box-shadow: 0 0 0 2px var(--accent-line); }
+  & .shot-jump:is([aria-pressed=true], [aria-current]) { background: light-dark(var(--cue-selection), #29292c); }
+  & .shot-jump:focus-visible { outline: 2px solid var(--accent-line); outline-offset: -2px; }
+  & .shot-jump[aria-current] .shot-picture { outline: 2px solid var(--text); outline-offset: 2px; }
   & .shot-picture { display: block; height: 100%; max-width: 112px; border-radius: 7px; background: #181920; pointer-events: none; overflow: hidden; }
   & .shot-meta { display: grid; justify-items: start; font-size: inherit; gap: 3px; }
-  & .shot-meta b { font-size: 12px; font-weight: 570; }
-  & .shot-meta span { color: var(--muted); }
-  & [data-changed=true] .shot-meta b::after { content: ''; display: inline-block; border: 3px solid var(--accent-line); border-radius: 50%; margin-left: 4px; }
+  & .shot-meta b { font-size: 13px; font-weight: 510; letter-spacing: -.025em; }
+  & .shot-jump[aria-pressed=true] b { font-weight: 565; }
+  & .shot-meta > span { color: var(--muted); }
+  & .shot-card:nth-child(n+100) b span { display: none; }
+  & [data-changed=true] .shot-meta b::after { content: ''; display: inline-block; border: 2px solid var(--accent-line); border-radius: 50%; margin-left: 4px; vertical-align: 2px; }
   & .shot-lock {
-    position: absolute; inset: 2px auto auto 2px; display: grid; place-items: center; padding: 0; min-height: 0;
+    position: absolute; inset: 4px auto auto 6px; display: grid; place-items: center; padding: 0; min-height: 0;
     width: 23px; height: 23px; border-radius: 8px; background: #131519bd; color: white; opacity: 0;
   }
   & .shot-card:is([data-locked=true],:hover,:focus-within) .shot-lock { opacity: 1; }
   & .shot-lock:enabled:hover { background: var(--accent); color: var(--on-accent); }
+}
+/* Soften aliasing from reducing a full video frame to a 40px still on standard-density displays. */
+@media (resolution < 1.5dppx) {
+  .cue-desktop .shot-picture > div { filter: blur(.55px); }
+}
+@container stage (width < 500px) {
+  .cue-desktop .shot-strip .shot-meta b span { display: none; }
 }
 .cue-agent .stage:has(> .shot-strip) {
   --strip: clamp(54px, 9dvh, 82px);
@@ -34,13 +44,13 @@
 /* Use the space beside vertical footage, so the picture can keep its full height. */
 @container stage (width > 350px) and (aspect-ratio > 13/20) {
   .cue-agent .stage:has(> .shot-strip[data-portrait=true]) {
-    & > .player-wrap { left: 116px; bottom: calc(var(--transport-height) + 2 * var(--transport-gap)); }
+    & > .player-wrap { left: calc(18px + var(--shot-rail)); right: calc(20px + var(--shot-balance)); bottom: calc(var(--transport-height) + 2 * var(--transport-gap)); }
     & > .shot-strip {
       flex-direction: column; align-items: flex-start; overflow: hidden auto; overscroll-behavior-y: contain;
-      inset: var(--cut-head) auto calc(var(--transport-height) + 2 * var(--transport-gap)) 15px; width: 98px; height: auto;
+      inset: var(--cut-head) auto calc(var(--transport-height) + 2 * var(--transport-gap)) 15px; width: var(--shot-rail); height: auto;
     }
-    & .shot-card { height: clamp(54px, 10cqh, 78px); width: 100%; }
-    & .shot-jump { width: 100%; padding-right: 3px; gap: 6px; }
+    & .shot-card { height: clamp(54px, 10cqh, 83px); width: 100%; }
+    & .shot-jump { width: 100%; padding-right: 3px; }
     & .shot-picture { max-width: 46px; }
   }
 }

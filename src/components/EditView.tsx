@@ -1575,6 +1575,7 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
 
       {!agent && <AssetPanel
         ws={ws}
+        tabIcon={desktop?.assetIcon}
         importVideos={importVideos}
         project={project}
         edit={edit}

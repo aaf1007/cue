@@ -1,6 +1,8 @@
 import type {MotionThread, PausedBrief} from './MotionChat.tsx';
 import {createPortal} from 'react-dom';
 import {EditProgress} from './EditProgress.tsx';
+import {SelectedShot} from './ShotStrip.tsx';
+import {PixelCamera} from './PixelArt.tsx';
 import {DraftStage} from './DraftStage.tsx';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import {recordingSources} from '../../shared/visuals.ts';
@@ -100,14 +102,16 @@ function UserMessage({message}:{message:string}) {
   </> : message}</div>;
 }
 
-function Answer({item, localCue, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
-  item: Turn; localCue?:string; disabled: boolean; stale: boolean; viewing:boolean; earlier:boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
+function Answer({item, text, localCue, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
+  item: Turn; text:string; localCue?:string; disabled: boolean; stale: boolean; viewing:boolean; earlier:boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
   onReview: () => void; onDismiss: () => void; onRepeat: () => void; onUndo: () => void;
 }): React.ReactElement {
   const model = MODELS.find(m => m.id === item.model)!;
   const proposed = !earlier && !viewing && !!item.plan && item.status === 'proposed';
   const applied = !!item.plan && item.status === 'applied';
   const advice = !item.plan && !!item.target;
+  const plan = (viewing || proposed || applied) && item.plan;
+  const provider = !item.motion || item.motion === 'agent' ? providerName(model) : undefined;
   // Resolving the focus frame of a drawing can inspect every caption. Skip it while typing.
   const watch = useMemo(() => applied && !!edit && !!item.target && canFocus(edit, item.target), [applied, edit, item]);
   const available = useMemo(() => proposed && stale && !!edit && selectionAvailable(edit, item), [proposed, stale, edit, item]);
@@ -117,34 +121,38 @@ function Answer({item, localCue, disabled, stale, viewing, earlier, edit, onRest
   return <>
     {item.message && <UserMessage message={item.message}/>}
     <article className="cue-chat-answer">
-      <div className="cue-chat-byline" data-provider={model.provider}>
-        <svg viewBox="0 0 20 20" width="19" height="19" aria-hidden="true" stroke="currentColor" strokeLinecap="round" strokeWidth="2">
-          <path d="M3 8v4m4-9v14m4-12v10m4-8v6m3-4v2"/>
-        </svg>
-        {item.motion && item.motion!=='agent' ? <b>Cue</b> : <b title={model.label}>{providerName(model)}</b>}
+      <div className="cue-chat-byline">
+        <PixelCamera />
+        <strong>Cue</strong>
         <time dateTime={new Date(item.date).toISOString()}>{new Date(item.date).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</time>
+        <span>
+          {provider && <b title={model.label}>{provider}</b>}
+          {provider && item.coverage && ' · '}
+          {item.coverage && <>On this Mac · {coverageLabel(item.coverage)}</>}
+        </span>
       </div>
-      {item.coverage && <p className="cue-chat-caption">On this Mac · {coverageLabel(item.coverage)}</p>}
       {item.roles?.map(role=><span className="cue-chat-caption" key={role.name} title={role.version}>
         {role.name} · {role.role} · {role.version.slice(0,7)} </span>)}
+      {text && <AssistantText text={text}/>}
       {localCue && <p className="cue-chat-caption" title="Estimated from a few frames on your Mac. These labels can be wrong.">{localCue}</p>}
-      <AssistantText text={item.answer}/>
-      {item.notes?.assumptions.map((assumption,index)=><p key={index} className="cue-chat-caption">{assumption}</p>)}
       {earlier && <p className="cue-chat-caption">Earlier draft</p>}
-      {(viewing || proposed || applied) && item.plan && <div className="cue-plan-label">{item.plan.title}{item.plan.summary && ' · ' + item.plan.summary}</div>}
-      {retry && <p className="cue-chat-caption">{item.regenerate || (restore
-        ? 'Restore the original selection' + (item.range && edit ? ' (' + time(item.range.from, edit.fps) + '–' + time(item.range.to, edit.fps) + ')' : '') + ' to review this suggestion.'
-        : 'The cut or selection changed. Select a new moment and ask again.')}</p>}
-      {(proposed || applied || advice || retry) && <div className="cue-chat-actions">
-        {applied && <span><IconCheck size={14}/>Applied</span>}
-        {restore && <button disabled={disabled} onClick={restore}>Restore selection</button>}
-        {!retry && (proposed || item.target) && <button disabled={disabled} className="cue-watch" onClick={proposed ? onReview : onFocus}>
-          <IconPlay size={13}/>{advice ? 'Show ' + item.target?.kind : 'Watch change'}
-        </button>}
-        {!stale && applied && <button disabled={disabled} onClick={onUndo}>Undo</button>}
-        {(retry || proposed) && <button disabled={disabled} onClick={onRepeat}>Ask again</button>}
-        {proposed && <button disabled={disabled} onClick={onDismiss}>Dismiss</button>}
-      </div>}
+      <div className={plan ? 'cue-plan' : undefined}>
+        {plan && <div className="cue-plan-label"><strong>{plan.title}</strong> {plan.summary}</div>}
+        {retry && <p className="cue-chat-caption">{item.regenerate || (restore
+          ? 'Restore the original selection' + (item.range && edit ? ' (' + time(item.range.from, edit.fps) + '–' + time(item.range.to, edit.fps) + ')' : '') + ' to review this suggestion.'
+          : 'The cut or selection changed. Select a new moment and ask again.')}</p>}
+        {(proposed || applied || advice || retry) && <div className="cue-chat-actions">
+          {applied && <span><IconCheck size={14}/>Applied</span>}
+          {restore && <button disabled={disabled} onClick={restore}>Restore selection</button>}
+          {!retry && (proposed || item.target) && <button disabled={disabled} className="cue-watch" onClick={proposed ? onReview : onFocus}>
+            <IconPlay size={13}/>{advice ? 'Show ' + item.target?.kind : 'Watch change'}
+          </button>}
+          {!stale && applied && <button disabled={disabled} onClick={onUndo}>Undo</button>}
+          {(retry || proposed) && <button disabled={disabled} onClick={onRepeat}>Ask again</button>}
+          {proposed && <button disabled={disabled} onClick={onDismiss}>Dismiss</button>}
+        </div>}
+        {item.notes?.assumptions.map((assumption,index)=><p key={index} className="cue-chat-caption">{assumption}</p>)}
+      </div>
       {item.status === 'dismissed' && <p className="cue-chat-caption">Suggestion dismissed</p>}
       {item.status === 'undone' && <p className="cue-chat-caption">Undone</p>}
     </article>
@@ -155,7 +163,7 @@ export type AgentChatHandle = ChatHandle & {reviewReference:(setup:MatchSetup)=>
 type Attachment = {video:string;chat:string;setup:MatchSetup};
 export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const {video, hidden, getEditor, onBusy, model, revision, range, guidance, allowFrames, allowTranscript} = props;
-  const {book:director,library,loading} = useEditing();
+  const {book:director,library,loading,draftPoster} = useEditing();
   const direction = director.read(video.id);
   const blocked = director.unreadable(video.id);
   const pending = director.next(video.id);
@@ -646,8 +654,24 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     if (chat.draft || request || !ready) return append(text);
     void compose(text,'send');
   };
+  // Directing stores the question in the verified exchange. Only move its standalone paragraph
+  // into the live choice card. Earlier answers and the text sent as history stay intact.
+  const pendingQuestion = !busy && !blocked && !props.renderMotion && question && previous?.turn === question.turn
+    ? question.question : undefined;
+  const inCard = pendingQuestion && (previous?.answer === pendingQuestion || previous?.answer.endsWith('\n\n' + pendingQuestion));
+  // An unsaved first cut has no library cover. Only its active Recent row can borrow
+  // the composited opening, with the same protection checks as the selected shot.
+  const poster = draft && draft.item.project === video.id && !hasContent(draft.before) &&
+    draftPoster?.dataset.video === video.id ? draftPoster : null;
+  const shotSource = (selectedShot || poster) && current && !hidden && !protectionsChanged && !props.renderMotion ? editor?.snapshot?.() : undefined;
+  const shotPreview = useMemo(() => draft && !protectionsChanged ? previewEdit(draft.after, draft.item) : undefined,
+    [draft, protectionsChanged]);
+  const still = (id?: string) => shotSource && id && <SelectedShot {...shotSource} clipId={id}
+    edit={shotPreview ?? shotSource.edit} media={draft?.media ?? shotSource.media}/>;
+  const thumbnail = still(selectedShot);
   const historyItems = chat.turns.map(item => {
-    return <Answer key={item.turn} item={item} disabled={busy || !!props.renderMotion} stale={!fresh(item)} edit={current?.edit}
+    const text = item === previous && inCard ? item.answer.slice(0, -pendingQuestion.length).trimEnd() : item.answer;
+    return <Answer key={item.turn} item={item} text={text} disabled={busy || !!props.renderMotion} stale={!fresh(item)} edit={current?.edit}
       localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
       viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
       onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
@@ -661,6 +685,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const details = draft ? 'Preview timeline' : current?.edit.clips.length ? 'Timeline' : 'Clip list';
   const contextLabel = extras && !extras.details ? 'Message only' : details;
   return <aside className="chat cue-panel cue-chat" hidden={hidden} aria-label="Video conversation">
+    {poster && createPortal(still(shotPreview?.clips[0]?.id), poster)}
     {!hidden && props.statusHost && <EditProgress host={props.statusHost} stage={props.stage} step={step}
       last={previous} problem={problem?.message} current={!!previous && fresh(previous)} preview={!!draft}
       stop={active && !active.committing ? ()=>cancel(active) : undefined} undo={()=>previous && void review(previous,'undo')}
@@ -670,13 +695,13 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.1">
           <rect x="2" y="1.8" width="12" height="12.4" rx="2"/><path d="M5 2v12m6-12v12M2 5h3m6 0h3M2 8h12M2 11h3m6 0h3"/>
         </svg>
-        Media · {video.mediaIds.length}
+        <span>Media <small>· {video.mediaIds.length}</small></span>
       </button>
       {props.onFind && <button className="cue-pill cue-chat-find" onClick={props.onFind} aria-label="Find a moment"
         title="Find a moment locally without sharing"><IconSearch size={15}/><span>Find a moment</span></button>}
       <button className="cue-pill cue-chat-styles" title="Reuse colors, typography and treatments" onClick={props.onStyles}>
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
-          <path d="m7 6 4.2-4.2a1.9 1.9 0 0 1 2.7 2.7L9.7 8.7m-5-4.6 7.2 7.2-2 2-7.2-7.2zM3.8 7.2 1 10l2.5 1.3.9 2.6 2.8.8 1.7-2.3"/>
+          <path d="m1.5 5 6.5-3.5L14.5 5 8 8.5zM1.5 8 8 11.5 14.5 8M1.5 11 8 14.5l6.5-3.5"/>
         </svg>
         Saved looks{current?.edit.preset && ' · 1'}
       </button>
@@ -711,10 +736,10 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         </div>}
         {historyItems}
         {!busy && !blocked && direction.mode==='direct' && (question || draft || previous && current && hasContent(current.edit)) && <div className="cue-question">
-          {question && previous?.turn!==question.turn && <p>{question.question}</p>}
+          {question && (inCard || previous?.turn !== question.turn) && <p>{question.question}</p>}
           <div className="cue-chat-actions">
-            {question && replyPrompt && !chat.draft.includes(replyPrompt) && <button type="button"
-              title="Quote this question in your draft and type your answer" onClick={()=>{if (draft) selectDraft();append(replyPrompt);}}>Answer</button>}
+            {question && replyPrompt && !chat.draft.includes(replyPrompt) && <button type="button" className="cue-primary"
+              title="Quote this question in your draft and type your answer" onClick={()=>{if (draft) selectDraft();append(replyPrompt);}}>Answer<IconSend size={13}/></button>}
             {question && <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
               title="Send this question to Cue to decide it and stay in Direct with me" onClick={()=>delegate('choice')}>You decide</button>}
             <button type="button" disabled={!!chat.draft || !!request || !!pending?.only}
@@ -751,27 +776,27 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
           setRequest({...request, [choice === 'frames' ? 'allowFrames' : 'allowTranscript']:true});
         }}/>
     </div>}
-    <form className="cue-composer" onSubmit={event => {event.preventDefault(); submit();}}>
-      <div className="cue-direction-bar">
-        <ModePicker compact mode={direction.mode} disabled={busy || blocked} onChange={mode=>{
+    <div className="cue-direction-bar">
+      <ModePicker compact mode={direction.mode} disabled={busy || blocked} onChange={mode=>{
+        resetContext();
+        director.update(video.id,{mode});
+      }}/>
+      <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
+        onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
           resetContext();
-          director.update(video.id,{mode});
-        }}/>
-        <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
-          onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
-            resetContext();
-            director.choose(video.id,{choice});
-          }} shot={!!selectedShot} onPreview={(draft ?? current?.edit.clips.length) && !range && !chat.pinClip ? target=>{
-            const only = target==='shot' ? selectedShot : undefined;
-            if (draft && !only) selectDraft();
-            director.choose(video.id,{only});
-            append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
-          } : undefined}/>
-        <button type="button" className="cue-choices-button" aria-label="Decisions and locks" disabled={blocked}
-          title="Reopen a choice, review assumptions or unlock a shot" onClick={()=>setDecisions(true)}>
-          <IconNotes size={15}/>{direction.decisions.length || direction.locks.length || ''}
-        </button>
-      </div>
+          director.choose(video.id,{choice});
+        }} shot={!!selectedShot} onPreview={(draft ?? current?.edit.clips.length) && !range && !chat.pinClip ? target=>{
+          const only = target==='shot' ? selectedShot : undefined;
+          if (draft && !only) selectDraft();
+          director.choose(video.id,{only});
+          append(only ? 'Preview this skill on the selected shot for review.' : 'Preview this skill on unlocked shots for review.');
+        } : undefined}/>
+      <button type="button" className="cue-choices-button" aria-label="Decisions and locks" disabled={blocked}
+        title="Reopen a choice, review assumptions or unlock a shot" onClick={()=>setDecisions(true)}>
+        <IconNotes size={15}/>{direction.decisions.length || direction.locks.length || ''}
+      </button>
+    </div>
+    <form className="cue-composer" onSubmit={event => {event.preventDefault(); submit();}}>
       {handoff && !request && <div className="cue-chat-target">
         <button type="button" disabled={!ready || tooLong} onClick={()=>void compose(chat.draft,'context')}>Review reference</button>
         <button type="button" onClick={()=>attach(undefined)}>Remove reference</button>
@@ -787,13 +812,13 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       {draft && <div className="cue-chat-target">
         <button type="button" onClick={()=>shot ? selectDraft() : box.current?.focus()}
           title={shot ? 'Clear the shot limit and refine the full preview' : 'Describe a change to the preview in the player'}>
-          {shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' only ×' : 'Refining preview'}
+          {thumbnail}{shot ? 'Preview · Shot '+(draft.after.clips.findIndex(c=>c.id===shot)+1)+' only ×' : 'Refining preview'}
         </button>
       </div>}
       {!draft && (selection || range) && <div className="cue-chat-target">
-        {selection && <><button type="button" onClick={() => focus(selection)}>Selected {selection.kind}
+        {selection && <span className="cue-selected-target"><button type="button" onClick={() => focus(selection)}>{thumbnail}Selected {selection.kind}
           {selection.kind==='clip' && current && ' · Shot '+(current.edit.clips.findIndex(c=>c.id===selection.id)+1)}</button>
-          <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></>}
+          <button type="button" aria-label="Deselect" onClick={() => editor?.assistant?.deselect()}><IconClose size={14}/></button></span>}
         {range && <span>{time(range.from,current?.edit.fps ?? 30)}–{time(range.to,current?.edit.fps ?? 30)}</span>}
       </div>}
       {resume && motion && <div className="cue-chat-target">

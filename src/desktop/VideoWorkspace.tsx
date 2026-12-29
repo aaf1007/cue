@@ -10,11 +10,13 @@ import {onEvent} from '../api.ts';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import {EditView, type EditorHandle} from '../components/EditView.tsx';
 import {EditorBoundary} from '../components/EditorBoundary.tsx';
+import {IconFolder} from '../components/homeIcons.tsx';
 import {IconBack, IconChevron} from '../components/icons.tsx';
 import {KeyboardGuide} from '../components/KeyboardGuide.tsx';
 import {TopbarSlots} from '../components/slots.ts';
 import {SideResizer} from '../components/WorkspaceChrome.tsx';
 import {useWorkspaceState, workspaceClasses, WorkspaceContext} from '../workspace.ts';
+import {assetIcon} from './PixelArt.tsx';
 import {useEditing} from './EditingContext.tsx';
 import {ShotStrip, type Storyboard} from './ShotStrip.tsx';
 import {AgentChat, type AgentChatHandle} from './AgentChat.tsx';
@@ -36,6 +38,7 @@ export type DesktopControls = {
   onChange: () => void; onMedia: () => void; onTimeline: () => void; onChat: () => void;
   onStage?:(host:HTMLDivElement|null)=>void;
   storyboard?:(props:Storyboard)=>React.ReactNode;
+  assetIcon: typeof assetIcon;
   onMotion?: (scene?:string)=>void;
   onRefresh: () => Promise<void>;
 };
@@ -145,7 +148,7 @@ export function VideoWorkspace({video, project, editor, motionNavigation, active
     projectId: project.id, agent, active, rate:prefs.playbackRate, muted:prefs.muted, range:selected,
     exportOptions:{title: video.title, projectTitle: project.title, format:prefs.exportFormat, quality:prefs.quality, music:prefs.music},
     setRange:value => mark(value && {...value, videoId:video.id}), onPreview:configure, onChange:changed,
-    onStage:setStage,
+    onStage:setStage, assetIcon,
     storyboard:props=><ShotStrip {...props} project={video.id} locks={director.read(video.id).locks}
       onLock={busy || director.unreadable(video.id) ? undefined : id=>director.toggleLock(video.id,id)}/>,
     onMotion:scene => void openFootage('Motion',undefined,{scene}),
@@ -165,7 +168,7 @@ export function VideoWorkspace({video, project, editor, motionNavigation, active
   return <WorkspaceContext.Provider value={ws}>
     <header className="cue-bar cue-video-bar">
       <div className="cue-path">
-        <button onClick={onLibrary} title={project.title}>{project.title}</button>
+        <button onClick={onLibrary} title={project.title}><IconFolder />{project.title}</button>
         <span>/</span>
         <button onClick={onRename} title={video.title}><strong>{video.title}</strong><IconChevron size={15}/></button>
       </div>

@@ -3,9 +3,10 @@ import React, {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} fro
 import type {DesktopLibrary} from '../../shared/desktopLibrary.ts';
 import {cueMark} from '../../shared/cueMark.ts';
 import type {ProjectSummary} from '../../shared/types.ts';
-import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch, IconSpark} from '../components/icons.tsx';
+import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch} from '../components/icons.tsx';
 import {read, write} from '../workspace.ts';
 import {navigationItems, searchNavigation, type VideoLink} from './navigation.ts';
+import {PixelIcon} from './PixelArt.tsx';
 import './shell.css';
 
 type Props = {
@@ -28,7 +29,6 @@ type Props = {
 const shapes = {
   sidebar: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 3v18',
   library: 'M3 3h4v18H3zM10 3v18M12 4l4-1 5 17-4 1Z',
-  styles: 'M3 17.5V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v12.5a4 4 0 0 1-8 0ZM11 9l3-3a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-9 9m6-6h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H7m0-4h.1',
   folder: 'M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
   settings: 'M9.5 5 10 2.6a10 10 0 0 1 4 0l.5 2.4 2.7 1.6 2.3-.8a10 10 0 0 1 2 3.5L19.6 11v2l1.9 1.7a10 10 0 0 1-2 3.5l-2.3-.8-2.7 1.6-.5 2.4a10 10 0 0 1-4 0L9.5 19l-2.7-1.6-2.3.8a10 10 0 0 1-2-3.5L4.4 13v-2L2.5 9.3a10 10 0 0 1 2-3.5l2.3.8ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
 };
@@ -188,8 +188,9 @@ function Search({items, onOpen, onLibrary, onDismiss}: SearchProps): React.React
   </Modal>;
 }
 
-function Poster({cover}: Pick<VideoLink, 'cover'>): React.ReactElement {
-  return <span className="cue-nav-poster">
+function Poster({cover, activeId}: Pick<VideoLink, 'cover'> & {activeId?: string}): React.ReactElement {
+  const {setDraftPoster} = useEditing();
+  return <span className="cue-nav-poster" data-video={activeId} ref={!cover && activeId ? setDraftPoster : undefined}>
     <IconPlay size={14} />
     {cover && <img key={cover} src={cover} alt="" draggable={false} onError={event => { event.currentTarget.hidden = true; }} />}
   </span>;
@@ -203,7 +204,7 @@ function Video({video, recent, current, onOpen, onRename}: VideoProps): React.Re
   return <div className={recent ? 'cue-nav-row cue-recent' : 'cue-nav-row cue-child'}>
     <button type="button" className="cue-nav-link" title={label} aria-label={label} aria-current={current ? 'page' : undefined}
       onClick={() => onOpen(id)}>
-      {recent && <Poster cover={cover} />}
+      {recent && <Poster cover={cover} activeId={current ? id : undefined} />}
       <span className="cue-nav-info">
         <span className="cue-nav-title">{title}</span>
         <small>{recent && <><span>{projectTitle}</span> · </>}{duration}</small>
@@ -280,14 +281,14 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
     <div className="cue-nav-list">
       <button type="button" className="cue-nav-link" aria-keyshortcuts="Meta+N Control+N"
         aria-current={view === 'new' ? 'page' : undefined} onClick={() => { setDrawer(false); onNew(); }}>
-        <IconCompose size={19} />New video<span aria-hidden="true" className="cue-nav-key">⌘N</span>
+        <PixelIcon name="video" />New video<span aria-hidden="true" className="cue-nav-key">⌘N</span>
       </button>
       <button type="button" className="cue-nav-link" aria-current={view === 'library' ? 'page' : undefined}
-        onClick={() => { setDrawer(false); onLibrary(); }}><SymbolIcon name="library" />Library</button>
+        onClick={() => { setDrawer(false); onLibrary(); }}><PixelIcon name="library" />Library</button>
       <button type="button" title="Save and reuse typography, colors and visual treatments" className="cue-nav-link" aria-current={view === 'styles' ? 'page' : undefined}
-        onClick={() => { setDrawer(false); onStyles(); }}><SymbolIcon name="styles" />Saved looks</button>
+        onClick={() => { setDrawer(false); onStyles(); }}><PixelIcon name="looks" />Saved looks</button>
       <button type="button" className="cue-nav-link" title="Import editing instructions and choose which skills Cue can use"
-        aria-haspopup="dialog" onClick={() => {setDrawer(false);editing.manage();}}><IconSpark size={19}/>Skills</button>
+        aria-haspopup="dialog" onClick={() => {setDrawer(false);editing.manage();}}><PixelIcon name="skills" />Skills</button>
       {showRecents && items.recent.length > 0 && <section aria-label="Recent">
         <h2>Recent</h2>
         {items.recent.map(video => row(video, true))}
@@ -308,7 +309,7 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
                   if (shown && event.key === 'ArrowLeft') setExpanded(undefined);
                 }}
                 onClick={() => setExpanded(shown ? undefined : id)}>
-                <SymbolIcon name="folder" /><span className="cue-nav-title">{title}</span><IconChevron size={15} />
+                <PixelIcon name="project" size={23} /><span className="cue-nav-title">{title}</span><IconChevron size={15} />
               </button>
               <button type="button" className="cue-icon cue-nav-rename" aria-label={'Rename project ' + title} title="Rename project"
                 onClick={() => rename('project', id)}><IconCompose /></button>

@@ -4,6 +4,8 @@ import {Vlog} from '../../remotion/Vlog.tsx';
 import {clipSpans, type ClipSpan} from '../../shared/timing.ts';
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {cutUrls} from '../api.ts';
+import {editorPrivacy} from './editorPrivacy.ts';
+import type {EditorSnapshot} from './VideoWorkspace.tsx';
 import {previewClock} from './session.ts';
 import './shotStrip.css';
 
@@ -35,6 +37,23 @@ const Still = memo(function Still({input,at}:{input:Input;at:number}) {
   </span>;
 });
 
+function stillFrame({clip, from, len}: ClipSpan): number {
+  const insert = clip.visuals?.[0];
+  return from + Math.floor(insert?.from === 0 ? Math.min(len, insert.frames) / 2 : len / 3);
+}
+
+// The composer can outlive the visible storyboard, so gate its frame independently.
+export const SelectedShot = memo(function SelectedShot({project, edit, media, savedRules, clipId}: EditorSnapshot & {clipId: string}) {
+  const coverage = editorPrivacy(edit, media, savedRules);
+  if (coverage.problem) return null;
+  const shot = clipSpans(edit).find(entry => entry.clip.id === clipId);
+  if (!shot) return null;
+  const input: Input = {edit, urls:cutUrls(project, edit, coverage.media), paused:true};
+  return <span className="cue-target-still" aria-hidden="true">
+    <Still input={input} at={stillFrame(shot)} />
+  </span>;
+});
+
 function navigate(event:React.KeyboardEvent<HTMLElement>):void {
   const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.shot-jump'));
   const index = buttons.indexOf(event.target as HTMLButtonElement);
@@ -62,15 +81,13 @@ export function ShotStrip({project,edit,media,frame,locks,fixed,changed,selected
       const isLocked = locked.has(clip.id);
       const saved = fixed?.includes(clip.id);
       const duration = (len/edit.fps).toFixed(1)+'s';
-      const insert = clip.visuals?.[0];
-      const at = from+Math.floor(insert?.from===0 ? Math.min(len,insert.frames)/2 : len/3);
       const name = 'Shot '+(index+1);
       return <div key={clip.id} className="shot-card" data-locked={isLocked} data-changed={changed?.has(clip.id)}>
         <button className="shot-jump" type="button" aria-label={name+' · '+duration} disabled={disabled}
           title={'Jump to '+previewClock(from,edit.fps)+' and select '+name.toLowerCase()+' in chat'}
           aria-pressed={selected===clip.id} aria-current={active===index ? 'time' : undefined} onClick={()=>onSelect(shot)}>
-          <Still input={input} at={at}/>
-          <span className="shot-meta"><b>{index+1}</b><span>{duration}</span></span>
+          <Still input={input} at={stillFrame(shot)}/>
+          <span className="shot-meta"><b><span>Shot </span>{index+1}</b><span>{duration}</span></span>
         </button>
         {(onLock || isLocked) && <button className="shot-lock" type="button" disabled={disabled || saved || !onLock}
           aria-label={(isLocked?'Unlock ':'Lock ')+name.toLowerCase()} aria-pressed={isLocked}
