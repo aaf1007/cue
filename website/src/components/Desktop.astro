@@ -1,0 +1,67 @@
+---
+import {Daisy, Folder, Icon, Plane, Sparkles} from './art.tsx';
+import {PixelGarden} from './PixelArt.tsx';
+import {movies, shots} from '../project.ts';
+
+const windows = [
+  {key: 'arrival', title: 'Arrival.jpg', shot: 0, label: 'Open the sunset shot from the sample project'},
+  {key: 'garden', title: 'Garden.png', shot: shots.length, label: 'Open the pixel garden from Cue'},
+  {key: 'paddle', title: 'Paddle.jpg', shot: 1, label: 'Open the overhead shot from the sample project'},
+  {key: 'reel', title: 'Cue.mov', shot: undefined, label: 'Play the Cue launch film'},
+] as const;
+---
+
+<div class="desktop pointer-events-none absolute inset-0" inert>
+  <p id="move-help" class="sr-only">Drag to move, or use the arrow keys. Home restores the layout. Drop a photo on the editor to preview it.</p>
+  {windows.map(({key, title, shot, label}) => {
+    const Tag = key === 'reel' ? 'a' : 'button';
+    return (
+      <div class:list={['scrap', key]} data-piece>
+        <Tag class="small-window relative block w-full overflow-hidden" aria-label={label} aria-describedby="move-help"
+          type={key === 'reel' ? undefined : 'button'} data-shot={shot} draggable="false"
+          data-movie={key === 'reel' ? 'film' : undefined} href={key === 'reel' ? movies.film.src : undefined}>
+          <span class="titlebar relative grid place-items-center">
+            <span class="lights absolute flex items-center" aria-hidden="true"><i></i><i></i><i></i></span>{title}
+          </span>
+          {key === 'garden' ? <PixelGarden /> : key === 'reel' ? (
+            <span class="reel-picture relative block">
+              <img src="media/sunset.webp" width="384" height="216" alt="" draggable="false" />
+              <span class="reel-play"><Icon name="play" /></span>
+            </span>
+          ) : <img src={shots[shot].src} width="344" height="608" alt="" draggable="false" />}
+        </Tag>
+        <button type="button" class="put-away" aria-label={'Close ' + title}><Icon name="close" /></button>
+        {key === 'arrival' && <Daisy />}
+        {key === 'garden' && <Sparkles />}
+      </div>
+    );
+  })}
+  <button type="button" class="scrap memo" data-piece popovertarget="shot-bin"
+    aria-label="Choose a photo to preview in Cue" aria-describedby="move-help">
+    <span>Drag a photo<br />into Cue!</span>
+    <svg aria-hidden="true" viewBox="0 0 88 35" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 5c12 28 62 14 37 3-16-7-10 20 39 19M69 18l13 9-15 5" />
+    </svg>
+  </button>
+  <button type="button" class="scrap footage" data-piece popovertarget="shot-bin"
+    aria-label="Browse sample footage" aria-describedby="move-help">
+    <Folder /><span>Footage</span>
+  </button>
+  <button type="button" class="scrap plane" data-piece aria-label="Fly the paper airplane" aria-describedby="move-help">
+    <Plane />
+  </button>
+</div>
+
+<div id="shot-bin" popover="auto" class="shot-bin" aria-labelledby="bin-title">
+  <div class="bin-bar">
+    <strong id="bin-title">Footage</strong>
+    <button type="button" popovertarget="shot-bin" popovertargetaction="hide" aria-label="Close Footage"><Icon name="close" /></button>
+  </div>
+  <div class="bin-grid">
+    {shots.map((shot, i) =>
+      <button type="button" data-select-shot={i} aria-label={'Preview ' + shot.name + ' in Cue'}>
+        <img src={shot.src} width="344" height="608" alt="" draggable="false" loading="lazy" />
+        <span>{shot.name}.jpg</span>
+      </button>)}
+  </div>
+</div>

@@ -1,0 +1,37 @@
+---
+import FAQ from '../components/FAQ.astro';
+import Footer from '../components/Footer.astro';
+import Hero from '../components/Hero.astro';
+import Viewer from '../components/Viewer.astro';
+import {Features} from '../components/Features.tsx';
+import {github} from '../project.ts';
+import '../site.css';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cue — Cut by feel. Video editing for Mac.</title>
+    <meta name="description" content="Edit video in your own words with Cue for Mac. Shape a first cut, trim on the timeline, draw on a frame and export locally." />
+    <meta name="theme-color" content="#2367ed" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Cue — Cut by feel." />
+    <meta property="og:description" content="A video editor for Mac. Describe your cut in your own words, then fine-tune every frame." />
+    <meta property="og:image" content={github + '/releases/download/pr-assets/Cue-halftone.png'} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="cue.svg" type="image/svg+xml" />
+    <link rel="preload" href="media/inter.woff2" as="font" type="font/woff2" crossorigin />
+  </head>
+  <body id="top">
+    <a class="fixed -top-32 left-3 z-20 bg-white p-3 focus:top-2.5" href="#features">Skip to features</a>
+    <main>
+      <Hero />
+      <Features client:visible={{rootMargin: '240px'}} />
+      <FAQ />
+    </main>
+    <Footer />
+    <Viewer />
+  </body>
+</html>

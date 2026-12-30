@@ -1,0 +1,86 @@
+---
+import {Icon, Underline} from './art.tsx';
+import Desktop from './Desktop.astro';
+import Download from './Download.astro';
+import Header from './Header.astro';
+import Product from './Product.astro';
+import {movies, requirements} from '../project.ts';
+---
+
+<section class="hero relative isolate overflow-clip text-white" aria-labelledby="title">
+  <div class="sky pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden" aria-hidden="true">
+    <div class="stars absolute inset-0"></div>
+    <div class="clouds absolute inset-0"></div>
+  </div>
+  <Header />
+  <div class="relative mx-auto max-w-[1540px]">
+    <div class="intro flex flex-col items-center text-center">
+      <h1 id="title">Cut by <span class="relative inline-block">feel.<Underline /></span></h1>
+      <p>Cue is a video editor for Mac. Describe your first cut, then fine-tune it frame by frame.</p>
+      <div class="actions flex items-center justify-center gap-[9px] split:gap-3">
+        <Download />
+        <a class="button film" href={movies.film.src} data-movie="film" aria-label="Watch film, 7 seconds">
+          <Icon name="play" />Watch film
+        </a>
+      </div>
+      <div class="requirements">{requirements}</div>
+    </div>
+    <Desktop />
+  </div>
+  <Product />
+</section>
+
+<script>
+  import {scroll, springValue} from 'motion';
+
+  const hero = document.querySelector<HTMLElement>('.hero')!;
+  const desktop = hero.querySelector<HTMLElement>('.desktop')!;
+  const clouds = hero.querySelector<HTMLElement>('.clouds')!;
+  const plane = hero.querySelector<HTMLButtonElement>('.plane')!;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+  function followPointer(
+    target: HTMLElement, spring: {stiffness: number; damping: number},
+    paint: (x: number, y: number) => void,
+  ): void {
+    const x = springValue<number>(0, spring);
+    const y = springValue<number>(0, spring);
+    const render = () => paint(x.get(), y.get());
+    x.on('change', render);
+    y.on('change', render);
+    target.addEventListener('pointermove', event => {
+      if (reduced.matches || event.pointerType !== 'mouse' || event.buttons) return;
+      const box = target.getBoundingClientRect();
+      x.set((event.clientX - box.left) / box.width - .5);
+      y.set((event.clientY - box.top) / box.height - .5);
+    });
+    function reset(): void {
+      x.set(0);
+      y.set(0);
+    }
+    target.addEventListener('pointerleave', reset);
+    target.addEventListener('pointercancel', reset);
+    target.addEventListener('blur', reset);
+    reduced.addEventListener('change', reset);
+  }
+
+  followPointer(hero, {stiffness: 95, damping: 18}, (x, y) => {
+    desktop.style.transform = `translate(${x * 14}px, ${y * 10}px)`;
+  });
+  hero.querySelectorAll<HTMLElement>('.small-window').forEach(card => {
+    followPointer(card, {stiffness: 230, damping: 19}, (x, y) => {
+      card.style.transform = `perspective(550px) rotateX(${-y * 18}deg) rotateY(${x * 20}deg)`;
+    });
+  });
+  scroll(progress => {
+    if (!reduced.matches) clouds.style.transform = 'translateY(' + progress * 100 + 'px)';
+  }, {target: hero, offset: ['start start', 'end start']});
+
+  plane.addEventListener('click', () => {
+    if (reduced.matches) return;
+    // Restart both the flight and its dotted trail, keeping focus on the same button.
+    const artwork = plane.querySelector('svg')!;
+    plane.dataset.replay = 'true';
+    artwork.replaceWith(artwork.cloneNode(true));
+  });
+</script>

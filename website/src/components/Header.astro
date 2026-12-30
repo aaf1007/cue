@@ -1,0 +1,62 @@
+---
+import {Icon, Wordmark} from './art.tsx';
+import Download from './Download.astro';
+import {github} from '../project.ts';
+---
+
+<header class="site-bar z-10">
+  <Wordmark />
+  <button type="button" class="menu peer order-1 -mr-2.5 ml-1.5 grid size-11 place-items-center tablet:hidden"
+    aria-controls="navigation" aria-expanded="false" aria-label="Menu">
+    <Icon name="menu" />
+    <Icon name="close" />
+  </button>
+  <nav id="navigation" class="hidden peer-aria-expanded:flex tablet:flex" aria-label="Main">
+    <a href="#features">Features</a>
+    <a href="#faq">FAQ</a>
+    <a href={github}>GitHub <Icon name="external" /></a>
+  </nav>
+  <div class="desktop-tools">
+    <button type="button" class="tidy" aria-label="Tidy desktop" title="Tidy desktop" hidden>
+      <Icon name="tidy" /><span>Tidy up</span>
+    </button>
+    <button type="button" class="wallpaper" aria-label="Night sky" aria-pressed="false" title="Switch to night sky">
+      <Icon name="sun" /><Icon name="moon" />
+      <time aria-hidden="true"></time>
+    </button>
+  </div>
+  <Download compact />
+</header>
+
+<script>
+  const header = document.querySelector('header')!;
+  const menu = header.querySelector<HTMLButtonElement>('.menu')!;
+  const wallpaper = header.querySelector<HTMLButtonElement>('.wallpaper')!;
+  const clock = wallpaper.querySelector('time')!;
+  const time = new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
+  function tick(): void {
+    clock.textContent = time.format(new Date());
+    setTimeout(tick, 60000 - Date.now() % 60000);
+  }
+  tick();
+  wallpaper.addEventListener('click', () => {
+    const night = header.closest('.hero')!.toggleAttribute('data-night');
+    wallpaper.setAttribute('aria-pressed', String(night));
+    wallpaper.title = night ? 'Switch to day sky' : 'Switch to night sky';
+  });
+  const close = () => menu.setAttribute('aria-expanded', 'false');
+  menu.addEventListener('click', () => {
+    menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
+  });
+  header.querySelector('nav')!.addEventListener('click', close);
+  function closeOutside(event: Event): void {
+    if (!header.contains(event.target as Node)) close();
+  }
+  document.addEventListener('pointerdown', closeOutside);
+  document.addEventListener('focusin', closeOutside);
+  header.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || menu.getAttribute('aria-expanded') !== 'true') return;
+    close();
+    menu.focus();
+  });
+</script>

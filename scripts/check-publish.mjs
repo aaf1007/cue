@@ -28,7 +28,12 @@ const put = (name, content) => {
 put('src/example.ts', 'export const value = 1;\n');
 put('desktop/launch.c', 'int main(void) { return 0; }\n');
 put('desktop/main.ts', 'export const product = "Cue";\n');
+const website = ['website/astro.config.mjs', 'website/package-lock.json', 'website/package.json', 'website/scripts/prepare-media.mjs',
+  'website/src/components/Drawing.tsx', 'website/src/pages/index.astro', 'website/src/project.ts', 'website/src/site.css', 'website/tsconfig.json'];
+for (const name of website) put(name, 'source');
 const local = ['videos/example/raw/movie.MOV', 'out/export.mp4', 'src/assets/cover.png', 'server/raw/clip.ts',
+  'website/.astro/types.d.ts', 'website/.cache/public/media/movie.mp4', 'website/.env', 'website/src/session.json',
+  'website/dist/index.html', 'website/node_modules/example/index.ts', 'website/src/assets/local.ts',
   'desktop/assets/token.ts', 'desktop/other.c', 'desktop/library.json', 'desktop/app.cjs', 'dist/Cue.app/Contents/MacOS/Cue',
   'scripts/checks/test.mjs', 'src/.env.ts', '.state/session.json', '.studio/history/edit.json', 'edit.json', 'ideas.json'];
 for (const name of local) put(name, 'sample');
@@ -50,8 +55,8 @@ const runHook = input => spawnSync('sh', [hook], {cwd, env, encoding: 'utf8', in
 const push = (...tips) => runHook(tips.map((tip, i) =>
   `refs/heads/check${i} ${tip} refs/heads/check${i} ${'0'.repeat(tip.length)}\n`).join(''));
 
-test('ordinary staging picks up editor source and leaves project data, recordings and exports on disk', () => {
-  assert.deepEqual(git('ls-files').split('\n'), ['.gitignore', 'desktop/launch.c', 'desktop/main.ts', checker, hook, 'src/example.ts']);
+test('ordinary staging picks up editor and website source and leaves local data and builds on disk', () => {
+  assert.deepEqual(git('ls-files').split('\n'), ['.gitignore', 'desktop/launch.c', 'desktop/main.ts', checker, hook, 'src/example.ts', ...website]);
   assert.equal(checkIndex().status, 0);
   assert.equal(push(clean).status, 0);
 });

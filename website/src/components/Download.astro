@@ -1,0 +1,13 @@
+---
+import {Icon} from './art.tsx';
+import {installer} from '../project.ts';
+
+interface Props {
+  compact?: boolean;
+}
+const {compact} = Astro.props;
+---
+
+<a class={compact ? 'nav-download inline-flex items-center rounded-full bg-white' : 'button download'} href={installer} download>
+  {compact ? <>Download <Icon name="download" /></> : <><Icon name="apple" />Download for Mac</>}
+</a>
