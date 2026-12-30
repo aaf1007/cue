@@ -116,8 +116,15 @@ export async function checkRendererChat(api) {
     const text=await page.evaluate(q(panel)+'.innerText');
     assert.match(text,/9 shots/);
     assert.match(text,/custom artwork/);
+    assert.match(text,/editable layers/i);
+    assert.match(await page.evaluate(q('.ms-strip button')+'?.ariaLabel'),/Guide opening/);
+    assert.equal(await page.evaluate('!!'+q('.mc-draft')),false);
     assert.deepEqual(approvals,[false,true]);
     await capture(page,'guided');
+    await page.press('.ms-strip button:nth-child(4)');
+    await page.waitFor(q('.ms-strip button:nth-child(4)')+'.ariaPressed==="true"');
+    assert.equal(await page.evaluate(q(panel)+'.innerText'),text);
+    assert.equal((await api(endpoint)).hash,original.hash);
     await chat('Render preview');
     await page.waitFor('document.querySelectorAll(".ms-renderer").length===11',{timeout:45000});
     assert.deepEqual(await page.evaluate('[...document.querySelectorAll(".ms-renderer")].map(item=>item.innerText)'),
@@ -206,6 +213,7 @@ export async function checkRendererChat(api) {
     await chat('Review engine');
     await wait(page,panel);
     assert.match(await page.evaluate(q(panel+' pre')+'.textContent'),/Acorn/);
+    assert.doesNotMatch(await page.evaluate(q(panel)+'.innerText'),/fill any unsupported/);
     await chat('Render preview');
     await wait(page,'.mc-draft');
     assert.deepEqual(drafts.at(-1).scenes[0],kept.edit.scenes[0]);
