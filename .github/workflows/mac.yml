@@ -34,6 +34,8 @@ jobs:
       - name: Install FFmpeg for browser and media tests
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
+      - name: Check browser editing and recovery with Chrome's back and forward cache
+        run: npm run verify:editor -- --workspaces
       - run: npm run ci:mac
       - name: Test packaged Skills, directing, reference chat and motion
         run: npm run verify:direction
