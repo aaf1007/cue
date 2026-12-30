@@ -167,6 +167,7 @@ if (process.argv[2]==='--worker') {
     if (process.argv[3]==='reopen') await verifyNetwork();
     const api=await startFixtureServer();
     if (process.argv[3]==='compare') await compare(api);
+    else if (process.argv[3]==='chat') await (await import('./rendererEditorFixture.mjs')).checkRendererChat(api);
     else await exportAfterRestart(api);
     process.parentPort.emit('message',{data:'shutdown'});
   } catch (error) {
@@ -187,9 +188,10 @@ if (process.argv[2]==='--worker') {
     // profile during comparison. Reopen in a separate loopback-only process.
     const direct={command:process.execPath,args:[import.meta.filename,'--worker']};
     const offline=await offlineLaunch(direct.command,direct.args);
-    for (const step of ['compare','reopen']) {
-      const {command,args}=step==='compare' ? direct : offline;
+    for (const step of process.argv.includes('--chat') ? ['chat'] : ['compare','reopen']) {
+      const {command,args}=step==='reopen' ? offline : direct;
       execFileSync(command,[...args,step],{cwd:root,stdio:'inherit',timeout:240000,env:{
+        ...(step==='chat' && process.argv.includes('--screens') && {CUE_ENGINE_ARTIFACTS:path.resolve('.cue-review/engines')}),
         CUE_DESKTOP_ROOT:app,CUE_TEST_ROOT:root,STUDIO_REPO:root,STUDIO_STATE:path.join(root,'state'),
         STUDIO_CHROME:path.join(app,'browser/chrome-headless-shell'),
         HOME:root,TMPDIR:root,LANG:'en_US.UTF-8',PATH:path.join(app,'tools')+':/usr/bin:/bin',
