@@ -1,4 +1,4 @@
-import {matchesRenderer, type RendererAction} from '../../shared/engineReview.ts';
+import {matchesRenderer, rendererForRevision, type RendererAction} from '../../shared/engineReview.ts';
 import {namedShot, type MotionBrief, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../../shared/motionTimeline.ts';
 import {SceneError, type EnginePin, type MotionScene, type ShotRendering} from '../../shared/scene.ts';
@@ -12,15 +12,18 @@ export type RendererCommand={action:'skill'|'cue'|'auto'|'regenerate'; target?:s
 // Match a complete command. Color, text and layer edits can still use the
 // compiled artwork, even if the original renderer is no longer available.
 export function rendererCommand(message:string):RendererCommand|undefined {
-  const text=message.trim().toLowerCase().replaceAll('’',"'").replace(/^please\s+/,'').replace(/[.!]$/,'').replace(/\s+/g,' ');
+  const text=message.trim().toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ')
+    .replace(/^please /,'').replace(/[.!]$/,'').replace(/ instead$/,'').replace(' back to ',' to ');
   const choose=/^(?:use|try|prefer) (?:the )?(skill|cue|auto)(?:'s)?(?: version| engine)?(?: (?:for|on) (.+))?$/.exec(text);
-  const reset=/^(?:reset|switch|return) (.+?) (?:back )?to auto$/.exec(text);
+  const change=/^(?:reset|switch|return)(?: (.+?))? to (?:the )?(skill|cue|auto)(?:'s)?(?: version| engine)?$/.exec(text);
   const redraw=/^(?:regenerate|redraw|redo|rerender|re-render|redesign)(?: (.+))?$/.exec(text);
-  if (!choose && !reset && !redraw) return;
-  const target=choose?.[2] ?? reset?.[1] ?? redraw?.[1];
-  if (target && !wholeShotLabel(target) && !/^(?:the )?(opening|intro|ending|outro)(?: shot| scene)?$/.test(target) &&
+  if (!choose && !change && !redraw) return;
+  const renderer=choose?.[1] ?? change?.[2];
+  const action=renderer==='skill' || renderer==='cue' || renderer==='auto' ? renderer : 'regenerate';
+  const target=(choose?.[2] ?? change?.[1] ?? redraw?.[1])?.replace(/^(?:just|only) /,'');
+  if (!target || /^(?:it|this one|(?:the )?(?:selected|current) (?:shot|scene))$/.test(target)) return {action};
+  if (!wholeShotLabel(target) && !/^(?:the )?(opening|intro|ending|outro)(?: shot| scene)?$/.test(target) &&
       numberedShot(target)!==null) return;
-  const action=redraw ? 'regenerate' : reset || choose?.[1]==='auto' ? 'auto' : choose?.[1]==='skill' ? 'skill' : 'cue';
   return {action,target};
 }
 
@@ -57,23 +60,26 @@ export type RendererDecision=
   | {kind:'local'; action:RendererAction}
   | {kind:'missing'; pin:EnginePin};
 
-export function rendererDecision({rendering,action,library,selected}:{
-  rendering?:ShotRendering; action:RendererCommand['action']; library:readonly InstalledSkill[]; selected?:DrawingSkill;
+export function rendererDecision({rendering,action,library,lead}:{
+  rendering?:ShotRendering; action:RendererCommand['action']; library:readonly InstalledSkill[]; lead?:string|null;
 }):RendererDecision {
   if (action==='cue' || action==='auto') return {kind:'local',action};
   const {by,preference,candidate}=rendering ?? {};
   const available=library.filter(canDraw);
   if (action==='skill') {
     const wanted=typeof preference==='object' ? preference : typeof by==='object' ? by : candidate;
-    const skill=selected ?? (wanted ? available.find(item=>matchesRenderer(item,wanted)) : available.length===1 ? available[0] : undefined);
+    const skill=lead!==undefined ? available.find(item=>item.id===lead) :
+      wanted ? available.find(item=>matchesRenderer(item,wanted)) : available.length===1 ? available[0] : undefined;
     if (!skill) {
-      if (typeof preference==='object') return {kind:'missing',pin:preference};
+      if (typeof preference==='object' && (lead===undefined || preference.skill===lead)) return {kind:'missing',pin:preference};
+      const selected=library.find(item=>item.id===lead);
+      if (selected && !selected.engine) throw new SceneError(selected.name+' provides guidance only. Choose a graphics engine for this shot.');
       throw new SceneError('Choose an installed skill with a graphics engine for this shot.');
     }
     if (typeof by==='object' && matchesRenderer(skill,by)) return {kind:'local',action:'pin'};
     return {kind:'engine',skill,override:true};
   }
-  const preferred=preference ?? by;
+  const preferred=rendering && rendererForRevision(rendering);
   if (typeof preferred==='object') {
     const skill=available.find(item=>matchesRenderer(item,preferred));
     if (skill) return {kind:'engine',skill};

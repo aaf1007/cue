@@ -84,6 +84,7 @@ test('an explicit override redraws one native shot, survives a temporary substit
   assert.deepEqual(fallback.scenes![2].rendering?.preference,scene.rendering!.preference);
   const restored=(await renderEngineFilm(target(JSON.parse(JSON.stringify(fallback))),options)).after;
   assert.deepEqual(restored,rendered);
+  assert.equal(JSON.stringify(restored.scenes![2].rendering),JSON.stringify(scene.rendering));
   const reset=changeRenderer(target(restored),'auto').after;
   assert.equal(reset.scenes![2].rendering?.preference,undefined);
   assert.deepEqual(reset.scenes![2].layers,scene.layers);
@@ -221,4 +222,39 @@ test('a transparent overlay on a graphics-only timeline keeps that constraint on
   const cue=changeRenderer({...selected,edit:override.after},'cue').after;
   assert.equal(cue.scenes!.at(-1)!.background,undefined);
   assert.deepEqual(cue.scenes![0],base.scenes![0]);
+});
+
+test('Auto after an override keeps today’s picture and returns to the project choice on the next redraw',async()=>{
+  const auto=(await renderEngineFilm(film,by('auto'))).after;
+  const forced=(await renderEngineFilm(target(auto),{...options,override:true})).after;
+  const reset=changeRenderer(target(forced),'auto').after;
+  const closing=reset.scenes![2];
+  assert.equal(closing.name,'Flight 3');
+  assert.equal(closing.rendering!.preference,undefined);
+  assert.equal(typeof closing.rendering!.by,'object');
+  assert.equal(closing.rendering!.automatic,'cue');
+  assert.throws(()=>reviewEngineFilm(target(reset),options),/Cue/);
+  const next=changeRenderer(target(reset),'redraw').after;
+  assert.deepEqual(next.scenes![2].layers,auto.scenes![2].layers);
+
+  const preferred=(await renderEngineFilm(film,by('prefer'))).after;
+  const cue=changeRenderer(target(preferred),'cue').after;
+  const reopened=JSON.parse(JSON.stringify(changeRenderer(target(cue),'auto').after));
+  assert.equal(reopened.scenes[2].rendering.by,'cue');
+  assert.deepEqual(reopened.scenes[2].rendering.automatic,preferred.scenes![2].rendering!.by);
+  const restored=await renderEngineFilm(target(reopened),options);
+  assert.deepEqual(restored.after.scenes![2].layers,preferred.scenes![2].layers);
+  assert.equal(restored.after.scenes![2].rendering!.preference,undefined);
+});
+
+test('Auto can return to the originally matched skill after trying a different installed engine',async()=>{
+  const {after}=await renderEngineFilm(film,by('prefer'));
+  const different={...options,engine:readEngine({...kit,id:'second',source:'()=>({layers:[{type:"circle",id:"a",r:12}]})'}),
+    skill:{id:'second',version:'2'.repeat(64)}};
+  const alternate=await renderEngineFilm(target(after),{...different,override:true});
+  const reset=changeRenderer(target(alternate.after),'auto').after;
+  assert.throws(()=>reviewEngineFilm(target(reset),different),/original/);
+  const result=await renderEngineFilm(target(reset),options);
+  assert.deepEqual(result.after.scenes![2].rendering!.by,after.scenes![2].rendering!.by);
+  assert.deepEqual(result.after.scenes![2].layers,after.scenes![2].layers);
 });

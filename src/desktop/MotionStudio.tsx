@@ -46,7 +46,7 @@ type Props = {
 };
 type Advice = {text:string; target?:MotionTarget; referenceShot?:number; model:ModelId; quote?:boolean};
 type Outgoing = {engine?:DrawingSkill; input:MotionRequest; scope?:string; referenceShot?:number; suggestion?:string; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
-type Drawing={plan?:MotionProposal; input:MotionRequest; message:string; review:EngineReview; pending?:RequestChoice};
+type Drawing={plan?:MotionProposal; selection?:MotionTarget; input:MotionRequest; message:string; review:EngineReview; pending?:RequestChoice};
 type Mood = MotionBrief['mode'];
 const examples = [
   ['Launch','Make a seven-second launch video for Cue in the style of this reference, using my brand kit.'],
@@ -313,7 +313,8 @@ export function MotionStudio(props:Props):React.ReactElement {
       throw new Error('The skill changed. Review the new engine before using it.');
     }
     engineTicket.current=review.token;
-    setDrawing({input,message,review,pending,plan});
+    const first=plan?.origins?.[0];
+    setDrawing({input,message,review,pending,plan,selection:first && {scene:first.scene}});
   }
 
   function previewPlan():void {
@@ -346,8 +347,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       if (proposal && !proposal.previewId) throw new Error('Keep your manual changes before switching renderer.');
       const scene=rendererTarget(current,command,selection);
       const rendering=shotRendering(scene);
-      const decision=rendererDecision({action:command.action,rendering,library,
-        selected:skill ?? (pending?.choice?.lead ? motionEngine(library,message,pending.choice) : undefined)});
+      const decision=rendererDecision({action:command.action,rendering,library,lead:skill?.id ?? choice.lead});
       const currentBrief=withShotKit(form,{rendering,edits:edits[scene.id],preview:proposal?.request?.brief});
       const input:MotionRequest={project:video.id,base,reference,conversation,motionPreview:proposal?.previewId,
         brief:{...currentBrief,mode:'revise',word:undefined,stills:[],
@@ -362,6 +362,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
       const result=await desktopApi.changeRenderer(input,decision.action,signal);
       await preview(result,input,signal,message,'local');
+      if (command.action==='skill') book.consume(video.id,pending);
     });
   }
 
@@ -575,7 +576,8 @@ export function MotionStudio(props:Props):React.ReactElement {
           </button>)}</div>}
       </fieldset>
     </details>;
-  const expandReference = (inline || !reviewing) && !hasContent(current) && !!reference;
+  const guided=drawing?.plan;
+  const expandReference = !guided && (inline || !reviewing) && !hasContent(current) && !!reference;
   const focusShot = proposal?.origins?.find(o=>o.scene===selection?.scene)?.reference;
   const seekReference = (seconds:number) => {
     const frame = board && Math.round(seconds * board.fps);
@@ -601,8 +603,10 @@ export function MotionStudio(props:Props):React.ReactElement {
               setReference(id);setBrief(value);setBoard(storyboard);
             }}
             onBusy={setMeasuring} onSeek={seekReference} onViewShot={inline && !aboutShot ? viewShot : undefined}/>;
-  const stage = <MotionStage project={video.id} edit={current} origins={proposal?.origins} brief={brief} before={edit} {...{media,player,start}} selected={selection}
-              onSelect={select} followPlayhead={!!inline} disabled={busy || reviewing}/>;
+  const stage = <MotionStage project={video.id} edit={guided?.after ?? current} origins={(guided ?? proposal)?.origins}
+    brief={brief} before={edit} {...{media,player,start}} selected={guided ? drawing.selection : selection}
+    onSelect={guided ? selection=>setDrawing(item=>item && {...item,selection}) : select}
+    followPlayhead={!!inline} disabled={busy || reviewing && !guided}/>;
   const checks = proposal?.origins?.filter(o=>o.kind==='fallback' || o.uncertain) ?? [];
   const fallback = checks.filter(o=>o.kind==='fallback').length;
   const localChanges = proposal?.inspection;
@@ -701,7 +705,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       </ChatDialog>}
       <MotionChat thread={thread} brief={brief} first={started ? undefined : initial} message={reply}
       onMessage={value=>{player.current?.pause();setReply(value);}} scope={scope} quoting={quoting} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
-      disabled={disabled} status={proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
+      disabled={disabled} status={guided?'Cue draft · Unsaved':proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
       primary={pick?'Update preview':answer?'Reply':ask?'Review question':aboutShot?'Review change':engineOnly?'Review engine':'Review draft'}
       local={ask || pick || answer || accepting || aboutShot && rendererCommand(skillMessage) ? undefined : aboutShot?'Try locally':localLabel} onSubmit={submit} onLocal={()=>generate(false)}
       onOpen={()=>setAdvanced(true)} onClose={reviewing?back:proposal?close:closeDraft} onStop={back}

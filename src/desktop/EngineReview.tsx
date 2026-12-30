@@ -31,8 +31,10 @@ export function EngineApproval({review,disabled,cancel,approve,usePlan}:{
     {first && <>
       <b>{inputs.length===1 ? 'Shot '+first.shot : inputs.length+' shots'} · {first.width} × {first.height} · {first.fps} fps</b>
       <p>{override ? 'Keep this engine for this shot until you switch it or choose Auto.' :
-        'Cue will keep the timing and fill any unsupported shots.'}</p>
-      <p>This run stays on your Mac. The engine can read</p>
+        review.mode ? 'Cue keeps the timing and fills gaps if the engine declines a shot.' :
+        'Only this shot will be redrawn. If the engine can’t draw it, the current shot stays in place.'}</p>
+      <p>Runs on your Mac and returns editable layers. You can change colors and layers without running the engine again.</p>
+      <strong>Engine inputs</strong>
       <ul>{engineAccess(engine).map(line=><li key={line}>{line}</li>)}</ul>
       <details><summary>Exact inputs</summary>
         <pre tabIndex={0}>{JSON.stringify(inputs,null,2)}</pre>

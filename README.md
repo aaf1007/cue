@@ -98,12 +98,12 @@ Open **What Cue sees** next to Send to change what goes with your message or see
 
 #### Add an editing skill
 
-A skill gives Cue written guidance about decisions such as where to cut, which questions to ask and what to check. Both modes work without installing one.
+A skill can guide the edit, draw editable shots with a local engine, or do both. Either editing mode works without a skill.
 
 For the optional local graphics engine API, see [Editable graphics engines](#editable-graphics-engines).
 
-1. Open **Skills**. Paste a public GitHub repository link if it contains one `SKILL.md`. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder containing `SKILL.md` outside global agent skill directories.
-2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. Installing guidance runs no package scripts and changes no sharing permissions.
+1. Open **Skills**. Paste a public GitHub repository link if it contains one skill folder. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder outside global agent skill directories. Cue looks for `SKILL.md`, `cue-engine.json` or both.
+2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. For a package with both options, choose **Guides only** or **Include engine**. Inspection and installation run no package scripts. A local render requires a separate review.
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
 4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.
 
@@ -155,6 +155,16 @@ In **New video**, try “Turn the bars in my logo into a waveform, then a skylin
 4. **Keep the cut.** Opening and sound choices update the playable preview. **Lock shot** protects a shot and **Undo change** reverses the last revision. **Keep draft** saves the result as one undoable edit. When Cue flags differences, review them before choosing **Keep with differences**. **Discard** leaves the saved timeline alone.
 
 Keep a draft before leaving the video or quitting. The conversation stays in chat, but unapplied previews live in memory. New revisions can use a preview for up to 30 minutes. Cue holds up to 32 previews or 32 MiB, whichever fills first. If one expires, keep the current result while its sources are still valid and reopen it for more changes.
+
+#### Choose who draws each shot
+
+When the lead skill has an engine, **Review engine** shows what it would receive on this Mac. Open **Exact inputs** to see each shot’s size, duration, seed and permitted brand values or picture handles. Choose **Render preview** or **Cancel**. With a combined package, **Review draft** lets you send the guides to the model first. Play the resulting Cue draft during engine review. **Use Cue draft** skips the engine run.
+
+- **Auto** starts with the project. Cue keeps custom drawings, the closing card and shots that need selected reference colors, framing or movement. The engine can draw the other shots.
+- **Prefer skill’s engine** gives the engine more shots, including the closing card. Cue can still preserve overlays, selected pictures and approved copy, and fill shots the engine declines. Check the shot strip for the renderer that actually drew each shot.
+- **Override one shot** in the renderer menu or say “Use the skill’s version for the opening.” Cue remembers the choice when you keep the draft. “Use Cue instead” switches the selected shot to Cue. “Switch back to Auto” keeps the current artwork and restores the original choice for the next redraw.
+
+For a color change, try “Keep the motion, change the background to blue” and choose **Try locally**. Layers, playback and export still work when a skill is gone. **Regenerate shot** needs a fresh review when it uses an engine. If a pinned version is missing or turned off, keep the shot, restore the skill through **Skills**, or preview once with Cue. That one-time preview preserves the pin.
 
 #### Choose what to borrow
 
@@ -579,7 +589,7 @@ For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/fini
 
 ## Editable graphics engines
 
-This is the desktop service contract. The existing Skills screen installs guidance. A separate engine choice and an input review still need to be connected to the interface.
+The [shot controls in chat](#choose-who-draws-each-shot) and the Skills library use this desktop service contract.
 
 ### Try a package
 
@@ -592,7 +602,7 @@ Put `cue-engine.json` at the root of the skill folder. To offer a separate guida
   "version": "1.0.0",
   "operation": "render-shot",
   "permissions": ["brand"],
-  "source": "({accent,seed}) => ({name:'Mosaic',layers:Array.from({length:9},(_,i)=>({type:'rect',id:'tile-'+i,width:68,height:68,x:80*(i%3-1),y:80*(Math.floor(i/3)-1),rotate:(seed+i*10)%90,fill:accent}))})"
+  "source": "({accent,seed,width,height}) => ({name:'Mosaic',layers:Array.from({length:9},(_,i)=>({type:'rect',id:'tile-'+i,width:60,height:60,x:width/2+90*(i%3-1),y:height/2+90*(Math.floor(i/3)-1),rotate:(seed+i*10)%90,fill:accent}))})"
 }
 ```
 
@@ -608,6 +618,10 @@ All routes below are desktop POSTs under `/api/desktop/`.
 4. Show the returned skill pin, engine version, permissions, complete per-shot `inputs` and output kind. Send only `{token,approve:true}` or `{token,approve:false}` to `motion/engine-run`. Each review lasts five minutes and can be spent once. Another library write revokes it. A changed project or input needs a new review. Disconnecting cancels a run.
 5. Review the normal motion proposal. Use the existing motion scope check before applying it as one undoable edit. A preview leaves the saved video untouched.
 
+For a new mixed draft, include `mode:"auto"` or `mode:"prefer"` in the review. The response lists the shots Cue will keep under `cue`, with a reason for each. To reuse a guided schedule, pass the explicit lead’s `skill` ID and the plan’s `previewId` as `guided`. The plan must match the cut, conversation, brief, approved assets and lead revision. This step makes no second model request.
+
+An engine can decline a shot by returning exactly `{"unsupported":true}`. A mixed draft uses the planned drawing or Cue’s local version. If no matching local sketch exists, the preview flags a moving mark for review. Without a mode, the service requests the engine for every shot and fails if any shot is unsupported. Malformed output, crashes and cancellations stop the engine proposal in either mode.
+
 ### What crosses the boundary
 
 Every call receives `width`, `height`, `frames`, `fps`, one-based `shot`, `count` and `seed`. The optional `brand` permission adds `brand`, `copy` and `accent`. The `pictures` permission adds only the selected handles, such as `["logo","image1"]`. Use a handle as the `src` of an image layer. The host resolves it after rendering. There is no access to source pixels, paths, other media, reference stills, messages, tools, network, shell or credentials.
@@ -620,6 +634,8 @@ Each shot runs in a disposable QuickJS interpreter inside a worker process. The 
 
 For regeneration, review the same skill and engine revision again with a `revise` brief targeting the whole shot. The saved recipe identifies the skill, pin, digest, original shot index, seed and approved kit settings. It cannot authorize execution. Locked layers prevent regeneration. Timing and unrelated shots stay intact. Local changes such as a background recolor, playback and export work with the engine removed. A different engine version cannot silently replace the original.
 
+For an explicit switch to a different skill, include `skill` and `override:true` in the single-shot review. For local changes, send a revision request with `action` to `motion/renderer`. Use `pin` to remember the current renderer, `cue` to choose Cue, `cue-once` for a temporary preview, `auto` to clear the pin or `redraw` to redraw locally. A pinned skill blocks `redraw`. Each result is still a proposal.
+
 ### Test the pinned launch package
 
 Use a local checkout of [launch-video at 5c9de60](https://github.com/SiddDevZ/launch-video-skill/tree/5c9de60baca51136548053dd3eb51c107647adef) with its original license. Supply the repository root. The preparation tool checks the exact bytes of eleven files, bundles three graphics modules in memory and writes a new folder. It leaves the source checkout untouched. No upstream install, film or sound script runs.
@@ -630,6 +646,7 @@ node scripts/prepareLaunchEngine.ts "$CUE_LAUNCH_REPO" /tmp/launch-stock
 node --test scripts/prepareLaunchEngine.test.ts
 npm run build:desktop
 node scripts/check-launch-engine.mjs "$CUE_LAUNCH_REPO"
+node scripts/check-launch-engine.mjs "$CUE_LAUNCH_REPO" --chat
 ```
 
 The output is a normal hybrid folder. The direct GitHub import still offers only written guidance for this upstream revision. The local adapter supplies a separate `launch-stock` engine for full-frame shots. Keep the MIT notice with the prepared package.
@@ -642,5 +659,7 @@ The output is a normal hybrid folder. The direct GitHub import still offers only
 Cue schedules the shots. The adapter uses a fixed rotation of builders, approximates type metrics and represents pictures in square boxes. It samples vertical motion at up to 48 points per shot. Canvas effects, browser typography, the original scene selection and film pipeline, and upstream sound routines remain unsupported. No external renderer is invoked.
 
 The headless check uses the same brief and generated kit on both paths. It interrupts the second engine shot, retries from a new review and regenerates one selected shot. It compares a simulated chat recolor with the same local change after engine removal. The timeline applies both proposals, shows the new color, saves two undos and two redos and plays the result. The server then restarts with only loopback traffic permitted and checks a still, the decoded MP4 frame count and representative colors.
+
+The `--chat` run opens the editor in the bundled headless shell with a temporary library. It exercises all three package types, both rendering modes, manual selection, a guided preview, an opening-shot override, removal, recovery, undo and offline export. It substitutes a folder selection and scripted model replies. The local engines run for real. Add `--screens` to save review screenshots under `.cue-review/engines/`.
 
 </details>
