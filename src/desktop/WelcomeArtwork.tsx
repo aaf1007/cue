@@ -59,6 +59,8 @@ function Daisy(): React.ReactElement {
 }
 
 export type SampleShot = 'Arrival' | 'Paddle' | 'Swell' | 'Sunset';
+declare const __CUE_SAMPLE_PHOTOS__: Partial<Record<SampleShot, string>>;
+const photos = typeof __CUE_SAMPLE_PHOTOS__ === 'undefined' ? {} : __CUE_SAMPLE_PHOTOS__;
 
 function Sunset(): React.ReactElement {
   return <svg viewBox="0 0 160 96" shapeRendering="crispEdges" aria-hidden="true">
@@ -105,12 +107,14 @@ function Coast({shot}: {shot: SampleShot}): React.ReactElement {
 }
 
 export function ShotPhoto({shot}: {shot: SampleShot}): React.ReactElement {
-  return <span className="welcome-photo" aria-hidden="true"><Coast shot={shot}/></span>;
+  return <span className="welcome-photo" aria-hidden="true">
+    {photos[shot] ? <img src={photos[shot]} alt="" draggable={false}/> : <Coast shot={shot}/>}
+  </span>;
 }
 
 export function PhotoWindow({shot}: {shot: SampleShot | 'Garden'}): React.ReactElement {
   return <span className="welcome-window" aria-hidden="true">
-    <span className="welcome-file">{shot}.png</span>
+    <span className="welcome-file">{shot}{shot !== 'Garden' && photos[shot] ? '.jpg' : '.png'}</span>
     {shot === 'Garden' ? <PixelGarden/> : <ShotPhoto shot={shot}/>}
     {shot === 'Arrival' || shot === 'Swell' ? <Daisy/> : <Sparkles/>}
   </span>;

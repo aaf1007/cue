@@ -3,6 +3,7 @@ import path from 'node:path';
 import {build} from 'esbuild';
 import {checkBuildInput, DesktopBuildError} from './desktopBuild.ts';
 import {packageDirectory} from './desktopBuildRuntime.ts';
+import type {SamplePhotos} from './welcomePhotos.ts';
 
 // All three bundlers must stay inside the checkout. Keep symlinks visible until checked.
 function recordInput(root: string, id: string, packages: Set<string>): void {
@@ -51,11 +52,12 @@ export async function buildNodeCode(root: string, stage: string, packages: Set<s
   }
 }
 
-export async function buildUI(root: string, stage: string, packages: Set<string>): Promise<void> {
+export async function buildUI(root: string, stage: string, packages: Set<string>, photos?: SamplePhotos): Promise<void> {
   const {build: vite} = await import('vite');
   const {default: react} = await import('@vitejs/plugin-react');
   await vite({
     root, configFile: false, publicDir: false, envDir: false, envPrefix: [], logLevel: 'silent',
+    define: {__CUE_SAMPLE_PHOTOS__: JSON.stringify(photos ?? {})},
     resolve: {preserveSymlinks: true},
     plugins: [react(), {
       name: 'cue-inputs', enforce: 'pre',

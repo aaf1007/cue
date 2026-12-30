@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {afterEach, beforeEach, test} from 'node:test';
 import {buildMarker, checkBuildInput, withDesktopBuild} from './desktopBuild.ts';
 import {buildNodeCode, buildUI} from './desktopBuildCode.ts';
 import {checkStage, stageBrowser, stageNotices, stageRenderer} from './desktopBuildRuntime.ts';
+import {samplePhotos} from './welcomePhotos.ts';
 
 let root: string;
 beforeEach(() => {
@@ -20,6 +21,19 @@ function file(name: string, contents = 'private'): string {
   writeFileSync(target, contents);
   return target;
 }
+
+test('a missing or changed demo cannot add arbitrary artwork to the app', async () => {
+  for (const response of [new Response(null, {status: 404}), new Response('other image')]) {
+    const fetches: string[] = [];
+    await assert.rejects(samplePhotos(root, root, async url => {
+      fetches.push(url);
+      return response.clone();
+    }), /Cue sample/);
+    assert.ok(fetches.length && fetches.every(url =>
+      ['Cue-edit.mp4', 'agent-light.png'].some(file => url === 'https://github.com/aaf1007/cue/releases/download/pr-assets/' + file)));
+    assert.deepEqual(readdirSync(root), []);
+  }
+});
 
 test('local disk images have a separate name from release candidates', () => {
   const {version} = JSON.parse(readFileSync('package.json', 'utf8'));

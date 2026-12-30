@@ -5,6 +5,7 @@ import {ensureBrowser} from '@remotion/renderer';
 import {buildMarker, checkBuildInput, DesktopBuildError, installDesktopLauncher, withDesktopBuild} from './desktopBuild.ts';
 import {buildComposition, buildNodeCode, buildUI} from './desktopBuildCode.ts';
 import {buildMacIcon} from './desktopIcon.ts';
+import {samplePhotos} from './welcomePhotos.ts';
 import {browserRevision, checkStage, stageBrowser, stageMediaTools, stageNotices, stageRenderer} from './desktopBuildRuntime.ts';
 
 const args = process.argv.slice(2);
@@ -27,7 +28,8 @@ await withDesktopBuild(root, {packageApp}, async (stage, work) => {
   console.log('Building Cue, the editor and the export composition…');
   const packages = await stageRenderer(root, stage);
   await buildNodeCode(root, stage, packages);
-  await buildUI(root, stage, packages);
+  const photos = process.env.CUE_WELCOME_PHOTOS === '1' ? await samplePhotos(root, work) : undefined;
+  await buildUI(root, stage, packages, photos);
   await buildComposition(root, stage, packages);
   stageNotices(root, stage, packages);
 
