@@ -4,7 +4,11 @@ import {types} from 'node:util';
 import {SceneError, sceneAssets, validateScene, type MotionScene} from '../shared/scene.ts';
 
 type Options = {signal?: AbortSignal; timeoutMs?: number; assets?: readonly string[]};
-const worker = fileURLToPath(new URL(process.env.CUE_PREBUILT_TOOLS === '1' ? './sceneWorker.mjs' : './sceneWorker.ts', import.meta.url));
+const packaged = process.env.CUE_PREBUILT_TOOLS === '1';
+const workers = {
+  scene: fileURLToPath(new URL(packaged ? './sceneWorker.mjs' : './sceneWorker.ts', import.meta.url)),
+  engine: fileURLToPath(new URL(packaged ? './engineWorker.cjs' : './engineWorker.ts', import.meta.url)),
+};
 
 // A batch can contain many shots. Bound the combined heap as well as each job.
 const queue = new Set<() => void>();
@@ -32,14 +36,16 @@ async function reserve(signal?: AbortSignal): Promise<void> {
   });
 }
 
-function run(source: string, {signal, timeoutMs = 6000}: Options): Promise<string> {
+function run(kind: keyof typeof workers, source: string, {signal, timeoutMs = 6000}: Options): Promise<string> {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
-    // Only the trusted entry is readable. No shell, inherited credentials,
-    // project URLs, writable files, dynamic code creation or child processes.
+    // The packaged worker is self-contained. In development the interpreter
+    // needs its own packages, never the project or the user's home.
+    const reads = kind === 'engine' && !packaged ? ['quickjs-emscripten-core', '@jitl/quickjs-ffi-types', '@jitl/quickjs-singlefile-cjs-release-sync']
+      .map(name => '--allow-fs-read=' + fileURLToPath(new URL('../node_modules/' + name, import.meta.url))) : [];
     const child = execFile(process.execPath, [
       '--permission', '--preserve-symlinks-main', '--disable-proto=throw', '--disallow-code-generation-from-strings',
-      '--max-old-space-size=64', '--max-semi-space-size=4', worker,
+      '--max-old-space-size=64', '--max-semi-space-size=4', ...reads, workers[kind],
     ], {
       cwd: '/', env: {ELECTRON_RUN_AS_NODE: '1'}, encoding: 'utf8', maxBuffer: 1024 * 1024,
       timeout: Math.max(1, Math.min(10000, Math.floor(timeoutMs) || 1)), killSignal: 'SIGKILL', signal,
@@ -54,6 +60,20 @@ function run(source: string, {signal, timeoutMs = 6000}: Options): Promise<strin
     child.stdin?.on('error', () => child.kill('SIGKILL'));
     child.stdin?.end(source);
   });
+}
+
+export async function runGraphicsWorker(kind: keyof typeof workers, source: string, options: Options): Promise<string> {
+  if (Buffer.byteLength(source) > 256 * 1024) throw new SceneError('Graphics input exceeds 256 KiB.');
+  await reserve(options.signal);
+  try {
+    const result = await run(kind, source, options);
+    options.signal?.throwIfAborted();
+    return result;
+  } finally {
+    const next = queue.values().next().value;
+    if (next) next();
+    else active--;
+  }
 }
 
 function readProgram(program: unknown): string {
@@ -85,10 +105,8 @@ function readProgram(program: unknown): string {
 export async function compileScene(program: unknown, options: Options = {}): Promise<MotionScene> {
   const source = readProgram(program);
   const id = typeof program === 'object' && program && 'id' in program ? program.id : undefined;
-  await reserve(options.signal);
   try {
-    const compiled = await run(source, options);
-    options.signal?.throwIfAborted();
+    const compiled = await runGraphicsWorker('scene', source, options);
     const scene = validateScene({...JSON.parse(compiled), source});
     const assets = new Set(options.assets);
     for (const asset of sceneAssets(scene)) if (!assets.has(asset)) throw new SceneError(`Missing or unapproved picture "${asset}".`);
@@ -98,9 +116,5 @@ export async function compileScene(program: unknown, options: Options = {}): Pro
       throw new SceneError(`Scene "${id.slice(0, 96)}": ${error.message}`);
     }
     throw error;
-  } finally {
-    const next = queue.values().next().value;
-    if (next) next();
-    else active--;
   }
 }

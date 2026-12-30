@@ -20,6 +20,7 @@ export async function buildNodeCode(root: string, stage: string, packages: Set<s
   for (const {entry, output, format, external} of [
     {entry: 'desktop/main.ts', output: 'main.cjs', format: 'cjs', external: ['electron']},
     {entry: 'server/index.ts', output: 'server/index.mjs', format: 'esm', external: ['@remotion/renderer', 'vite']},
+    {entry: 'server/engineWorker.ts', output: 'server/engineWorker.cjs', format: 'cjs', external: []},
     {entry: 'server/sceneWorker.ts', output: 'server/sceneWorker.mjs', format: 'esm', external: []},
   ] as const) {
     const {metafile} = await build({
