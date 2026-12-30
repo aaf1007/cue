@@ -11,6 +11,7 @@
     "build:desktop": "install-electron && node scripts/build-desktop.mjs",
     "package:desktop": "npm run build:desktop -- --package",
     "verify:desktop": "node scripts/verify-desktop.mjs",
+    "verify:background": "npm run typecheck && npm run build:desktop && node scripts/verify-background.mjs",
     "verify:direction": "node scripts/check-desktop-skills.mjs --packaged && node scripts/check-directing.mjs --packaged --export && node scripts/check-reference-chat.mjs --packaged && node scripts/check-desktop-motion.mjs --packaged --direct --agent --unseen --export && node scripts/check-desktop-motion.mjs --packaged --conversation",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --test scripts/check-assistant.ts scripts/check-source.ts scripts/check-library.ts scripts/check-versions.ts scripts/check-publish.mjs \"scripts/*.test.ts\"",
