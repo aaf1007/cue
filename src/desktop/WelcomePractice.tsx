@@ -12,6 +12,7 @@ export function PickEnding({onChoose}: PickProps): React.ReactElement {
   const strip = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag>(null);
   const [over, setOver] = useState(false);
+  const [missed, setMissed] = useState(false);
 
   function hit(event: React.PointerEvent): boolean {
     const box = strip.current!.getBoundingClientRect();
@@ -40,8 +41,11 @@ export function PickEnding({onChoose}: PickProps): React.ReactElement {
 
   return <>
     <WelcomeTitle mark="ending.">Pick your</WelcomeTitle>
-    <CameraGuide hint="The wave makes a big finish. Go with the sunset for a quieter one.">
-      Drag a photo into the last shot, or just click your favorite.
+    <CameraGuide key={over ? 'over' : missed ? 'missed' : 'pick'} celebrate={over}
+      hint="The wave makes a big finish. Go with the sunset for a quieter one.">
+      {over ? 'Right there! Let go to play your three shots.' :
+        missed ? 'Try the yellow box, or click either photo to play your cut.' :
+          'Drag a photo into the last shot, or just click your favorite.'}
     </CameraGuide>
     <div className="welcome-deck" ref={deck}>
       <div className="welcome-note" aria-hidden="true">You’re the<br/>director!
@@ -53,7 +57,9 @@ export function PickEnding({onChoose}: PickProps): React.ReactElement {
         aria-label={ending === 'Swell' ? 'End on the wave' : 'End at sunset'} data-shot={ending} className="welcome-pick"
         onPointerDown={start} onPointerMove={move} onLostPointerCapture={release} onPointerCancel={release}
         onPointerUp={event => {
-          if (drag.current?.id === event.pointerId && drag.current.moved && hit(event)) onChoose(ending);
+          if (drag.current?.id !== event.pointerId || !drag.current.moved) return;
+          if (hit(event)) onChoose(ending);
+          else setMissed(true);
         }}
         onClick={event => {
           // Pointer capture can deliver a click on the original photo even after a missed drop.

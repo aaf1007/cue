@@ -23,6 +23,7 @@ export function Welcome({opening, reduced, onFinish}: Props): React.ReactElement
   const dialog = useDesktopDialog({onClose: skip});
   const [path, setPath] = useState<Step[]>([{screen: opening}]);
   const step = path.at(-1)!;
+  const ending = path.findLast(item => item.screen === 'play')?.ending;
   const practice = step.screen === 'practice' || step.screen === 'play';
   const show = (next: Step): void => setPath([...path, next]);
   const back = (): void => setPath(path.slice(0, -1));
@@ -65,7 +66,7 @@ export function Welcome({opening, reduced, onFinish}: Props): React.ReactElement
             <button className="welcome-link" onClick={() => show({screen:'practice'})}>Try a practice edit</button>}
         </WelcomeConnection>}
       {step.screen === 'privacy' && <>
-        <SharingExample/>
+        <SharingExample ending={ending}/>
         {step.provider ? <button className="welcome-primary" onClick={() => onFinish(step.provider!)}>Start editing →</button> :
           <div className="welcome-actions">
             <button className="welcome-primary" onClick={back}>Choose an account →</button>

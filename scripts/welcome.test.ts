@@ -28,6 +28,7 @@ const fixture = `
     requests.push(String(url));
     if (url === '/api/agents') return Response.json(await window.agents());
     if (url === '/api/desktop/library') return Response.json(window.library);
+    if (url === '/api/desktop/skills') return Response.json([]);
     if (url === '/api/projects') return Response.json([]);
     if (url === '/api/desktop/sharing') {
       window.sharing.push(JSON.parse(options.body));
@@ -178,6 +179,7 @@ test('a missed drop stays put, a real drop plays all three shots, and the keyboa
   await page.evaluate("start('practice')");
   await page.drag(...await center('[data-shot=Swell]'), 1, 1);
   assert.equal(await page.evaluate("document.querySelectorAll('.welcome-pick').length"), 2);
+  assert.match(await visible('.welcome-hint'), /click either photo/i);
   await page.drag(...await center('[data-shot=Swell]'), ...await center('.welcome-target'));
   for (const shot of ['Arrival', 'Paddle', 'Swell']) {
     await page.waitFor(`!!document.querySelector('.welcome-playback [data-current=${shot}]')`);
@@ -221,11 +223,15 @@ for (const opening of ['practice', 'connect']) {
     await click('[data-provider=Codex]');
     await click('.welcome-primary');
     await click('[aria-label="Add stills"]');
+    const shot = opening === 'practice' ? 'Sunset' : 'Swell';
+    assert.equal(await page.evaluate('document.querySelector(".welcome-receipt [data-shot]")?.dataset.shot'), shot);
+    assert.match(await visible('.welcome-example strong'), shot === 'Sunset' ? /sunset/ : /wave/);
     assert.equal(await page.evaluate('result'), null);
     await click('.welcome-back');
     await page.waitFor('document.querySelector(".welcome-primary")?.textContent.includes("Continue with")');
     await click('.welcome-primary');
     assert.match(await visible('.welcome-receipt'), /No stills/);
+    assert.equal(await page.evaluate('!!document.querySelector(".welcome-receipt [data-shot]")'), false);
     await click('.welcome-primary');
     assert.equal(await page.evaluate('result'), 'Codex');
     assert.equal(await page.evaluate('requests.every(url => url === "/api/agents")'), true);
