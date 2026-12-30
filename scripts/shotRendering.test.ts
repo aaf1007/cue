@@ -42,7 +42,7 @@ test('a full Cue redraw cannot bypass a pinned renderer, but a native patch rema
 
 test('project data cannot inject code, paths, capabilities or an invalid renderer position',()=>{
   for (const fields of [{index:-1},{count:2},{count:129},{index:1.2},{mode:'override'},{by:'unknown'},
-    {preference:null},{preference:{...pin,source:'x'}},{by:{...pin,digest:'x'}},{by:{...pin,skill:'../kit'}},
+    {preference:null},{automatic:'script'},{preference:{...pin,source:'x'}},{by:{...pin,digest:'x'}},{by:{...pin,skill:'../kit'}},
     {by:{...pin,permissions:['shell']}},{token:'opaque'},{candidate:'cue'},{candidate:{...pin,program:'x'}},
     {seed:-1},{seed:2**32},{sketch:'../kit'},{overlay:1},{kit:{logo:'/private'}},{kit:{pictures:['../../../other']}},
     {kit:{instructions:'secret'}},{kit:{brand:'x'.repeat(65)}},{kit:{copy:'x'.repeat(121)}},{kit:{accent:'#x'}}]) {

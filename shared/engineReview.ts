@@ -21,7 +21,16 @@ export type EngineReview = RenderChoice & {
 export const rendererActions=['pin','auto','cue','cue-once','redraw'] as const;
 export type RendererAction=typeof rendererActions[number];
 
+// Resetting a choice keeps the visible artwork. The next regeneration
+// follows the original project decision, even after a temporary substitute.
+export function rendererForRevision(rendering:ShotRendering):ShotRendering['by'] {
+  return rendering.preference ?? rendering.automatic ?? rendering.by;
+}
+
+export function sameRenderer(a:EnginePin,b:EnginePin):boolean {
+  return a.skill===b.skill && a.pin===b.pin && a.id===b.id && a.version===b.version && a.digest===b.digest;
+}
+
 export function matchesRenderer(skill:SkillRef & {engine:EngineReview['engine']}, pin:EnginePin):boolean {
-  return skill.id===pin.skill && skill.version===pin.pin && skill.engine.id===pin.id &&
-    skill.engine.version===pin.version && skill.engine.digest===pin.digest;
+  return sameRenderer({...skill.engine,skill:skill.id,pin:skill.version},pin);
 }

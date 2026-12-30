@@ -7,6 +7,7 @@ export type EnginePin = {skill:string; pin:string; id:string; version:string; di
 export type ShotRendering = {
   by: 'cue' | EnginePin;
   preference?: 'cue' | EnginePin;
+  automatic?: 'cue' | EnginePin;
   candidate?: EnginePin;
   seed?: number;
   kit?: {brand?:string; copy?:string; accent?:string; logo?:string; pictures?:string[]};
@@ -282,7 +283,7 @@ function layers(value: unknown, budget: Budget, depth = 1): void {
 }
 
 function validateRendering(value:unknown):void {
-  fields(value,['by','preference','candidate','kit','seed','mode','index','count','launch','sketch','overlay']);
+  fields(value,['by','preference','automatic','candidate','kit','seed','mode','index','count','launch','sketch','overlay']);
   if ('seed' in value) number(value.seed,'Renderer seed',0,0xffffffff,true);
   if ('kit' in value) {
     fields(value.kit,['brand','copy','accent','logo','pictures']);
@@ -302,7 +303,7 @@ function validateRendering(value:unknown):void {
   if ('launch' in value && typeof value.launch!=='boolean') reject('Invalid launch setting.');
   if ('sketch' in value && value.sketch!=='route' && value.sketch!=='waveform') reject('Invalid local sketch.');
   if ('overlay' in value && typeof value.overlay!=='boolean') reject('Invalid overlay setting.');
-  for (const name of ['by','preference','candidate']) {
+  for (const name of ['by','preference','automatic','candidate']) {
     if (name!=='by' && !(name in value)) continue;
     const pin=value[name];
     if (pin==='cue' && name!=='candidate') continue;

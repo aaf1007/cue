@@ -1,4 +1,4 @@
-import {matchesRenderer, type RendererAction} from '../../shared/engineReview.ts';
+import {matchesRenderer, rendererForRevision, type RendererAction} from '../../shared/engineReview.ts';
 import {namedShot, type MotionBrief, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../../shared/motionTimeline.ts';
 import {SceneError, type EnginePin, type MotionScene, type ShotRendering} from '../../shared/scene.ts';
@@ -73,7 +73,7 @@ export function rendererDecision({rendering,action,library,selected}:{
     if (typeof by==='object' && matchesRenderer(skill,by)) return {kind:'local',action:'pin'};
     return {kind:'engine',skill,override:true};
   }
-  const preferred=preference ?? by;
+  const preferred=rendering && rendererForRevision(rendering);
   if (typeof preferred==='object') {
     const skill=available.find(item=>matchesRenderer(item,preferred));
     if (skill) return {kind:'engine',skill};

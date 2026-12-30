@@ -74,3 +74,10 @@ test('shot input review respects kit edits, clears an old logo and rejects a cha
   assert.equal(second.brand,'Second');
   assert.equal(brief.brand,'Other');
 });
+
+test('Auto follows the original shot decision after a different version was kept',()=>{
+  for (const [by,automatic,expected] of [[pin,'cue',{kind:'local',action:'redraw'}],['cue',pin,{kind:'engine',skill}]] as const) {
+    const rendering:ShotRendering={index:0,count:1,mode:'auto',by,automatic};
+    assert.deepEqual(rendererDecision({action:'regenerate',rendering,library:[skill]}),expected);
+  }
+});

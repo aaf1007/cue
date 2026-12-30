@@ -80,7 +80,8 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
     let original=native.get(shot.id);
     const position=revision?.rendering ?? {index:shot.index,count,mode:run.mode ?? 'prefer',launch,
       ...(sketch && {sketch}),...(film.brief.mode==='overlay' && {overlay:true})};
-    const context={...position,candidate:pin,seed,kit};
+    const context={...position,candidate:pin,seed,kit,...(revision && run.override &&
+      {automatic:revision.rendering.automatic ?? revision.rendering.by})};
     let scene:MotionScene|undefined;
     if (!keep.has(shot.index)) {
       try {
