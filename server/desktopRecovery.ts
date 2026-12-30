@@ -65,7 +65,9 @@ function isComplete(input: EditDoc, edit: EditDoc): boolean {
     return false;
   }
   return (input.version !== 2 || (Array.isArray(input.texts) && edit.texts.length >= input.texts.length))
-    && (edit.sounds?.length ?? 0) === (input.sounds?.length ?? 0) && !edit.soundtrack === !input.soundtrack;
+    && (input.comments === undefined || (Array.isArray(input.comments) && input.comments.length === (edit.comments?.length ?? 0)))
+    && (input.sounds === undefined || (Array.isArray(input.sounds) && input.sounds.length === (edit.sounds?.length ?? 0)))
+    && !edit.soundtrack === !input.soundtrack;
 }
 
 // Changes nothing. A file that can't be read at all throws: a permission or disk problem is not damage to repair.

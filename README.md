@@ -173,7 +173,9 @@ To bring in an older project, save and close browser Studio, choose **Settings â
 
 If a recording goes missing, relink the original in **Library**. Cue checks its contents. A recording already missing at import has no verified copy to compare against. Import a replacement and swap that shot manually. Removing unused footage moves the managed copy to the project's recovery folder. It still takes up disk space and can be restored from **Removed recordings**.
 
-A failed save leaves your cut open for **Retry**. If the app offers a recovered draft or a saved version, check the video and review the mask warning before restoring. A damaged cut can lock its project because videos share protections. Other projects remain available.
+Cue keeps the previous cut in history before replacing it. If thereâ€™s too little space to keep that copy, the saved file stays in place and your changes remain open for **Retry**. Recovery skips versions that would lose comments or sounds when loaded.
+
+If the app offers a recovered draft or a saved version, check the video and review the mask warning before restoring. A damaged cut can lock its project because videos share protections. Other projects remain available.
 
 ### Back up before changing versions
 

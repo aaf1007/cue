@@ -328,6 +328,27 @@ test('recovery restores the latest complete version only on request, keeps the d
   assert.equal((await library()).projects.find(row => row.id === p.id)?.damage, undefined);
 });
 
+for (const [name, partial] of [
+  ['lost comment', {comments: [{id:'one', text:'Keep'}, {id:'two'}]}],
+  ['malformed comment list', {comments: {id:'one', text:'Keep'}}],
+  ['malformed sound list', {sounds: {src:'chime'}}],
+] as const) {
+  test('recovery skips an incomplete backup with a ' + name + ' and keeps its bytes', async () => {
+    const p = await family();
+    const complete = {...cut(p.src), comments: [{id:'one', text:'Cut on the beat'}]};
+    await write(p.a, older, complete);
+    const broken = JSON.stringify({...cut(p.src), ...partial});
+    await write(p.a, newer, broken);
+    await write(p.a, 'edit.json', '{');
+    const {videos:[offer]} = await recovery(p.id);
+    assert.equal(offer.revision?.stamp, 1700000000001);
+    const result = await recover(p.id, {videoId:p.a, token:offer.token, acceptUnverifiedMasks:true});
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(await read(p.a, 'edit.json')), complete);
+    assert.equal(await read(p.a, newer), broken);
+  });
+}
+
 test('masks still readable in a damaged version are registered from its preserved copy, also after a restart', async () => {
   const p = await family();
   await write(p.a, newer, {...cut(p.src), clips: [null, {...cut(p.src).clips[0], blur: [box, {...box, from: 5, to: 2}]}]});

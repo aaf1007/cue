@@ -122,7 +122,7 @@ const snapshot = (project: string, text: string) =>
   });
 
 // A whole file or nothing: readers (the watcher, Claude, a render) never see half of it.
-async function writeAtomic(file: string, text: string): Promise<void> {
+async function writeAtomic(file: string, text: string, expected?: string | null): Promise<string | null> {
   const tmp = file + '.' + randomUUID() + '.tmp';
   const handle = await fs.open(tmp, 'wx', 0o600);
   try {
@@ -132,7 +132,14 @@ async function writeAtomic(file: string, text: string): Promise<void> {
     } finally {
       await handle.close();
     }
+    if (expected !== undefined) {
+      // Preparing history and flushing the new cut can take time. Don't replace a newer external edit.
+      const latest = await readDocument(file);
+      if (latest === text) return null;
+      if (latest !== expected) return latest === null ? '' : hash(latest);
+    }
     await fs.rename(tmp, file);
+    return null;
   } finally {
     await fs.rm(tmp, {force: true});
   }
@@ -149,26 +156,36 @@ async function readDocument(file: string): Promise<string | null> {
 
 // Check the base and publish under one per-file lock. A closing tab may
 // send the very same edit twice, which is safe even on a stale base.
-function writeOnBase(file: string, text: string, base?: string, archiveProject?: string): Promise<string | null> {
+function writeOnBase(project: string, text: string, base?: string): Promise<string | null> {
+  const file = projectPath(project, 'edit.json');
   return queued(file, async () => {
     const current = await readDocument(file);
     if (current === text) return null;
     const now = current === null ? '' : hash(current);
     if (base != null && now !== base) return now;
-    if (DESKTOP && archiveProject) {
+    if (DESKTOP) {
       const edit = JSON.parse(text);
-      await validateRecordingChanges(archiveProject, edit, current === null ? null : normalizeEdit(JSON.parse(current)).edit);
-      await registerSourcePrivacy(archiveProject, edit);
+      await validateRecordingChanges(project, edit, current === null ? null : normalizeEdit(JSON.parse(current)).edit);
+      await registerSourcePrivacy(project, edit);
       if (edit.clips.some((clip: {blur?: unknown[]}) => clip.blur?.length)) {
-        await invalidatePrivatePreviews(archiveProject);
+        await invalidatePrivatePreviews(project);
       }
+      // A crash immediately after the rename must still leave a version to restore.
+      if (current !== null) {
+        try {
+          await snapshot(project, current);
+        } catch (cause) {
+          throw new Error('Cue couldn’t keep the previous cut. Check free space and folder permissions, then save again.', {cause});
+        }
+      }
+      requireDesktopVideo(project);
+      return writeAtomic(file, text, current);
     }
-    if (DESKTOP && archiveProject) requireDesktopVideo(archiveProject);
     await writeAtomic(file, text);
     // The watcher only sees the new file. Also keep the cut from before the first edit
     // and intermediate saves made faster than the watcher's debounce.
-    if (archiveProject && current !== null) {
-      await snapshot(archiveProject, current).catch(e => console.error('Could not save the previous version:', e.message));
+    if (current !== null) {
+      await snapshot(project, current).catch(e => console.error('Could not save the previous version:', e.message));
     }
     return null;
   });
@@ -397,12 +414,11 @@ app.delete('/api/project/:name/kept/:stamp', keptRoute(async (req, res) => {
 app.put('/api/project/:name/edit', wrap(async (req, res) => {
   const name = String(req.params.name);
   validate(req.body);
-  const file = projectPath(name, 'edit.json');
   // X-Base-Hash: the version the editor started from. If edit.json changed since (Claude wrote it), the
   // save is refused, so the editor asks instead of overwriting. No header: overwrite ("Keep mine").
   const base = req.get('X-Base-Hash');
   const text = JSON.stringify(orderEdit(req.body), null, 2) + '\n';
-  const now = await writeVideo(name, () => writeOnBase(file, text, base, name));
+  const now = await writeVideo(name, () => writeOnBase(name, text, base));
   if (now != null) return res.status(409).json({error: 'edit.json changed on disk since this edit started', hash: now});
   res.json({hash: hash(text)});
 }));
