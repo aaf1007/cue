@@ -17,7 +17,7 @@ function fields(value:unknown, allowed?:string[]):Row {
   return value as Row;
 }
 
-function approved({brief}:FilmInput):Map<string,string> {
+export function approved({brief}:FilmInput):Map<string,string> {
   const assets = new Map<string,string>();
   if (brief.logo) assets.set('logo',brief.logo);
   brief.pictures.forEach((src,i)=>assets.set('image'+(i+1),src));
@@ -185,7 +185,7 @@ export function motionPrompt(input:FilmInput, {advice=false,suggestion,reference
   return promptWith(direction);
 }
 
-function mapLayers(value:unknown,assets:Map<string,string>,depth=0):Row[] {
+export function mapLayers(value:unknown,assets:Map<string,string>,depth=0):Row[] {
   if (depth>6 || !Array.isArray(value) || !value.length || value.length>256) throw new SceneError('Check the number and nesting of your layers.');
   return value.map(item=>{
     const layer=fields(item);
