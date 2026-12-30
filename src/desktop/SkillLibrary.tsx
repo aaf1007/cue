@@ -2,7 +2,7 @@ import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react'
 import type {InstalledSkill, SkillPackage} from '../../shared/skillLibrary.ts';
 import {HttpError, req} from '../api.ts';
 import {IconBack, IconChevron, IconClose} from '../components/icons.tsx';
-import {collapse, diffLines, fromGithub, NO_LICENCE, packageChanges, shortSource, shortVersion} from './skillLibrary.ts';
+import {collapse, diffLines, engineAccess, sameInstallation, fromGithub, NO_LICENCE, packageChanges, shortSource, shortVersion} from './skillLibrary.ts';
 import {useDesktopDialog} from './useDesktopDialog.ts';
 import './skillLibrary.css';
 
@@ -131,10 +131,11 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     }
   }
 
-  async function install(shown: Review): Promise<void> {
+  async function install(shown: Review, engineDigest?:string): Promise<void> {
     const {token, skill, base} = shown;
-    const saved = await save({action: 'install', token, replace: base?.id},
-      list => list.some(({id, version}) => id === skill.id && version === skill.version));
+    const expected=engineDigest ? skill : {...skill,engine:undefined};
+    const saved = await save({action: 'install', token, replace: base?.id, engineDigest},
+      list => list.some(item=>sameInstallation(item,expected)));
     if (!saved) return setView({...shown, token: undefined});
     if (!shown.origin.updating && shown.origin.github) setLink('');
     show({name: 'list'}, skill.id);
@@ -143,10 +144,10 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   }
 
   async function manage(action: Action, skill: InstalledSkill): Promise<void> {
-    const previous = action==='rollback' && view.name==='skill' ? view.previous?.version : undefined;
-    const saved = await save({action,id:skill.id,version:skill.version,previous}, list => {
+    const previous = action==='rollback' && view.name==='skill' ? view.previous : undefined;
+    const saved = await save({action,id:skill.id,version:skill.version,previous:previous?.version}, list => {
       const now = list.find(({id}) => id === skill.id);
-      return action === 'remove' ? !now : action === 'rollback' ? !!now && now.version === previous
+      return action === 'remove' ? !now : action === 'rollback' ? !!previous && sameInstallation(now,previous)
         : now?.enabled === (action === 'enable');
     });
     if (!saved) return;
@@ -162,28 +163,34 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   if (reading) {
     title = reading.rollback ? 'Comparing versions…' : reading.github ? 'Reading from GitHub…' : 'Choose a skill folder…';
     content = <>
-      <p>{reading.rollback ? 'Checking the previous version on this Mac.' : reading.github ? 'Cue reads the written guidance in ' + shortSource(reading.github) + '. Nothing is installed yet.'
-        : 'Pick the folder that contains SKILL.md. Nothing is installed until you review it.'}</p>
+      <p>{reading.rollback ? 'Checking the previous version on this Mac.' : reading.github ? 'Cue checks the guides and engine in ' + shortSource(reading.github) + '. Nothing is installed yet.'
+        : 'Choose a folder containing SKILL.md or cue-engine.json. Nothing is installed until you review it.'}</p>
       <progress aria-label={title}/>
     </>;
     actions = <button type="button" className="cue-pill" onClick={stopReading}>Cancel</button>;
   } else if (view.name === 'review') {
     const {skill, base, origin, token} = view;
-    const current = base?.version === skill.version;
+    const current = sameInstallation(base,skill);
+    const offerGuides=!!skill.instructions && !!skill.engine && base?.version!==skill.version;
     title = (current ? 'Already installed: ' : base ? 'Update ' : 'Review ') + skill.name;
     content = <ReviewSkill key={token ?? 'spent'} review={view} current={current}/>;
     actions = <>
       <button type="button" className="cue-pill" disabled={saving} onClick={back}>{current ? 'Back' : 'Cancel'}</button>
-      {!current && (token ? <button className="cue-pill cue-primary" disabled={saving}>
-        {saving ? 'Saving…' : base ? 'Update skill' : 'Install skill'}</button>
+      {!current && token && offerGuides && <button className="cue-pill" type="submit" value="guides" disabled={saving}>
+        {base?.engine ? 'Replace with guides only' : 'Guides only'}</button>}
+      {!current && (token ? <button className="cue-pill cue-primary" value={skill.engine ? 'engine' : 'guides'} disabled={saving}>
+        {saving ? 'Saving…' : skill.engine ? offerGuides ? 'Include engine' : base?.engine ? 'Update engine' : 'Install engine'
+          : base ? 'Update skill' : 'Install skill'}</button>
         : <button type="button" className="cue-pill cue-primary" onClick={() => void review(origin)}>Review again</button>)}
     </>;
     if (token && !current) actions = <form key={token} onSubmit={event => {
       event.preventDefault();
-      void install(view);
+      const button=(event.nativeEvent as SubmitEvent).submitter;
+      if (!(button instanceof HTMLButtonElement)) return;
+      void install(view,button.value==='engine' ? skill.engine?.digest : undefined);
     }}>
       <label><input type="checkbox" required disabled={saving}/>
-        <span>I reviewed it. Use it as written guidance only.</span></label>
+        <span>{skill.engine ? 'I reviewed the engine and its access.' : 'I reviewed it. Use it as written guidance only.'}</span></label>
       <div>{actions}</div>
     </form>;
   } else if (view.name === 'restored') {
@@ -223,12 +230,13 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     }
   } else {
     content = <>
-      <p>Written guidance Cue can follow when it edits. Turning a skill off keeps it installed, and nothing here changes your existing edits.</p>
+      <p>Skills can guide edits or draw shots. Turning one off keeps it installed. Your existing edits stay playable.</p>
       {skills.length > 0 ? <ul aria-label="Installed skills">
         {skills.map(skill => <li key={skill.id} data-off={!skill.enabled}>
           <button type="button" data-focus={skill.id} onClick={() => show({name: 'skill', id: skill.id})}>
             <span><strong>{skill.name}</strong><span>{skill.description}</span>
-              <small>{shortSource(skill.source)} · {shortVersion(skill.version)}</small></span>
+              <small>{shortSource(skill.source)} · {shortVersion(skill.version)}
+                {skill.engine ? ' · Engine '+skill.engine.version : skill.engineUnavailable ? ' · Guides only' : ''}</small></span>
             <IconChevron size={14}/>
           </button>
           <input type="checkbox" role="switch" className="switch" aria-label={'Use ' + skill.name} checked={skill.enabled}
@@ -283,7 +291,7 @@ function ReviewSkill({review: {skill, base, origin, token}, current}: {review: R
         {base.canRollback && ', in place of the one it keeps now'}. {!base.enabled && 'The skill stays off. '}Your existing edits don’t change.</p>
       <Changes before={base} after={skill}/>
     </>}
-    <p>Cue includes these instructions in requests to the selected model when this skill is active. Check for private details before installing.</p>
+    {skill.instructions && <p>Cue includes these instructions in requests to the selected model when this skill is active. Check for private details before installing.</p>}
     <Facts skill={skill}/>
     <Instructions text={skill.instructions}/>
   </>;
@@ -291,7 +299,16 @@ function ReviewSkill({review: {skill, base, origin, token}, current}: {review: R
 
 function Facts({skill}: {skill: SkillPackage}): React.ReactElement {
   return <>
-    {skill.omitted.includes('SKILL.md') && <p className="cue-skills-warning">
+    {skill.engine && <>
+      <h3>Local engine · {skill.engine.id} {skill.engine.version}</h3>
+      <p>Draws editable layers. You review the inputs before each run. The engine receives no files, footage or chat history.</p>
+      <dl>
+        <div><dt>Engine inputs</dt><dd><Values items={engineAccess(skill.engine)}/></dd></div>
+        <div><dt>Engine digest</dt><dd><code>{skill.engine.digest}</code></dd></div>
+      </dl>
+    </>}
+    {skill.engineUnavailable && !skill.omitted.includes('SKILL.md') && <p className="cue-skills-warning">{skill.engineUnavailable}</p>}
+    {!skill.engine && skill.omitted.includes('SKILL.md') && <p className="cue-skills-warning">
       Written guides only. This package needs external code. Cue skips the main workflow, installation, scripts and rendering steps.
       Only the listed guides can influence editing decisions.
     </p>}
@@ -300,7 +317,7 @@ function Facts({skill}: {skill: SkillPackage}): React.ReactElement {
       <div><dt>Source</dt><dd>{skill.source}</dd></div>
       <div><dt>Version</dt><dd><code>{skill.version}</code></dd></div>
       <div><dt>Licence</dt><dd>{skill.license ?? NO_LICENCE}</dd></div>
-      <div><dt>Included files <Help about="included files">The written guides used for this skill. Review the complete instructions below.</Help></dt>
+      <div><dt>Included files <Help about="included files">Files available in this package. The engine is optional when guides can work on their own.</Help></dt>
         <dd><Values items={skill.files}/></dd></div>
       <div><dt>Left-out files <Help about="left-out files">These files stay out of the instructions. Cue never runs installation or package scripts.</Help></dt>
         <dd><Values items={skill.omitted}/></dd></div>
@@ -319,8 +336,9 @@ function Values({items}: {items: string[]}): React.ReactElement {
   return items.length > 6 ? <details><summary>{items.length} items</summary>{list}</details> : list;
 }
 
-function Instructions({text}: {text: string}): React.ReactElement {
+function Instructions({text}: {text: string}): React.ReactElement|null {
   const id = useId();
+  if (!text) return null;
   return <>
     <h3 id={id}>Full instructions</h3>
     <pre tabIndex={0} role="region" aria-labelledby={id}>{text}</pre>

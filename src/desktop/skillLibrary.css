@@ -73,7 +73,7 @@
   & footer form { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
   & footer form > label { flex: 1 1 240px; display: flex; align-items: flex-start; gap: 9px; margin: 0; color: var(--text); }
   & footer form > label > input { width: 16px; height: 16px; margin-top: 2px; border-radius: 5px; }
-  & footer form > div { display: flex; gap: 8px; margin-left: auto; }
+  & footer form > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
 
   & .cue-skills-help { display: inline-block; anchor-scope: --cue-help; }
   & .cue-skills-help > button {
