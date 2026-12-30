@@ -3,6 +3,7 @@ import fs, {constants} from 'node:fs/promises';
 import path from 'node:path';
 import type {Express, Request, Response} from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
+import {rankSkills} from '../shared/skillRouting.ts';
 import {STATE} from './paths.ts';
 import {describeEngine, readEngine} from './graphicsPlugin.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
@@ -69,6 +70,23 @@ export async function installedSkills(): Promise<InstalledSkill[]> {
   return installed(await load());
 }
 
+// Even disabling and immediately re-enabling an identical version revokes
+// previous permissions. A restart also discards all unspent reviews.
+let generation = 0;
+export async function graphicsEngineFor(message: string, lead?: string) {
+  const reviewed = generation;
+  const entries = await load();
+  const choice = rankSkills(installed(entries),message,{lead},{renderer:'engine'}).find(use=>use.role==='lead');
+  if (!choice || reviewed !== generation) return;
+  const {id,version} = choice;
+  const engine = entries.find(entry=>entry.current.id===id)?.current.runtime;
+  if (engine) return {engine,skill:{id,version},generation:reviewed};
+}
+
+export function currentSkillGeneration(): number {
+  return generation;
+}
+
 // The desktop server is the only writer. Serialize read/modify/rename so two
 // confirmations cannot overwrite each other. One file includes rollback state.
 let writes = Promise.resolve();
@@ -85,6 +103,7 @@ function change(update: (entries: Entry[]) => void): Promise<InstalledSkill[]> {
     try {
       await fs.writeFile(temp, text, {flag: 'wx', mode: 0o600, flush: true});
       await fs.rename(temp, file);
+      generation++;
     } finally {
       await fs.rm(temp, {force: true});
     }

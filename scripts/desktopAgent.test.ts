@@ -2175,3 +2175,80 @@ test('an unconstrained cinematic request gets a playable pitch when the model pr
   const limited = {...req,turn:randomUUID(),message:'Make a cinematic reel without the first recording'};
   assert.equal((await api<DesktopReply>(dispatch((await preview(limited)).id))).suggestion,undefined);
 });
+
+async function engineExample(id:string, source='({seed,brand}) => ({name:brand,layers:[{type:"circle",id:"dot",r:seed,fill:"#2244aa"}]})') {
+  const engine={id,api:1,version:'1.0.0',permissions:['brand'],operation:'render-shot',source};
+  const files=[{path:'cue-engine.json',text:JSON.stringify(engine)}];
+  const {token,skill}=await api<{token:string;skill:InstalledSkill}>('skills/preview',{folder:'engine',files});
+  await api('skills',{action:'install',token,engineDigest:skill.engine!.digest});
+  const {project:videoId,conversation,base}=await draft((await video((await project()).id)).id);
+  return {project:videoId,conversation,base,brief:defaultMotion('Make a '+id+' pattern'),seed:8};
+}
+
+type EngineReview = {token:string; skill:{id:string}; engine:{id:string}; inputs:unknown[]};
+const reviewEngine = (body:unknown) => api<EngineReview>('motion/engine-review',body);
+const runEngine = (token:string) => api<MotionProposal>('motion/engine-run',{token,approve:true});
+
+test('automatic and manual engines use the reviewed inputs, work in chat and leave the saved edit untouched',async()=>{
+  const {seed,...body}=await engineExample('confetti');
+  const file=projectPath(body.project,'edit.json');
+  const saved=await fs.readFile(file,'utf8');
+  const review=await reviewEngine({...body,seed});
+  assert.equal(review.skill.id,'confetti');
+  assert.equal(review.engine.id,'confetti');
+  assert.doesNotMatch(JSON.stringify(review),/=>|Make a|ProjectSecret|TitleSecret/);
+  assert.equal(review.inputs.length,1);
+  const first=await runEngine(review.token);
+  assert.ok(first.previewId);
+  assert.equal((await post('motion/engine-run',{token:review.token,approve:true})).status,409);
+  const request=revision(body,first,'Regenerate the selected shot');
+  const manual=await reviewEngine({...request,seed:12,skill:'confetti'});
+  const second=await runEngine(manual.token);
+  assert.equal((second.after.scenes![0].layers[0] as {r:number}).r,12);
+  assert.deepEqual(await api('motion/draft',{...request,check:second.scope}),{ok:true});
+  await api('skills',{action:'remove',id:'confetti'});
+  assert.equal((await post('motion/engine-review',{...request,seed:1,skill:'confetti'})).status,409);
+  const local=await sketch(revision(body,second,'Change the background to blue'));
+  assert.equal(local.after.scenes![0].background,'#2563eb');
+  assert.equal(await fs.readFile(file,'utf8'),saved);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('engine approvals expire on decline, stale projects or disable even if the engine is immediately re-enabled',async()=>{
+  const body=await engineExample('ribbon');
+  const {token}=await reviewEngine(body);
+  assert.deepEqual(await api('motion/engine-run',{token,approve:false}),{cancelled:true});
+  assert.equal((await post('motion/engine-run',{token,approve:true})).status,409);
+  const changed=await reviewEngine(body);
+  await api('skills',{action:'disable',id:'ribbon'});
+  await api('skills',{action:'enable',id:'ribbon'});
+  assert.equal((await post('motion/engine-run',{token:changed.token,approve:true})).status,409);
+  const stale=await reviewEngine(body);
+  await fs.appendFile(projectPath(body.project,'edit.json'),' ');
+  assert.equal((await post('motion/engine-run',{token:stale.token,approve:true})).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('declining never runs a failing engine and no request can supply its own program or replace the reviewed kit',async()=>{
+  const body=await engineExample('unused','() => {throw Error("private")}');
+  const {token}=await reviewEngine(body);
+  assert.equal((await post('motion/engine-review',{...body,source:'() => 0'})).status,400);
+  assert.equal((await post('motion/engine-run',{token,approve:true,brief:body.brief})).status,400);
+  assert.equal((await post('motion/engine-run',{token,approve:true})).status,422);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('only one concurrent approval can spend a review, and expired reviews never run',async t=>{
+  const body=await engineExample('stellar');
+  assert.equal((await post('motion/engine-review',{...body,skill:'missing'})).status,409);
+  assert.equal((await post('motion/engine-review',{...body,seed:2**32})).status,400);
+  const {token}=await reviewEngine(body);
+  const send=()=>post('motion/engine-run',{token,approve:true});
+  const attempts=await Promise.all([send(),send()]);
+  assert.deepEqual(attempts.map(res=>res.status).sort(),[200,409]);
+  const expired=await reviewEngine(body);
+  const future=Date.now()+300_001;
+  t.mock.method(Date,'now',()=>future);
+  assert.equal((await post('motion/engine-run',{token:expired.token,approve:true})).status,409);
+  assert.deepEqual(await calls(),[]);
+});

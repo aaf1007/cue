@@ -37,20 +37,28 @@ type RenderOptions = {
   engine: GraphicsEngine; film: FilmInput; shot: FilmShot; count: number; seed: number; signal: AbortSignal;
 };
 
-export async function renderEngineShot({engine, film, shot, count, seed, signal}: RenderOptions): Promise<MotionScene> {
-  signal.throwIfAborted();
-  const {permissions, source} = readEngine(engine);
-  const {id, from, frames, width = 1920, height = 1080, index, clip} = shot;
+export function engineInput({engine, film, shot, count, seed}: Omit<RenderOptions,'signal'>): EngineInput {
+  const {permissions} = readEngine(engine);
+  const {frames, width = 1920, height = 1080, index} = shot;
   const {brand, copy, accent} = film.brief;
   const assets = permissions.includes('pictures') ? approved(film) : new Map<string,string>();
   // Construct the guest input from scratch. Even with both permissions, no
   // paths, prompts, source pixels, masks or reference frames leave the host.
-  const input: EngineInput = {
+  return {
     width, height, frames, fps:film.edit.fps, shot:index+1, count, seed,
     ...(permissions.includes('brand') && {brand,copy,accent}),
     ...(permissions.includes('pictures') && {pictures:[...assets.keys()]}),
   };
-  const raw = await runGraphicsWorker('engine', JSON.stringify({source,input}), {signal});
+}
+
+export async function renderEngineShot(options: RenderOptions): Promise<MotionScene> {
+  const {engine,film,shot,signal} = options;
+  signal.throwIfAborted();
+  const input = engineInput(options);
+  const {width,height,frames,seed} = input;
+  const {id,from,clip} = shot;
+  const assets = input.pictures ? approved(film) : new Map<string,string>();
+  const raw = await runGraphicsWorker('engine', JSON.stringify({source:engine.source,input}), {signal});
   let result: Record<string, unknown>;
   try {
     result = JSON.parse(raw);
