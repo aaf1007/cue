@@ -157,4 +157,60 @@ export async function checkRendererChat(api) {
     assert.deepEqual(saved.sounds,mixed.sounds);
     console.log('Changed only the opening, undid the preview, reproduced it with the picker and saved one edit.');
   });
+
+  const kept=await api(endpoint);
+  const pin=kept.edit.scenes[0].rendering.preference;
+  const recover='[aria-label="Missing shot engine"]';
+  const regenerate=async(page,chat)=>{
+    await page.press(inChat+field);
+    await page.type('Regenerate the opening');
+    await page.press('[aria-label="Review motion brief"]');
+    await chat('Review change');
+    await wait(page,recover);
+  };
+  await post('skills',{action:'remove',id:pin.skill});
+  const beforeRemoval=approvals.length;
+  await session(async(page,chat)=>{
+    await regenerate(page,chat);
+    assert.match(await page.evaluate(q(recover)+'.innerText'),/launch-stock 1.0.0/);
+    await capture(page,'missing');
+    await chat('Keep current shot');
+    assert.equal((await api(endpoint)).hash,kept.hash);
+    await chat('Regenerate shot');
+    await chat('Preview with Cue');
+    await wait(page,'.mc-draft');
+    const fallback=drafts.at(-1);
+    assert.equal(fallback.scenes[0].rendering.by,'cue');
+    assert.deepEqual(fallback.scenes[0].rendering.preference,pin);
+    assert.deepEqual(fallback.scenes.slice(1),kept.edit.scenes.slice(1));
+    assert.deepEqual(fallback.sounds,kept.edit.sounds);
+    assert.equal(approvals.length,beforeRemoval);
+    assert.equal((await api(endpoint)).hash,kept.hash);
+    await capture(page,'temporary');
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    assert.deepEqual((await api(endpoint)).edit.scenes[0].rendering.preference,pin);
+    console.log('Reopened without the engine, declined once and kept a temporary Cue version without losing the saved preference.');
+  });
+
+  await session(async(page,chat)=>{
+    await regenerate(page,chat);
+    await chat('Reinstall skill');
+    await pressText(page,'.cue-skills button','Choose folder…');
+    await page.press('.cue-skills input[required]');
+    await pressText(page,'.cue-skills button','Include engine');
+    await wait(page,'.cue-skills [role="switch"]');
+    await page.press('.cue-skills [aria-label="Close"]');
+    assert.equal(approvals.length,beforeRemoval);
+    await chat('Review engine');
+    await wait(page,panel);
+    assert.match(await page.evaluate(q(panel+' pre')+'.textContent'),/Acorn/);
+    await chat('Render preview');
+    await wait(page,'.mc-draft');
+    assert.deepEqual(drafts.at(-1).scenes[0],kept.edit.scenes[0]);
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    assert.deepEqual((await api(endpoint)).edit,kept.edit);
+    console.log('Reinstalled via Skills, reviewed one shot and restored the original compiled artwork and timing.');
+  });
 }

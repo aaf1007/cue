@@ -20,8 +20,8 @@ import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../share
 import {MotionChat, type MotionThread} from './MotionChat.tsx';
 import {revisionBrief, reviseDraft, shotLabel, shotLock, type Draft as Proposal} from './motionRevision.ts';
 import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, pitchReply, referenceColors, referenceQuestionShot, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
-import {shotRendering, type MotionScene} from '../../shared/scene.ts';
-import {ShotRenderer} from './ShotRenderer.tsx';
+import {shotRendering, type EnginePin, type MotionScene} from '../../shared/scene.ts';
+import {MissingEngine, ShotRenderer} from './ShotRenderer.tsx';
 import {rendererCommand, rendererDecision, rendererTarget, type RendererCommand} from './rendererChat.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
@@ -123,7 +123,8 @@ export function MotionStudio(props:Props):React.ReactElement {
   const [preference,setPreference]=useState<'auto'|'prefer'>('auto');
   const [drawing,setDrawing]=useState<Drawing>();
   const engineTicket=useRef<string|null>(null);
-  const reviewing=!!outgoing || !!drawing;
+  const [missing,setMissing]=useState<{pin:EnginePin; input:MotionRequest; message:string; seed?:number}>();
+  const reviewing=!!outgoing || !!drawing || !!missing;
   const [proposal,setProposal] = useState<Proposal>();
   const [issue,setIssue] = useState('');
   const [progress,setProgress] = useState('');
@@ -217,7 +218,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   }
   function back():void {
     cancel();
-    setProgress('');setOutgoing(undefined);setDrawing(undefined);setIssue('');
+    setProgress('');setOutgoing(undefined);setDrawing(undefined);setMissing(undefined);setIssue('');
   }
   function discard():void {
     back();
@@ -343,13 +344,29 @@ export function MotionStudio(props:Props):React.ReactElement {
       const input:MotionRequest={project:video.id,base,reference,conversation,motionPreview:proposal?.previewId,
         brief:{...brief,...(!proposal && rendering?.kit),mode:'revise',word:undefined,stills:[],
           message:'Regenerate this shot',target:{scene:scene.id}}};
-      if (decision.kind==='missing') throw new Error('The saved engine is unavailable. The current shot is unchanged.');
+      if (decision.kind==='missing') {
+        setMissing({input,message,pin:decision.pin,seed:rendering?.seed});
+        return;
+      }
       if (decision.kind==='engine') {
         const seed=command.action==='regenerate' && rendering?.by!=='cue' ? undefined : rendering?.seed;
         return reviewDrawing({input,message,skill:decision.skill,choice:{override:decision.override},seed},signal);
       }
       const result=await desktopApi.changeRenderer(input,decision.action,signal);
       await preview(result,input,signal,message,'local');
+    });
+  }
+
+  function recoverShot(skill?:DrawingSkill):void {
+    if (!missing) return;
+    const {input,message,seed}=missing;
+    void run(skill?'Checking the saved engine…':'Drawing a Cue preview…',async signal=>{
+      if (skill) await reviewDrawing({input,message,skill,seed,choice:{}},signal);
+      else {
+        const result=await desktopApi.changeRenderer(input,'cue-once',signal);
+        await preview(result,input,signal,'Preview with Cue · '+shotLabel(current,input.brief.target),'local');
+      }
+      setMissing(undefined);
     });
   }
 
@@ -583,7 +600,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const localChanges = proposal?.inspection;
   const discrepancy = [...proposal?.warnings??[],...localChanges?.unresolved??[]];
   const work = busy || leaving || reviewing;
-  const review=drawing ? <EngineApproval review={drawing.review} approve={draw} usePlan={drawing.plan ? previewPlan : undefined} cancel={back} disabled={busy}/> :
+  const review=missing ? <MissingEngine pin={missing.pin} label={shotLabel(current,missing.input.brief.target)}
+    keep={back} preview={()=>recoverShot()} review={recoverShot} disabled={busy}/> :
+    drawing ? <EngineApproval review={drawing.review} approve={draw} usePlan={drawing.plan ? previewPlan : undefined} cancel={back} disabled={busy}/> :
     outgoing && <AgentPreview inline={!!inline} outgoing={outgoing} send={send} back={back} disabled={busy}/>;
   const rendering=engine && <EngineMode skill={engine} mode={preference} change={setPreference} disabled={blocked}/>;
   const renderer=aboutShot && target && !selection?.layer &&
