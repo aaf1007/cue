@@ -44,7 +44,7 @@ export function PixelCamera(): React.ReactElement {
     <path fill="var(--camera-shadow, #162f91)" d={cameraPaths.shadow} />
     <path fill="var(--camera-body, #286df8)" d={cameraPaths.body} />
     <path fill="var(--camera-glass, #a5e3ff)" d={cameraPaths.glass} />
-    <path fill="white" d={cameraPaths.eyes} />
+    <path className="camera-eyes" fill="white" d={cameraPaths.eyes} />
     <path fill="#183eb1" d={cameraPaths.base} />
   </svg>;
 }
