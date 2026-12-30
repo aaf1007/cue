@@ -43,8 +43,8 @@ type Props = {
   applying:boolean; issue:string; onClose:()=>void; onApply:(after:EditDoc,onApplied:()=>void)=>Promise<void>;
 };
 type Advice = {text:string; target?:MotionTarget; referenceShot?:number; model:ModelId; quote?:boolean};
-type Outgoing = {input:MotionRequest; scope?:string; referenceShot?:number; suggestion?:string; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
-type Drawing={input:MotionRequest; message:string; review:EngineReview; pending?:RequestChoice};
+type Outgoing = {engine?:DrawingSkill; input:MotionRequest; scope?:string; referenceShot?:number; suggestion?:string; message:string; advice:boolean; preview:RequestPreview; pending?:RequestChoice};
+type Drawing={plan?:MotionProposal; input:MotionRequest; message:string; review:EngineReview; pending?:RequestChoice};
 type Mood = MotionBrief['mode'];
 const examples = [
   ['Launch','Make a seven-second launch video for Cue in the style of this reference, using my brand kit.'],
@@ -85,6 +85,7 @@ function AgentPreview({outgoing,send,back,disabled,inline}:{
       {sheets && ' in '+frames.length+' sheets'}</p>
     {outgoing.preview.skills?.map(skill=><p key={skill.id}>{skill.name} · {skill.role} · {skill.version.slice(0,7)} · {skill.reason}
       {skill.omitted.length>0 && <span title={skill.omitted.join('\n')}> · Guides only · {skill.omitted.length} files omitted</span>}</p>)}
+    {outgoing.engine && <p>After the model plans the shots, review {outgoing.engine.engine.id} separately or use the Cue draft.</p>}
     <p>Only the text and images shown here will be sent. Your recordings and brand image files stay on this Mac.</p>
     <RequestImages key={outgoing.preview.id} frames={frames} className="motion-stills"/>
     {inline ? <details><summary>Full text to send</summary><pre tabIndex={0}>{prompt}</pre></details> : <pre tabIndex={0}>{prompt}</pre>}
@@ -290,16 +291,26 @@ export function MotionStudio(props:Props):React.ReactElement {
     record(message,answer,kind);
   }
 
-  async function reviewDrawing(input:MotionRequest,message:string,skill:DrawingSkill,choice:RenderChoice,signal:AbortSignal):Promise<void> {
-    const seed=crypto.getRandomValues(new Uint32Array(1))[0];
-    const review=await desktopApi.reviewEngine({...input,conversation,skill:skill.id,seed,...choice},signal);
+  async function reviewDrawing({input,message,skill,choice,plan,seed=crypto.getRandomValues(new Uint32Array(1))[0]}:{
+    input:MotionRequest; message:string; skill:DrawingSkill; choice:RenderChoice; plan?:MotionProposal; seed?:number;
+  },signal:AbortSignal):Promise<void> {
+    if (plan && !plan.previewId) throw new Error('Review the guided draft again before drawing.');
+
+    const review=await desktopApi.reviewEngine({...input,conversation,skill:skill.id,seed,...choice,guided:plan?.previewId},signal);
     if (signal.aborted || skill.version!==review.skill.version || skill.engine.digest!==review.engine.digest) {
       void desktopApi.declineEngine(review.token).catch(()=>{});
       signal.throwIfAborted();
       throw new Error('The skill changed. Review the new engine before using it.');
     }
     engineTicket.current=review.token;
-    setDrawing({input,message,review,pending});
+    setDrawing({input,message,review,pending,plan});
+  }
+
+  function previewPlan():void {
+    if (!drawing?.plan) return;
+    const {plan,input,message}=drawing;
+    back();
+    void run('Preparing the guided draft…',signal=>preview(plan,input,signal,message,'agent'));
   }
 
   function draw():void {
@@ -307,10 +318,16 @@ export function MotionStudio(props:Props):React.ReactElement {
     void run('Rendering editable shots…',async signal=>{
       engineTicket.current=null;
       setDrawing(undefined);
-      book.consume(video.id,drawing.pending);
-      const result=await desktopApi.renderEngine(drawing.review.token,signal);
+      let result:MotionProposal;
+      try {
+        result=await desktopApi.renderEngine(drawing.review.token,signal);
+      } catch (error) {
+        if (drawing.plan && !signal.aborted) await preview(drawing.plan,drawing.input,signal,drawing.message,'agent');
+        throw error;
+      }
       signal.throwIfAborted();
-      await preview(result,drawing.input,signal,drawing.message,'local');
+      book.consume(video.id,drawing.pending);
+      await preview(result,drawing.input,signal,drawing.message,drawing.plan?'agent':'local');
     });
   }
 
@@ -332,7 +349,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       const input:MotionRequest = {project:video.id,base,reference,brief:requestBrief,
         conversation,motionPreview:proposal?.previewId};
       if (engine && (useModel ? engineOnly : localEngine)) {
-        return reviewDrawing(input,message,engine,{mode:preference},signal);
+        return reviewDrawing({input,message,skill:engine,choice:{mode:preference}},signal);
       }
       if (!useModel) {
         const result = await desktopApi.motionDraft(input,signal);
@@ -351,7 +368,9 @@ export function MotionStudio(props:Props):React.ReactElement {
       ticket.current=prepared.id;
       checkPreview(request,prepared);
       if (inline && requestBrief.target) select(requestBrief.target);
+      const lead=prepared.skills?.find(role=>role.role==='lead');
       setOutgoing({input,preview:prepared,pending,message,advice:asking,referenceShot,
+        engine:engine && !asking && lead?.id===engine.id && lead.version===engine.version ? engine : undefined,
         scope:referenceScope ?? shotLabel(current,requestBrief.target),suggestion:suggestion?.text});
     });
   }
@@ -372,6 +391,15 @@ export function MotionStudio(props:Props):React.ReactElement {
         return;
       }
       if (!response.motion) throw new Error(response.regenerate || response.text || 'No motion proposal arrived.');
+      if (outgoing.engine) {
+        const {input,message,engine:skill}=outgoing;
+        try {
+          return await reviewDrawing({input,message,skill,choice:{mode:preference},plan:response.motion},signal);
+        } catch (error) {
+          if (!signal.aborted) await preview(response.motion,input,signal,message,'agent');
+          throw error;
+        }
+      }
       await preview(response.motion,outgoing.input,signal,outgoing.message,'agent');
     });
   }
@@ -531,7 +559,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   const localChanges = proposal?.inspection;
   const discrepancy = [...proposal?.warnings??[],...localChanges?.unresolved??[]];
   const work = busy || leaving || reviewing;
-  const review=drawing ? <EngineApproval review={drawing.review} approve={draw} cancel={back} disabled={busy}/> :
+  const review=drawing ? <EngineApproval review={drawing.review} approve={draw} usePlan={drawing.plan ? previewPlan : undefined} cancel={back} disabled={busy}/> :
     outgoing && <AgentPreview inline={!!inline} outgoing={outgoing} send={send} back={back} disabled={busy}/>;
   const rendering=engine && <EngineMode skill={engine} mode={preference} change={setPreference} disabled={blocked}/>;
   const localLabel=localEngine ? 'Review engine' : 'Preview locally';

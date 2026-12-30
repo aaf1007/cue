@@ -20,8 +20,8 @@ export function EngineMode({skill,mode,disabled,change}:{
   </div>;
 }
 
-export function EngineApproval({review,disabled,cancel,approve}:{
-  review:EngineReview; disabled:boolean; cancel:()=>void; approve:()=>void;
+export function EngineApproval({review,disabled,cancel,approve,usePlan}:{
+  review:EngineReview; disabled:boolean; cancel:()=>void; approve:()=>void; usePlan?:()=>void;
 }):React.ReactElement {
   const {engine,inputs,cue,skill,override}=review;
   const first=inputs[0];
@@ -45,6 +45,7 @@ export function EngineApproval({review,disabled,cancel,approve}:{
     </details>}
     <div className="studio-actions">
       <button className="cue-pill" disabled={disabled} onClick={cancel}>Cancel</button>
+      {usePlan && first && <button className="cue-pill" disabled={disabled} onClick={usePlan}>Use Cue draft</button>}
       <button className="cue-pill cue-primary" disabled={disabled} onClick={approve}>{first?'Render preview':'Preview with Cue'}</button>
     </div>
   </section>;
