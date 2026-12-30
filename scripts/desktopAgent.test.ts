@@ -1,3 +1,4 @@
+import type {EngineReview} from '../shared/engineReview.ts';
 import {selectSkills} from '../shared/skillRouting.ts';
 import type {InstalledSkill} from '../shared/skillLibrary.ts';
 import assert from 'node:assert/strict';
@@ -2185,7 +2186,6 @@ async function engineExample(id:string, source='({seed,brand}) => ({name:brand,l
   return {project:videoId,conversation,base,brief:defaultMotion('Make a '+id+' pattern'),seed:8};
 }
 
-type EngineReview = {token:string; skill:{id:string}; engine:{id:string}; inputs:unknown[]};
 const reviewEngine = (body:unknown) => api<EngineReview>('motion/engine-review',body);
 const runEngine = (token:string) => api<MotionProposal>('motion/engine-run',{token,approve:true});
 
@@ -2253,14 +2253,19 @@ test('only one concurrent approval can spend a review, and expired reviews never
   assert.deepEqual(await calls(),[]);
 });
 
-test('the same hybrid package can direct the planner or run locally without sending its code or model context',async()=>{
+async function hybridExample(name='Orbit') {
   const source='input=>({name:"Engine side",layers:[{id:"local",type:"circle",r:40}]})';
-  const files=[{path:'SKILL.md',text:'---\nname: Orbit\ndescription: Orbit artwork\n---\nHold a quiet finish.'},
+  const files=[{path:'SKILL.md',text:'---\nname: '+name+'\ndescription: Orbit artwork\n---\nHold a quiet finish.'},
     {path:'cue-engine.json',text:JSON.stringify({id:'orbits',api:1,version:'1.0.0',permissions:[],operation:'render-shot',source})}];
-  const {token,skill}=await api<{token:string;skill:InstalledSkill}>('skills/preview',{folder:'orbit',files});
+  const {token,skill}=await api<{token:string;skill:InstalledSkill}>('skills/preview',{folder:name.toLowerCase(),files});
   const library=await api<InstalledSkill[]>('skills',{action:'install',token,engineDigest:skill.engine!.digest});
   const {project:id,conversation,base}=await draft((await video((await project()).id)).id);
   const body={project:id,conversation,base,brief:{...defaultMotion('Create an Orbit animation'),brand:'PrivateBrand'}};
+  return {body,skill,library};
+}
+
+test('the same hybrid package can direct the planner or run locally without sending its code or model context',async()=>{
+  const {body,skill,library}=await hybridExample();
   const req=motionRequest(body);
   const guide=await preview({...req,skills:selectSkills(library,req.message,{lead:skill.id})});
   assert.match(guide.prompt,/Hold a quiet finish/);
@@ -2319,4 +2324,64 @@ test('request boundaries reject invented routing, blind overrides and crossed sh
   }
   assert.equal((await post('motion/renderer',{...single,action:'cue',conversation:randomUUID()})).status,409);
   assert.deepEqual(await calls(),[]);
+});
+
+test('a hybrid review reuses only its own approved plan, with exact timing, compliant fallback and no second send',async()=>{
+  const {body,library,skill}=await hybridExample('OrbitPlan');
+  const input={...body,brief:{...body.brief,seconds:2}};
+  const req=motionRequest(input);
+  const row={layers:[{type:'circle',id:'dot',r:10}]};
+  await install({reply:{scenes:[{...row,name:'Opening',frames:17},{...row,name:'Closing',frames:43}]}});
+  const prepared=await preview({...req,skills:selectSkills(library,req.message,{lead:skill.id})});
+  const {motion}=await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(motion?.previewId);
+  const paired={...input,seed:3,skill:skill.id,guided:motion.previewId,mode:'prefer'};
+  for (const diff of [{guided:randomUUID()},{conversation:randomUUID()},{brief:{...input.brief,brand:'Another'}}]) {
+    assert.equal((await post('motion/engine-review',{...paired,...diff})).status,409);
+  }
+  assert.equal((await post('motion/engine-review',{...paired,mode:undefined})).status,400);
+  const auto=await reviewEngine({...paired,mode:'auto'});
+  assert.deepEqual(auto.inputs,[]);
+  const kept=await runEngine(auto.token);
+  assert.deepEqual(kept.after.scenes!.map(s=>s.name),['Opening','Closing']);
+  assert.deepEqual(kept.origins,motion.origins);
+  const review=await reviewEngine(paired);
+  assert.doesNotMatch(JSON.stringify(review),/Opening|Closing|PrivateBrand|Hold a quiet finish/);
+  assert.deepEqual(review.inputs.map(item=>item.frames),[17,43]);
+  const mixed=await runEngine(review.token);
+  assert.deepEqual(mixed.after.scenes!.map(s=>s.name),['Engine side','Engine side']);
+  assert.deepEqual(mixed.after.scenes!.map(s=>[s.from,s.frames]),[[0,17],[17,43]]);
+  assert.deepEqual(mixed.after.sounds,motion.after.sounds);
+  assert.equal((await calls()).filter(call=>call.input).length,1);
+});
+
+test('a local draft cannot stand in for a lead plan even with matching project, brief and conversation',async()=>{
+  const {body,skill}=await hybridExample('OrbitLocal');
+  const input={...body,brief:defaultMotion('Animate the Orbit logo')};
+  const local=await api<MotionProposal>('motion/draft',input);
+  const other={...input,guided:local.previewId,skill:skill.id,mode:'auto',seed:8};
+  assert.equal((await post('motion/engine-review',other)).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('Auto keeps a planned launch opening and closing title and sends only unplanned beats to the matching engine',async()=>{
+  const {body,skill,library}=await hybridExample('OrbitLaunch');
+  const input={...body,brief:defaultMotion('Create a 2 second launch film for Cue')};
+  const req=motionRequest(input);
+  await install({reply:{scenes:[{shot:1,name:'Intro',layers:[{type:'circle',id:'moon',r:12}]}]}});
+  const prepared=await preview({...req,skills:selectSkills(library,req.message,{lead:skill.id})});
+  const {motion}=await api<DesktopReply>(dispatch(prepared.id));
+  assert.ok(motion?.previewId);
+  const paired={...input,seed:88,mode:'auto',skill:skill.id,guided:motion.previewId};
+  const review=await reviewEngine(paired);
+  const slots=motion.after.scenes!;
+  assert.ok(review.inputs.length>0);
+  assert.deepEqual(review.inputs.map(item=>item.shot),slots.slice(1,-1).map((_,i)=>i+2));
+  const mixed=await runEngine(review.token);
+  assert.deepEqual(mixed.after.sounds,motion.after.sounds);
+  assert.deepEqual(mixed.after.scenes![0].layers,slots[0].layers);
+  assert.deepEqual(mixed.after.scenes!.at(-1)!.layers,slots.at(-1)!.layers);
+  assert.ok(mixed.after.scenes!.slice(1,-1).every(s=>s.name==='Engine side'));
+  assert.deepEqual(await api('motion/draft',{...input,check:mixed.scope}),{ok:true});
+  assert.equal((await calls()).filter(call=>call.input).length,1);
 });

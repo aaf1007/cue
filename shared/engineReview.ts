@@ -7,7 +7,7 @@ export type EngineInput = {
   width:number; height:number; frames:number; fps:number; shot:number; count:number; seed:number;
   brand?:string; copy?:string; accent?:string; pictures?:string[];
 };
-export type RenderChoice = {mode?:ShotRendering['mode']; override?:true};
+export type RenderChoice = {mode?:ShotRendering['mode']; override?:true; guided?:string};
 export type EngineRequest = MotionRequest & RenderChoice & {skill:string; seed:number; conversation:string};
 export type EngineReview = RenderChoice & {
   token:string;

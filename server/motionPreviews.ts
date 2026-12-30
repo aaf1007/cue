@@ -1,3 +1,5 @@
+import type {MotionProposal} from '../shared/motionBrief.ts';
+import type {SkillRef} from '../shared/skillRouting.ts';
 import {randomUUID} from 'node:crypto';
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import type {EditDoc} from '../shared/types.ts';
@@ -5,7 +7,8 @@ import {SceneError} from '../shared/scene.ts';
 
 // Keep the exact JSON the renderer received. Each revision gets a private
 // copy so a retry or undo can still branch from any earlier preview.
-type Draft = {after:EditDoc; locks?:string[]};
+type LeadPlan = {receipt:string; skill:SkillRef} & Pick<MotionProposal,'origins'|'warnings'>;
+type Draft = {after:EditDoc; locks?:string[]; plan?:LeadPlan};
 type Entry = {scope:string; speech:boolean; data:Buffer; expiresAt:number; timer:NodeJS.Timeout};
 const previews = new Map<string,Entry>();
 const lifetime = 30 * 60_000;

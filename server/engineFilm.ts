@@ -13,33 +13,41 @@ type Run = {
   seed: number;
   mode?: ShotRendering['mode'];
   override?: boolean;
+  baseline?:Pick<MotionProposal,'after'|'origins'|'warnings'>;
   signal: AbortSignal;
   confirm: () => Promise<void>;
 };
 
-function schedule(film:FilmInput, digest:string, {skill,mode,override}:Pick<Run,'skill'|'mode'|'override'>) {
+function schedule(film:FilmInput, digest:string, {skill,mode,override,baseline}:Pick<Run,'skill'|'mode'|'override'|'baseline'>) {
   const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest,override) : undefined;
-  const shots = revision ? [revision.shot] : filmShots(film);
+  const slots = revision ? [revision.shot] : filmShots(film);
+  const planned=baseline?.after.scenes?.slice(film.edit.scenes?.length ?? 0);
+  const shots=planned ? planned.map(({id,from,frames,width,height,clip},index)=>{
+    const slot=slots[index] ?? slots[0];
+    return {id,from,frames,width,height,...(clip && {clip}),index,reference:slot.reference,start:slot.start+from-slot.from};
+  }) : slots;
   const count = revision?.rendering.count ?? shots.length;
   const native=new Map<string,MotionScene>();
   const keep=new Map<number,string>();
   if (mode && !revision) {
     try {
-      for (const scene of localFilm(film).after.scenes ?? []) native.set(scene.id,scene);
+      for (const scene of planned ?? localFilm(film).after.scenes ?? []) native.set(scene.id,scene);
     } catch (error) {
       if (!(error instanceof NoLocalArtwork)) throw error;
     }
     for (const shot of shots) {
-      const reason=keepArtwork({film,shot,count,mode,native:native.get(shot.id)});
+      const authored=baseline?.origins?.[shot.index]?.kind==='planned';
+      const reason=keepArtwork({film,shot,count,mode,native:native.get(shot.id)}) ??
+        (mode==='auto' && authored ? 'custom artwork' : undefined);
       if (reason) keep.set(shot.index,reason);
     }
   }
   return {revision,shots,count,native,keep};
 }
 
-export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override}: Omit<Run,'signal'|'confirm'>):Omit<EngineReview,'token'> {
+export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override,baseline}: Omit<Run,'signal'|'confirm'>):Omit<EngineReview,'token'> {
   const manifest = describeEngine(engine);
-  const {shots,count,keep} = schedule(film,manifest.digest,{skill,mode,override});
+  const {shots,count,keep} = schedule(film,manifest.digest,{skill,mode,override,baseline});
   const inputs = shots.filter(shot=>!keep.has(shot.index)).map(shot=>engineInput({engine,film,shot,count,seed}));
   return {engine:manifest,skill,inputs,output:'editable-layers',mode,...(override && {override}),
     cue:Array.from(keep,([index,reason])=>({shot:index+1,reason}))};
@@ -94,8 +102,9 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
   if (revision) return replaceScene(film.edit,scenes[0],['Regenerated '+scenes[0].name+' with '+engineLabel]);
   const used=new Map(scenes.map((scene,i)=>[i,scene] as const).filter(([i])=>!keep.has(i)));
   const result = assembleFilm(film,shots,scenes,[],used);
+  result.warnings=[...new Set([...run.baseline?.warnings ?? [],...result.warnings])];
   result.origins?.forEach((origin,index)=>{
-    if (origin.kind==='fallback' && keep.has(index)) origin.kind='local';
+    if (origin.kind==='fallback' && keep.has(index)) origin.kind=run.baseline?.origins?.[index]?.kind ?? 'local';
   });
   if (used.size) result.changes.unshift('Rendered with '+engineLabel);
   for (const [index,reason] of keep) result.changes.push('Shot '+(index+1)+' · Cue · '+reason);

@@ -454,7 +454,9 @@ async function finishMotion(req:DesktopRequest, snapshot:Snapshot, proposal:Moti
   options.requireSharing?.(req);
   const scope = motionReceipt(req,snapshot.scope);
   if (!options.remember) return {...proposal,scope};
+  const lead=req.motion?.mode!=='revise' && snapshot.skills?.roles.find(item=>item.role==='lead');
   const previewId = saveMotionPreview({scope:motionOwner(req,snapshot.scope),after:proposal.after,locks,
+    ...(lead && {plan:{receipt:scope,skill:{id:lead.id,version:lead.version},origins:proposal.origins,warnings:proposal.warnings}}),
     speech:usesMotionSpeech(req),receipt:req.motionPreview ? scope : undefined});
   return {...proposal,scope,previewId};
 }
@@ -1026,20 +1028,34 @@ function registerMotion(app:Express):void {
     if (!active) throw new SkillSelectionError('No matching engine is enabled. Select a compatible engine or choose guidance separately.');
     const snapshot = await snapshotFor(req,{analyze:signal});
     const film = await filmInput(req,{...snapshot,reference:snapshot.reference?.kind==='file'?snapshot.reference:undefined},signal);
-    const review = reviewEngineFilm(film,{...active,seed,...choice});
-    return {active,snapshot,film,review};
+    // Only a server-compiled plan from this lead, request and conversation
+    // may supply a custom schedule. Approval repeats this check before use.
+    let baseline:Pick<MotionProposal,'after'|'origins'|'warnings'>|undefined;
+    if (choice.guided) {
+      const draft=readMotionPreview(choice.guided,motionOwner(req,snapshot.scope));
+      if (!draft?.plan || draft.plan.receipt!==motionReceipt(req,snapshot.scope) ||
+          draft.plan.skill.id!==active.skill.id || draft.plan.skill.version!==active.skill.version) {
+        throw new RequestError(409,'The plan or its lead skill changed. Review the draft again.');
+      }
+      baseline={after:draft.after,origins:draft.plan.origins,warnings:draft.plan.warnings};
+      snapshot.motionLocks=draft.locks;
+    }
+    const options={...active,seed,...choice,baseline};
+    const review = reviewEngineFilm(film,options);
+    return {active,snapshot,film,review,options};
   }
   route('engine-review',async(body,signal)=>{
-    const {brief,seed,skill,conversation,mode,override} = fields(body,
-      ['project','base','brief','seed','skill','conversation','motionPreview','reference','mode','override']);
+    const {brief,seed,skill,conversation,mode,override,guided} = fields(body,
+      ['project','base','brief','seed','skill','conversation','motionPreview','reference','mode','override','guided']);
     requireInput(!!brief && typeof conversation==='string' && typeof seed==='number' &&
       Number.isSafeInteger(seed) && seed>=0 && seed<=0xffffffff &&
       (skill===undefined || typeof skill==='string' && skill.length>0 && skill.length<=256));
     const req = local(body);
     const revising=req.motion?.mode==='revise';
     requireInput((mode===undefined || !revising && (mode==='auto' || mode==='prefer')) &&
+      (guided===undefined || !!mode && !!skill && typeof guided==='string' && guided.length===36) &&
       (override===undefined || revising && override===true && !!skill));
-    const choice:RenderChoice={mode,override};
+    const choice:RenderChoice={mode,override,guided};
     const {active,snapshot,review} = await inspectEngine(req,seed,signal,choice,skill);
     await revalidate(req,snapshot);
     signal.throwIfAborted();
@@ -1063,9 +1079,9 @@ function registerMotion(app:Express):void {
       if (generation!==currentSkillGeneration()) throw new SkillSelectionError('Skills changed. Review engine access again.');
     }
     checkAccess();
-    const {active,snapshot,film,review} = await inspectEngine(req,seed,signal,choice,skill);
+    const {snapshot,film,review,options} = await inspectEngine(req,seed,signal,choice,skill);
     if (scope!==snapshot.scope || pending.review!==digest(JSON.stringify(review))) throw new RequestError(409,changed);
-    const proposal = await renderEngineFilm(film,{...active,...choice,seed,signal,confirm:async()=>{
+    const proposal = await renderEngineFilm(film,{...options,signal,confirm:async()=>{
       checkAccess();
       await revalidate(req,snapshot);
       checkAccess();
