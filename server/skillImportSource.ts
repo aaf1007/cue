@@ -85,7 +85,7 @@ function githubFailure(error: unknown): never {
 
 // Fix both the host and each API route. Never follow a remote URL supplied
 // by a tree, a redirect, a relative link or a Markdown document.
-async function github(url: string): Promise<Source> {
+async function github(url: string, cancel?: AbortSignal): Promise<Source> {
   if (typeof url !== 'string' || url.length > 1024) throw new SkillImportError('Check the GitHub link.');
   if (/[?#]/.test(url)) throw new SkillImportError('Remove the query and fragment from the GitHub link.');
   const match = /^(?:https:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/([\w.-]+)(?:\/tree\/([\w.-]+)(?:\/(.+?))?)?\/?$/.exec(url);
@@ -101,9 +101,11 @@ async function github(url: string): Promise<Source> {
   };
   let folder = validateFolder(decodeURIComponent(encoded));
   const base = 'https://api.github.com/repos/' + owner + '/' + repo;
-  const signal = AbortSignal.timeout(20_000);
+  const timeout = AbortSignal.timeout(20_000);
+  const signal = cancel ? AbortSignal.any([cancel,timeout]) : timeout;
 
   async function download(route: string, limit: number, accept = 'application/vnd.github+json'): Promise<string> {
+    signal.throwIfAborted();
     const response = await fetch(base + route, {signal, redirect: 'error', headers: {Accept: accept}});
     if (!response.ok || !response.body) {
       await response.body?.cancel();
@@ -173,9 +175,10 @@ async function github(url: string): Promise<Source> {
   return result;
 }
 
-export async function skillSource(input: SkillImport): Promise<Source> {
+export async function skillSource(input: SkillImport, signal?: AbortSignal): Promise<Source> {
+  signal?.throwIfAborted();
   if (!input || typeof input !== 'object') throw new SkillImportError('Choose a skill folder or a GitHub link.');
   if ('folder' in input && Object.keys(input).length === 2) return local(input);
   if (!('github' in input) || Object.keys(input).length !== 1) throw new SkillImportError('Choose one skill source.');
-  return github(input.github).catch(githubFailure);
+  return github(input.github,signal).catch(githubFailure);
 }

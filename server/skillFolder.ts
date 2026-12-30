@@ -7,7 +7,8 @@ const links = 'Choose a regular skill folder without links or shared files.';
 
 // The directory comes only from the main process. Discover names here, then
 // read just the files the same guidance parser would request from GitHub.
-export async function readSkillFolder(directory: string): Promise<SkillBundle> {
+export async function readSkillFolder(directory: string, signal?: AbortSignal): Promise<SkillBundle> {
+  signal?.throwIfAborted();
   if (!(await fs.lstat(directory)).isDirectory()) throw new SkillImportError(links);
   const root = await fs.realpath(directory);
   if (/(?:^|\/)\.(?:codex|claude|agents)\/skills(?:\/|$)/i.test(root)) {
@@ -19,6 +20,7 @@ export async function readSkillFolder(directory: string): Promise<SkillBundle> {
     if (await fs.realpath(folder) !== folder) throw new SkillImportError(links);
     const entries = await fs.opendir(folder);
     for await (const entry of entries) {
+      signal?.throwIfAborted();
       if (++count > 512) throw new SkillImportError('Choose just the folder containing SKILL.md.');
       const file = path.join(folder, entry.name);
       const info = await fs.lstat(file, {bigint:true});
@@ -28,6 +30,7 @@ export async function readSkillFolder(directory: string): Promise<SkillBundle> {
       }
       if (!info.isFile() || info.nlink !== 1n) throw new SkillImportError(links);
       source.add(path.relative(root, file), info.mode & 0o111n ? undefined : async () => {
+        signal?.throwIfAborted();
         const handle = await fs.open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
         try {
           const stat = await handle.stat({bigint:true});

@@ -107,8 +107,8 @@ function needsCode(text: string): boolean {
 
 export type SkillBundle = SkillPackage & {runtime?: GraphicsEngine};
 
-export async function importSkill(input: SkillImport): Promise<SkillBundle> {
-  return readGuidance(await skillSource(input));
+export async function importSkill(input: SkillImport, signal?: AbortSignal): Promise<SkillBundle> {
+  return readGuidance(await skillSource(input,signal));
 }
 
 export async function readGuidance({files, source, commit}: Source): Promise<SkillBundle> {
