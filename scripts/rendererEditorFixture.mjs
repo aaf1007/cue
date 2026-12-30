@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {desktopControls,pressText} from './desktop-test.mjs';
+import {checkPackageChoices} from './rendererPackageFixture.mjs';
 import {withLaunchEditor} from './launchEditorFixture.mjs';
 
 async function capture(page,name) {
@@ -283,4 +284,5 @@ export async function checkRendererChat(api) {
     await writeFile('kept.json',JSON.stringify({id,hash:saved.hash,frames:60}));
     console.log('Recolored and played the saved motion without the skill or a provider. All other scene data stayed identical.');
   });
+  await checkPackageChoices(api,files);
 }
