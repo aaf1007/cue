@@ -20,6 +20,7 @@ test('renderer commands use timeline order and whole shots, even when a differen
     ['Use the skill’s version for the opening.','skill','a'],["Try Cue's version on the last shot",'cue','b'],
     ['Please switch shot 2 back to Auto','auto','b'],['Regenerate the opening','regenerate','a'],
     ['Reset the first scene to auto.','auto','a'],['Use the skill for this shot','skill','b'],
+    ['Switch the opening to Cue’s version.','cue','a'],['Use the skill for the intro instead','skill','a'],
   ]) {
     const command=rendererCommand(message)!;
     assert.equal(command.action,action,message);
@@ -32,10 +33,23 @@ test('renderer commands use timeline order and whole shots, even when a differen
   assert.throws(()=>rendererTarget({...edit,scenes:[{...shot,locked:true}]},rendererCommand('Redo the first shot')!),/unlock/i);
 });
 
+test('short replies use the selected whole shot and still respect a selected layer',()=>{
+  for (const [message,action] of [
+    ['Regenerate just this shot','regenerate'],['Redo only the selected scene','regenerate'],['Redraw it','regenerate'],
+    ['Switch back to Auto','auto'],['Reset to auto','auto'],['Use Cue instead','cue'],['Switch to the skill’s engine','skill'],
+  ]) {
+    const command=rendererCommand(message);
+    assert.equal(command?.action,action,message);
+    assert.equal(rendererTarget(edit,command!,{scene:'b'}).id,'b');
+    assert.throws(()=>rendererTarget(edit,command!,{scene:'b',layer:'sun'}),/whole/i);
+  }
+});
+
 test('questions, local changes and compound instructions stay on the normal chat path',()=>{
   for (const message of ['Why use the skill for shot 1?', 'Use the skill for a brighter blue',
     'Keep the motion, change the background to blue.', 'Do not use Cue for this shot',
-    'Use Cue for shot 1 and recolor the text', 'Regenerate the title layer', 'Make a launch movie']) {
+    'Use Cue for shot 1 and recolor the text', 'Regenerate the title layer', 'Make a launch movie',
+    'Switch the background to Cue', 'Switch to Auto?', 'Use the skill for the opening and ending', 'Redo it in another style']) {
     assert.equal(rendererCommand(message),undefined,message);
   }
 });

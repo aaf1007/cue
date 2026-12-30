@@ -12,15 +12,18 @@ export type RendererCommand={action:'skill'|'cue'|'auto'|'regenerate'; target?:s
 // Match a complete command. Color, text and layer edits can still use the
 // compiled artwork, even if the original renderer is no longer available.
 export function rendererCommand(message:string):RendererCommand|undefined {
-  const text=message.trim().toLowerCase().replaceAll('’',"'").replace(/^please\s+/,'').replace(/[.!]$/,'').replace(/\s+/g,' ');
+  const text=message.trim().toLowerCase().replaceAll('’',"'").replace(/\s+/g,' ')
+    .replace(/^please /,'').replace(/[.!]$/,'').replace(/ instead$/,'').replace(' back to ',' to ');
   const choose=/^(?:use|try|prefer) (?:the )?(skill|cue|auto)(?:'s)?(?: version| engine)?(?: (?:for|on) (.+))?$/.exec(text);
-  const reset=/^(?:reset|switch|return) (.+?) (?:back )?to auto$/.exec(text);
+  const change=/^(?:reset|switch|return)(?: (.+?))? to (?:the )?(skill|cue|auto)(?:'s)?(?: version| engine)?$/.exec(text);
   const redraw=/^(?:regenerate|redraw|redo|rerender|re-render|redesign)(?: (.+))?$/.exec(text);
-  if (!choose && !reset && !redraw) return;
-  const target=choose?.[2] ?? reset?.[1] ?? redraw?.[1];
-  if (target && !wholeShotLabel(target) && !/^(?:the )?(opening|intro|ending|outro)(?: shot| scene)?$/.test(target) &&
+  if (!choose && !change && !redraw) return;
+  const renderer=choose?.[1] ?? change?.[2];
+  const action=renderer==='skill' || renderer==='cue' || renderer==='auto' ? renderer : 'regenerate';
+  const target=(choose?.[2] ?? change?.[1] ?? redraw?.[1])?.replace(/^(?:just|only) /,'');
+  if (!target || /^(?:it|this one|(?:the )?(?:selected|current) (?:shot|scene))$/.test(target)) return {action};
+  if (!wholeShotLabel(target) && !/^(?:the )?(opening|intro|ending|outro)(?: shot| scene)?$/.test(target) &&
       numberedShot(target)!==null) return;
-  const action=redraw ? 'regenerate' : reset || choose?.[1]==='auto' ? 'auto' : choose?.[1]==='skill' ? 'skill' : 'cue';
   return {action,target};
 }
 
