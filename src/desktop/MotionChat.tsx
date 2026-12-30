@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {EditProgress} from './EditProgress.tsx';
 import {IconClose,IconPlus,IconSettings,IconStop} from '../components/icons.tsx';
 import type {ModelId} from '../../shared/assistant.ts';
+import type {ShotRendering} from '../../shared/scene.ts';
 import type {MotionBrief} from '../../shared/motionBrief.ts';
 import type {Chat,ChatBook} from './agentChat.ts';
 import './motionChat.css';
@@ -10,6 +11,7 @@ import './motionChat.css';
 export type PausedBrief = {
   video:string; conversation:string; base:string; reference?:string;
   brief:MotionBrief; reply:string; draft:string; started:boolean;
+  kits?:Record<string,ShotRendering['kit']>;
 };
 
 export type MotionThread = {

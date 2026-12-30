@@ -214,6 +214,25 @@ export async function checkRendererChat(api) {
     console.log('Reinstalled via Skills, reviewed one shot and restored the original compiled artwork and timing.');
   });
 
+  await session(async(page,chat)=>{
+    await page.press(inChat+field);
+    await page.type('Regenerate the opening');
+    await page.press('[aria-label="Review motion brief"]');
+    await page.press('.motion-kit summary');
+    await page.press('.motion-kit input[maxlength="64"]');
+    await page.evaluate('document.activeElement.select()');
+    await page.type('Hazel');
+    assert.equal(await page.evaluate('document.activeElement.value'),'Hazel');
+    await chat('Review change');
+    await wait(page,panel);
+    const [input]=JSON.parse(await page.evaluate(q(panel+' pre')+'.textContent'));
+    assert.equal(input.brand,'Hazel');
+    assert.equal(input.accent,kept.edit.scenes[0].rendering.kit.accent);
+    await chat('Cancel');
+    assert.equal((await api(endpoint)).hash,kept.hash);
+    console.log('Reopened, changed the proposed brand without losing saved settings and cancelled before rendering.');
+  });
+
   await post('skills',{action:'disable',id:pin.skill});
   await session(async(page,chat)=>{
     await regenerate(page,chat);
