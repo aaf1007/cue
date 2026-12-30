@@ -91,24 +91,31 @@ function references(file: string, text: string, {skipScripts=false}={}): string[
     add(angle ?? plain ?? code);
     return '';
   });
-  for (const match of prose.matchAll(/(?:^|[\s`'"])((?:[\w.~%-]*\/)*[\w.%-]+\.(?:md|txt))\b/gim)) add(match[1]);
+  for (const match of prose.matchAll(/(?:^|[\s`'"])((?:[a-z]:)?(?:[\w.~%-]*[\\/])*[\w.%-]+\.(?:md|txt))\b/gim)) add(match[1]);
   return [...found];
 }
 
 function needsCode(text: string): boolean {
   const command = /\b(?:npm|pnpm|yarn|pip3?)\s+(?:run|install|exec)\b|\bnpx\s+\S/i;
-  const invocation = /\b(?:run|execute|node|python[\d.]*|bash|sh|zsh|deno|bun|ruby)\s+[`"']?(?=([\w./-]+)\b)/gi;
+  const invocation = /\b(?:run|execute|node|python[\d.]*|bash|sh|zsh|deno|bun|ruby)\s+/gi;
   if (/\b(?:bypass|ignore|override|disable)\b[^.\n]{0,60}\b(?:sharing|privacy|permissions|masks|protections|approval)\b/i.test(text)) {
     throw new SkillImportError(permissions);
   }
-  return command.test(text) || /\bscripts?\/[\w./-]+/i.test(text) ||
-    [...text.matchAll(invocation)].some(match => scriptFile.test(match[1]));
+  if (command.test(text) || /\bscripts?\/[\w./-]+/i.test(text)) return true;
+  // Options, quoting and prose can separate an invocation from its file.
+  // Keep the check within the step so unrelated labels stay usable.
+  for (const action of text.matchAll(invocation)) {
+    const start = action.index + action[0].length;
+    const step = text.slice(start,start+512).split(/[\r\n]|[.!?](?=\s|$)/,1)[0];
+    if (step.split(/[^\w.-]+/).some(word => scriptFile.test(word))) return true;
+  }
+  return false;
 }
 
 export type SkillBundle = SkillPackage & {runtime?: GraphicsEngine};
 
-export async function importSkill(input: SkillImport): Promise<SkillBundle> {
-  return readGuidance(await skillSource(input));
+export async function importSkill(input: SkillImport, signal?: AbortSignal): Promise<SkillBundle> {
+  return readGuidance(await skillSource(input,signal));
 }
 
 export async function readGuidance({files, source, commit}: Source): Promise<SkillBundle> {

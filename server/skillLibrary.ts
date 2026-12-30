@@ -150,11 +150,13 @@ function manage(entries: Entry[], action: string, id: string, version?:string, p
   }
 }
 
-function route(action: (req: Request) => Promise<unknown>) {
+function route(action: (req: Request, res: Response) => Promise<unknown>) {
   return async (req: Request, res: Response): Promise<void> => {
     try {
-      res.json(await action(req));
+      const result = await action(req,res);
+      if (!res.destroyed) res.json(result);
     } catch (error) {
+      if (res.destroyed) return;
       if (error instanceof SkillConflict) res.status(409).json({error: error.message});
       else if (error instanceof SkillImportError) res.status(400).json({error: error.message});
       else res.status(500).json({error: 'Cue could not read or save the skill library.'});
@@ -166,9 +168,15 @@ export function registerSkillLibrary(app: Express) {
   const reviews = new Map<string, Review>();
   const endpoint = '/api/desktop/skills';
   app.get(endpoint, route(installedSkills));
-  async function preview(read: () => Promise<SkillBundle>) {
+  async function preview(res: Response, read: (signal: AbortSignal) => Promise<SkillBundle>) {
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    const {signal} = controller;
     const versions = new Map((await load()).map(({current}) => [current.id, revision(current)]));
-    const skill = await read();
+    signal.throwIfAborted();
+    const skill = await read(signal);
+    // An abandoned review must not evict another window's pending consent.
+    signal.throwIfAborted();
     const now = Date.now();
     for (const [token, review] of reviews) {
       if (review.expires <= now || reviews.size >= 16) reviews.delete(token);
@@ -177,7 +185,7 @@ export function registerSkillLibrary(app: Express) {
     reviews.set(token, {skill, base: versions.get(skill.id), expires: now + 5 * 60_000});
     return {token, skill:publicSkill(skill)};
   }
-  app.post(endpoint + '/preview', route(req => preview(() => importSkill(req.body))));
+  app.post(endpoint + '/preview', route((req,res) => preview(res,signal => importSkill(req.body,signal))));
   app.post(endpoint + '/previous',route(async req=>{
     const {id,version} = req.body ?? {};
     const entry = (await load()).find(e=>e.current.id===id);
