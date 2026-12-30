@@ -1,9 +1,10 @@
 import React from 'react';
 import {hasLocks} from '../../shared/motionTimeline.ts';
-import {shotRendering, type MotionScene} from '../../shared/scene.ts';
+import {shotRendering, type EnginePin, type MotionScene} from '../../shared/scene.ts';
 import {canDraw, type DrawingSkill} from '../../shared/skillRouting.ts';
 import {useEditing} from './EditingContext.tsx';
-import {matchesRenderer, type RendererCommand} from './rendererChat.ts';
+import {matchesRenderer} from '../../shared/engineReview.ts';
+import type {RendererCommand} from './rendererChat.ts';
 
 type Props={
   scene:MotionScene; disabled:boolean; label:string;
@@ -38,4 +39,27 @@ export function ShotRenderer({scene,disabled,label,change}:Props):React.ReactEle
     <small>Rendered by {typeof by==='object'?by.id:'Cue'} · {locked ? 'Locked' :
       saved && !available ? 'Saved engine unavailable' : preference ? 'Pinned for this shot' : 'Automatic'}</small>
   </div>;
+}
+
+export function MissingEngine({pin,label,disabled,keep,preview,review}:{
+  pin:EnginePin; label?:string; disabled:boolean; keep:()=>void; preview:()=>void; review:(skill:DrawingSkill)=>void;
+}):React.ReactElement {
+  const {library,manage}=useEditing();
+  const installed=library.find(skill=>skill.id===pin.skill);
+  const restored=library.filter(canDraw).find(item=>matchesRenderer(item,pin));
+  const turnedOff=installed && !installed.enabled && installed.version===pin.pin && installed.engine?.digest===pin.digest;
+  return <section className="motion-outgoing engine-access" aria-label="Missing shot engine">
+    <h3>{restored ? 'Your engine is back' : 'How should I redraw this shot?'}</h3>
+    <strong>{label}</strong>
+    <p>This shot uses {pin.id} {pin.version} from {pin.skill} · {pin.pin.slice(0,7)}.
+      {' '}{restored ? 'Review its inputs before continuing.' : turnedOff ? 'The skill is off.' :
+        installed ? 'This copy doesn’t match the saved version.' : 'This skill isn’t installed.'}</p>
+    <p>You can keep editing layers and export as usual. Previewing with Cue keeps the saved engine choice for next time.</p>
+    <div className="studio-actions">
+      <button className="cue-pill" disabled={disabled} onClick={keep}>Keep current shot</button>
+      {restored ? <button className="cue-pill cue-primary" disabled={disabled} onClick={()=>review(restored)}>Review engine</button> :
+        <button className="cue-pill" disabled={disabled} onClick={manage}>{turnedOff ? 'Manage skills' : 'Reinstall skill'}</button>}
+      <button className="cue-pill" disabled={disabled} onClick={preview}>Preview with Cue</button>
+    </div>
+  </section>;
 }

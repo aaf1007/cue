@@ -188,7 +188,7 @@ if (process.argv[2]==='--worker') {
     // profile during comparison. Reopen in a separate loopback-only process.
     const direct={command:process.execPath,args:[import.meta.filename,'--worker']};
     const offline=await offlineLaunch(direct.command,direct.args);
-    for (const step of process.argv.includes('--chat') ? ['chat'] : ['compare','reopen']) {
+    for (const step of [process.argv.includes('--chat') ? 'chat' : 'compare','reopen']) {
       const {command,args}=step==='reopen' ? offline : direct;
       execFileSync(command,[...args,step],{cwd:root,stdio:'inherit',timeout:240000,env:{
         ...(step==='chat' && process.argv.includes('--screens') && {CUE_ENGINE_ARTIFACTS:path.resolve('.cue-review/engines')}),

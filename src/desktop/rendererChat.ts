@@ -1,5 +1,5 @@
-import type {RendererAction} from '../../shared/engineReview.ts';
-import {namedShot, type MotionTarget} from '../../shared/motionBrief.ts';
+import {matchesRenderer, type RendererAction} from '../../shared/engineReview.ts';
+import {namedShot, type MotionBrief, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../../shared/motionTimeline.ts';
 import {SceneError, type EnginePin, type MotionScene, type ShotRendering} from '../../shared/scene.ts';
 import {numberedShot, wholeShotLabel} from '../../shared/shotNumber.ts';
@@ -38,9 +38,18 @@ export function rendererTarget(edit:EditDoc, {target}:RendererCommand, selected?
   return shot;
 }
 
-export function matchesRenderer(skill:DrawingSkill, pin:EnginePin):boolean {
-  return skill.id===pin.skill && skill.version===pin.pin && skill.engine.id===pin.id &&
-    skill.engine.version===pin.version && skill.engine.digest===pin.digest;
+// Saved inputs belong to the shot, including when the user names a shot
+// other than the selection. An explicit edit in the kit wins on that shot.
+export function withShotKit(brief:MotionBrief, {rendering,edits,preview}:{
+  rendering?:ShotRendering; edits?:ShotRendering['kit']; preview?:MotionBrief;
+}):MotionBrief {
+  const kit=rendering?.kit;
+  const next={...brief,...(kit?.pictures && {logo:undefined}),...kit,...edits};
+  if (preview && (preview.logo!==next.logo || preview.pictures.length!==next.pictures.length ||
+      preview.pictures.some((src,index)=>src!==next.pictures[index]))) {
+    throw new SceneError('This shot uses different pictures. Keep the current draft first, then review that shot separately.');
+  }
+  return next;
 }
 
 export type RendererDecision=

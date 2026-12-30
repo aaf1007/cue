@@ -1,9 +1,9 @@
-import type {RendererAction} from '../shared/engineReview.ts';
+import {matchesRenderer, type EngineReview, type RendererAction} from '../shared/engineReview.ts';
 import {backgroundRequest, motionSelection, type MotionProposal} from '../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../shared/motionTimeline.ts';
 import {SceneError, shotRendering, type MotionScene, type ShotRendering} from '../shared/scene.ts';
 import type {SkillRef} from '../shared/skillRouting.ts';
-import {launchShot, reframe, replaceScene, wordmark, type FilmInput, type FilmShot} from './motionFilm.ts';
+import {localShot, replaceScene, type FilmInput, type FilmShot} from './motionFilm.ts';
 
 type Selection = {shot:FilmShot; scene:MotionScene; rendering:ShotRendering};
 
@@ -26,7 +26,7 @@ function selectShot({edit,brief}:FilmInput):Selection {
   return {scene,shot,rendering};
 }
 
-export function revisionTarget(film:FilmInput,skill:SkillRef,digest:string,override=false):Selection {
+export function revisionTarget(film:FilmInput,skill:SkillRef & {engine:EngineReview['engine']},override=false):Selection {
   const selected=selectShot(film);
   if (override) return selected;
   const {scene,rendering}=selected;
@@ -36,9 +36,9 @@ export function revisionTarget(film:FilmInput,skill:SkillRef,digest:string,overr
   // A temporary native replacement may have no procedural source. Its
   // saved preference still requires the same exact, freshly reviewed code.
   const expected=preference ?? rendering.by;
-  if (expected==='cue' || expected.digest!==digest || expected.skill!==skill.id || expected.pin!==skill.version ||
-      rendering.by!=='cue' && (!recipe || recipe.index!==rendering.index || recipe.count!==rendering.count ||
-        recipe.digest!==digest || recipe.skill!==skill.id || recipe.pin!==skill.version)) {
+  if (expected==='cue' || !matchesRenderer(skill,expected) ||
+      rendering.by!=='cue' && (!matchesRenderer(skill,rendering.by) || !recipe || !matchesRenderer(skill,recipe) ||
+        recipe.index!==rendering.index || recipe.count!==rendering.count)) {
     throw new SceneError('Regeneration needs the original skill and engine version. This shot is still editable locally.');
   }
   return selected;
@@ -54,10 +54,8 @@ export function changeRenderer(film:FilmInput,action:RendererAction):MotionPropo
   }
   if (action==='cue-once' && typeof preference!=='object') throw new SceneError('No saved skill preference to keep.');
   if (action==='redraw' && typeof preference==='object') throw new SceneError('Review the saved renderer before redrawing.');
-  const input:FilmInput={...film,brief:{...film.brief,mode:shot.clip?'overlay':'compose'}};
-  const next=settings.launch && !shot.clip
-    ? shot.index===settings.count-1 ? wordmark(input,shot) : launchShot(input,shot,film.brief.pictures[0])
-    : reframe(input,shot);
+  const input:FilmInput={...film,brief:{...film.brief,mode:shot.clip || settings.overlay?'overlay':'compose'}};
+  const next=localShot(input,shot,settings);
   const saved=action==='cue' ? 'cue' : preference;
   next.rendering={...settings,by:'cue',...(saved && {preference:saved})};
   return change(next,action==='cue-once' ? 'Previewed with Cue once · saved preference kept' : 'Rendered with Cue');

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {defaultMotion} from '../shared/motionBrief.ts';
 import {emptyEdit} from '../shared/types.ts';
 import type {EnginePin, MotionScene, ShotRendering} from '../shared/scene.ts';
 import type {DrawingSkill} from '../shared/skillRouting.ts';
-import {rendererCommand, rendererDecision, rendererTarget} from '../src/desktop/rendererChat.ts';
+import {rendererCommand, rendererDecision, rendererTarget, withShotKit} from '../src/desktop/rendererChat.ts';
 
 const pin:EnginePin={id:'print',version:'1.0.0',digest:'c'.repeat(64),skill:'acme',pin:'a'.repeat(40)};
 const skill:DrawingSkill={id:pin.skill,name:'Acme',version:pin.pin,description:'Posters',
@@ -57,4 +58,19 @@ test('only an explicit choice replaces a pin, and missing versions ask before su
   assert.deepEqual(route('cue',pinned),{kind:'local',action:'cue'});
   assert.deepEqual(route('regenerate',{...pinned,preference:'cue',by:'cue'}),{kind:'local',action:'redraw'});
   assert.throws(()=>rendererDecision({rendering:automatic,library:[],action:'skill'}),/skill/i);
+});
+
+test('shot input review respects kit edits, clears an old logo and rejects a change of preview pictures',()=>{
+  const brief={...defaultMotion('Redraw'),brand:'Other',logo:'old.png',pictures:['other.png']};
+  const rendering={...pinned,kit:{brand:'Acorn',copy:'First',accent:'#336699',pictures:['first.png']}};
+  const restored=withShotKit(brief,{rendering});
+  assert.equal(restored.brand,'Acorn');
+  assert.equal(restored.logo,undefined);
+  assert.deepEqual(restored.pictures,['first.png']);
+  const edited=withShotKit(brief,{rendering,edits:{brand:'Hazel',copy:'',pictures:[],logo:undefined}});
+  assert.deepEqual([edited.brand,edited.copy,edited.accent,edited.logo,edited.pictures],['Hazel','','#336699',undefined,[]]);
+  assert.throws(()=>withShotKit(brief,{rendering,preview:brief}),/different pictures/);
+  const second=withShotKit(brief,{rendering:{...pinned,kit:{...rendering.kit,brand:'Second'}},preview:restored});
+  assert.equal(second.brand,'Second');
+  assert.equal(brief.brand,'Other');
 });

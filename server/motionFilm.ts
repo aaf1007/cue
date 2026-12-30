@@ -1,7 +1,7 @@
 import {backgroundRequest, isLaunchFilm, motionColors, motionSize, resolveTarget, type MotionBrief, type MotionProposal} from '../shared/motionBrief.ts';
 import {allLayers, requireLocks, sceneSpans, updateLayer, validateTimeline} from '../shared/motionTimeline.ts';
 import {distributePictures, launchArtwork, logoSurface} from './launchArtwork.ts';
-import {SceneError, sceneAssets, solidFill, type MotionScene, type SceneKey, type SceneLayer} from '../shared/scene.ts';
+import {SceneError, sceneAssets, solidFill, type MotionScene, type SceneKey, type SceneLayer, type ShotRendering} from '../shared/scene.ts';
 import type {Storyboard, StoryboardShot} from '../shared/storyboard.ts';
 import {clipAtFrame, secondsFor} from '../shared/timing.ts';
 import {timelineFrames, type EditDoc, type Sound} from '../shared/types.ts';
@@ -355,6 +355,18 @@ export function customSketch(message:string):'waveform'|'route'|undefined {
   if (/\b(?:route|map|trail)\b/i.test(message)) return 'route';
 }
 
+export function localShot(input:FilmInput,shot:FilmShot,{launch,sketch,count}:Pick<ShotRendering,'launch'|'sketch'|'count'>):MotionScene {
+  if (launch && input.brief.mode==='compose') {
+    if (shot.index===count-1) return wordmark(input,shot);
+    const slots=Array.from({length:count-1},(_,index)=>index);
+    const pictures=distributePictures(slots,input.brief.pictures.filter(src=>src!==input.brief.logo));
+    return launchShot(input,shot,pictures.get(shot.index));
+  }
+  if (sketch==='waveform') return waveform(input,shot);
+  if (sketch==='route') return route(input,shot);
+  return reframe(input,shot);
+}
+
 export function localFilm(input:FilmInput):MotionProposal {
   const {brief,storyboard} = input;
   if (brief.mode==='revise') {
@@ -365,11 +377,9 @@ export function localFilm(input:FilmInput):MotionProposal {
   const schedule = filmShots(input);
   if (isLaunchFilm(brief)) return assembleFilm(input,schedule,launchSequence(input,schedule));
   const sketch = customSketch(brief.message);
-  const scenes = schedule.map(shot=>{
-    if (sketch==='waveform') return waveform(input,shot);
-    if (sketch==='route') return route(input,shot);
-    if (storyboard || /\b(?:mark|logo)\b/i.test(brief.message)) return reframe(input,shot);
+  if (!sketch && !storyboard && !/\b(?:mark|logo)\b/i.test(brief.message)) {
     throw new NoLocalArtwork('Choose Design with agent for custom artwork. Local sketches support launches, logos, routes and waveforms.');
-  });
+  }
+  const scenes=schedule.map(shot=>localShot(input,shot,{sketch,count:schedule.length}));
   return assembleFilm(input,schedule,scenes);
 }

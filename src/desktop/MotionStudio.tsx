@@ -20,9 +20,9 @@ import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../share
 import {MotionChat, type MotionThread} from './MotionChat.tsx';
 import {revisionBrief, reviseDraft, shotLabel, shotLock, type Draft as Proposal} from './motionRevision.ts';
 import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, pitchReply, referenceColors, referenceQuestionShot, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
-import {shotRendering, type MotionScene} from '../../shared/scene.ts';
-import {ShotRenderer} from './ShotRenderer.tsx';
-import {rendererCommand, rendererDecision, rendererTarget, type RendererCommand} from './rendererChat.ts';
+import {shotRendering, type EnginePin, type MotionScene, type ShotRendering} from '../../shared/scene.ts';
+import {MissingEngine, ShotRenderer} from './ShotRenderer.tsx';
+import {rendererCommand, rendererDecision, rendererTarget, withShotKit, type RendererCommand} from './rendererChat.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {recordingSources} from '../../shared/visuals.ts';
@@ -106,8 +106,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const pinned = book.projectLead(video.projectId);
   const choice = pending?.choice ?? {lead:pinned};
   const [resume] = useState(!props.reference && thread?.resume?.base===base ? thread.resume : undefined);
-  const [brief,setBrief] = useState(()=>resume?.brief ?? startingBrief(props,book.approvedBrand(video.id,edit)));
-  const [initial] = useState(brief.message);
+  const [form,setBrief] = useState(()=>resume?.brief ?? startingBrief(props,book.approvedBrand(video.id,edit)));
+  const [initial] = useState(form.message);
+  const [edits,setEdits]=useState<Record<string,ShotRendering['kit']>>(resume?.kits ?? {});
   const [advanced,setAdvanced] = useState(false);
   const [reply,setReply] = useState(resume?.reply ?? '');
   const [previous,setPrevious] = useState<{draft:Proposal; selection?:MotionTarget}>();
@@ -123,7 +124,8 @@ export function MotionStudio(props:Props):React.ReactElement {
   const [preference,setPreference]=useState<'auto'|'prefer'>('auto');
   const [drawing,setDrawing]=useState<Drawing>();
   const engineTicket=useRef<string|null>(null);
-  const reviewing=!!outgoing || !!drawing;
+  const [missing,setMissing]=useState<{pin:EnginePin; input:MotionRequest; message:string; seed?:number}>();
+  const reviewing=!!outgoing || !!drawing || !!missing;
   const [proposal,setProposal] = useState<Proposal>();
   const [issue,setIssue] = useState('');
   const [progress,setProgress] = useState('');
@@ -138,6 +140,8 @@ export function MotionStudio(props:Props):React.ReactElement {
   const pics = usePictures(video.id,true,scenePictures(edit));
   const current = proposal?.after ?? edit;
   const target = current.scenes?.find(item=>item.id===selection?.scene);
+  const brief = target && form.mode==='revise' && !proposal
+    ? withShotKit(form,{rendering:shotRendering(target),edits:edits[target.id]}) : form;
   const usedSources = useMemo(()=>recordingSources(edit),[edit]);
   const busy = !!progress || applying;
   const blocked = busy || measuring || !!proposal || reviewing;
@@ -164,6 +168,10 @@ export function MotionStudio(props:Props):React.ReactElement {
     !!brief.brand.trim() && (brief.format==='project' || validFormat(brief.format)) &&
     (brief.mode!=='revise' || !!target) && (!brief.stills.length || allowFrames);
   const patch = (changes:Partial<MotionBrief>)=>setBrief(previous=>({...previous,...changes}));
+  function updateKit(changes:NonNullable<ShotRendering['kit']>):void {
+    if (!target || brief.mode!=='revise') return patch(changes);
+    setEdits(prior=>({...prior,[target.id]:{...prior[target.id],...changes}}));
+  }
   const overrides = useRef({seconds:false,format:false,brand:false,palette:false});
   const setFormat = (format:VideoFormat|'project') => { overrides.current.format=true; patch({format}); };
   const describe = (message:string) => {
@@ -196,7 +204,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       // The text stays editable in normal chat. Keep the attached files in
       // memory for this cut only. Reopening rechecks the source and consent.
       const draft = [brief.message,reply].filter(Boolean).join('\n');
-      thread.pause({video:video.id,conversation:chat.id,base,reference,brief:{...brief,stills:[]},reply,draft,started});
+      thread.pause({video:video.id,conversation:chat.id,base,reference,brief:{...form,stills:[]},kits:edits,reply,draft,started});
       thread.book.change(video.id,chat.id,{draft});
     } else if (text) thread.book.change(video.id,chat.id,{draft:reply});
   }
@@ -217,7 +225,7 @@ export function MotionStudio(props:Props):React.ReactElement {
   }
   function back():void {
     cancel();
-    setProgress('');setOutgoing(undefined);setDrawing(undefined);setIssue('');
+    setProgress('');setOutgoing(undefined);setDrawing(undefined);setMissing(undefined);setIssue('');
   }
   function discard():void {
     back();
@@ -340,16 +348,33 @@ export function MotionStudio(props:Props):React.ReactElement {
       const rendering=shotRendering(scene);
       const decision=rendererDecision({action:command.action,rendering,library,
         selected:skill ?? (pending?.choice?.lead ? motionEngine(library,message,pending.choice) : undefined)});
+      const currentBrief=withShotKit(form,{rendering,edits:edits[scene.id],preview:proposal?.request?.brief});
       const input:MotionRequest={project:video.id,base,reference,conversation,motionPreview:proposal?.previewId,
-        brief:{...brief,...(!proposal && rendering?.kit),mode:'revise',word:undefined,stills:[],
+        brief:{...currentBrief,mode:'revise',word:undefined,stills:[],
           message:'Regenerate this shot',target:{scene:scene.id}}};
-      if (decision.kind==='missing') throw new Error('The saved engine is unavailable. The current shot is unchanged.');
+      if (decision.kind==='missing') {
+        setMissing({input,message,pin:decision.pin,seed:rendering?.seed});
+        return;
+      }
       if (decision.kind==='engine') {
         const seed=command.action==='regenerate' && rendering?.by!=='cue' ? undefined : rendering?.seed;
         return reviewDrawing({input,message,skill:decision.skill,choice:{override:decision.override},seed},signal);
       }
       const result=await desktopApi.changeRenderer(input,decision.action,signal);
       await preview(result,input,signal,message,'local');
+    });
+  }
+
+  function recoverShot(skill?:DrawingSkill):void {
+    if (!missing) return;
+    const {input,message,seed}=missing;
+    void run(skill?'Checking the saved engine…':'Drawing a Cue preview…',async signal=>{
+      if (skill) await reviewDrawing({input,message,skill,seed,choice:{}},signal);
+      else {
+        const result=await desktopApi.changeRenderer(input,'cue-once',signal);
+        await preview(result,input,signal,'Preview with Cue · '+shotLabel(current,input.brief.target),'local');
+      }
+      setMissing(undefined);
     });
   }
 
@@ -508,8 +533,8 @@ export function MotionStudio(props:Props):React.ReactElement {
         const image=await importPicture(video.id,file,signal);
         signal.throwIfAborted();
         pics.add(image);
-        if (mark) patch({logo:image.src});
-        else {pictures.push(image.src);patch({pictures:[...pictures]});}
+        if (mark) updateKit({logo:image.src});
+        else {pictures.push(image.src);updateKit({pictures:[...pictures]});}
       }
     });
   }
@@ -526,13 +551,13 @@ export function MotionStudio(props:Props):React.ReactElement {
   const brandKit = <details open={inline ? undefined : !target} className="motion-kit">
       <summary>Brand kit{inline && ' · '+brief.brand+(brief.logo?' · Logo added':'')}</summary>
       <fieldset disabled={blocked}>
-        <div className="motion-fields"><label>Brand<input value={brief.brand} maxLength={64} onChange={e=>{overrides.current.brand=true;patch({brand:e.target.value});}}/></label>
-          <label>Accent<input type="color" value={brief.accent} onChange={e=>patch({accent:e.target.value})}/></label></div>
+        <div className="motion-fields"><label>Brand<input value={brief.brand} maxLength={64} onChange={e=>{overrides.current.brand=true;updateKit({brand:e.target.value});}}/></label>
+          <label>Accent<input type="color" value={brief.accent} onChange={e=>updateKit({accent:e.target.value})}/></label></div>
         {brief.brand===brandPlaceholder && <small>“Your brand” is a placeholder for the end title. Enter the name you want viewers to see.</small>}
-        <label>Approved copy<input value={brief.copy} maxLength={120} placeholder="Optional closing line" onChange={e=>patch({copy:e.target.value})}/></label>
+        <label>Approved copy<input value={brief.copy} maxLength={120} placeholder="Optional closing line" onChange={e=>updateKit({copy:e.target.value})}/></label>
         <label>Brand notes<textarea value={brief.brandNotes??''} maxLength={2000} rows={2}
           placeholder="Product, palette and how to use your images" onChange={e=>patch({brandNotes:e.target.value})}/></label>
-        <label>Mark<select value={brief.logo??''} onChange={e=>patch({logo:e.target.value || undefined})}>
+        <label>Mark<select value={brief.logo??''} onChange={e=>updateKit({logo:e.target.value || undefined})}>
           <option value="">{brief.brand.toLowerCase()==='cue'?'Cue mark':'Initial'}</option>
           {pics.all?.map(file=><option key={file.src} value={file.src}>{pictureName(file.src)}</option>)}
         </select></label>
@@ -545,7 +570,7 @@ export function MotionStudio(props:Props):React.ReactElement {
           <button className="cue-pill" disabled={brief.pictures.length>=6} onClick={()=>screens.current?.click()}>Add images</button>
         </div>
         {!!brief.pictures.length && <div className="motion-pictures">{brief.pictures.map(src=>
-          <button key={src} aria-label={'Remove '+pictureName(src)} onClick={()=>patch({pictures:brief.pictures.filter(file=>file!==src)})}>
+          <button key={src} aria-label={'Remove '+pictureName(src)} onClick={()=>updateKit({pictures:brief.pictures.filter(file=>file!==src)})}>
             <img alt={pictureName(src)} src={mediaUrl(video.id,src)}/><span>×</span>
           </button>)}</div>}
       </fieldset>
@@ -583,7 +608,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const localChanges = proposal?.inspection;
   const discrepancy = [...proposal?.warnings??[],...localChanges?.unresolved??[]];
   const work = busy || leaving || reviewing;
-  const review=drawing ? <EngineApproval review={drawing.review} approve={draw} usePlan={drawing.plan ? previewPlan : undefined} cancel={back} disabled={busy}/> :
+  const review=missing ? <MissingEngine pin={missing.pin} label={shotLabel(current,missing.input.brief.target)}
+    keep={back} preview={()=>recoverShot()} review={recoverShot} disabled={busy}/> :
+    drawing ? <EngineApproval review={drawing.review} approve={draw} usePlan={drawing.plan ? previewPlan : undefined} cancel={back} disabled={busy}/> :
     outgoing && <AgentPreview inline={!!inline} outgoing={outgoing} send={send} back={back} disabled={busy}/>;
   const rendering=engine && <EngineMode skill={engine} mode={preference} change={setPreference} disabled={blocked}/>;
   const renderer=aboutShot && target && !selection?.layer &&

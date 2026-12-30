@@ -157,4 +157,130 @@ export async function checkRendererChat(api) {
     assert.deepEqual(saved.sounds,mixed.sounds);
     console.log('Changed only the opening, undid the preview, reproduced it with the picker and saved one edit.');
   });
+
+  const kept=await api(endpoint);
+  const pin=kept.edit.scenes[0].rendering.preference;
+  const recover='[aria-label="Missing shot engine"]';
+  const regenerate=async(page,chat)=>{
+    await page.press(inChat+field);
+    await page.type('Regenerate the opening');
+    await page.press('[aria-label="Review motion brief"]');
+    await chat('Review change');
+    await wait(page,recover);
+  };
+  await post('skills',{action:'remove',id:pin.skill});
+  const beforeRemoval=approvals.length;
+  await session(async(page,chat)=>{
+    await regenerate(page,chat);
+    assert.match(await page.evaluate(q(recover)+'.innerText'),/launch-stock 1.0.0/);
+    await capture(page,'missing');
+    await chat('Keep current shot');
+    assert.equal((await api(endpoint)).hash,kept.hash);
+    await chat('Regenerate shot');
+    await chat('Preview with Cue');
+    await wait(page,'.mc-draft');
+    const fallback=drafts.at(-1);
+    assert.equal(fallback.scenes[0].rendering.by,'cue');
+    assert.deepEqual(fallback.scenes[0].rendering.preference,pin);
+    assert.deepEqual(fallback.scenes.slice(1),kept.edit.scenes.slice(1));
+    assert.deepEqual(fallback.sounds,kept.edit.sounds);
+    assert.equal(approvals.length,beforeRemoval);
+    assert.equal((await api(endpoint)).hash,kept.hash);
+    await capture(page,'temporary');
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    assert.deepEqual((await api(endpoint)).edit.scenes[0].rendering.preference,pin);
+    console.log('Reopened without the engine, declined once and kept a temporary Cue version without losing the saved preference.');
+  });
+
+  await session(async(page,chat)=>{
+    await regenerate(page,chat);
+    await chat('Reinstall skill');
+    await pressText(page,'.cue-skills button','Choose folder…');
+    await page.press('.cue-skills input[required]');
+    await pressText(page,'.cue-skills button','Include engine');
+    await wait(page,'.cue-skills [role="switch"]');
+    await page.press('.cue-skills [aria-label="Close"]');
+    assert.equal(approvals.length,beforeRemoval);
+    await chat('Review engine');
+    await wait(page,panel);
+    assert.match(await page.evaluate(q(panel+' pre')+'.textContent'),/Acorn/);
+    await chat('Render preview');
+    await wait(page,'.mc-draft');
+    assert.deepEqual(drafts.at(-1).scenes[0],kept.edit.scenes[0]);
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    assert.deepEqual((await api(endpoint)).edit,kept.edit);
+    console.log('Reinstalled via Skills, reviewed one shot and restored the original compiled artwork and timing.');
+  });
+
+  await session(async(page,chat)=>{
+    await page.press(inChat+field);
+    await page.type('Regenerate the opening');
+    await page.press('[aria-label="Review motion brief"]');
+    await page.press('.motion-kit summary');
+    await page.press('.motion-kit input[maxlength="64"]');
+    await page.evaluate('document.activeElement.select()');
+    await page.type('Hazel');
+    assert.equal(await page.evaluate('document.activeElement.value'),'Hazel');
+    await chat('Review change');
+    await wait(page,panel);
+    const [input]=JSON.parse(await page.evaluate(q(panel+' pre')+'.textContent'));
+    assert.equal(input.brand,'Hazel');
+    assert.equal(input.accent,kept.edit.scenes[0].rendering.kit.accent);
+    await chat('Cancel');
+    assert.equal((await api(endpoint)).hash,kept.hash);
+    console.log('Reopened, changed the proposed brand without losing saved settings and cancelled before rendering.');
+  });
+
+  await post('skills',{action:'disable',id:pin.skill});
+  await session(async(page,chat)=>{
+    await regenerate(page,chat);
+    assert.match(await page.evaluate(q(recover)+'.innerText'),/skill is off/);
+    await chat('Keep current shot');
+    await page.press('[aria-label="Advanced controls"]');
+    const select='.motion-controls select[aria-label="Shot renderer"]';
+    await wait(page,select);
+    await page.evaluate('const picker='+q(select)+';picker.value="auto";picker.dispatchEvent(new Event("change",{bubbles:true}))');
+    await wait(page,'.motion-summary');
+    await capture(page,'auto');
+    await pressText(page,'.motion-summary button','Apply changes');
+    const saved=depth=>page.waitFor('__studio.undoDepth==='+depth+' && !__studio.dirty && !__studio.saving');
+    await saved(1);
+    const reset=(await api(endpoint)).edit;
+    assert.deepEqual(reset.scenes[0].layers,kept.edit.scenes[0].layers);
+    assert.equal(reset.scenes[0].rendering.preference,undefined);
+    assert.deepEqual(reset.scenes[0].rendering.by,pin);
+    for (const [keys,depth,expected] of [[4,0,kept.edit],[12,1,reset],[4,0,kept.edit]]) {
+      await page.evaluate('document.activeElement.blur()');
+      await page.key('z',keys);
+      await saved(depth);
+      assert.deepEqual((await api(endpoint)).edit,expected);
+    }
+    console.log('Disabled the engine, switched back to Auto in Controls and verified undo and redo on disk.');
+  });
+
+  await post('skills',{action:'remove',id:pin.skill});
+  const requests=await readFile('calls.jsonl','utf8');
+  const runs=approvals.length;
+  await session(async(page,chat)=>{
+    await page.press(inChat+field);
+    await page.type('Keep the motion, change the background to blue.');
+    await page.press('[aria-label="Review motion brief"]');
+    await chat('Try locally');
+    await wait(page,'.mc-draft');
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    const saved=await api(endpoint);
+    const expected=structuredClone(kept.edit);
+    expected.scenes[0].background='#2563eb';
+    assert.deepEqual(saved.edit,expected);
+    assert.equal(approvals.length,runs);
+    assert.equal(await readFile('calls.jsonl','utf8'),requests);
+    await page.evaluate('__studio.player.play();true');
+    await page.waitFor('__studio.frame>5');
+    await page.evaluate('__studio.player.pause();true');
+    await writeFile('kept.json',JSON.stringify({id,hash:saved.hash,frames:60}));
+    console.log('Recolored and played the saved motion without the skill or a provider. All other scene data stayed identical.');
+  });
 }

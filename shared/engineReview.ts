@@ -1,5 +1,5 @@
 import type {MotionRequest} from './motionBrief.ts';
-import type {ShotRendering} from './scene.ts';
+import type {EnginePin, ShotRendering} from './scene.ts';
 import type {SkillPackage} from './skillLibrary.ts';
 import type {SkillRef} from './skillRouting.ts';
 
@@ -20,3 +20,8 @@ export type EngineReview = RenderChoice & {
 
 export const rendererActions=['pin','auto','cue','cue-once','redraw'] as const;
 export type RendererAction=typeof rendererActions[number];
+
+export function matchesRenderer(skill:SkillRef & {engine:EngineReview['engine']}, pin:EnginePin):boolean {
+  return skill.id===pin.skill && skill.version===pin.pin && skill.engine.id===pin.id &&
+    skill.engine.version===pin.version && skill.engine.digest===pin.digest;
+}

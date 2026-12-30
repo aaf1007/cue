@@ -4,7 +4,7 @@ import {revisionTarget} from './shotRenderer.ts';
 import {SceneError, validateScene, type MotionScene, type ShotRendering} from '../shared/scene.ts';
 import type {SkillRef} from '../shared/skillRouting.ts';
 import {describeEngine, engineInput, renderEngineShot, UnsupportedShot, type GraphicsEngine} from './graphicsPlugin.ts';
-import {assembleFilm, filmShots, localFilm, NoLocalArtwork, replaceScene, type FilmInput, type FilmShot} from './motionFilm.ts';
+import {assembleFilm, customSketch, filmShots, localFilm, NoLocalArtwork, reframe, replaceScene, type FilmInput, type FilmShot} from './motionFilm.ts';
 import {keepArtwork, missingContent} from './shotFit.ts';
 
 type Run = {
@@ -18,8 +18,8 @@ type Run = {
   confirm: () => Promise<void>;
 };
 
-function schedule(film:FilmInput, digest:string, {skill,mode,override,baseline}:Pick<Run,'skill'|'mode'|'override'|'baseline'>) {
-  const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest,override) : undefined;
+function schedule(film:FilmInput, engine:EngineReview['engine'], {skill,mode,override,baseline}:Pick<Run,'skill'|'mode'|'override'|'baseline'>) {
+  const revision = film.brief.mode === 'revise' ? revisionTarget(film,{...skill,engine},override) : undefined;
   const slots = revision ? [revision.shot] : filmShots(film);
   const planned=baseline?.after.scenes?.slice(film.edit.scenes?.length ?? 0);
   const shots=planned ? planned.map(({id,from,frames,width,height,clip},index)=>{
@@ -47,7 +47,7 @@ function schedule(film:FilmInput, digest:string, {skill,mode,override,baseline}:
 
 export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override,baseline}: Omit<Run,'signal'|'confirm'>):Omit<EngineReview,'token'> {
   const manifest = describeEngine(engine);
-  const {shots,count,keep} = schedule(film,manifest.digest,{skill,mode,override,baseline});
+  const {shots,count,keep} = schedule(film,manifest,{skill,mode,override,baseline});
   const inputs = shots.filter(shot=>!keep.has(shot.index)).map(shot=>engineInput({engine,film,shot,count,seed}));
   return {engine:manifest,skill,inputs,output:'editable-layers',mode,...(override && {override}),
     cue:Array.from(keep,([index,reason])=>({shot:index+1,reason}))};
@@ -58,8 +58,11 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new SceneError('Choose a valid engine seed.');
   const signal = AbortSignal.any([run.signal,AbortSignal.timeout(45_000)]);
   signal.throwIfAborted();
-  const {digest,id,version,permissions} = describeEngine(engine);
-  const {revision,shots,count,native,keep} = schedule(film,digest,run);
+  const manifest = describeEngine(engine);
+  const {digest,id,version,permissions} = manifest;
+  const {revision,shots,count,native,keep} = schedule(film,manifest,run);
+  // Graphics-only timelines have no clip id to identify their overlays.
+  const drawing:FilmInput=revision?.rendering.overlay ? {...film,brief:{...film.brief,mode:'overlay'}} : film;
   const pin={id,version,digest,skill:skill.id,pin:skill.version};
   const {brand,copy,accent,logo,pictures}=film.brief;
   const kit={
@@ -67,19 +70,27 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
     ...(permissions.includes('pictures') && {...(logo && {logo}),pictures}),
   };
   const scenes: MotionScene[] = [];
+  const warnings:string[]=[];
+  const launch=isLaunchFilm(film.brief);
+  const sketch=!launch && customSketch(film.brief.message);
   let bytes = 0;
   for (const shot of shots) {
     signal.throwIfAborted();
     await confirm();
-    const original=native.get(shot.id);
-    const position=revision?.rendering ?? {index:shot.index,count,mode:run.mode ?? 'prefer',launch:isLaunchFilm(film.brief)};
+    let original=native.get(shot.id);
+    const position=revision?.rendering ?? {index:shot.index,count,mode:run.mode ?? 'prefer',launch,
+      ...(sketch && {sketch}),...(film.brief.mode==='overlay' && {overlay:true})};
     const context={...position,candidate:pin,seed,kit};
     let scene:MotionScene|undefined;
     if (!keep.has(shot.index)) {
       try {
-        scene = await renderEngineShot({engine,film,shot,count,seed,signal});
+        scene = await renderEngineShot({engine,film:drawing,shot,count,seed,signal});
       } catch (error) {
-        if (!(error instanceof UnsupportedShot) || !original) throw error;
+        if (!(error instanceof UnsupportedShot) || !run.mode || revision) throw error;
+        if (!original) {
+          original=reframe(film,shot);
+          warnings.push('Shot '+(shot.index+1)+' uses a moving mark because '+id+' declined the requested artwork.');
+        }
         keep.set(shot.index,'unsupported by '+id);
       }
     }
@@ -104,7 +115,7 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
   const engineLabel = id+' '+version;
   if (revision) return replaceScene(film.edit,scenes[0],['Regenerated '+scenes[0].name+' with '+engineLabel]);
   const used=new Map(scenes.map((scene,i)=>[i,scene] as const).filter(([i])=>!keep.has(i)));
-  const result = assembleFilm(film,shots,scenes,[],used);
+  const result = assembleFilm(film,shots,scenes,warnings,used);
   result.warnings=[...new Set([...run.baseline?.warnings ?? [],...result.warnings])];
   result.origins?.forEach((origin,index)=>{
     if (origin.kind==='fallback' && keep.has(index)) origin.kind=run.baseline?.origins?.[index]?.kind ?? 'local';
