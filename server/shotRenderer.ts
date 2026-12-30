@@ -46,10 +46,13 @@ export function revisionTarget(film:FilmInput,skill:SkillRef & {engine:EngineRev
 
 export function changeRenderer(film:FilmInput,action:RendererAction):MotionProposal {
   const {scene,shot,rendering}=selectShot(film);
-  const {preference,by,...settings}=rendering;
+  // Keep the stored field order so restoring a temporary preview also
+  // restores the file identity used by the editor’s save checks.
+  const {preference,...settings}=rendering;
+  const {by}=settings;
   const automatic=settings.automatic ?? by;
   const change=(next:MotionScene,label:string)=>replaceScene(film.edit,next,[scene.name+' · '+label]);
-  if (action==='auto') return change({...scene,rendering:{...settings,by}},'Returned to Auto');
+  if (action==='auto') return change({...scene,rendering:settings},'Returned to Auto');
   if (action==='pin' || action==='cue' && by==='cue') {
     return change({...scene,rendering:{...rendering,automatic,preference:by}},'Remember '+(by==='cue'?'Cue':by.id));
   }

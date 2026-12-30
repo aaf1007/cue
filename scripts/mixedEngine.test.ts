@@ -84,6 +84,7 @@ test('an explicit override redraws one native shot, survives a temporary substit
   assert.deepEqual(fallback.scenes![2].rendering?.preference,scene.rendering!.preference);
   const restored=(await renderEngineFilm(target(JSON.parse(JSON.stringify(fallback))),options)).after;
   assert.deepEqual(restored,rendered);
+  assert.equal(JSON.stringify(restored.scenes![2].rendering),JSON.stringify(scene.rendering));
   const reset=changeRenderer(target(restored),'auto').after;
   assert.equal(reset.scenes![2].rendering?.preference,undefined);
   assert.deepEqual(reset.scenes![2].layers,scene.layers);
