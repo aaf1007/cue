@@ -15,13 +15,23 @@ const fixture = `
   import './src/styles.css';
   import './src/desktop/shell.css';
   import {SharingExample} from './src/desktop/WelcomeGuide.tsx';
+  import {WelcomeConnection} from './src/desktop/WelcomeConnection.tsx';
 
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   window.requests = [];
-  window.fetch = async url => { requests.push(String(url)); throw Error('Unexpected request'); };
+  window.fetch = async url => {
+    requests.push(String(url));
+    if (url === '/api/agents') return Response.json(await window.agents());
+    throw Error('Unexpected request');
+  };
+  function Connect() {
+    const [provider, pick] = React.useState();
+    return <WelcomeConnection provider={provider} onPick={pick} onPrivacy={() => start()}
+      onContinue={id => {window.connected = id;}}/>;
+  }
   let run = 0;
-  window.start = () => flushSync(() => root.render(<div className="cue-desktop" key={++run} data-reduce-motion="false">
-    <div className="cue-welcome"><SharingExample /></div>
+  window.start = (connect = false) => flushSync(() => root.render(<div className="cue-desktop" key={++run} data-reduce-motion="false">
+    <div className="cue-welcome">{connect ? <Connect/> : <SharingExample />}</div>
   </div>));
 `;
 
@@ -51,6 +61,7 @@ before(async () => {
       : file.text);
   }
 });
+
 after(() => page?.close());
 beforeEach(async () => {
   if (skip) return;
@@ -88,4 +99,39 @@ test('the camera offers a second hint even with motion turned off', {skip}, asyn
   assert.equal(await page.evaluate('document.querySelector(".welcome-camera").getAnimations({subtree:true}).length'), 0);
   await click('.welcome-camera');
   assert.equal(await visible('.welcome-hint'), first);
+});
+
+test('install, sign-in and a focus check lead to an explicit provider choice without a message', {skip}, async () => {
+  await page.evaluate(`window.connected = ''; window.state = 'missing';
+    window.agents = () => ({Codex:state, Claude:'unknown'}); start(true)`);
+  await page.waitFor('!!document.querySelector("[data-status=missing]")');
+  await click('[data-provider=Codex]');
+  assert.match(await visible('.welcome-steps'), /Install Codex/);
+  await page.evaluate("state = 'signed-out'; window.dispatchEvent(new Event('focus'))");
+  await page.waitFor('document.querySelector(".welcome-steps b")?.innerText === "Sign in from Terminal"');
+  assert.match(await visible('.welcome-steps'), /codex login/);
+  await page.evaluate("state = 'ready'");
+  await click('.welcome-primary');
+  await page.waitFor('document.querySelector(".welcome-primary")?.innerText.includes("Continue with Codex")');
+  assert.equal(await page.evaluate('connected'), '');
+  await click('.welcome-primary');
+  assert.equal(await page.evaluate('connected'), 'Codex');
+  assert.deepEqual(await page.evaluate('requests'), Array(3).fill('/api/agents'));
+  assert.equal(await page.evaluate('localStorage.length'), 0);
+});
+
+test('a failed check never implies sign-in and an old result cannot replace the latest one', {skip}, async () => {
+  await page.evaluate(`window.agents = () => {throw Error('offline')}; start(true)`);
+  await page.waitFor('!!document.querySelector("[data-status=unknown]")');
+  await click('[data-provider=Claude]');
+  assert.match(await visible('.welcome-steps'), /claude auth login/);
+  await page.evaluate('window.agents = () => new Promise(resolve => {window.finish = resolve})');
+  await click('.welcome-primary');
+  await page.waitFor('typeof window.finish === "function"');
+  await page.evaluate(`window.agents = () => ({Codex:'ready', Claude:'signed-out'});
+    window.dispatchEvent(new Event('focus'))`);
+  await page.waitFor('!!document.querySelector(".welcome-steps")');
+  await page.evaluate('finish({Claude:"ready",Codex:"ready"}); new Promise(done => requestAnimationFrame(() => done(true)))');
+  assert.equal(await visible('.welcome-primary'), 'Check connection');
+  assert.deepEqual(page.errors, []);
 });
