@@ -12,7 +12,9 @@
 
 Open [Releases](https://github.com/aaf1007/cue/releases) and download the `arm64.dmg` from the newest numbered beta. Quit Cue, open the disk image, and drag **Cue** into **Applications**. Choose **Replace** if prompted. Each numbered release includes checksums and sources for the bundled media tools.
 
-On your first visit, click the pixel camera for a hint. Try a three-second practice edit with the included shots, or jump straight to setting up Codex or Claude Code. The sharing example lets you see what a still or transcript would add to a message. Nothing from the example goes to your provider.
+On your first visit, choose the wave or sunset to finish a three-second practice edit. Click the pixel camera for a hint. Try **Postcard** in **Skills** to add handwritten titles, use **Direct** to zoom in, **Trim** a shot or **Draw** on a frame. You can play back your changes. Practice uses the included shots and leaves your library and installed Skills alone.
+
+Choose **Connect my AI** or jump straight to setup from the first screen. Cue checks for Codex or Claude Code on your Mac. The sharing example lets you see what a still or transcript would add to a message. Nothing from either example goes to your provider.
 
 Choose **Edit without AI** to cut footage, add captions, draw on a frame, and export locally. You can connect later in **Settings → General → Replay welcome tour**. If you already have projects, Cue opens your workspace and leaves the tour there for you.
 

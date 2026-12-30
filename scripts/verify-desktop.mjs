@@ -26,6 +26,18 @@ async function exercise() {
     assert.equal(await page.evaluate('typeof window.require + "/" + typeof window.process'), 'undefined/undefined');
     assert.deepEqual(await page.evaluate('fetch("/api/projects").then(r=>r.json())'), []);
     await page.press('[data-shot=Swell]');
+    await page.press('[data-seek=Swell]');
+    await page.press('.welcome-skill');
+    await page.waitFor('document.querySelector(".welcome-postcard")?.textContent === "One more wave"');
+    await page.press('[data-tool=Direct]');
+    await page.press('.welcome-direct');
+    await page.press('[data-tool=Trim]');
+    await page.press('.welcome-trim input');
+    await page.key('End');
+    await page.waitFor('document.querySelector(".welcome-trim output")?.textContent === "2s"');
+    await page.press('[data-tool=Draw]');
+    await page.press('.welcome-stamp');
+    await page.waitFor('!!document.querySelector(".welcome-ink [data-ink-stroke]")');
     await page.press('.welcome-primary');
     await page.press('.welcome-link');
     await page.press('.welcome-switches [aria-label="Add stills"]');
