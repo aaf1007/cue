@@ -16,6 +16,7 @@ const fixture = `
   import './src/desktop/shell.css';
   import {SharingExample} from './src/desktop/WelcomeGuide.tsx';
   import {WelcomeConnection} from './src/desktop/WelcomeConnection.tsx';
+  import {PickEnding, PracticePlayback} from './src/desktop/WelcomePractice.tsx';
 
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   window.requests = [];
@@ -29,13 +30,21 @@ const fixture = `
     return <WelcomeConnection provider={provider} onPick={pick} onPrivacy={() => start()}
       onContinue={id => {window.connected = id;}}/>;
   }
+  function Practice() {
+    const [ending, setEnding] = React.useState();
+    return ending ? <PracticePlayback ending={ending}/> : <PickEnding onChoose={setEnding}/>;
+  }
   let run = 0;
   window.start = (connect = false) => flushSync(() => root.render(<div className="cue-desktop" key={++run} data-reduce-motion="false">
-    <div className="cue-welcome">{connect ? <Connect/> : <SharingExample />}</div>
+    <div className="cue-welcome" style={{position:'fixed',inset:0,display:'grid',placeItems:'center'}}>
+      {connect === 'practice' ? <Practice/> : connect ? <Connect/> : <SharingExample />}
+    </div>
   </div>));
 `;
 
 type Page = {
+  drag: (x: number, y: number, toX: number, toY: number) => Promise<void>;
+  key: (name: string) => Promise<void>;
   send: (method: string, params?: object) => Promise<unknown>;
   on: (event: string, handler: (data: {requestId: string}) => void) => void;
   goto: (url: string) => Promise<void>;
@@ -49,6 +58,7 @@ before(async () => {
   if (skip) return;
   const files = await desktopEditorBundle(fixture, origin);
   page = await launch({width: 1100, height: 740});
+  await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'no-preference'}]});
   await page.send('Fetch.enable', {patterns: [{urlPattern:'http*'}]});
   page.on('Fetch.requestPaused', ({requestId}) => void page.send('Fetch.fulfillRequest', {
     requestId, responseCode: 200, responseHeaders: [{name:'Content-Type', value:'text/html'}],
@@ -134,4 +144,43 @@ test('a failed check never implies sign-in and an old result cannot replace the 
   await page.evaluate('finish({Claude:"ready",Codex:"ready"}); new Promise(done => requestAnimationFrame(() => done(true)))');
   assert.equal(await visible('.welcome-primary'), 'Check connection');
   assert.deepEqual(page.errors, []);
+});
+
+test('a missed drop stays put, a real drop plays all three shots, and the keyboard can pick a different ending', {skip}, async () => {
+  const center = (selector: string): Promise<[number, number]> => page.evaluate(`(() => {
+    const box = document.querySelector('${selector}').getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  })()`);
+  await page.evaluate("start('practice')");
+  await page.drag(...await center('[data-shot=Swell]'), 1, 1);
+  assert.equal(await page.evaluate("document.querySelectorAll('.welcome-pick').length"), 2);
+  await page.drag(...await center('[data-shot=Swell]'), ...await center('.welcome-target'));
+  for (const shot of ['Arrival', 'Paddle', 'Swell']) {
+    await page.waitFor(`!!document.querySelector('.welcome-playback [data-current=${shot}]')`);
+  }
+  await page.waitFor(`!!document.querySelector('[aria-label="Replay practice edit"]')`);
+  await click('.welcome-playback');
+  await page.waitFor('!!document.querySelector("[data-current=Arrival]")');
+  await page.evaluate("start('practice'); document.querySelector('[data-shot=Sunset]').focus()");
+  await page.key('Enter');
+  await page.waitFor('!!document.querySelector(".welcome-playback")');
+  assert.match(await visible('.welcome-hint'), /quiet ending/);
+  assert.deepEqual(await page.evaluate('[requests, localStorage.length]'), [[], 0]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('Reduce Motion waits for Play, and leaving practice discards the playback timer', {skip}, async () => {
+  await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'reduce'}]});
+  try {
+    await page.evaluate("start('practice')");
+    await click('[data-shot=Swell]');
+    assert.equal(await page.evaluate('document.querySelector(".welcome-playback").ariaLabel'), 'Play practice edit');
+    await click('.welcome-playback');
+    assert.equal(await page.evaluate('document.querySelector(".welcome-playback").ariaLabel'), 'Pause practice edit');
+    await page.evaluate('start()');
+    assert.match(await visible('.welcome-receipt'), /No stills/);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'no-preference'}]});
+  }
 });
