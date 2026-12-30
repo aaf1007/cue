@@ -174,3 +174,60 @@ test('moving a GitHub branch cannot swap previewed bytes or update an installed 
   assert.deepEqual(await call({action: 'rollback', id: current.id}), [current]);
   assert.equal(remote.mock.callCount(), 6);
 });
+
+const plugin = {id:'mosaic',api:1,version:'1.2.0',operation:'render-shot',permissions:['brand'],
+  source:'() => {throw Error("Never run at import")}'} as const;
+const reviewEngine = (hybrid = false, engine:unknown = plugin) => call<Review>({folder:'kit',files:[
+  ...(hybrid ? [{path:'SKILL.md',text:text('poster','Use bold type.')}]:[]),
+  {path:'cue-engine.json',text:JSON.stringify(engine)},
+]},200,'/preview');
+
+test('standalone engines require their own confirmation and never return code to the editor',async()=>{
+  for (const engineDigest of [undefined,'bogus']) {
+    const {token,skill}=await reviewEngine();
+    assert.equal(skill.id,'mosaic');
+    assert.equal(skill.instructions,'');
+    assert.deepEqual(skill.engine?.permissions,['brand']);
+    assert.doesNotMatch(JSON.stringify(skill),/Never run/);
+    await call({action:'install',token,engineDigest},409);
+    assert.deepEqual(await installedSkills(),[]);
+  }
+  const {token,skill}=await reviewEngine();
+  const [installed]=await call({action:'install',token,engineDigest:skill.engine!.digest});
+  assert.deepEqual(installed.engine,skill.engine);
+  assert.doesNotMatch(JSON.stringify(installed),/Never run/);
+  assert.doesNotMatch(JSON.stringify(await call()),/Never run/);
+});
+
+test('a hybrid skill can install just the guides or pin a reviewed engine and roll back permission changes',async()=>{
+  const first=await reviewEngine(true);
+  const [guides]=await install(first);
+  assert.equal(guides.instructions,'Use bold type.');
+  assert.equal(guides.engine,undefined);
+  assert.match(guides.engineUnavailable!,/guides were installed/);
+  assert.deepEqual(guides.omitted,['cue-engine.json']);
+  assert.doesNotMatch(await fs.readFile(path.join(state,'skills.json'),'utf8'),/Never run/);
+  const {token,skill}=await reviewEngine(true);
+  const [both]=await call({action:'install',token,replace:guides.id,engineDigest:skill.engine!.digest});
+  assert.deepEqual(both.engine,skill.engine);
+  assert.ok(both.files.includes('cue-engine.json'));
+  assert.deepEqual(both.omitted,[]);
+  assert.equal(both.engineUnavailable,undefined);
+  const update=await reviewEngine(true,{...plugin,permissions:['pictures']});
+  assert.notEqual(update.skill.engine?.digest,skill.engine?.digest);
+  await call({action:'install',token:update.token,replace:guides.id,engineDigest:skill.engine!.digest},409);
+  assert.deepEqual((await call())[0].engine,both.engine);
+  const [old]=await call({action:'rollback',id:guides.id,version:both.version,previous:guides.version});
+  assert.equal(old.engine,undefined);
+  assert.equal(old.instructions,guides.instructions);
+});
+
+test('unsupported engines stay inert with an explanation and only usable guidance can still install',async()=>{
+  const bad={...plugin,api:100};
+  const {skill}=await reviewEngine(true,bad);
+  assert.equal(skill.engine,undefined);
+  assert.match(skill.engineUnavailable!,/incompatible/i);
+  const file={path:'cue-engine.json',text:JSON.stringify(bad)};
+  await call({folder:'kit',files:[file]},400,'/preview');
+  await call({folder:'kit',files:[{...file,text:'{'}]},400,'/preview');
+});

@@ -1,6 +1,8 @@
 import {alternateOpening} from '../shared/opening.ts';
 import {canon} from '../shared/comparison.ts';
 import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
+import {currentSkillGeneration, graphicsEngineFor} from './skillLibrary.ts';
+import {renderEngineFilm, reviewEngineFilm} from './engineFilm.ts';
 import {validSkills} from '../shared/skillRouting.ts';
 import {openingPitch} from './openingPitch.ts';
 import {inspectFootage, previewsCurrent, type SampledPreviews} from './footageEvidence.ts';
@@ -1001,6 +1003,56 @@ function registerMotion(app:Express):void {
       ...(reference!==undefined && {reference:{kind:'file',id:reference,frames:false}}),
       ...(brief && {motion:{...brief,stills:[]}})});
   }
+  const approvals = new Map<string,{
+    req:DesktopRequest; seed:number; skill:string; generation:number; scope:string; review:string; expires:number;
+  }>();
+  async function inspectEngine(req:DesktopRequest, seed:number, signal:AbortSignal, skill?:string) {
+    await conversationFor(req);
+    const active = await graphicsEngineFor(req.message,skill);
+    if (!active) throw new SkillSelectionError('No matching engine is enabled. Select a compatible engine or choose guidance separately.');
+    const snapshot = await snapshotFor(req,{analyze:signal});
+    const film = await filmInput(req,{...snapshot,reference:snapshot.reference?.kind==='file'?snapshot.reference:undefined},signal);
+    const review = reviewEngineFilm(film,{...active,seed});
+    return {active,snapshot,film,review};
+  }
+  route('engine-review',async(body,signal)=>{
+    const {brief,seed,skill,conversation} = fields(body,['project','base','brief','seed','skill','conversation','motionPreview','reference']);
+    requireInput(!!brief && typeof conversation==='string' && typeof seed==='number' &&
+      Number.isSafeInteger(seed) && seed>=0 && seed<=0xffffffff &&
+      (skill===undefined || typeof skill==='string' && skill.length>0 && skill.length<=256));
+    const req = local(body);
+    const {active,snapshot,review} = await inspectEngine(req,seed,signal,skill);
+    await revalidate(req,snapshot);
+    signal.throwIfAborted();
+    if (active.generation!==currentSkillGeneration()) throw new RequestError(409,changed);
+    for (const [id,item] of approvals) if (item.expires<=Date.now()) approvals.delete(id);
+    if (approvals.size>=16) approvals.delete(approvals.keys().next().value!);
+    const token = randomUUID();
+    approvals.set(token,{req,seed,skill:active.skill.id,generation:active.generation,scope:snapshot.scope,
+      review:digest(JSON.stringify(review)),expires:Date.now()+lifetime});
+    return {...review,token};
+  });
+  route('engine-run',async(body,signal)=>{
+    const {token,approve} = fields(body,['token','approve']);
+    requireInput(typeof token==='string' && typeof approve==='boolean');
+    const pending = approvals.get(token);
+    approvals.delete(token);
+    if (!pending || pending.expires<=Date.now()) throw new RequestError(409,expired);
+    if (!approve) return {cancelled:true};
+    const {req,seed,skill,generation,scope} = pending;
+    function checkAccess() {
+      if (generation!==currentSkillGeneration()) throw new SkillSelectionError('Skills changed. Review engine access again.');
+    }
+    checkAccess();
+    const {active,snapshot,film,review} = await inspectEngine(req,seed,signal,skill);
+    if (scope!==snapshot.scope || pending.review!==digest(JSON.stringify(review))) throw new RequestError(409,changed);
+    const proposal = await renderEngineFilm(film,{...active,seed,signal,confirm:async()=>{
+      checkAccess();
+      await revalidate(req,snapshot);
+      checkAccess();
+    }});
+    return finishMotion(req,snapshot,proposal,signal,{remember:true,requireSharing:checkAccess});
+  });
   route('storyboard',async(body,signal)=>{
     const {project,base,reference,starts} = fields(body,['project','base','reference','starts']);
     requireInput(typeof reference==='string' && (starts===undefined ||

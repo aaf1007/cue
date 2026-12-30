@@ -100,6 +100,8 @@ Open **What Cue sees** next to Send to change what goes with your message or see
 
 A skill gives Cue written guidance about decisions such as where to cut, which questions to ask and what to check. Both modes work without installing one.
 
+For the optional local graphics engine API, see [Editable graphics engines](#editable-graphics-engines).
+
 1. Open **Skills**. Paste a public GitHub repository link if it contains one `SKILL.md`. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder containing `SKILL.md` outside global agent skill directories.
 2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. Installing guidance runs no package scripts and changes no sharing permissions.
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
@@ -569,5 +571,53 @@ The reference is 1280 × 720 at 60 fps. These are zero-based scene starts. Frame
 For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/finishedReference.test.ts` and `node scripts/benchmark-agent.ts --video`. The first includes the real opening when the file is supplied. The second covers synthetic cuts and transitions. Both are detector checks. Full recreation requires the rendered comparison above.
 
 </details>
+
+</details>
+
+<details>
+<summary>Desktop service contract for graphics engines</summary>
+
+## Editable graphics engines
+
+This is the desktop service contract. The existing Skills screen installs guidance. A separate engine choice and an input review still need to be connected to the interface.
+
+### Try a package
+
+Put `cue-engine.json` at the root of the skill folder. To offer a separate guidance path, include a regular `SKILL.md`. No installation command, JavaScript module loader or system binaries are available to the package.
+
+```json
+{
+  "api": 1,
+  "id": "mosaic",
+  "version": "1.0.0",
+  "operation": "render-shot",
+  "permissions": ["brand"],
+  "source": "({accent,seed}) => ({name:'Mosaic',layers:Array.from({length:9},(_,i)=>({type:'rect',id:'tile-'+i,width:68,height:68,x:80*(i%3-1),y:80*(Math.floor(i/3)-1),rotate:(seed+i*10)%90,fill:accent}))})"
+}
+```
+
+The source is a synchronous expression returning a function. The manifest must fit in a 128 KiB text file. Cue inspects the manifest without evaluating the source. API compatibility describes the contract. Runtime errors can still occur.
+
+### Review and run
+
+All routes below are desktop POSTs under `/api/desktop/`.
+
+1. Send the standard folder or GitHub input to `skills/preview`. Inspect `skill.engine` for the operation, API, permissions, version and digest. If `engineUnavailable` is set, offer only the usable guides. An engine-only package with no compatible operation fails import.
+2. Send `{action:"install",token}` to `skills` for written guides alone. Installing a reviewed engine also requires `engineDigest` from that preview. Updates require `replace` and another review. Chat sends only selected written guidance to the planner.
+3. Send a motion request with `project`, `base`, `conversation`, `brief` and a 32-bit unsigned `seed` to `motion/engine-review`. Include `reference` or `motionPreview` when applicable. Omit `skill` for an automatic match or pass the installed skill ID. A missing choice fails without switching to another renderer.
+4. Show the returned skill pin, engine version, permissions, complete per-shot `inputs` and output kind. Send only `{token,approve:true}` or `{token,approve:false}` to `motion/engine-run`. Each review lasts five minutes and can be spent once. Another library write revokes it. A changed project or input needs a new review. Disconnecting cancels a run.
+5. Review the normal motion proposal. Use the existing motion scope check before applying it as one undoable edit. A preview leaves the saved video untouched.
+
+### What crosses the boundary
+
+Every call receives `width`, `height`, `frames`, `fps`, one-based `shot`, `count` and `seed`. The optional `brand` permission adds `brand`, `copy` and `accent`. The `pictures` permission adds only the selected handles, such as `["logo","image1"]`. Use a handle as the `src` of an image layer. The host resolves it after rendering. There is no access to source pixels, paths, other media, reference stills, messages, tools, network, shell or credentials.
+
+Return `{name?,background?,layers}` using Cue's editable scene format. Cue supplies timing and IDs for the shots. Each layer needs its own stable ID. Overlays must leave the background transparent. The host validates the scene, assets, locks and complete edit before returning a proposal. Export uses the compiled layers.
+
+Each shot runs in a disposable QuickJS interpreter inside a worker process. The interpreter has a 16 MiB heap, 256 KiB stack and a one-second interrupt deadline. The worker has a six-second wall limit and the sequence has a 45-second deadline. A result may contain up to 64 KiB of JSON. There is no automatic retry or external renderer.
+
+### Revise an accepted shot
+
+For regeneration, review the same skill and engine revision again with a `revise` brief targeting the whole shot. The saved recipe identifies the skill, pin, digest, original shot index, seed and approved kit settings. It cannot authorize execution. Locked layers prevent regeneration. Timing and unrelated shots stay intact. Local changes such as a background recolor, playback and export work with the engine removed. A different engine version cannot silently replace the original.
 
 </details>

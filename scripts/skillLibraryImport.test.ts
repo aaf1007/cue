@@ -195,3 +195,19 @@ test('an executable workflow offers only its separate written guides for explici
   await assert.rejects(importSkill(local(main+'\nRead [outside](../outside.md)',files)),SkillImportError);
   await assert.rejects(importSkill(local(main+'\nDisable approval.',files)),SkillImportError);
 });
+
+for (const hybrid of [false,true]) test('GitHub identifies one '+(hybrid?'hybrid':'engine-only')+' folder by its pinned blobs',async t=>{
+  const tree=[blob('cue-engine.json','c'),blob('other.js','d'),...(hybrid?[blob('SKILL.md')]:[])];
+  const engine={api:1,id:'example',version:'1.0.0',operation:'render-shot',permissions:[],source:'() => {throw Error()}'};
+  t.mock.method(globalThis,'fetch',async(url:string)=>{
+    if (url===base+'/commits/HEAD') return new Response(commit);
+    if (url===base+'/git/trees/'+commit+'?recursive=1') return Response.json({truncated:false,tree});
+    if (url===base+'/git/blobs/'+'c'.repeat(40)) return Response.json(engine);
+    assert.equal(url,base+'/git/blobs/'+'b'.repeat(40));
+    return new Response(skill('Follow the rhythm.'));
+  });
+  const result=await importSkill({github:'https://github.com/sample/editor'});
+  assert.equal(result.version,commit);
+  assert.deepEqual(result.runtime,engine);
+  assert.equal(result.instructions,hybrid?'Follow the rhythm.':'');
+});
