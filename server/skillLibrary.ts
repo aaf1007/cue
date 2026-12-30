@@ -17,7 +17,10 @@ const file = path.join(STATE, 'skills.json');
 const storageLimit = 8 * 1024 * 1024;
 
 function publicSkill({runtime, ...skill}: SkillBundle): SkillPackage {
-  return runtime ? {...skill,engine:describeEngine(runtime)} : skill;
+  if (!runtime) return skill;
+  const manifest = 'cue-engine.json';
+  return {...skill,engine:describeEngine(runtime),files:[...skill.files,manifest],
+    omitted:skill.omitted.filter(file=>file!==manifest)};
 }
 
 function revision(skill: SkillBundle): string {
@@ -200,6 +203,7 @@ export function registerSkillLibrary(app: Express) {
         return change(entries => install(entries, review, replace));
       }
       if (!guides.instructions) throw new SkillConflict('This package needs explicit engine approval.');
+      if (runtime) guides.engineUnavailable = 'Only the guides were installed. Review the engine separately to enable it.';
       return change(entries => install(entries, {...review,skill:guides}, replace));
     }
     const {version,previous} = req.body ?? {};

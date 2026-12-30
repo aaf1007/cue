@@ -2252,3 +2252,23 @@ test('only one concurrent approval can spend a review, and expired reviews never
   assert.equal((await post('motion/engine-run',{token:expired.token,approve:true})).status,409);
   assert.deepEqual(await calls(),[]);
 });
+
+test('the same hybrid package can direct the planner or run locally without sending its code or model context',async()=>{
+  const source='input=>({name:"Engine side",layers:[{id:"local",type:"circle",r:40}]})';
+  const files=[{path:'SKILL.md',text:'---\nname: Orbit\ndescription: Orbit artwork\n---\nHold a quiet finish.'},
+    {path:'cue-engine.json',text:JSON.stringify({id:'orbits',api:1,version:'1.0.0',permissions:[],operation:'render-shot',source})}];
+  const {token,skill}=await api<{token:string;skill:InstalledSkill}>('skills/preview',{folder:'orbit',files});
+  const library=await api<InstalledSkill[]>('skills',{action:'install',token,engineDigest:skill.engine!.digest});
+  const {project:id,conversation,base}=await draft((await video((await project()).id)).id);
+  const body={project:id,conversation,base,brief:{...defaultMotion('Create an Orbit animation'),brand:'PrivateBrand'}};
+  const req=motionRequest(body);
+  const guide=await preview({...req,skills:selectSkills(library,req.message,{lead:skill.id})});
+  assert.match(guide.prompt,/Hold a quiet finish/);
+  assert.doesNotMatch(guide.prompt,/Engine side|input=>/);
+  assert.equal((await cancel(guide.id)).status,200);
+  const review=await reviewEngine({...body,seed:4});
+  assert.doesNotMatch(JSON.stringify(review),/PrivateBrand|Hold a quiet finish|Engine side/);
+  assert.equal(review.engine.id,'orbits');
+  assert.equal((await runEngine(review.token)).after.scenes![0].name,'Engine side');
+  assert.deepEqual(await calls(),[]);
+});

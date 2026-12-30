@@ -204,10 +204,15 @@ test('a hybrid skill can install just the guides or pin a reviewed engine and ro
   const [guides]=await install(first);
   assert.equal(guides.instructions,'Use bold type.');
   assert.equal(guides.engine,undefined);
+  assert.match(guides.engineUnavailable!,/guides were installed/);
+  assert.deepEqual(guides.omitted,['cue-engine.json']);
   assert.doesNotMatch(await fs.readFile(path.join(state,'skills.json'),'utf8'),/Never run/);
   const {token,skill}=await reviewEngine(true);
   const [both]=await call({action:'install',token,replace:guides.id,engineDigest:skill.engine!.digest});
   assert.deepEqual(both.engine,skill.engine);
+  assert.ok(both.files.includes('cue-engine.json'));
+  assert.deepEqual(both.omitted,[]);
+  assert.equal(both.engineUnavailable,undefined);
   const update=await reviewEngine(true,{...plugin,permissions:['pictures']});
   assert.notEqual(update.skill.engine?.digest,skill.engine?.digest);
   await call({action:'install',token:update.token,replace:guides.id,engineDigest:skill.engine!.digest},409);
