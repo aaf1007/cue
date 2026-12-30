@@ -25,10 +25,13 @@ export async function checkRendererChat(api) {
   const endpoint='/api/project/'+id;
   const original=await api(endpoint);
   const approvals=[];
+  const drafts=[];
   const route=async(path,{method,postData})=>{
     if (path==='/api/desktop/motion/engine-run') approvals.push(JSON.parse(postData).approve);
     if (path==='/api/desktop/skills/folder') return post('skills/preview',{folder:'launch-video',files});
-    return api(path,{method,body:postData && JSON.parse(postData)});
+    const result=await api(path,{method,body:postData && JSON.parse(postData)});
+    if (result?.after) drafts.push(result.after);
+    return result;
   };
   const wait=(page,selector)=>page.waitFor(q(selector)+'?.offsetWidth>0');
   const session=work=>withLaunchEditor(api,{id,projectId,route},async browser=>{
@@ -121,5 +124,37 @@ export async function checkRendererChat(api) {
     assert.equal((await api(endpoint)).hash,original.hash);
     assert.equal((await readFile('calls.jsonl','utf8')).trim().split('\n').map(row=>JSON.parse(row)).filter(c=>!c.status).length,1);
     console.log('Kept the planned opening and title, rendered nine engine shots and sent just one model request.');
+    const mixed=drafts.at(-1);
+    await page.press('.ms-strip button:nth-child(4)');
+    await page.press('.cue-motion-thread '+field);
+    await page.type('Use the skill’s version for the opening.');
+    await chat('Review change');
+    await wait(page,panel);
+    assert.match(await page.evaluate(q(panel)+'.innerText'),/Shot 1 ·/);
+    await chat('Render preview');
+    const choice='select[aria-label="Shot renderer"]';
+    await page.waitFor(q(choice)+'?.value==="skill:launch-video"');
+    await capture(page,'override');
+    const override=drafts.at(-1);
+    assert.deepEqual(override.scenes[0].rendering.preference,override.scenes[0].rendering.by);
+    assert.equal(override.scenes[0].rendering.by.id,'launch-stock');
+    assert.deepEqual(override.scenes.slice(1),mixed.scenes.slice(1));
+    assert.deepEqual(override.sounds,mixed.sounds);
+    assert.equal((await api(endpoint)).hash,original.hash);
+    await pressText(page,'.mc-draft button','Undo change');
+    await page.waitFor(q('.ms-strip button:nth-child(4)')+'.ariaPressed==="true"');
+    assert.equal(await page.evaluate(q('.ms-renderer')+'.innerText'),'Cue');
+    await page.press('.ms-strip button:first-child');
+    await page.evaluate('const picker='+q(choice)+';picker.value="skill:launch-video";picker.dispatchEvent(new Event("change",{bubbles:true}))');
+    await wait(page,panel);
+    await chat('Render preview');
+    await page.waitFor(q(choice)+'?.value==="skill:launch-video"');
+    assert.deepEqual(drafts.at(-1),override);
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    const saved=(await api(endpoint)).edit;
+    assert.deepEqual(saved.scenes[0].rendering,override.scenes[0].rendering);
+    assert.deepEqual(saved.sounds,mixed.sounds);
+    console.log('Changed only the opening, undid the preview, reproduced it with the picker and saved one edit.');
   });
 }

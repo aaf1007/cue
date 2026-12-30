@@ -20,7 +20,9 @@ import {hasLocks, scenePictures, sceneSpans, validateTimeline} from '../../share
 import {MotionChat, type MotionThread} from './MotionChat.tsx';
 import {revisionBrief, reviseDraft, shotLabel, shotLock, type Draft as Proposal} from './motionRevision.ts';
 import {acceptsSuggestion, choiceReply, motionPitch, motionQuestion, pitchReply, referenceColors, referenceQuestionShot, refineMotionBrief, suggestedRevision} from './motionConversation.ts';
-import type {MotionScene} from '../../shared/scene.ts';
+import {shotRendering, type MotionScene} from '../../shared/scene.ts';
+import {ShotRenderer} from './ShotRenderer.tsx';
+import {rendererCommand, rendererDecision, rendererTarget, type RendererCommand} from './rendererChat.ts';
 import type {Storyboard} from '../../shared/storyboard.ts';
 import {hasContent, timelineFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
 import {recordingSources} from '../../shared/visuals.ts';
@@ -279,9 +281,9 @@ export function MotionStudio(props:Props):React.ReactElement {
     book.check(video.id,edit,next.after);
     await inspect(next,signal,!!proposal);
     signal.throwIfAborted();
+    if (input.brief.target) select(input.brief.target);
     if (!thread) return;
     if (proposal) setPrevious({draft:proposal,selection});
-    if (input.brief.target) select(input.brief.target);
     if (!proposal) setBrief({...input.brief,stills:[]});
     else patch({stills:[]});
     setReply('');setAdvice(undefined);
@@ -331,9 +333,31 @@ export function MotionStudio(props:Props):React.ReactElement {
     });
   }
 
+  function renderShot(command:RendererCommand,message:string,skill?:DrawingSkill):void {
+    void run('Checking this shot…',async signal=>{
+      if (proposal && !proposal.previewId) throw new Error('Keep your manual changes before switching renderer.');
+      const scene=rendererTarget(current,command,selection);
+      const rendering=shotRendering(scene);
+      const decision=rendererDecision({action:command.action,rendering,library,
+        selected:skill ?? (pending?.choice?.lead ? motionEngine(library,message,pending.choice) : undefined)});
+      const input:MotionRequest={project:video.id,base,reference,conversation,motionPreview:proposal?.previewId,
+        brief:{...brief,...(!proposal && rendering?.kit),mode:'revise',word:undefined,stills:[],
+          message:'Regenerate this shot',target:{scene:scene.id}}};
+      if (decision.kind==='missing') throw new Error('The saved engine is unavailable. The current shot is unchanged.');
+      if (decision.kind==='engine') {
+        const seed=command.action==='regenerate' && rendering?.by!=='cue' ? undefined : rendering?.seed;
+        return reviewDrawing({input,message,skill:decision.skill,choice:{override:decision.override},seed},signal);
+      }
+      const result=await desktopApi.changeRenderer(input,decision.action,signal);
+      await preview(result,input,signal,message,'local');
+    });
+  }
+
   function generate(useModel:boolean):void {
     if (!inline && !ready) return;
     const asking = !!inline && ask;
+    const command=aboutShot && !asking && rendererCommand(skillMessage);
+    if (command) return renderShot(command,skillMessage);
     const message = inline && text || (started ? useModel?'Make the draft':'Preview locally' : brief.message);
     void run(useModel?'Preparing a private preview…':proposal?'Updating this shot…':'Drawing a local sketch…',async signal=>{
       if (proposal && !proposal.previewId) throw new Error('Keep your manual changes before asking for another revision.');
@@ -562,6 +586,9 @@ export function MotionStudio(props:Props):React.ReactElement {
   const review=drawing ? <EngineApproval review={drawing.review} approve={draw} usePlan={drawing.plan ? previewPlan : undefined} cancel={back} disabled={busy}/> :
     outgoing && <AgentPreview inline={!!inline} outgoing={outgoing} send={send} back={back} disabled={busy}/>;
   const rendering=engine && <EngineMode skill={engine} mode={preference} change={setPreference} disabled={blocked}/>;
+  const renderer=aboutShot && target && !selection?.layer &&
+    <ShotRenderer scene={target} label={shotLabel(current,selection)?.split(' · ')[0] ?? target.name} change={renderShot}
+      disabled={work || loading || measuring || book.unreadable(video.id) || !!text && !!inline}/>;
   const localLabel=localEngine ? 'Review engine' : 'Preview locally';
   if (thread && inline) {
     const turnBlocked = busy || leaving || measuring || reviewing || loading || book.unreadable(video.id) ||
@@ -605,6 +632,7 @@ export function MotionStudio(props:Props):React.ReactElement {
         {!proposal && !started && <p>{pitch.idea}</p>}
         {!proposal && started && !askForChoice && !advice && <p>Ready to try it? Play a local sketch or review what I’ll send to the model.</p>}
         {rendering}
+        {renderer}
         {question && <p>{question.pitch}</p>}
         {askForChoice && !continuing && <p>{askForChoice}</p>}
         {colors.length>0 && <div className="mc-palette" role="img" aria-label={'Reference colors '+colors.join(', ')}>
@@ -648,7 +676,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       onMessage={value=>{player.current?.pause();setReply(value);}} scope={scope} quoting={quoting} question={guidance} progress={progress} applying={applying} problem={issue || props.issue}
       disabled={disabled} status={proposal?'Draft · Unsaved':measuring?'Analyzing…':'Direction'}
       primary={pick?'Update preview':answer?'Reply':ask?'Review question':aboutShot?'Review change':engineOnly?'Review engine':'Review draft'}
-      local={ask || pick || answer || accepting ? undefined : aboutShot?'Try locally':localLabel} onSubmit={submit} onLocal={()=>generate(false)}
+      local={ask || pick || answer || accepting || aboutShot && rendererCommand(skillMessage) ? undefined : aboutShot?'Try locally':localLabel} onSubmit={submit} onLocal={()=>generate(false)}
       onOpen={()=>setAdvanced(true)} onClose={reviewing?back:proposal?close:closeDraft} onStop={back}
       files={!proposal && brandKit} onLogo={()=>logo.current?.click()} onImages={()=>screens.current?.click()}
       reference={(!proposal || reference) && <details className="mc-reference" open={reference && !board ? true : undefined}>
@@ -749,6 +777,7 @@ export function MotionStudio(props:Props):React.ReactElement {
           {review || (expandReference && board ? null : stage)}
         </div>
         <section className="motion-side motion-controls" aria-label="Graphic properties">
+          {renderer}
           {proposal && <div className="motion-summary">
             {mode==='direct' && proposal.choices && <MotionOptions choices={proposal.choices} edit={current} busy={work}
               onTry={tryChoice} onLock={lockOpening}/>}
