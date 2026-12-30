@@ -4,7 +4,7 @@ import './welcomeGuide.css';
 
 export function WelcomeTitle({children, mark}: {children: React.ReactNode; mark: string}): React.ReactElement {
   return <h1 className="welcome-title" tabIndex={-1}>{children} <span>{mark}
-    <svg aria-hidden="true" viewBox="0 0 258 33" fill="currentColor">
+    <svg aria-hidden="true" viewBox="0 0 258 33" preserveAspectRatio="none" fill="currentColor">
       <path d="M2 23C44 10 142-2 212 4c16 1 38 3 43 7 4 4 0 6-4 6C174 9 81 14 8 29c-8 2-10-3-6-6Z"/>
       <path d="M27 30C94 13 164 6 233 13c7 1 13 5 3 5-67-4-146 2-207 15-4 0-5-2-2-3Z"/>
     </svg>
