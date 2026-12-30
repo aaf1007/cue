@@ -12,6 +12,7 @@ import {makeCueRoot,stageCue} from './desktop-test.mjs';
 import {offlineLaunch,verifyNetwork} from './desktopMetrics.ts';
 import {startFixtureServer} from './desktopServerFixture.mjs';
 import {launchFiles} from './prepareLaunchEngine.ts';
+import {checkLaunchEditor} from './launchEditorFixture.mjs';
 
 // Disconnect when shot two actually starts, after one complete result. This
 // catches a partially published draft and avoids timing guesses on slow Macs.
@@ -98,6 +99,18 @@ async function compare(api) {
 
   const revision={...input,motionPreview:rendered.previewId,brief:{...brief,mode:'revise',
     message:'Keep the motion, change the background to blue.',target:{scene:scenes[0].id}}};
+  const regenerate=()=>post('motion/engine-review',{...revision,skill:skill.id,seed:24,
+    brief:{...revision.brief,message:'Regenerate just this shot',accent:'#ff6748'}});
+  const single=await regenerate();
+  assert.equal(single.inputs.length,1);
+  assert.equal(single.inputs[0].shot,1);
+  const replacement=await post('motion/engine-run',{token:single.token,approve:true});
+  assert.notDeepEqual(replacement.after.scenes[0].layers,scenes[0].layers);
+  assert.deepEqual(replacement.after.scenes.map(timing),scenes.map(timing));
+  assert.deepEqual(replacement.after.scenes.slice(1),scenes.slice(1));
+  assert.deepEqual(replacement.after.sounds,rendered.after.sounds);
+  assert.deepEqual((await api(endpoint)).edit,edit);
+  assert.equal(await readFile('calls.jsonl','utf8'),calls);
   const chat=await post('requests',{project:id,base,conversation:input.conversation,turn:randomUUID(),
     message:revision.brief.message,selection:null,model:'gpt-6-luna',policy:'Review',sharing:{details:true},
     motion:revision.brief,motionPreview:revision.motionPreview});
@@ -106,18 +119,16 @@ async function compare(api) {
   const {motion:viaChat}=await post('requests/'+chat.id+'/send');
   assert.equal(viaChat.after.scenes[0].background,'#2563eb');
   await post('skills',{action:'remove',id:skill.id});
+  await assert.rejects(regenerate(),/No matching engine/);
   const local=await post('motion/draft',revision);
   assert.deepEqual(local.after,viaChat.after);
   assert.deepEqual(local.after.scenes[0].layers,scenes[0].layers);
   assert.deepEqual(local.after.scenes.slice(1),scenes.slice(1));
   assert.deepEqual(local.after.sounds,rendered.after.sounds);
   assert.deepEqual(await post('motion/draft',{...revision,check:local.scope}),{ok:true});
-  const save=(body,hash)=>api(endpoint+'/edit',{method:'PUT',body,base:hash});
-  const first=await save(local.after,base);
-  const reverted=await save(edit,first.hash);
-  assert.deepEqual((await api(endpoint)).edit,edit);
-  const kept=await save(local.after,reverted.hash);
-  assert.equal(kept.hash,first.hash);
+  await checkLaunchEditor(api,{id,original:edit,rendered:rendered.after,revised:viaChat.after,pictures:[logo,screen]});
+  const kept=await api(endpoint);
+  assert.deepEqual(kept.edit,local.after);
   await writeFile('kept.json',JSON.stringify({id,hash:kept.hash,frames:local.targets.frames}));
 }
 
@@ -180,6 +191,7 @@ if (process.argv[2]==='--worker') {
       const {command,args}=step==='compare' ? direct : offline;
       execFileSync(command,[...args,step],{cwd:root,stdio:'inherit',timeout:240000,env:{
         CUE_DESKTOP_ROOT:app,CUE_TEST_ROOT:root,STUDIO_REPO:root,STUDIO_STATE:path.join(root,'state'),
+        STUDIO_CHROME:path.join(app,'browser/chrome-headless-shell'),
         HOME:root,TMPDIR:root,LANG:'en_US.UTF-8',PATH:path.join(app,'tools')+':/usr/bin:/bin',
       }});
     }

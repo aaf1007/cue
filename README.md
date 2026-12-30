@@ -629,6 +629,6 @@ The output is a normal hybrid folder. The direct GitHub import still offers only
 
 Cue schedules the shots. The adapter uses a fixed rotation of builders, approximates type metrics and represents pictures in square boxes. It samples vertical motion at up to 48 points per shot. Canvas effects, browser typography, the original scene selection and film pipeline, and upstream sound routines remain unsupported. No external renderer is invoked.
 
-The headless check uses the same brief and generated kit on both paths. It interrupts the second engine shot, retries from a new review, and compares a chat recolor to the same local change after removal. It restores and reapplies the saved edit through the service, restarts under a loopback-only network policy and checks a still, the decoded MP4 frame count and representative colors. The interactive editor's undo and redo controls are covered separately by `verify:direction`.
+The headless check uses the same brief and generated kit on both paths. It interrupts the second engine shot, retries from a new review and regenerates one selected shot. It compares a simulated chat recolor with the same local change after engine removal. The timeline applies both proposals, shows the new color, saves two undos and two redos and plays the result. The server then restarts with only loopback traffic permitted and checks a still, the decoded MP4 frame count and representative colors.
 
 </details>
