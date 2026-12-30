@@ -735,7 +735,15 @@ try {
     const candidate = await evaluate('__studio.edit');
     await page.goto(url + '/api/chat/stub');
     assert.deepEqual(read(quickFile), small, 'the held save must leave the disk unchanged');
-    await page.send('Fetch.failRequest', {requestId: quickPaused[0], errorReason: 'Failed'});
+    // Navigation can cancel the autosave and start a keepalive retry. Fail every pending PUT
+    // before disabling interception, which would otherwise release the retry to the server.
+    for (const requestId of quickPaused) {
+      try {
+        await page.send('Fetch.failRequest', {requestId, errorReason: 'Failed'});
+      } catch (error) {
+        if (!/^Fetch\.failRequest: Invalid InterceptionId\.?$/.test(error.message)) throw error;
+      }
+    }
     await stopInterception();
     // Studio opens on another project first: the notice names the one with work to get back.
     await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true');
@@ -757,11 +765,13 @@ try {
   } finally {
     await stopInterception().catch(() => {});
     await evaluate('localStorage.setItem("studio.project", ' + json(project) + '); true').catch(() => {});
-    fs.rmSync(quickDir, {recursive: true, force: true});
+    fs.rmSync(quickDir, {recursive: true, force: true, maxRetries: 3});
   }
 
   // Back shows a page as it was left, while a later page in the tab may have kept a cut of its own, or dealt with the
   // one the first page left unsaved. So the page loads again, on what the disk and this tab hold now.
+  // The bundled headless shell disables the back/forward cache. Full Chrome must still exercise it.
+  const uncached = process.argv.includes('--uncached-history');
   const twice = 'zz-recovery-' + randomUUID().slice(0, 8);
   const twiceDir = path.join(VIDEOS, twice);
   const twiceFile = path.join(twiceDir, 'edit.json');
@@ -789,7 +799,12 @@ try {
   const back = async () => {
     await evaluate('history.back(); true').catch(() => {});
     await wait(loaded, 'first page loaded again');
-    assert.equal(await evaluate('sessionStorage.getItem("cached")'), 'yes', 'Back did not return to the page as it was left');
+    if (uncached) {
+      assert.equal(await evaluate('performance.getEntriesByType("navigation")[0].type'), 'back_forward');
+      assert.equal(await evaluate('sessionStorage.getItem("cached")'), null);
+    } else {
+      assert.equal(await evaluate('sessionStorage.getItem("cached")'), 'yes', 'Back did not return to the page as it was left');
+    }
   };
   try {
     fs.cpSync(path.join(dir, 'raw'), path.join(twiceDir, 'raw'), {recursive: true});
@@ -819,7 +834,7 @@ try {
     await answer('Load disk version');
     await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2', 'cut given up');
     // Something else may load the page again first, as Vite's client does once the server has restarted.
-    for (const early of [false, true]) {
+    for (const early of uncached ? [false] : [false, true]) {
       if (early) {
         await start();
         await saves(true);
@@ -866,22 +881,24 @@ try {
     await openAgain();
     assert.deepEqual(await evaluate('[__studio.undoDepth, __studio.edit.notes]'), [0, twice]);
 
-    // Studio stopped meanwhile: the page waits for it, and what the later page kept is offered then.
-    await start();
-    await click('[data-clip-id=coffee]'); // so that ⌘D below would add a shot
-    await openAgain('?later');
-    await saves(true);
-    await duplicate();
-    await page.send('Network.setBlockedURLs', {urls: [url + '/api/*']});
-    await evaluate('history.back(); true').catch(() => {});
-    await wait('/answering/.test(document.querySelector(".starting-over")?.textContent)', 'note that Studio is not answering');
-    await page.key('d', 4); // reaches nothing
-    assert.equal(await evaluate('__studio.edit.clips.length'), 2);
-    await saves(false);
-    await wait(loaded + ' && !!document.querySelector(".banner.recovered") && __studio.edit.clips.length===3', 'cut the later page kept');
-    await answer('Load disk version');
-    await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2 && !__studio.dirty', 'disk version loaded');
-    assert.deepEqual(read(twiceFile), first);
+    if (!uncached) {
+      // Studio stopped meanwhile: the page waits for it, and what the later page kept is offered then.
+      await start();
+      await click('[data-clip-id=coffee]'); // so that ⌘D below would add a shot
+      await openAgain('?later');
+      await saves(true);
+      await duplicate();
+      await page.send('Network.setBlockedURLs', {urls: [url + '/api/*']});
+      await evaluate('history.back(); true').catch(() => {});
+      await wait('/answering/.test(document.querySelector(".starting-over")?.textContent)', 'note that Studio is not answering');
+      await page.key('d', 4); // reaches nothing
+      assert.equal(await evaluate('__studio.edit.clips.length'), 2);
+      await saves(false);
+      await wait(loaded + ' && !!document.querySelector(".banner.recovered") && __studio.edit.clips.length===3', 'cut the later page kept');
+      await answer('Load disk version');
+      await wait('!document.querySelector(".banner") && __studio.edit.clips.length===2 && !__studio.dirty', 'disk version loaded');
+      assert.deepEqual(read(twiceFile), first);
+    }
 
     await start();
     await saves(true);

@@ -67,13 +67,14 @@ async function waitForReady(child, expected, timeoutMs = 30000) {
   }
 }
 
-let passed = false;
-try {
-  // Wait for our own server to bind. An existing server on a reused port must never receive a test write.
-  await waitForReady(server, 'Studio running at http://127.0.0.1:' + port);
-  console.log('Using an isolated library with generated footage and local chat fixtures.');
+async function checkEditor() {
   await run('check-first-run.mjs');
   await run('check-home.mjs');
+  if (process.argv.includes('--workspaces')) {
+    const args = process.argv.includes('--uncached-history') ? ['--uncached-history'] : [];
+    await run('check-workspaces.mjs', ...args);
+    return;
+  }
   await run('check-workspaces.mjs', '--keep');
   const projects = (await fs.readdir(videos)).filter(name => name.startsWith('zz-workspaces-'));
   assert.equal(projects.length, 1);
@@ -95,6 +96,14 @@ try {
   // These use the Mac's own readers of people, pictures, codes and speech. The last needs macOS 26.
   if (process.platform === 'darwin') for (const script of ['check-backdrop.mjs', 'check-overlays.mjs', 'check-share.mjs']) await run(script);
   if (process.platform === 'darwin' && Number(os.release().split('.')[0]) >= 25) await run('check-voice.mjs');
+}
+
+let passed = false;
+try {
+  // Wait for our own server to bind. An existing server on a reused port must never receive a test write.
+  await waitForReady(server, 'Studio running at http://127.0.0.1:' + port);
+  console.log('Using an isolated library with generated footage and local chat fixtures.');
+  await checkEditor();
   passed = true;
   console.log('Editor verification passed.');
 } finally {
