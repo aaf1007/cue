@@ -20,6 +20,13 @@ const click = text=>pressText(page,dialog+' button',text);
 const state = ()=>cueRequest(page,path);
 const wait = text=>page.waitFor(q(dialog)+'?.innerText.includes('+JSON.stringify(text)+')',{what:text,timeout:30000});
 
+async function launch() {
+  page = await startCue({root,staged});
+  // Each relaunch gets a new page. Small runner displays otherwise collapse
+  // the sidebar into the drawer while the test is exercising its buttons.
+  await page.viewport(1240,760);
+}
+
 async function folder(line) {
   const text = '---\nname: quiet-story\ndescription: Quiet cinematic stories.\nlicense: MIT\nallowed-tools: Read\naccess: transcript\n---\n'
     +line+'\nSee [pacing](pacing.md).';
@@ -28,8 +35,7 @@ async function folder(line) {
 }
 
 try {
-  page = await startCue({root,staged});
-  await page.viewport(1240,760);
+  await launch();
   await open();
   await wait('No skills installed yet');
   const discover = process.argv.includes('--repository');
@@ -89,7 +95,7 @@ try {
   assert.equal(updated.enabled,false);
   assert.notEqual(updated.version,first.version);
   await page.close();
-  page = await startCue({root,staged});
+  await launch();
   await page.press(brief);
   await page.type('Make this quiet and cinematic.');
   const trigger = q('.nv-options [aria-label^="Skills"]');
@@ -130,7 +136,7 @@ try {
   await writeFile(root+'/reply.json',JSON.stringify({reply:{text:'Open on the first take.',
     operations:[{op:'addClip',id:'first',src:'source1',in:0,out:2}]}}));
   await writeFile(file,'{');
-  page = await startCue({root,staged});
+  await launch();
   await pressText(page,'.cue-app-notice button','Continue');
   await page.choose('.nv-add',desktopSample(root));
   await page.press(brief);
