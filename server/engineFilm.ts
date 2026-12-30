@@ -1,5 +1,5 @@
-import {backgroundRequest, isLaunchFilm, motionSelection, type MotionProposal} from '../shared/motionBrief.ts';
-import {hasLocks} from '../shared/motionTimeline.ts';
+import {isLaunchFilm, type MotionProposal} from '../shared/motionBrief.ts';
+import {revisionTarget} from './shotRenderer.ts';
 import {SceneError, validateScene, type MotionScene, type ShotRendering} from '../shared/scene.ts';
 import type {SkillRef} from '../shared/skillRouting.ts';
 import {describeEngine, engineInput, renderEngineShot, UnsupportedShot, type GraphicsEngine} from './graphicsPlugin.ts';
@@ -11,34 +11,15 @@ type Run = {
   skill: SkillRef;
   seed: number;
   mode?: ShotRendering['mode'];
+  override?: boolean;
   signal: AbortSignal;
   confirm: () => Promise<void>;
 };
 
-function revisionTarget(film: FilmInput, skill: SkillRef, digest: string): {shot: FilmShot; count: number} {
-  const {edit,brief} = film;
-  const selected = motionSelection(edit,brief.message,brief.target);
-  if (!selected || selected.layer || selected.requested.length || backgroundRequest(brief.message) !== 'none') {
-    throw new SceneError('Select a whole shot to regenerate. Use the layer or background controls for smaller changes.');
-  }
-  const {scene} = selected;
-  if (hasLocks(scene)) throw new SceneError('The selected shot or one of its layers is locked.');
-  // Only the schedule indices are reused. The caller must review the current
-  // kit and permissions again. Saved project data never selects code to run.
-  const recipe = scene.source && JSON.parse(scene.source)?.engine;
-  if (!recipe || recipe.digest !== digest || recipe.skill !== skill.id || recipe.pin !== skill.version ||
-      !Number.isInteger(recipe.count) || recipe.count < 1 || recipe.count > 128 ||
-      !Number.isInteger(recipe.index) || recipe.index < 0 || recipe.index >= recipe.count) {
-    throw new SceneError('Regeneration needs the original skill and engine version. This shot is still editable locally.');
-  }
-  const {id,from,frames,clip,height,width} = scene;
-  return {shot:{id,from,frames,clip,height,width,index:recipe.index,start:from},count:recipe.count};
-}
-
-function schedule(film: FilmInput, skill: SkillRef, digest: string, mode?:ShotRendering['mode']) {
-  const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest) : undefined;
+function schedule(film:FilmInput, digest:string, {skill,mode,override}:Pick<Run,'skill'|'mode'|'override'>) {
+  const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest,override) : undefined;
   const shots = revision ? [revision.shot] : filmShots(film);
-  const count = revision?.count ?? shots.length;
+  const count = revision?.rendering.count ?? shots.length;
   const native=new Map<string,MotionScene>();
   const keep=new Map<number,string>();
   if (mode && !revision) {
@@ -55,9 +36,9 @@ function schedule(film: FilmInput, skill: SkillRef, digest: string, mode?:ShotRe
   return {revision,shots,count,native,keep};
 }
 
-export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode}: Omit<Run,'signal'|'confirm'>) {
+export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override}: Omit<Run,'signal'|'confirm'>) {
   const manifest = describeEngine(engine);
-  const {shots,count,keep} = schedule(film,skill,manifest.digest,mode);
+  const {shots,count,keep} = schedule(film,manifest.digest,{skill,mode,override});
   const inputs = shots.filter(shot=>!keep.has(shot.index)).map(shot=>engineInput({engine,film,shot,count,seed}));
   return {engine:manifest,skill,inputs,output:'editable-layers',mode,
     cue:Array.from(keep,([index,reason])=>({shot:index+1,reason}))};
@@ -69,7 +50,7 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
   const signal = AbortSignal.any([run.signal,AbortSignal.timeout(45_000)]);
   signal.throwIfAborted();
   const {digest,id,version,permissions} = describeEngine(engine);
-  const {revision,shots,count,native,keep} = schedule(film,skill,digest,run.mode);
+  const {revision,shots,count,native,keep} = schedule(film,digest,run);
   const pin={id,version,digest,skill:skill.id,pin:skill.version};
   const scenes: MotionScene[] = [];
   let bytes = 0;
@@ -77,7 +58,7 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
     signal.throwIfAborted();
     await confirm();
     const original=native.get(shot.id);
-    const position={index:shot.index,count,mode:run.mode ?? 'prefer',launch:isLaunchFilm(film.brief)};
+    const position=revision?.rendering ?? {index:shot.index,count,mode:run.mode ?? 'prefer',launch:isLaunchFilm(film.brief)};
     let scene:MotionScene|undefined;
     if (!keep.has(shot.index)) {
       try {
@@ -101,7 +82,7 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
       ...(permissions.includes('brand') && {brand,copy,accent}),
       ...(permissions.includes('pictures') && {logo,pictures})};
     const source = JSON.stringify({...JSON.parse(scene.source!),engine:recipe});
-    const saved = validateScene({...scene,source,rendering:{...position,by:pin}});
+    const saved = validateScene({...scene,source,rendering:{...position,by:pin,...(run.override && {preference:pin})}});
     bytes += Buffer.byteLength(JSON.stringify(saved));
     if (bytes > 3_500_000) throw new SceneError('Engine output is too large to save. Choose a shorter sequence.');
     scenes.push(saved);

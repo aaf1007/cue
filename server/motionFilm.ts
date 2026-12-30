@@ -199,7 +199,7 @@ function route(input:FilmInput, shot:FilmShot):MotionScene {
   return scene;
 }
 
-function reframe(input:FilmInput,shot:FilmShot):MotionScene {
+export function reframe(input:FilmInput,shot:FilmShot):MotionScene {
   const {brief,ratios} = input;
   const scene = canvas(shot,'Moving mark');
   const {x,y} = center(scene);

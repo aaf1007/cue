@@ -293,6 +293,22 @@ function validateRendering(value:unknown):void {
   }
 }
 
+// The first engine previews kept the renderer only in the procedural
+// source. A later append or reorder must not change those shot numbers.
+export function shotRendering(scene:MotionScene):ShotRendering|undefined {
+  if (scene.rendering || !scene.source) return scene.rendering;
+  const recipe=JSON.parse(scene.source)?.engine;
+  if (!recipe) return;
+  const {id,version,digest,skill,pin,index,count}=recipe;
+  const legacy:ShotRendering={by:{id,version,digest,skill,pin},index,count,mode:'prefer'};
+  try {
+    validateRendering(legacy);
+    return legacy;
+  } catch (error) {
+    if (!(error instanceof SceneError)) throw error;
+  }
+}
+
 export function validateScene(value: unknown): MotionScene {
   fields(value, ['version', 'id', 'name', 'from', 'frames', 'clip', 'background', 'width', 'height', 'locked', 'seed', 'params', 'source', 'rendering', 'layers']);
   identifier(value.id);
