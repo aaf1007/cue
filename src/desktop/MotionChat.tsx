@@ -101,7 +101,8 @@ export function MotionChat(props:Props):React.ReactElement {
       <div className="cue-direction-bar">{props.options}</div>
       <div className="mc-actions">
         {props.local && <button className="cue-pill" type="button" disabled={disabled} onClick={props.onLocal}
-          title="Try a built-in sketch or simple color change on this Mac. No model or skill is used.">{props.local}</button>}
+          title={props.local==='Review engine'?'Check the local inputs before running a skill. No model is used.':
+            'Try a built-in sketch or simple color change on this Mac. No model or skill is used.'}>{props.local}</button>}
         <button className="cue-pill cue-primary" type="submit" disabled={disabled}
           title={primary.startsWith('Review')?'See exactly what will be shared before sending':primary+' (Enter)'}>{primary}</button>
       </div>

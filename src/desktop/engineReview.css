@@ -1,0 +1,25 @@
+.cue-desktop .motion-studio {
+  & .engine-option {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+    margin-top: 12px; font-size: 13px; overflow-wrap: anywhere;
+  }
+  & .engine-option small { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+  & .engine-option select {
+    max-width: 100%; padding: 5px 8px; border-radius: 8px; font: inherit;
+    color: var(--text); background: var(--fill); border: 1px solid var(--line);
+  }
+  & .engine-option .cue-pill { padding: 6px 11px; font-size: 12px; }
+  & .engine-options { display: flex; gap: 2px; padding: 2px; background: var(--fill); border-radius: 10px; }
+  & .engine-options button {
+    padding: 5px 9px; font: inherit; font-size: 12px; background: transparent; color: var(--muted);
+    border: 0; border-radius: 8px; cursor: pointer;
+  }
+  & .engine-options button[aria-pressed=true] { background: var(--raised); color: var(--text); box-shadow: 0 1px 3px #0002; }
+  & .engine-options button:hover:enabled { color: var(--accent-line); }
+  & .engine-access { overflow: auto; overflow-wrap: anywhere; }
+  & .engine-access ul { padding-left: 1.3em; margin: 6px 0 12px; }
+  & .engine-access summary { cursor: pointer; color: var(--accent-line); }
+  & .engine-access details { padding: 7px 0; }
+  & .engine-access pre { max-height: 25vh; }
+  & .engine-access .studio-actions { flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+}
