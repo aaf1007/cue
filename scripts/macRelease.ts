@@ -17,6 +17,7 @@ export function releasePlan(version: string, channel: string, tags: string[]) {
   const stem = 'Cue-' + version;
   return {
     tag: 'v' + version, channel, prerelease: channel === 'preview',
+    title: channel === 'preview' ? 'Cue ' + version + ' · Public beta for Apple silicon' : 'Cue ' + version + ' for Apple silicon (stable)',
     files: [stem + '-arm64.dmg', stem + '-arm64.zip', stem + '-media-sources.tar.gz'],
   };
 }

@@ -8,11 +8,13 @@
 
 ## Cue Desktop for Apple silicon
 
-**macOS 26 or later** · Public preview · Apple silicon
+**macOS 26 or later** · Public beta · Apple silicon
 
-Open [Releases](https://github.com/aaf1007/cue/releases) and download the `arm64.dmg` from the newest numbered preview. Quit Cue, open the disk image, and drag **Cue** into **Applications**. Choose **Replace** if prompted. Each numbered release includes checksums and sources for the bundled media tools.
+Open [Releases](https://github.com/aaf1007/cue/releases) and download the `arm64.dmg` from the newest numbered beta. Quit Cue, open the disk image, and drag **Cue** into **Applications**. Choose **Replace** if prompted. Each numbered release includes checksums and sources for the bundled media tools.
 
-You can cut footage, add captions, draw on a frame, and export locally without an account. To edit by conversation, sign in to Claude Code or Codex on your Mac. **What Cue sees** lets you review the material included in a request.
+On your first visit, click the pixel camera for a hint. Try a three-second practice edit with the included shots, or jump straight to setting up Codex or Claude Code. The sharing example lets you see what a still or transcript would add to a message. Nothing from the example goes to your provider.
+
+Choose **Edit without AI** to cut footage, add captions, draw on a frame, and export locally. You can connect later in **Settings → General → Replay welcome tour**. If you already have projects, Cue opens your workspace and leaves the tour there for you.
 
 <a href="https://github.com/aaf1007/cue/releases/download/pr-assets/Cue-edit.mp4">
   <picture>
