@@ -20,13 +20,13 @@ function handle(name: string): string {
 }
 
 export function rankSkills(library: readonly InstalledSkill[], message: string, choice: SkillChoice = {},
-    {renderer = 'guidance'}: {renderer?: 'guidance' | 'engine'} = {}): SkillUse[] {
+    {renderer = 'guidance'}: {renderer?: 'guidance' | 'engine' | 'motion'} = {}): SkillUse[] {
   const requested = new Set(terms(message));
   const demo = !requested.has('launch') && demoForBrand.test(message.trim()) && isLaunch(message);
   const mentions = Array.from(message.matchAll(/(?:^|\s)\$([\p{L}\p{N}_-]+)/gu), m => handle(m[1]));
   const contenders = library.flatMap(skill => {
     if (!skill.enabled || choice.exclude?.includes(skill.id)) return [];
-    if (renderer === 'engine' ? !skill.engine : skill.engine && !skill.instructions) return [];
+    if (renderer==='engine' && !skill.engine || renderer==='guidance' && skill.engine && !skill.instructions) return [];
     const mentioned = mentions.indexOf(handle(skill.name));
     const title = terms(skill.name).filter(word => requested.has(word) || demo && word==='launch');
     const description = terms(skill.description).filter(word => requested.has(word));
@@ -44,6 +44,19 @@ export function rankSkills(library: readonly InstalledSkill[], message: string, 
     id:skill.id, name:skill.name, version:skill.version, omitted:skill.omitted, reason,
     role:index === 0 && lead ? 'lead' : 'specialist',
   }));
+}
+
+export type DrawingSkill = InstalledSkill & {engine:NonNullable<InstalledSkill['engine']>};
+
+export function canDraw(skill:InstalledSkill):skill is DrawingSkill {
+  return skill.enabled && !!skill.engine;
+}
+
+// Choose from all leads first. A second-place renderer cannot take over a guide's plan.
+export function motionEngine(library:readonly InstalledSkill[], message:string, choice:SkillChoice):DrawingSkill|undefined {
+  const lead=rankSkills(library,message,choice,{renderer:'motion'}).find(role=>role.role==='lead');
+  const skill=lead && library.find(item=>item.id===lead.id);
+  return skill && canDraw(skill) ? skill : undefined;
 }
 
 export function changeSpecialist(choice: SkillChoice, id: string, use: boolean): SkillChoice {

@@ -56,9 +56,10 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
   const menu = useRef<HTMLDivElement>(null);
   const {library,loading,manage} = useEditing();
   const available = library.filter(skill=>skill.enabled);
-  const roles = rankSkills(library,message,choice);
+  const roles = rankSkills(library,message,choice,{renderer:'motion'});
   const lead = roles.find(role=>role.role==='lead');
-  const specialists = roles.filter(role=>role.role==='specialist');
+  const advisers=available.filter(skill=>skill.id!==lead?.id && !!skill.instructions);
+  const specialists = roles.filter(role=>role.role==='specialist' && advisers.some(s=>s.id===role.id));
   const automatic = choice.lead === undefined;
   const unlinked = choice.lead && !available.some(s=>s.id===choice.lead);
   const title = unlinked ? 'Lead unavailable' : lead?.name ?? (automatic ? 'Auto' : 'Cue');
@@ -93,7 +94,8 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
         const role = roles.find(item=>item.id===skill.id);
         return <button type="button" key={skill.id} data-lead={skill.id} aria-pressed={choice.lead===skill.id}
           title={skill.description} onClick={()=>choose(skill.id)}>
-          <span><b>{skill.name}</b><small>{role ? role.reason : skill.description} · {skill.version.slice(0,7)}</small></span>
+          <span><b>{skill.name}</b><small>{role ? role.reason : skill.description} · {skill.version.slice(0,7)}
+            {skill.engine ? skill.instructions ? ' · Guides + engine' : ' · Engine' : skill.engineUnavailable && ' · Guides only'}</small></span>
           {choice.lead===skill.id && <IconCheck/>}
         </button>;
       })}
@@ -101,9 +103,9 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
         if (pinned && (!lead || pinned===lead.id)) {onPin();choose();}
         else if (lead) {onPin(lead.id);choose(lead.id);}
       }}>{pinned && (!lead || pinned===lead.id) ? 'Unpin project lead' : 'Use '+lead?.name+' for this project'}</button>}
-      {available.some(skill=>skill.id!==lead?.id) && <>
+      {advisers.length>0 && <>
         <h3>Specialists · this request</h3>
-        {names.filter(s=>s.id!==lead?.id).map(skill=>{
+        {names.filter(s=>advisers.includes(s)).map(skill=>{
           const role = specialists.find(s=>s.id===skill.id);
           return <button type="button" key={skill.id} role="checkbox" aria-checked={!!role} title={skill.description}
             onClick={()=>onChange(changeSpecialist(choice,skill.id,!role))}>
@@ -112,8 +114,8 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
         })}
       </>}
       <p>{available.length ? 'Applies to your next request. Switching skills leaves your cut intact.' :
-        'Import written editing guidance from a folder or GitHub.'}</p>
-      {onPreview && !!lead && <div className="direction-preview">
+        'Import guides or a graphics engine from a folder or GitHub.'}</p>
+      {onPreview && !!lead && available.some(s=>s.id===lead.id && s.instructions) && <div className="direction-preview">
         {shot && <button type="button" onClick={()=>{close();onPreview('shot');}}>Preview on shot</button>}
         <button type="button" onClick={()=>{close();onPreview('unlocked');}}>Preview unlocked shots</button>
       </div>}
