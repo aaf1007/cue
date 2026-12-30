@@ -37,6 +37,8 @@ jobs:
       - name: Check browser editing and recovery with Chrome's back and forward cache
         run: npm run verify:editor -- --workspaces
       - run: npm run ci:mac
+        env:
+          CUE_WELCOME_PHOTOS: '1'
       - name: Test packaged Skills, directing, reference chat and motion
         run: npm run verify:direction
       - name: Rehearse the installer without signing credentials
