@@ -1,4 +1,4 @@
-# This repository contains the editor only. Default-deny new kinds of files,
+# This repository contains the editor and website. Default-deny new kinds of files,
 # including local state, footage, project documents, renders and credentials.
 /*
 !/.gitignore
@@ -16,6 +16,7 @@
 !/remotion/
 !/server/
 !/scripts/
+!/website/
 /*/**
 !/src/**/
 !/desktop/**/
@@ -36,6 +37,19 @@
 !/scripts/**/*.tsx
 !/scripts/**/*.mjs
 !/scripts/**/*.sh
+
+!/website/astro.config.mjs
+!/website/package.json
+!/website/package-lock.json
+!/website/tsconfig.json
+!/website/scripts/
+!/website/scripts/*.mjs
+!/website/src/
+!/website/src/**/
+!/website/src/**/*.astro
+!/website/src/**/*.css
+!/website/src/**/*.ts
+!/website/src/**/*.tsx
 
 # Local production and test data, wherever it is created.
 node_modules/

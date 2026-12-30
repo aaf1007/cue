@@ -1,0 +1,26 @@
+---
+import {Icon, Meadow, Wordmark} from './art.tsx';
+import Download from './Download.astro';
+import {github, requirements} from '../project.ts';
+---
+
+<footer>
+  <div class="outro relative overflow-hidden text-center">
+    <h2>Make your first cut.</h2>
+    <Download />
+    <p class="requirements text-[#0a3e63]">{requirements}</p>
+    <Meadow />
+  </div>
+  <div class="credits site-bar flex-wrap tablet:flex-nowrap">
+    <Wordmark />
+    <a href={github + '/releases'}>Release notes</a>
+    <a href={github + '/issues'}>Feedback</a>
+    <a href={github}>GitHub <Icon name="external" /></a>
+    <a class="top size-11 justify-center rounded-full bg-[#ecebe6]" href="#top" aria-label="Back to top"><Icon name="up" /></a>
+  </div>
+</footer>
+
+<script>
+  import {inView} from 'motion';
+  inView('.outro', element => element.setAttribute('data-visible', 'true'), {amount: .35});
+</script>

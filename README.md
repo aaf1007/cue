@@ -311,6 +311,23 @@ Keep the Cue window visible through both passes. macOS can stop painting a cover
 </details>
 
 <details>
+<summary><strong>Cue website</strong> · Build and check the launch page</summary>
+
+The promotional site is an independent Astro project in `website/`. Use Node.js 24 or 26. From the repository root, run `npm ci --prefix website` once, then `npm run dev:website` for local development. The editor has its own install and development commands.
+
+For a static host, set the project root to `website`, install with `npm ci`, build with `npm run build` and publish `dist`. By default the site lives at `/`. For a subdirectory such as `/cue/`, set `SITE_BASE=/cue/` at build time.
+
+The first build needs access to the public GitHub release assets. It verifies their SHA-256 digests, caches the originals in `website/.cache/` and uses FFmpeg from npm to prepare the site's media. No runtime server or credentials are required.
+
+Astro renders the landing page at build time. Tailwind CSS handles the layout, TypeScript and Motion handle the desktop and viewer, and React hydrates the editing demo as it approaches the viewport. Update the Mac download version in `website/src/project.ts` after a release.
+
+Drag a sample photo onto the editor or choose one from **Footage**. Move a focused desktop item with the arrow keys. **Home** or **Tidy up** restores the layout. To share an example, use `?shot=paddle#editor`, `?view=timeline#editor` or `?feature=draw#features`.
+
+From the repository root, `npm run check:website` runs Astro's type checks, builds the site and exercises the result in headless Chrome. Set `STUDIO_CHROME` to your Chrome executable outside macOS. Use `npm run preview:website` to inspect the built site locally.
+
+</details>
+
+<details>
 <summary><strong>Browser Studio</strong> · Run locally, edit a practice project, and export</summary>
 
 ## Browser Studio
@@ -426,7 +443,7 @@ Run `node scripts/eval.ts` for the comparison workflow. Use `node scripts/eval.t
 
 Run `npm run verify:editor -- --compare-frames` to compare the preview with rendered frames in Chrome. The check generates 15 projects in the temporary library and covers all six text styles, custom fonts and captions held across cuts. Cue loads the same bundled fonts in preview and export, including when offline.
 
-The source check reads the Git index and rejects unexpected files, binary data and embedded media. The repository is for editor source only. Leave recordings, project files, credentials, caches and rendered output outside Git.
+The source check reads the Git index and rejects unexpected files, binary data and embedded media. The repository holds the editor and website source. Leave recordings, project files, credentials, caches and rendered output outside Git.
 
 `npm run check:history` checks every tree reachable from HEAD, including files removed by a later commit. To run this check automatically on every branch or tag you push, install the local hook in a fresh clone with no other pre-push hook.
 

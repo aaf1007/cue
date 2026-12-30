@@ -1,0 +1,35 @@
+---
+import {Icon} from './art.tsx';
+import {github} from '../project.ts';
+---
+
+<section class="chapter faq items-start border-t border-line" id="faq" aria-labelledby="faq-heading">
+  <div>
+    <h2 id="faq-heading" class="mb-2.5 split:mb-[26px]">Questions?</h2>
+    <a class="more inline-flex min-h-9 items-center gap-1.5 font-[520] tracking-[-.03em] text-cue" href={github + '#guides'}>
+      Read the guides <Icon name="external" />
+    </a>
+  </div>
+  <div class="border-b border-line">
+    <details class="group border-t border-line">
+      <summary class="disclosure justify-between hover:text-cue">Which Macs can run Cue? <Icon name="plus" /></summary>
+      <p class="explanation">The public preview runs on Macs with Apple silicon and macOS 26 or later. Open the disk image and drag Cue into Applications.</p>
+    </details>
+    <details class="group border-t border-line">
+      <summary class="disclosure justify-between hover:text-cue">Do I need an account? <Icon name="plus" /></summary>
+      <p class="explanation">You can cut, caption, draw and export on your Mac without an account. To edit in conversation, sign in to Claude Code or Codex on your Mac.</p>
+    </details>
+    <details class="group border-t border-line">
+      <summary class="disclosure justify-between hover:text-cue">What happens to my footage? <Icon name="plus" /></summary>
+      <p class="explanation">Cue saves projects and exports on your Mac. When you use a connected agent, open <strong>What Cue sees</strong> to review what goes to your provider. Still frames and transcripts are off by default.</p>
+    </details>
+    <details class="group border-t border-line">
+      <summary class="disclosure justify-between hover:text-cue">Can I edit by hand? <Icon name="plus" /></summary>
+      <p class="explanation">Yes. Choose <strong>Show tracks</strong> to edit on the timeline. You can switch back to the storyboard with your selection and undo history intact.</p>
+    </details>
+    <details class="group border-t border-line">
+      <summary class="disclosure justify-between hover:text-cue">What can I export? <Icon name="plus" /></summary>
+      <p class="explanation">Save an MP4 or MOV with H.264 video and optional AAC audio. Choose a portrait, landscape, square or 4K preset, or set a custom size.</p>
+    </details>
+  </div>
+</section>

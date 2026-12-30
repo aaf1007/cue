@@ -1,0 +1,200 @@
+---
+import {Icon} from './art.tsx';
+import {movies, shots} from '../project.ts';
+
+const views = [
+  {id: 'storyboard', title: 'Storyboard', icon: 'panels', src: movies.demo.poster,
+    alt: 'The Cue storyboard showing six shots from a surf diary, the selected wave and a conversation about the cut.'},
+  {id: 'timeline', title: 'Timeline', icon: 'tracks', src: 'media/timeline.webp',
+    alt: 'The same project in timeline view with the wave selected for trimming.'},
+] as const;
+---
+
+<figure class="product relative mx-auto text-ink" id="editor">
+  <div class="editor-frame relative">
+    <a class="editor group relative block overflow-hidden bg-[#101010]" href={movies.demo.src}
+      aria-label="Play demo" aria-describedby="demo-description">
+      <span class="lights absolute flex items-center" aria-hidden="true"><i></i><i></i><i></i></span>
+      {views.map(({id, src, alt}) => <img class="screen h-auto w-full" data-view={id}
+        src={src} alt={alt} width="1440" height="900" aria-hidden={id !== 'storyboard'}
+        fetchpriority={id === 'storyboard' ? 'high' : 'auto'} loading={id === 'storyboard' ? 'eager' : 'lazy'} />)}
+      <video class="pointer-events-none absolute inset-0 size-full" muted playsinline preload="none" hidden aria-hidden="true"></video>
+      <span class="play-demo absolute hidden items-center gap-2 rounded-full text-white opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 tablet:flex">
+        <Icon name="play" /> Play demo
+      </span>
+      <span class="drop-label" aria-hidden="true"><Icon name="plus" />Drop a photo here</span>
+    </a>
+    <div class="shot-rows" role="group" aria-label="Storyboard shots" hidden>
+      {shots.map((shot, index) =>
+        <button type="button" class="shot-row" data-select-shot={index}
+          aria-label={'Shot ' + (index + 2) + ', ' + shot.name}>
+          <span aria-hidden="true">{shot.name}</span>
+        </button>)}
+    </div>
+    <div class="shot-feedback" role="status"></div>
+  </div>
+  <figcaption class="mx-auto mt-6 flex items-center justify-center gap-3.5 tablet:mt-9 tablet:gap-[26px]">
+    <div class="switcher relative isolate flex items-center rounded-full bg-[#e8e7e4] p-1" role="group" aria-label="Editor view">
+      {views.map(({id, title, icon}) =>
+        <button type="button" class="relative flex items-center rounded-full text-neutral-600 aria-pressed:text-ink"
+          data-view={id} aria-pressed={id === 'storyboard'}>
+          {id === 'storyboard' && <span aria-hidden="true" class="view-pill absolute inset-0 -z-10 rounded-full bg-white"></span>}
+          <Icon name={icon} />{title}
+        </button>)}
+    </div>
+    <a class="recording inline-grid min-h-[42px] items-center text-cue" href={movies.demo.src} aria-describedby="demo-description">
+      <span><Icon name="play" /> Play demo</span>
+      <span><Icon name="pause" /> Pause demo</span>
+    </a>
+    <span id="demo-description" hidden>{movies.demo.description}</span>
+  </figcaption>
+</figure>
+
+<script>
+  import {enableDesktop} from '../desktop.ts';
+  import {select, selection} from '../navigation.ts';
+  import {shots, type EditorView, type ShotName} from '../project.ts';
+
+  const screens = document.querySelectorAll<HTMLImageElement>('.screen');
+  const buttons = document.querySelectorAll<HTMLButtonElement>('.switcher button');
+  const pill = document.querySelector<HTMLElement>('.view-pill')!;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const editor = document.querySelector<HTMLAnchorElement>('.editor')!;
+  const recording = document.querySelector<HTMLAnchorElement>('.recording')!;
+  const demo = editor.querySelector('video')!;
+  const storyboard = editor.querySelector<HTMLImageElement>('[data-view="storyboard"]')!;
+  const feedback = document.querySelector<HTMLElement>('.shot-feedback')!;
+  const rows = document.querySelector<HTMLElement>('.shot-rows')!;
+  const thumbnails = document.querySelectorAll<HTMLButtonElement>('[data-select-shot]');
+  let hideFeedback: number | undefined;
+
+  function announce(message: string): void {
+    clearTimeout(hideFeedback);
+    feedback.textContent = message;
+    hideFeedback = window.setTimeout(() => {feedback.textContent = '';}, 2400);
+  }
+
+  function syncPlayback(): void {
+    const playing = !demo.paused && !demo.ended;
+    editor.toggleAttribute('data-playing', playing);
+    editor.setAttribute('aria-label', playing ? 'Pause demo' : 'Play demo');
+    recording.toggleAttribute('data-playing', playing);
+  }
+
+  function stopDemo(): void {
+    demo.pause();
+    demo.hidden = true;
+    if (demo.currentTime) demo.currentTime = 0;
+    rows.hidden = storyboard.getAttribute('aria-hidden') === 'true';
+    syncPlayback();
+  }
+
+  // Leave the still in place until the first frame is available.
+  demo.addEventListener('playing', () => {demo.hidden = false;});
+  demo.addEventListener('play', syncPlayback);
+  demo.addEventListener('pause', syncPlayback);
+  demo.addEventListener('ended', stopDemo);
+  for (const control of [editor, recording]) {
+    control.setAttribute('role', 'button');
+    control.addEventListener('keydown', event => {
+      if (event.key !== ' ') return;
+      event.preventDefault();
+      if (!event.repeat) control.click();
+    });
+    control.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      if (!demo.paused) {
+        demo.pause();
+        return;
+      }
+      feedback.textContent = '';
+      rows.hidden = true;
+      if (!demo.src || demo.error) demo.src = editor.href;
+      void demo.play().catch(error => {
+        if (error.name === 'AbortError') return;
+        stopDemo();
+        announce('Couldn’t play the demo. Try again.');
+      });
+    });
+  }
+
+  function displayShot(name: ShotName): void {
+    const selected = shots.findIndex(shot => shot.name === name);
+    const shot = shots[selected];
+    for (const button of thumbnails) {
+      if (button.closest('dialog')) continue;
+      button.setAttribute('aria-pressed', String(Number(button.dataset.selectShot) === selected));
+    }
+    if (storyboard.getAttribute('src') === shot.storyboard) return;
+    storyboard.src = shot.storyboard;
+    storyboard.alt = 'Cue’s storyboard with ' + name + ' selected. ' + shot.description;
+  }
+
+  function display(view: EditorView): void {
+    stopDemo();
+    rows.hidden = view !== 'storyboard';
+    feedback.textContent = '';
+    screens.forEach(screen => screen.setAttribute('aria-hidden', String(screen.dataset.view !== view)));
+    buttons.forEach(button => {
+      const selected = button.dataset.view === view;
+      button.setAttribute('aria-pressed', String(selected));
+      if (!selected || button.contains(pill)) return;
+      const from = pill.getBoundingClientRect();
+      pill.getAnimations().forEach(animation => animation.cancel());
+      button.prepend(pill);
+      if (reduced.matches) return;
+      const to = pill.getBoundingClientRect();
+      pill.animate([
+        {transformOrigin: 'left', transform: 'translateX(' + (from.left - to.left) + 'px) scaleX(' + from.width / to.width + ')'},
+        {transformOrigin: 'left', transform: 'none'},
+      ], {duration: 360, easing: 'cubic-bezier(.22,.78,.32,1.14)'});
+    });
+  }
+
+  buttons.forEach((button, index) => {
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-pressed') === 'true') {
+        stopDemo();
+        return;
+      }
+      const view = button.dataset.view as EditorView;
+      select({view});
+      display(view);
+    });
+    button.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const next = buttons[(index + 1) % buttons.length];
+      next.focus();
+      next.click();
+    });
+  });
+  function restore(): void {
+    const {view, shot} = selection();
+    displayShot(shot);
+    display(view);
+  }
+  window.addEventListener('popstate', restore);
+  restore();
+  function previewShot(index: number, source?: HTMLButtonElement): void {
+    const {name} = shots[index];
+    select({shot: name});
+    restore();
+    announce(name + ' in storyboard');
+    if (source && rows.contains(source)) return;
+    const box = editor.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > innerHeight) {
+      editor.scrollIntoView({block: 'center', behavior: reduced.matches ? 'instant' : 'smooth'});
+    }
+  }
+  for (const button of thumbnails) {
+    button.addEventListener('click', () => {
+      button.closest('dialog')?.close();
+      button.closest<HTMLElement>('[popover]')?.hidePopover();
+      if (!rows.contains(button)) editor.focus({preventScroll: true});
+      previewShot(Number(button.dataset.selectShot), button);
+    });
+  }
+  enableDesktop(previewShot);
+</script>

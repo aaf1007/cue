@@ -1,0 +1,122 @@
+---
+import {Icon} from './art.tsx';
+import {PixelGarden} from './PixelArt.tsx';
+import {shots} from '../project.ts';
+---
+
+<dialog id="viewer" aria-labelledby="viewer-title"
+  class="overflow-auto rounded-2xl border-0 bg-[#161618] p-0 text-white backdrop:bg-[#070b16ba] backdrop:backdrop-blur-[10px]">
+  <div class="viewer-bar flex items-center justify-between tracking-[-.02em]">
+    <strong id="viewer-title" class="font-[545]"></strong>
+    <form method="dialog"><button type="submit" aria-label="Close viewer"><Icon name="close" /></button></form>
+  </div>
+  <video playsinline controls preload="none" hidden class="w-full bg-black" aria-labelledby="viewer-title"
+    aria-describedby="movie-description"></video>
+  <p id="movie-description" hidden></p>
+  <p class="fallback p-4 text-center" hidden>Playback unavailable. <a class="underline">Open the video file</a></p>
+  <div class="gallery" hidden>
+    <div class="slides touch-pan-y select-none bg-[#0b0b0c]">
+      {shots.map((shot, index) => <figure class="relative grid place-items-center" data-label={'Pacific Coast — ' + shot.name} hidden>
+        <img src={shot.src} alt={shot.description} width="344" height="608" draggable="false" loading="lazy" class="w-full object-contain" />
+        <button type="button" class="preview-shot" data-select-shot={index}>
+          <Icon name="panels" /> Preview in Cue
+        </button>
+      </figure>)}
+      <figure class="grid place-items-center" data-label="Garden.png" data-garden="true" hidden>
+        <div class="w-full" role="img" aria-label="The Cue camera in a pixel garden with cherry trees"><PixelGarden /></div>
+      </figure>
+    </div>
+    <div class="gallery-controls flex min-h-13 items-center justify-center gap-6 text-[15px] tabular-nums">
+      <button type="button" aria-label="Previous image"><Icon name="left" /></button>
+      <output aria-live="polite"></output>
+      <button type="button" aria-label="Next image"><Icon name="right" /></button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  import {movies} from '../project.ts';
+
+  const dialog = document.querySelector<HTMLDialogElement>('#viewer')!;
+  const title = dialog.querySelector('strong')!;
+  const video = dialog.querySelector('video')!;
+  const description = dialog.querySelector('#movie-description')!;
+  const fallback = dialog.querySelector<HTMLElement>('.fallback')!;
+  const gallery = dialog.querySelector<HTMLElement>('.gallery')!;
+  const slides = gallery.querySelector<HTMLElement>('.slides')!;
+  const frames = slides.querySelectorAll('figure');
+  const counter = gallery.querySelector('output')!;
+  const [previous, next] = gallery.querySelectorAll('.gallery-controls button');
+  let index = 0;
+  let swipe: number | null = null;
+
+  function showSlide(position: number): void {
+    index = (position + frames.length) % frames.length;
+    frames.forEach((frame, i) => {frame.hidden = i !== index;});
+    title.textContent = frames[index].dataset.label!;
+    counter.value = (index + 1) + ' / ' + frames.length;
+  }
+
+  document.querySelectorAll<HTMLAnchorElement>('[data-movie="film"]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !dialog.showModal) return;
+      event.preventDefault();
+      title.textContent = movies.film.title;
+      description.textContent = movies.film.description;
+      gallery.hidden = true;
+      video.hidden = false;
+      video.poster = movies.film.poster;
+      video.src = link.href;
+      fallback.querySelector('a')!.href = link.href;
+      dialog.showModal();
+      video.focus({preventScroll: true});
+      // Some browsers require another tap on the native controls.
+      void video.play().catch(() => {});
+    });
+  });
+  video.addEventListener('error', () => {
+    if (dialog.open && !video.hidden) fallback.hidden = false;
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('[data-shot]').forEach(button => {
+    button.addEventListener('click', () => {
+      gallery.hidden = false;
+      video.hidden = true;
+      showSlide(Number(button.dataset.shot));
+      dialog.showModal();
+    });
+  });
+
+  previous.addEventListener('click', () => showSlide(index - 1));
+  next.addEventListener('click', () => showSlide(index + 1));
+  dialog.addEventListener('keydown', event => {
+    if (gallery.hidden) return;
+    if (event.key === 'ArrowRight') showSlide(index + 1);
+    if (event.key === 'ArrowLeft') showSlide(index - 1);
+  });
+  slides.addEventListener('pointerdown', event => {
+    if ((event.target as HTMLElement).closest('button')) return;
+    swipe = event.clientX;
+    slides.setPointerCapture(event.pointerId);
+  });
+  slides.addEventListener('pointercancel', () => {swipe = null;});
+  slides.addEventListener('pointerup', event => {
+    if (swipe === null) return;
+    const distance = event.clientX - swipe;
+    swipe = null;
+    if (Math.abs(distance) > 35) showSlide(index + (distance < 0 ? 1 : -1));
+  });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const {top, bottom, left, right} = dialog.getBoundingClientRect();
+    if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) dialog.close();
+  });
+  dialog.addEventListener('close', () => {
+    swipe = null;
+    video.pause();
+    video.removeAttribute('src');
+    video.removeAttribute('poster');
+    video.load();
+    fallback.hidden = true;
+  });
+</script>
