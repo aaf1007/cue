@@ -1,3 +1,4 @@
+import type {EngineRequest, EngineReview, RendererAction} from '../../shared/engineReview.ts';
 import type {MotionProposal, MotionRequest} from '../../shared/motionBrief.ts';
 import type {MotionScene} from '../../shared/scene.ts';
 import {type MatchSetup, type MatchPreview} from '../../shared/referenceMatch.ts';
@@ -50,6 +51,14 @@ export const desktopApi = {
     req('POST','/api/desktop/cover-frames',{project,base},{},{signal}),
   motionDraft: (input:MotionRequest, signal:AbortSignal):Promise<MotionProposal> =>
     req('POST','/api/desktop/motion/draft',input,{}, {signal}),
+  reviewEngine: (input:EngineRequest, signal:AbortSignal):Promise<EngineReview> =>
+    req('POST','/api/desktop/motion/engine-review',input,{}, {signal}),
+  renderEngine: (token:string, signal:AbortSignal):Promise<MotionProposal> =>
+    req('POST','/api/desktop/motion/engine-run',{token,approve:true},{}, {signal}),
+  declineEngine: (token:string):Promise<{cancelled:true}> =>
+    req('POST','/api/desktop/motion/engine-run',{token,approve:false}),
+  changeRenderer: (input:MotionRequest, action:RendererAction, signal:AbortSignal):Promise<MotionProposal> =>
+    req('POST','/api/desktop/motion/renderer',{...input,action},{}, {signal}),
   checkMotion: (input:MotionRequest, check:string, signal:AbortSignal):Promise<{ok:true}> =>
     req('POST','/api/desktop/motion/draft',{...input,check},{}, {signal}),
   motionParameters: (input:{project:string; base:string; scene:string; params:Record<string,number>}, signal:AbortSignal):Promise<MotionScene> =>

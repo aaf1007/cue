@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {InstalledSkill} from '../shared/skillLibrary.ts';
-import {changeSpecialist, rankSkills, resolveSkills, selectSkills, validSkills} from '../shared/skillRouting.ts';
+import {changeSpecialist, motionEngine, rankSkills, resolveSkills, selectSkills, validSkills, type SkillChoice} from '../shared/skillRouting.ts';
 
 function skill(name: string, description: string): InstalledSkill {
   return {name, description, id:name, version:'1', enabled:true, source:'test', canRollback:false,
@@ -54,4 +54,21 @@ test('a product demo request can suggest an installed launch skill with a manual
   assert.deepEqual(rankSkills([launch],'Keep the demo for later.'),[]);
   assert.deepEqual(rankSkills([launch],'Recreate the demo for Foo in one continuous shot.'),[]);
   assert.deepEqual(rankSkills([{...launch,enabled:false}],demo),[]);
+});
+
+test('chat and the renderer agree on one lead, with guide-only and specialist choices respected',()=>{
+  const engine:InstalledSkill['engine']={id:'draw',version:'1.0.0',api:1,operation:'render-shot',permissions:[],digest:'a'.repeat(64)};
+  const hybrid={...film,engine,instructions:'Hold the last frame.'};
+  const only={...skill('Stencil','Stencil drawing'),engine};
+  const list=[hook,hybrid,only];
+  const cases:[string,SkillChoice,InstalledSkill|undefined][]=[
+    [brief,{},hybrid],['Draw a stencil',{},only],['Draw a stencil',{lead:film.id},hybrid],
+    [brief,{lead:only.id},only],[brief,{lead:null},undefined],[brief,{lead:hook.id},undefined],
+    [brief,{include:[film.id]},undefined],['Draw a stencil',{exclude:[only.id]},undefined],
+    ['Draw a stencil',{lead:'missing'},undefined],
+  ];
+  for (const [message,choice,expected] of cases) assert.deepEqual(motionEngine(list,message,choice),expected);
+  assert.equal(motionEngine([{...only,enabled:false}],'Draw a stencil',{}),undefined);
+  assert.deepEqual(selectSkills(list,'Draw a stencil',{lead:only.id}).versions,[]);
+  assert.equal(rankSkills(list,brief,{lead:only.id},{renderer:'motion'})[0]?.id,only.id);
 });

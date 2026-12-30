@@ -1,3 +1,4 @@
+import type {RendererAction} from '../shared/engineReview.ts';
 import {backgroundRequest, motionSelection, type MotionProposal} from '../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../shared/motionTimeline.ts';
 import {SceneError, shotRendering, type MotionScene, type ShotRendering} from '../shared/scene.ts';
@@ -43,7 +44,6 @@ export function revisionTarget(film:FilmInput,skill:SkillRef,digest:string,overr
   return selected;
 }
 
-export type RendererAction='pin'|'auto'|'cue'|'cue-once'|'redraw';
 export function changeRenderer(film:FilmInput,action:RendererAction):MotionProposal {
   const {scene,shot,rendering}=selectShot(film);
   const {preference,by,...settings}=rendering;

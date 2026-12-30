@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {SkillPackage} from '../shared/skillLibrary.ts';
-import {collapse, diffLines, packageChanges, shortSource, type DiffBlock} from '../src/desktop/skillLibrary.ts';
+import {collapse, diffLines, engineAccess, sameInstallation, packageChanges, shortSource, type DiffBlock} from '../src/desktop/skillLibrary.ts';
 
 const skill: SkillPackage = {
   id: 'pacing', name: 'Pacing', description: 'Edit for pacing', version: 'a'.repeat(64), source: 'Local folder · pacing',
@@ -59,4 +59,28 @@ test('an update names every declaration that changed, and only those', () => {
     {label: 'Left-out files', removed: ['run.sh'], added: []},
   ]);
   assert.equal(shortSource('https://github.com/o/r/tree/main/pacing'), 'GitHub · o/r @ main/pacing');
+});
+
+const hybrid:SkillPackage={...skill,engine:{id:'pace',version:'1.0.0',api:1,operation:'render-shot',
+  permissions:['brand','pictures'],digest:'f'.repeat(64)}};
+
+test('the same release can add a reviewed renderer to an installation with only guides',()=>{
+  assert.equal(sameInstallation(skill,hybrid),false);
+  assert.equal(sameInstallation(hybrid,skill),false);
+  assert.equal(sameInstallation(hybrid,{...hybrid,engine:{...hybrid.engine!,digest:'c'.repeat(64)}}),false);
+  assert.equal(sameInstallation({...hybrid,version:'b'},hybrid),false);
+  assert.equal(sameInstallation(hybrid,hybrid),true);
+  assert.equal(sameInstallation(skill,skill),true);
+  assert.equal(sameInstallation(undefined,hybrid),false);
+});
+
+test('install and rollback show the engine identity, code changes and actual access',()=>{
+  const changed={...hybrid,engine:{...hybrid.engine!,permissions:[],digest:'e'.repeat(64)}};
+  const updates=packageChanges(hybrid,changed);
+  assert.ok(updates.some(field=>field.label==='Graphics engine'));
+  assert.deepEqual(updates.find(field=>field.label==='Engine inputs')?.removed,
+    ['Brand, copy and accent color','Picture aliases']);
+  assert.match(engineAccess(hybrid.engine!).join(', '),/timing/);
+  assert.doesNotMatch(engineAccess(changed.engine).join(', '),/Brand|Picture/);
+  assert.ok(packageChanges(hybrid,skill).some(field=>field.label==='Graphics engine' && !field.added.length));
 });

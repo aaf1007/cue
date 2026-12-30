@@ -10,6 +10,16 @@ export const fromGithub = (source: string): boolean => source.startsWith('https:
 export const shortSource = (source: string): string => source.replace('https://github.com/', 'GitHub · ').replace('/tree/', ' @ ');
 export const shortVersion = (version: string): string => version.slice(0, 7);
 
+export function sameInstallation(current:SkillPackage|undefined, candidate:SkillPackage):boolean {
+  return current?.id===candidate.id && current.version===candidate.version && current.engine?.digest===candidate.engine?.digest;
+}
+
+export function engineAccess(engine:NonNullable<SkillPackage['engine']>):string[] {
+  return ['Canvas size, timing, shot number, count and seed',
+    ...(engine.permissions.includes('brand') ? ['Brand, copy and accent color'] : []),
+    ...(engine.permissions.includes('pictures') ? ['Picture aliases'] : [])];
+}
+
 const fields: [label: string, read: (skill: SkillPackage) => string | string[]][] = [
   ['Name', skill => skill.name],
   ['Description', skill => skill.description],
@@ -17,6 +27,8 @@ const fields: [label: string, read: (skill: SkillPackage) => string | string[]][
   ['Licence', skill => skill.license ?? NO_LICENCE],
   ['Declared tools', skill => skill.tools],
   ['Proposed access', skill => skill.access],
+  ['Graphics engine', ({engine}) => engine ? [engine.id+' '+engine.version+' · '+engine.digest] : []],
+  ['Engine inputs', ({engine}) => engine ? engineAccess(engine) : []],
   ['Included files', skill => skill.files],
   ['Left-out files', skill => skill.omitted],
 ];
