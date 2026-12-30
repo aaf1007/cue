@@ -416,7 +416,10 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
   const selectedRow = selection?.kind === 'text' ? texts.row.get(selection.id) : undefined;
   const soundRow = selection?.kind === 'sound' ? sounds.row.get(selection.id) : undefined;
   const onMain = selection?.kind === 'clip' ? 'on' : '';
-  const lane = {edit, pps, pad: PAD, selection, frame, onSelect, update, endGroup, onGesture: gesture, snap, onGuide: setGuide, flash};
+  // Snapping and click-to-seek read the live frame at the gesture, even during playback.
+  const playhead = useRef(frame);
+  useLayoutEffect(() => { playhead.current = frame; }, [frame]);
+  const lane = {edit, pps, pad: PAD, selection, playhead, onSelect, update, endGroup, onGesture: gesture, snap, onGuide: setGuide, flash};
   return (
     <section className="timeline" ref={panel} aria-label="Timeline">
       <TimelineSplitter target={panel} />

@@ -4,7 +4,7 @@ import {settledFrame} from '../../shared/motion.ts';
 import {clipSpans, laneRows, laneSpan, retimeText} from '../../shared/texts.ts';
 import {hasContent, totalFrames, type EditDoc, type TextItem} from '../../shared/types.ts';
 import {plainName} from '../util.ts';
-import {LANE_STEP, LANE_TOP, rowNames, useLaneDrag, type LaneProps} from './laneDrag.ts';
+import {LANE_STEP, LANE_TOP, rowNames, createLaneDrag, type LaneProps} from './laneDrag.ts';
 import {snapTargets} from './textSnap.ts';
 
 type Item = {id: string; t: TextItem} & ReturnType<typeof laneSpan>;
@@ -50,12 +50,12 @@ type Props = LaneProps & {
 
 // Every text as a block on the clips' time scale. Drag the body to move a text in time (it re-anchors
 // to the clip under its new start), an edge to change its start or length.
-export const TextLane: React.FC<Props> = (props) => {
-  const {edit, rows, selectedRow, pps, pad, selection, frame, onSelect, onSeek, onType, flash} = props;
+export const TextLane = React.memo(function TextLane(props: Props) {
+  const {edit, rows, selectedRow, pps, pad, selection, playhead, onSelect, onSeek, onType, flash} = props;
   const fps = edit.fps;
   const total = totalFrames(edit);
   const px = (f: number) => pad + (f / fps) * pps;
-  const drag = useLaneDrag(props, rows.hold);
+  const drag = createLaneDrag(props, rows.hold);
 
   const startDrag = (t: TextItem, from: number, len: number, mode: 'move' | 'start' | 'end') => {
     const end = from + Math.max(1, len);
@@ -74,6 +74,7 @@ export const TextLane: React.FC<Props> = (props) => {
       onStart: select,
       onClick: () => {
         select();
+        const frame = playhead.current;
         // Into the text's window, past its way in, so the canvas shows it settled.
         if (len > 0 && (frame < from || frame >= from + len)) onSeek(from + settledFrame(t, len, fps));
       },
@@ -113,4 +114,4 @@ export const TextLane: React.FC<Props> = (props) => {
       })}
     </div>
   );
-};
+});

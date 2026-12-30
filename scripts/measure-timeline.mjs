@@ -136,6 +136,27 @@ async function measure(count) {
     seekMedian:percentile(seeks,.5), seekP95:percentile(seeks,.95), scrubMedian:percentile(scrubs,.5)};
 }
 
+async function checkSelection() {
+  const click = id => {
+    document.querySelector('[data-lane-id="' + id + '"]').dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+    window.dispatchEvent(new PointerEvent('pointerup'));
+  };
+  const until = async test => {
+    const end = performance.now() + 3000;
+    while (!test()) {
+      if (performance.now() > end) throw new Error('Selection did not follow the playhead');
+      await new Promise(requestAnimationFrame);
+    }
+  };
+  __studio.player.seekTo(41);
+  await until(() => __studio.frame === 41);
+  click('t2');
+  await until(() => __studio.selection?.id === 't2');
+  if (__studio.frame !== 41) throw new Error('Selecting the active caption moved the playhead');
+  click('t0');
+  await until(() => __studio.selection?.id === 't0' && __studio.frame < 15);
+}
+
 for (const count of counts) {
   const page = await launch({width:1440, height:900});
   try {
@@ -172,8 +193,10 @@ for (const count of counts) {
       }
       console.error('CPU samples', JSON.stringify([...hits].sort((a,b) => b[1]-a[1]).slice(0,20)));
     }
+    const finalMiB = await heap();
+    await page.evaluate('(' + checkSelection + ')()');
     assert.deepEqual(page.errors, []);
-    console.log(JSON.stringify({...result,initialMiB,finalMiB:await heap()}));
+    console.log(JSON.stringify({...result,initialMiB,finalMiB}));
   } catch (error) {
     console.error(page.errors.slice(0,3));
     throw error;

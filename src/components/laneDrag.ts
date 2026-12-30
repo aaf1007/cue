@@ -1,6 +1,6 @@
 // What the timeline's rows of texts and of sounds share: what each gets, and the drag of a block. Its body moves it in time,
 // an edge trims it, and a press that doesn't move is a click.
-import React, {useRef} from 'react';
+import type React from 'react';
 import type {EditDoc} from '../../shared/types.ts';
 import {releaseFocus} from '../util.ts';
 import type {Sel, Update} from './EditView.tsx';
@@ -11,7 +11,7 @@ export type LaneProps = {
   pps: number; // pixels per second, shared with the clip track
   pad: number; // px before frame 0
   selection: Sel;
-  frame: number;
+  playhead: React.RefObject<number>;
   onSelect: (s: Sel) => void;
   update: Update;
   endGroup: () => void;
@@ -42,9 +42,7 @@ type Drag = {
 };
 
 // `hold` pins the rows while a block is dragged, so nothing jumps under the pointer.
-export function useLaneDrag({edit: {fps}, pps, frame, snap, update, endGroup, onGesture, onGuide}: LaneProps, hold: (held: boolean) => void): (drag: Drag) => (e: React.PointerEvent) => void {
-  const playhead = useRef(frame); // where it is now, for a drag under way while the video plays
-  playhead.current = frame;
+export function createLaneDrag({edit: {fps}, pps, playhead, snap, update, endGroup, onGesture, onGuide}: LaneProps, hold: (held: boolean) => void): (drag: Drag) => (e: React.PointerEvent) => void {
   return ({id, mode, from: from0, end: end0, min, max, fixed, targets, change, onStart, onClick}) => (e) => {
     if (e.button !== 0 || e.ctrlKey) return; // not ctrl-click, the Mac's right click
     e.stopPropagation();
@@ -56,7 +54,7 @@ export function useLaneDrag({edit: {fps}, pps, frame, snap, update, endGroup, on
     const clamp = (f: number): number => Math.max(min, Math.min(max, f));
     const edges = mode === 'move' ? [0, end0 - from0] : [0];
     // The playhead comes last, brought up to date each frame.
-    const pulls = snap && targets ? [...targets(), frame] : null;
+    const pulls = snap && targets ? [...targets(), playhead.current] : null;
     let dragging = false;
     let lastX = x0;
     let bypass = false; // ⌥ held as the pointer last moved
