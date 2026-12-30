@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {posix} from 'node:path';
 import type {SkillImport, SkillPackage} from '../shared/skillLibrary.ts';
+import {readEngine, type GraphicsEngine} from './graphicsPlugin.ts';
+import {SceneError} from '../shared/scene.ts';
 import {checkPath, licenseFile, SkillImportError, skillSource, type Source} from './skillImportSource.ts';
 
 const malformed = 'Use a SKILL.md with name and description between --- lines, followed by instructions.';
@@ -103,17 +105,34 @@ function needsCode(text: string): boolean {
     [...text.matchAll(invocation)].some(match => scriptFile.test(match[1]));
 }
 
-export async function importSkill(input: SkillImport): Promise<SkillPackage> {
+export type SkillBundle = SkillPackage & {runtime?: GraphicsEngine};
+
+export async function importSkill(input: SkillImport): Promise<SkillBundle> {
   return readGuidance(await skillSource(input));
 }
 
-export async function readGuidance({files, source, commit}: Source): Promise<SkillPackage> {
+export async function readGuidance({files, source, commit}: Source): Promise<SkillBundle> {
   const read = files.get('SKILL.md');
-  if (!read) throw new SkillImportError('Choose the folder containing SKILL.md.');
-  const main = document(await read());
+  const renderer = files.get('cue-engine.json');
+  let runtime: GraphicsEngine | undefined;
+  let engineUnavailable: string | undefined;
+  if (renderer) {
+    const text = await renderer();
+    try {
+      runtime = readEngine(JSON.parse(text));
+    } catch (error) {
+      if (!(error instanceof SyntaxError || error instanceof SceneError)) throw error;
+      engineUnavailable = 'Incompatible cue-engine.json. Use a version 1 render-shot engine.';
+    }
+  }
+  if (files.has('SKILL.md') && !read) throw new SkillImportError('Choose a readable SKILL.md.');
+  if (!read && !runtime) throw new SkillImportError(engineUnavailable ?? 'Choose the folder containing SKILL.md.');
+  const main = read ? document(await read()) : {
+    name:runtime!.id, id:runtime!.id, description:'Editable graphics engine', tools:[], access:[], instructions:'', license:undefined,
+  };
   // A workflow that invokes a renderer is never installed. Its separately
   // linked written guides can stand alone after the same checks and review.
-  const guidesOnly = needsCode(main.instructions);
+  const guidesOnly = !read || needsCode(main.instructions);
   const pending = new Map([['SKILL.md',main.instructions]]);
   let instructions = '';
   for (const [file, text] of pending) {
@@ -136,7 +155,7 @@ export async function readGuidance({files, source, commit}: Source): Promise<Ski
   }
   if (guidesOnly) {
     pending.delete('SKILL.md');
-    if (!pending.size) throw new SkillImportError(execution);
+    if (!pending.size && !runtime) throw new SkillImportError(engineUnavailable ?? execution);
     instructions = instructions.trim();
   }
   const paths = [...files.keys()].sort();
@@ -146,6 +165,7 @@ export async function readGuidance({files, source, commit}: Source): Promise<Ski
     main.license = (await files.get(license)!()).trim().split('\n', 1)[0].slice(0, 250) || undefined;
     included.add(license);
   }
-  const skill = {...main, source, instructions, files: [...included], omitted: paths.filter(path => !included.has(path))};
+  if (!runtime && guidesOnly && !engineUnavailable) engineUnavailable = 'This workflow needs a compatible engine. Only its written guides are available.';
+  const skill = {...main, source, instructions, ...(runtime && {runtime}), ...(engineUnavailable && {engineUnavailable}), files: [...included], omitted: paths.filter(path => !included.has(path))};
   return {...skill, version: commit ?? createHash('sha256').update(JSON.stringify(skill)).digest('hex')};
 }

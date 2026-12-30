@@ -6,7 +6,7 @@ export type Source = {
   source: string;
   commit?: string;
   // Nothing in this manifest is a local filesystem path. Fetch only guidance
-  // reached from SKILL.md and the license, even for a large GitHub package.
+  // reached from SKILL.md, the license and an optional inert engine manifest.
   files: Map<string, (() => Promise<string>) | undefined>;
 };
 
@@ -44,7 +44,7 @@ export function manifest(source: string, commit?: string) {
     if (names.has(name)) throw new SkillImportError('Two skill files have the same path.');
     if (files.size >= fileLimit) throw new SkillImportError('Choose a skill folder with at most 256 files.');
     names.add(name);
-    files.set(path, !read || !guidance(path) ? undefined : async () => {
+    files.set(path, !read || (!guidance(path) && path !== 'cue-engine.json') ? undefined : async () => {
       const text = checkText(await read());
       bytes += Buffer.byteLength(text);
       if (bytes > packageLimit) throw new SkillImportError('Keep the skill text under 512 KB.');
@@ -135,11 +135,14 @@ async function github(url: string): Promise<Source> {
   if (!requestedRef) {
     // Discover once on the pinned tree. Updates stay in the reviewed folder
     // even if the repository later adds a different skill.
-    const candidates: string[] = [];
+    const roots = new Map<string,string>();
     for (const entry of listing.tree) {
       if (typeof entry?.path !== 'string') throw new SkillImportError('Invalid GitHub file list.');
-      if (entry.type === 'blob' && entry.mode === '100644' && /(?:^|\/)SKILL\.md$/.test(entry.path)) candidates.push(entry.path);
+      if (entry.type === 'blob' && entry.mode === '100644' && /(?:^|\/)(SKILL\.md|cue-engine\.json)$/.test(entry.path)) {
+        roots.set(entry.path.split('/').slice(0,-1).join('/'),entry.path);
+      }
     }
+    const candidates = [...roots.values()];
     if (!candidates.length) throw new SkillImportError('No readable SKILL.md found. Check the repository or paste the exact folder link from another branch.');
     if (candidates.length !== 1) throw new SkillImportError('This repository has several skills. Paste the GitHub link to the folder of the skill you want.');
     checkPath(candidates[0]);
@@ -164,7 +167,7 @@ async function github(url: string): Promise<Source> {
     result.add(entry.path.slice(prefix.length), entry.mode === '100755' ? undefined :
       () => download('/git/blobs/' + entry.sha, textLimit, 'application/vnd.github.raw+json').catch(githubFailure));
   }
-  if (!result.files.get('SKILL.md')) {
+  if (!result.files.get('SKILL.md') && !result.files.get('cue-engine.json')) {
     throw new SkillImportError('No readable SKILL.md in this folder. If it moved, paste the new folder link to review it.');
   }
   return result;

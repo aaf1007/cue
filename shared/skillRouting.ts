@@ -19,12 +19,14 @@ function handle(name: string): string {
   return name.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 }
 
-export function rankSkills(library: readonly InstalledSkill[], message: string, choice: SkillChoice = {}): SkillUse[] {
+export function rankSkills(library: readonly InstalledSkill[], message: string, choice: SkillChoice = {},
+    {renderer = 'guidance'}: {renderer?: 'guidance' | 'engine'} = {}): SkillUse[] {
   const requested = new Set(terms(message));
   const demo = !requested.has('launch') && demoForBrand.test(message.trim()) && isLaunch(message);
   const mentions = Array.from(message.matchAll(/(?:^|\s)\$([\p{L}\p{N}_-]+)/gu), m => handle(m[1]));
   const contenders = library.flatMap(skill => {
     if (!skill.enabled || choice.exclude?.includes(skill.id)) return [];
+    if (renderer === 'engine' ? !skill.engine : skill.engine && !skill.instructions) return [];
     const mentioned = mentions.indexOf(handle(skill.name));
     const title = terms(skill.name).filter(word => requested.has(word) || demo && word==='launch');
     const description = terms(skill.description).filter(word => requested.has(word));

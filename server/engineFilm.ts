@@ -2,7 +2,7 @@ import {backgroundRequest, motionSelection, type MotionProposal} from '../shared
 import {hasLocks} from '../shared/motionTimeline.ts';
 import {SceneError, validateScene, type MotionScene} from '../shared/scene.ts';
 import type {SkillRef} from '../shared/skillRouting.ts';
-import {describeEngine, renderEngineShot, type GraphicsEngine} from './graphicsPlugin.ts';
+import {describeEngine, engineInput, renderEngineShot, type GraphicsEngine} from './graphicsPlugin.ts';
 import {assembleFilm, filmShots, replaceScene, type FilmInput, type FilmShot} from './motionFilm.ts';
 
 type Run = {
@@ -33,15 +33,27 @@ function revisionTarget(film: FilmInput, skill: SkillRef, digest: string): {shot
   return {shot:{id,from,frames,clip,height,width,index:recipe.index,start:from},count:recipe.count};
 }
 
+function schedule(film: FilmInput, skill: SkillRef, digest: string) {
+  const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest) : undefined;
+  const shots = revision ? [revision.shot] : filmShots(film);
+  const count = revision?.count ?? shots.length;
+  return {revision,shots,count};
+}
+
+export function reviewEngineFilm(film: FilmInput, {engine,skill,seed}: Omit<Run,'signal'|'confirm'>) {
+  const manifest = describeEngine(engine);
+  const {shots,count} = schedule(film,skill,manifest.digest);
+  const inputs = shots.map(shot=>engineInput({engine,film,shot,count,seed}));
+  return {engine:manifest,skill,inputs,output:'editable-layers'};
+}
+
 export async function renderEngineFilm(film: FilmInput, run: Run): Promise<MotionProposal> {
   const {engine,skill,seed,confirm} = run;
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new SceneError('Choose a valid engine seed.');
   const signal = AbortSignal.any([run.signal,AbortSignal.timeout(45_000)]);
   signal.throwIfAborted();
   const {digest,id,version,permissions} = describeEngine(engine);
-  const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest) : undefined;
-  const shots = revision ? [revision.shot] : filmShots(film);
-  const count = revision?.count ?? shots.length;
+  const {revision,shots,count} = schedule(film,skill,digest);
   const scenes: MotionScene[] = [];
   let bytes = 0;
   for (const shot of shots) {
