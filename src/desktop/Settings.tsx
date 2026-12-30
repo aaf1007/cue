@@ -25,6 +25,7 @@ type SettingsProps = {
   collapsed: boolean;
   onToggle: () => void;
   onImport: () => void;
+  onReplay: () => void;
 };
 
 const appPages = ['General', 'Agent', 'Notifications', 'Shortcuts'] as const;
@@ -51,7 +52,7 @@ const icons: Record<Page, React.ReactElement> = {
 
 function matches(query: string, styles: VideoStyle[]): Page[] {
   const keywords: Record<Page, string> = {
-    General: 'appearance light dark system theme accent color graphite reduce motion animations workspace startup on launch last video library open videos in full editor timeline agent show recent videos sidebar ' + ACCENTS.join(' '),
+    General: 'appearance light dark system theme accent color graphite reduce motion animations workspace startup on launch last video library open videos in full editor timeline agent show recent videos sidebar welcome tour onboarding setup ' + ACCENTS.join(' '),
     Agent: 'default model provider claude code codex sign in login permissions privacy sharing frames stills transcript ' + MODELS.map(m => m.label).join(' '),
     Notifications: 'notify alerts export finishes completion',
     Shortcuts: 'keyboard keys find setting ' + shortcutGroups(true).flatMap(g => g.shortcuts.map(s => s.action)).join(' '),
@@ -246,7 +247,7 @@ function capitalized(value: string): string {
 
 type Controls = Pick<SettingsProps, 'prefs' | 'onChange'>;
 
-function General({prefs, onChange, theme, onTheme}: Controls & Pick<SettingsProps, 'theme' | 'onTheme'>): React.ReactElement {
+function General({prefs, onChange, theme, onTheme, onReplay}: Controls & Pick<SettingsProps, 'theme' | 'onTheme' | 'onReplay'>): React.ReactElement {
   const previews = <div className="pref-themes" role="group" aria-label="Theme">
     {(['light','dark','system'] as const).map(id => <button key={id} aria-pressed={id === theme} onClick={() => onTheme(id)}>
       <span className="pref-art-frame">
@@ -288,6 +289,9 @@ function General({prefs, onChange, theme, onTheme}: Controls & Pick<SettingsProp
       </Row>
       <Toggle label="Show recent videos" note="Keep your latest videos in the sidebar." checked={prefs.showRecents}
         change={showRecents => onChange({showRecents})} />
+      <Row label="Welcome to Cue" note="Try a practice edit, connect an account or see what your AI receives.">
+        <button className="cue-pill" onClick={onReplay}>Replay welcome tour</button>
+      </Row>
     </Group>
   </>;
 }

@@ -120,6 +120,18 @@ async function check(executable, names) {
   try {
     const target = await windowTarget(root,proc);
     page = desktopControls(await connectPage({page:target,proc,discard:async()=>{}}));
+    await page.press('.welcome-link');
+    const provider = names.includes('codex') ? 'Codex' : 'Claude';
+    const status = names.length ? 'ready' : 'missing';
+    const account = '.welcome-provider[data-provider=' + provider + ']';
+    await page.waitFor('!!document.querySelector(' + JSON.stringify(account + ' [data-status=' + status + ']') + ')');
+    if (names.length) {
+      await page.press(account);
+      await page.press('.welcome-primary');
+      await page.press('[data-step=privacy] .welcome-primary');
+    } else {
+      await page.press('.welcome-skip');
+    }
     await page.waitFor('document.querySelector(".cue-desktop")?.dataset.view==="new"');
     assert.equal((await cueRequest(page,'/api/desktop/storage')).location,root);
     assert.deepEqual(await cueRequest(page,'/api/agents'),{

@@ -128,7 +128,7 @@ export function desktopControls(page) {
   return {...page, point, press, choose};
 }
 
-export async function startCue({root, staged = false, offline = false, app = defaultApp}) {
+export async function startCue({root, staged = false, offline = false, app = defaultApp, welcome = false}) {
   if (offline) await (await import('./desktopMetrics.ts')).assertDisconnected();
   const program = path.resolve(staged ? 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron' :
     path.join(app,'Contents/MacOS/Cue'));
@@ -182,7 +182,12 @@ export async function startCue({root, staged = false, offline = false, app = def
     await page.waitFor('document.documentElement.dataset.desktop === "mac" && document.querySelector("#root button") !== null');
     const launchMs = Math.round(performance.now() - start);
     console.log('ok    Usable Cue window in', launchMs, 'ms');
-    return {...desktopControls(page), pid: proc.pid, launchMs};
+    const controls = desktopControls(page);
+    if (!welcome && await page.evaluate('!!document.querySelector(".cue-welcome[open]")')) {
+      await controls.press('.welcome-skip');
+      await page.waitFor('!!document.querySelector("[data-view=new] .nv-page")');
+    }
+    return {...controls, pid: proc.pid, launchMs};
   } catch (error) {
     console.error(log.slice(-2500));
     await discard();

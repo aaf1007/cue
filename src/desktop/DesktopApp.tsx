@@ -23,6 +23,8 @@ import {initialScreen, refreshLocation, usableLibrary, type Location, type Scree
 import {loadStyles, saveStyle} from './styleBook.ts';
 import type {StyleNavigation} from './Styles.tsx';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
+import type {WelcomeResult} from './Welcome.tsx';
+import {completeWelcome, needsWelcome, welcomeChange} from './welcomeState.ts';
 import {ExportTray} from './ExportTray.tsx';
 import './settings.css';
 import './desktop.css';
@@ -34,6 +36,7 @@ const ImportProject = lazy(async () => ({default: (await import('./ImportProject
 const Recovery = lazy(async () => ({default: (await import('./Recovery.tsx')).Recovery}));
 const RecordingRemoval = lazy(async () => ({default: (await import('./RecordingRemoval.tsx')).RecordingRemoval}));
 const VideoWorkspace = lazy(async () => ({default: (await import('./VideoWorkspace.tsx')).VideoWorkspace}));
+const Welcome = lazy(async () => ({default: (await import('./Welcome.tsx')).Welcome}));
 
 type LibraryState = {library: DesktopLibrary; summaries: ProjectSummary[]};
 const editing = (view: Screen): boolean => view === 'agent' || view === 'timeline';
@@ -69,6 +72,7 @@ export function DesktopApp(): React.ReactElement {
   const [direction] = useState(()=>new DirectionBook());
   const [issue, setIssue] = useState(book.issue ?? '');
   const [data, setData] = useState<LibraryState>();
+  const [tour, setTour] = useState<'initial' | 'replay' | 'closed'>();
   const available = useMemo(() => data && usableLibrary(data.library), [data?.library]);
   const [recovery, setRecovery] = useState<DesktopProject>();
   const [management, setManagement] = useState<{project: DesktopProject; recording?: DesktopMedia}>();
@@ -116,6 +120,7 @@ export function DesktopApp(): React.ReactElement {
     try {
       const [library, summaries] = await Promise.all([desktopApi.library(), api.projects()]);
       if (request.current !== current) return;
+      setTour(previous => previous ?? (needsWelcome({library, projectCount:summaries.length}) ? 'initial' : 'closed'));
       setData({library, summaries});
       setLocation(previous => previous ? refreshLocation(library, previous) : initialLocation(library));
     } catch (error) {
@@ -157,11 +162,12 @@ export function DesktopApp(): React.ReactElement {
     } catch { /* Local editing still works if session storage is unavailable. */ }
   }, [location]);
 
-  function configure(change: Partial<Preferences>): void {
+  function configure(change: Partial<Preferences>): boolean {
     const next = {...prefs, ...change};
     try {
       writePreferences(next);
       setPrefs(next);
+      return true;
     } catch (error) {
       // A full preferences store must never undo a revocation for this session.
       if (change.allowFrames === false || change.allowTranscript === false) {
@@ -169,6 +175,7 @@ export function DesktopApp(): React.ReactElement {
           allowTranscript: previous.allowTranscript && next.allowTranscript}));
       }
       setIssue(explain(error));
+      return false;
     }
   }
 
@@ -184,6 +191,21 @@ export function DesktopApp(): React.ReactElement {
   const project = library.projects.find(item => item.id === video?.projectId);
   const active = editing(view);
   const snapshot = preview?.project === videoId ? preview : undefined;
+
+  function finishWelcome(result: WelcomeResult): void {
+    const change = welcomeChange(result, prefs);
+    if (change && !configure(change)) setPrefs(previous => ({...previous, ...change}));
+    completeWelcome();
+    setTour('closed');
+    if (tour === 'replay' && change) navigate(back);
+  }
+
+  const welcome = tour !== 'closed' && <Suspense fallback={<p role="status">Opening Cue…</p>}>
+    <Welcome opening={tour === 'initial' ? 'practice' : 'connect'} reduced={prefs.reduceMotion} onFinish={finishWelcome}/>
+  </Suspense>;
+  if (tour === 'initial') return <div className="cue-desktop" data-view="welcome" data-reduce-motion={prefs.reduceMotion}>
+    {welcome}
+  </div>;
 
   function navigate(next: Screen, id = videoId, prepare?: () => void): void {
     function go(): void {
@@ -329,7 +351,8 @@ export function DesktopApp(): React.ReactElement {
         onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision} previewRevision={previewRevision}
         onManage={(project, recording) => setManagement({project, recording})}/>}
       {view === 'settings' && <Settings {...{prefs, theme, styles, collapsed}} onTheme={changeTheme}
-        onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}/>}
+        onChange={configure} onBack={() => navigate(back)} onToggle={toggle} onImport={() => setImporting(true)}
+        onReplay={() => setTour('replay')}/>}
       {view === 'styles' && <Styles videos={library.videos} posters={stylePosters(available, summaries)}
         ref={styleNavigation} styles={styles} video={video} edit={snapshot?.edit} media={snapshot?.media}
         onBack={() => open(videoId,lastEdit)} onSave={style => setBook({styles: saveStyle(style)})}
@@ -345,6 +368,7 @@ export function DesktopApp(): React.ReactElement {
       }}/>}
     </Suspense>
     </EditingProvider>
+    {welcome}
     {nameTarget && <ProjectDialog styles={styles} target={nameTarget} onSaved={nameSaved} onClose={() => setNameTarget(undefined)}/>}
     <ExportTray videos={available.videos} activeId={active ? videoId : ''} notifications={prefs.notifications} onOpen={open} onIssue={setIssue}/>
     {!issue && sharingFailed && <div className="cue-app-notice" role="alert">
