@@ -38,7 +38,8 @@ async function verify(scope: MomentScope, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
   const [library, media] = await Promise.all([desktopApi.library(), desktopApi.media(scope.video.projectId,signal)]);
   signal.throwIfAborted();
-  assertCurrentSources(scope, library.videos, media);
+  // Pin the first verified proxy so a later replacement is rejected.
+  scope.sources = assertCurrentSources(scope, library.videos, media);
 }
 
 // The project transcript route knows no video selection. Check both sides of each read before showing words.
@@ -116,6 +117,7 @@ type SearchProps = Props & {scope: MomentScope; saving: boolean; expire: () => v
 
 function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProps): React.ReactElement {
   const {video,sources} = scope;
+  const verified = useRef({...scope});
   const [query, setQuery] = useState(initialQuery ?? '');
   const [limit, setLimit] = useState(40);
   const [transcripts, setTranscripts] = useState<Map<string, Transcript>>();
@@ -129,13 +131,13 @@ function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProp
   useLayoutEffect(() => {
     const {signal} = request.current = new AbortController();
     async function readCache(): Promise<void> {
-      await verify(scope,signal);
+      await verify(verified.current,signal);
       const results = new Map<string, Transcript>();
       for (const source of sources) {
         signal.throwIfAborted();
         results.set(source.id, await readWords(source,'cached',signal));
       }
-      await verify(scope,signal);
+      await verify(verified.current,signal);
       setTranscripts(results);
     }
     void readCache().catch(() => {if (!signal.aborted) expire();});
@@ -150,9 +152,9 @@ function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProp
     const {signal} = request.current = new AbortController();
     setWorking(source.id);
     try {
-      await verify(scope,signal);
+      await verify(verified.current,signal);
       const transcript = await readWords(source,'transcribe',signal);
-      await verify(scope,signal);
+      await verify(verified.current,signal);
       setTranscripts(new Map(transcripts).set(source.id,transcript));
       setWorking('');
     } catch {
@@ -169,8 +171,10 @@ function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProp
     clearChoice();
     const {signal} = selecting.current = new AbortController();
     try {
-      await verify(scope,signal);
-      if (!signal.aborted) setChoice(next);
+      await verify(verified.current,signal);
+      const source = verified.current.sources.find(row => row.id === next.source.id);
+      if (!source) throw new MediaChanged();
+      if (!signal.aborted) setChoice({...next,source});
     } catch {
       if (!signal.aborted) expire();
     }
@@ -204,7 +208,7 @@ function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProp
       {sources.length < video.mediaIds.length && <p>Protected or unavailable footage is hidden.</p>}
     </section>
     {choice ? <Audition key={JSON.stringify([choice.source.id,choice.hit?.from])} {...{choice,edit,onApply,saving,expire}}
-      videoId={video.id} words={result?.words ?? []}>
+      scope={verified.current} words={result?.words ?? []}>
       {result && !result.words.length && <div className="cm-speech">
         {result.problem && <p role="status">{result.problem}</p>}
         <p>English transcription needs Apple silicon and macOS 26 or later. Apple may download a language model. The recording stays on this Mac.</p>
@@ -218,9 +222,9 @@ function Search({scope, initialQuery, edit, onApply, saving, expire}: SearchProp
 }
 
 type AuditionProps = Pick<SearchProps,'edit' | 'onApply' | 'saving' | 'expire'> &
-  {videoId: string; choice: Choice; words: SpokenWord[]; children: React.ReactNode};
+  {scope: MomentScope; choice: Choice; words: SpokenWord[]; children: React.ReactNode};
 
-function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: AuditionProps): React.ReactElement {
+function Audition({choice,scope,edit,words,onApply,saving,expire,children}: AuditionProps): React.ReactElement {
   const {source,range,hit} = choice;
   const player = useRef<HTMLVideoElement>(null);
   const [startText,setStart] = useState(String(range.start));
@@ -229,6 +233,8 @@ function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: Au
   const [problem,setProblem] = useState('');
   const [ready,setReady] = useState(false);
   const submitted = useRef(false);
+  const access = useRef<AbortController | null>(null);
+  const authorized = useRef(false);
   const stopAt = useRef<number | null>(null);
   const start = parseSeconds(startText);
   const end = parseSeconds(endText);
@@ -259,7 +265,7 @@ function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: Au
 
   useLayoutEffect(() => {
     const el = player.current!;
-    el.src = mediaUrl(videoId,source);
+    el.src = mediaUrl(scope.video.id,source);
     el.closest('section')?.scrollIntoView({block:'nearest'});
     let frame = 0;
     const check = (): void => {
@@ -272,6 +278,7 @@ function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: Au
     };
     frame = el.requestVideoFrameCallback(check);
     return () => {
+      access.current?.abort();
       el.cancelVideoFrameCallback(frame);
       el.pause();
       el.removeAttribute('src');
@@ -279,13 +286,30 @@ function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: Au
     };
   }, []);
 
-  function play(): void {
+  async function checkAccess(): Promise<boolean> {
+    access.current?.abort();
+    const {signal} = access.current = new AbortController();
+    try {
+      await verify(scope,signal);
+      return !signal.aborted;
+    } catch {
+      if (!signal.aborted) expire();
+      return false;
+    }
+  }
+
+  async function play(rangeOnly: boolean): Promise<void> {
     const el = player.current;
-    if (!valid || !el) return;
+    if (!el || submitted.current || (rangeOnly && !valid)) return;
+    if (!await checkAccess()) return;
     setProblem('');
-    stopAt.current = end;
-    el.currentTime = start;
+    if (rangeOnly && valid) {
+      stopAt.current = end;
+      el.currentTime = start;
+    }
+    authorized.current = el.paused;
     void el.play().catch(error => {
+      authorized.current = false;
       if (error.name !== 'AbortError') setProblem('Couldn’t play this recording. Check the file in Library.');
     });
   }
@@ -295,6 +319,7 @@ function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: Au
     submitted.current = true;
     player.current?.pause();
     try {
+      if (!await checkAccess()) return;
       const proposal = addMoment({edit,source,range:{start,end},captionWords:captions && canCaption ? words : undefined});
       await onApply(proposal.edit,proposal.focus);
     } catch (error) {
@@ -309,9 +334,17 @@ function Audition({choice,videoId,edit,words,onApply,saving,expire,children}: Au
     <strong>{filename(source)}</strong>
     <video ref={player} playsInline controls preload="metadata" inert={saving} aria-label="Source preview"
       onLoadedMetadata={event => {event.currentTarget.currentTime = range.start; setReady(true);}}
+      onPlay={event => {
+        if (authorized.current) {
+          authorized.current = false;
+          return;
+        }
+        event.currentTarget.pause();
+        void play(false);
+      }}
       onPause={() => {stopAt.current = null;}} onError={expire}/>
     <div className="cm-play">
-      <button className="cue-pill" disabled={!ready || !valid || saving} onClick={play}><IconPlay/>Play range</button>
+      <button className="cue-pill" disabled={!ready || !valid || saving} onClick={() => void play(true)}><IconPlay/>Play range</button>
       {valid && <time>{precise(start)} – {precise(end)}</time>}
     </div>
     {hit && valid && <p>{start <= hit.sentenceEnd && end > hit.sentenceEnd ?

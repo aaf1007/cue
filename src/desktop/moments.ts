@@ -22,14 +22,24 @@ export function momentSources({video, media, edit}: Input): DesktopMedia[] {
   return mediaIds.flatMap(key => allowed.get(key) ?? []);
 }
 
-export function assertCurrentSources({video,sources}: MomentScope, videos: DesktopVideo[], media: DesktopMedia[]): void {
+function hasRevision(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+export function assertCurrentSources({video,sources}: MomentScope, videos: DesktopVideo[], media: DesktopMedia[]): DesktopMedia[] {
   const matching = videos.filter(row => row.id === video.id);
   if (matching.length !== 1 || matching[0].projectId !== video.projectId ||
       JSON.stringify(matching[0].mediaIds) !== JSON.stringify(video.mediaIds)) throw new MediaChanged();
-  const fresh = currentSelection(sources.map(clipKey), media, sources);
-  if (fresh.some((row,i) => !canPreview(row) || row.duration !== sources[i].duration || row.proxy !== sources[i].proxy)) {
-    throw new MediaChanged();
+  // Check original identity first, then enforce the picker's stricter playback rules.
+  const fresh = currentSelection(sources.map(clipKey), media, sources, 'attach');
+  for (const [i,row] of fresh.entries()) {
+    const prior = sources[i];
+    if (!canPreview(row) || row.duration !== prior.duration) throw new MediaChanged();
+    if (row.proxy === prior.proxy && row.revision === prior.revision) continue;
+    if (prior.proxy !== null || !row.proxy || !hasRevision(row.sourceRevision) ||
+        !hasRevision(prior.revision) || !hasRevision(row.revision)) throw new MediaChanged();
   }
+  return fresh;
 }
 
 // Dropping an invalid timing could turn its two neighbours into a false match.
