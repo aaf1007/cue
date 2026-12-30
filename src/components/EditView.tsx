@@ -22,7 +22,7 @@ import {insertBatch, type BatchRequest} from '../batchEdit.ts';
 import {contextLine} from '../context.ts';
 import {EditorCanvas} from './EditorCanvas.tsx';
 import {AssetPanel} from './AssetPanel.tsx';
-import {IconBlur, IconExport, IconHistory, IconRedo, IconSaved, IconUndo} from './icons.tsx';
+import {IconBlur, IconExport, IconHistory, IconRedo, IconSaved, IconSaving, IconUndo, IconUnsaved} from './icons.tsx';
 import {ShareMenu} from './ShareMenu.tsx';
 import {ExportControls, type ExportQuestion} from './ExportControls.tsx';
 import {FreehandDialog, type DrawingPatch, type DrawingSession} from './FreehandDialog.tsx';
@@ -1484,7 +1484,10 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   // The open project's own controls, in the app's top bar.
   const status = saveFailure && saveStatus !== 'Saving…'
     ? <span className="save-state failed"><span>Save failed</span></span>
-    : <span className={`save-state ${saveStatus === 'Unsaved' ? 'unsaved' : ''}`} title={saveStatus}><IconSaved /><span>{saveStatus}</span></span>;
+    : <span className={`save-state ${saveStatus === 'Unsaved' ? 'unsaved' : ''}`} title={saveStatus} role="img" aria-label={saveStatus}>
+        {saveStatus === 'Saved' ? <IconSaved/> : saveStatus === 'Saving…' ? <IconSaving/> : <IconUnsaved/>}
+        <span>{saveStatus}</span>
+      </span>;
   const historyTools = (
     <div className="tb-group">
       <button type="button" className="tb-btn" onClick={undo} disabled={!past.current.length} title="Undo (⌘Z)" aria-label="Undo"><IconUndo /></button>

@@ -14,7 +14,9 @@ import {CameraIcon} from '@phosphor-icons/react/dist/ssr/Camera';
 import {CaretDownIcon} from '@phosphor-icons/react/dist/ssr/CaretDown';
 import {ChatCircleTextIcon} from '@phosphor-icons/react/dist/ssr/ChatCircleText';
 import {ChatTextIcon} from '@phosphor-icons/react/dist/ssr/ChatText';
+import {CheckCircleIcon} from '@phosphor-icons/react/dist/ssr/CheckCircle';
 import {CheckIcon} from '@phosphor-icons/react/dist/ssr/Check';
+import {CircleDashedIcon} from '@phosphor-icons/react/dist/ssr/CircleDashed';
 import {CircleHalfIcon} from '@phosphor-icons/react/dist/ssr/CircleHalf';
 import {ClockCounterClockwiseIcon} from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
 import {ClockIcon} from '@phosphor-icons/react/dist/ssr/Clock';
@@ -27,6 +29,7 @@ import {EraserIcon} from '@phosphor-icons/react/dist/ssr/Eraser';
 import {FilePlusIcon} from '@phosphor-icons/react/dist/ssr/FilePlus';
 import {FilmSlateIcon} from '@phosphor-icons/react/dist/ssr/FilmSlate';
 import {FunnelSimpleIcon} from '@phosphor-icons/react/dist/ssr/FunnelSimple';
+import {HourglassSimpleMediumIcon} from '@phosphor-icons/react/dist/ssr/HourglassSimpleMedium';
 import {ImageSquareIcon} from '@phosphor-icons/react/dist/ssr/ImageSquare';
 import {ImagesSquareIcon} from '@phosphor-icons/react/dist/ssr/ImagesSquare';
 import {IntersectThreeIcon} from '@phosphor-icons/react/dist/ssr/IntersectThree';
@@ -71,6 +74,9 @@ import {UserSoundIcon} from '@phosphor-icons/react/dist/ssr/UserSound';
 import {VideoCameraIcon} from '@phosphor-icons/react/dist/ssr/VideoCamera';
 import {XIcon} from '@phosphor-icons/react/dist/ssr/X';
 
+export const IconUnsaved = glyph(CircleDashedIcon);
+export const IconSaving = glyph(HourglassSimpleMediumIcon);
+export const IconSaved = glyph(CheckCircleIcon);
 export const IconHistory = glyph(ClockCounterClockwiseIcon);
 export const IconCompose = glyph(NotePencilIcon);
 export const IconClose = glyph(XIcon);
@@ -167,7 +173,6 @@ const Svg: React.FC<P & {children: React.ReactNode; fill?: boolean}> = ({size = 
   </svg>
 );
 
-const Solid: React.FC<P & {d: string}> = ({d, ...p}) => <Svg {...p} fill><path fillRule="evenodd" d={d} /></Svg>;
 export const IconSpark: React.FC<P> = (p) => <Svg {...p}><path d="M8 1C7 6 6 7 1 8c5 1 6 2 7 7 1-5 2-6 7-7-5-1-6-2-7-7Z" /></Svg>;
 export const IconPanel: React.FC<P> = (p) => <Svg {...p}><rect x="2.3" y="2.8" width="11.4" height="10.4" rx="2.6" /><path d="M9.7 2.8h1.4a2.6 2.6 0 0 1 2.6 2.6v5.2a2.6 2.6 0 0 1-2.6 2.6H9.7Z" fill="currentColor" /><path d="M5.2 6.4 6.8 8 5.2 9.6" /></Svg>;
 export const IconSplit: React.FC<P> = (p) => <Svg {...p}><path d="M8 1.8v12.4" /><path d="M5.5 4.5H3.2c-.4 0-.7.3-.7.7v5.6c0 .4.3.7.7.7h2.3M10.5 4.5h2.3c.4 0 .7.3.7.7v5.6c0 .4-.3.7-.7.7h-2.3" /></Svg>;
@@ -183,7 +188,6 @@ export const IconMotionUp: React.FC<P> = (p) => <Svg {...p}><path d="M8 13V3.4M3
 export const IconMotionPop: React.FC<P> = (p) => <Svg {...p} fill><path d="M7 2.8c.2-.6 1-.6 1.2 0l1 2.9c.1.2.2.3.4.4l2.9 1c.6.2.6 1 0 1.2l-2.9 1c-.2.1-.3.2-.4.4l-1 2.9c-.2.6-1 .6-1.2 0l-1-2.9a.7.7 0 0 0-.4-.4l-2.9-1c-.6-.2-.6-1 0-1.2l2.9-1c.2-.1.3-.2.4-.4Z" /><circle cx="12.6" cy="3.6" r="1.1" /><circle cx="12.9" cy="12.6" r="0.9" /></Svg>;
 export const IconMotionType: React.FC<P> = (p) => <Svg {...p}><path d="M2.4 5.4V4.2h6.8v1.2M5.8 4.2v7.6M4.6 11.8H7M12.4 2.8v10.4M11.2 2.6h2.4M11.2 13.4h2.4" /></Svg>;
 export const IconMotionWords: React.FC<P> = (p) => <Svg {...p}><path d="M2.6 5.2h4.2M9.2 5.2h4.2M2.6 8.6h6" /><path d="M11 8.6h2.4M2.6 12h3" opacity="0.4" /></Svg>;
-export const IconSaved: React.FC<P> = (p) => <Solid {...p} d="M4.7 13a3.6 3.6 0 0 1-.9-7.1 4.6 4.6 0 0 1 8.8.8 3.2 3.2 0 0 1-.9 6.3Zm2.7-2.4 3.2-3.3-.9-.9-2.3 2.4-1-1-.9.9Z" />;
 export const IconSafe: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 5.4V2.5h2.9M10.6 2.5h2.9v2.9M13.5 10.6v2.9h-2.9M5.4 13.5H2.5v-2.9" /><rect x="5.3" y="5.3" width="5.4" height="5.4" rx=".9" /></Svg>;
 
 // The app's mark: a rounded frame with a play wedge and a text bar.

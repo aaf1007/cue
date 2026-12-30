@@ -53,6 +53,7 @@ const fixture = `
       return answers[server.answer](put);
     }
     if (url.endsWith('/hash')) return Response.json({hash: server.hash});
+    if (url.endsWith('/render')) return Response.json(null);
     if (/^\\/api\\/project\\/[^/]+$/.test(url)) return Response.json({edit: server.edit, hash: server.hash, warnings: [], media: [], sourceRules: []});
     return Response.json({});
   };
@@ -218,6 +219,20 @@ test('an unconfirmed save is a failure, and saving again asks instead of overwri
   await press('Retry');
   await see('buttons("Keep mine").length === 1');
   assert.deepEqual((await puts()).map(({base}) => base), ['h1', 'h1']);
+});
+
+test('the save indicator only shows a check after the write completes', {skip}, async () => {
+  await start('timeline');
+  const icon = (): Promise<string> => page.evaluate('shown(".save-state svg")[0].innerHTML');
+  await see('words(".save-state") === "Saved"');
+  const saved = await icon();
+  await answer('hold');
+  await change('new title');
+  await see('server.held.length === 1 && words(".save-state") === "Saving…"');
+  assert.notEqual(await icon(), saved);
+  await release('ok');
+  await see('words(".save-state") === "Saved"');
+  assert.equal(await icon(), saved);
 });
 
 test('pressing Retry twice sends one save', {skip}, async () => {
