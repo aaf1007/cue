@@ -1,0 +1,77 @@
+import {createHash} from 'node:crypto';
+import {SceneError, type MotionScene} from '../shared/scene.ts';
+import {approved, mapLayers} from './motionDirector.ts';
+import type {FilmInput, FilmShot} from './motionFilm.ts';
+import {compileScene, runGraphicsWorker} from './sceneCompiler.ts';
+
+export type EngineManifest = {
+  api: 1;
+  id: string;
+  version: string;
+  operation: 'render-shot';
+  permissions: ('brand' | 'pictures')[];
+};
+export type GraphicsEngine = EngineManifest & {source: string};
+type EngineInput = {
+  width: number; height: number; frames: number; fps: number; shot: number; count: number; seed: number;
+  brand?: string; copy?: string; accent?: string; pictures?: string[];
+};
+
+export function readEngine(value: unknown): GraphicsEngine {
+  const engine = value as GraphicsEngine;
+  if (!engine || typeof engine !== 'object' || Object.keys(engine).some(key =>
+    !['api','id','version','operation','permissions','source'].includes(key)) ||
+    engine.api !== 1 || engine.operation !== 'render-shot' ||
+    typeof engine.id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(engine.id) ||
+    typeof engine.version !== 'string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(engine.version) ||
+    !Array.isArray(engine.permissions) || engine.permissions.length > 2 ||
+    !engine.permissions.every(permission => permission === 'brand' || permission === 'pictures') ||
+    new Set(engine.permissions).size !== engine.permissions.length ||
+    typeof engine.source !== 'string' || !engine.source.trim() || Buffer.byteLength(engine.source) > 128 * 1024) {
+    throw new SceneError('Incompatible graphics engine. Use the version 1 render-shot API with supported permissions.');
+  }
+  return engine;
+}
+
+export function describeEngine(engine: GraphicsEngine): EngineManifest & {digest: string} {
+  const {source, ...manifest} = readEngine(engine);
+  const digest = createHash('sha256').update(JSON.stringify([manifest,source])).digest('hex');
+  return {...manifest, digest};
+}
+
+type RenderOptions = {
+  engine: GraphicsEngine; film: FilmInput; shot: FilmShot; count: number; seed: number; signal: AbortSignal;
+};
+
+export async function renderEngineShot({engine, film, shot, count, seed, signal}: RenderOptions): Promise<MotionScene> {
+  signal.throwIfAborted();
+  const {permissions, source} = readEngine(engine);
+  const {id, from, frames, width = 1920, height = 1080, index, clip} = shot;
+  const {brand, copy, accent} = film.brief;
+  const assets = permissions.includes('pictures') ? approved(film) : new Map<string,string>();
+  // Construct the guest input from scratch. Even with both permissions, no
+  // paths, prompts, source pixels, masks or reference frames leave the host.
+  const input: EngineInput = {
+    width, height, frames, fps:film.edit.fps, shot:index+1, count, seed,
+    ...(permissions.includes('brand') && {brand,copy,accent}),
+    ...(permissions.includes('pictures') && {pictures:[...assets.keys()]}),
+  };
+  const raw = await runGraphicsWorker('engine', JSON.stringify({source,input}), {signal});
+  let result: Record<string, unknown>;
+  try {
+    result = JSON.parse(raw);
+  } catch {
+    throw new SceneError('The graphics engine returned unreadable artwork.');
+  }
+  if (!result || typeof result !== 'object' || Array.isArray(result) ||
+      Object.keys(result).some(key => !['name','background','layers'].includes(key))) {
+    throw new SceneError('An engine can return only a name, background and editable layers.');
+  }
+  const {name = engine.id, background} = result;
+  if ((film.brief.mode === 'overlay' || clip) && background !== undefined && background !== 'transparent' && background !== 'none') {
+    throw new SceneError('Leave the background transparent on an overlay.');
+  }
+  const layers = mapLayers(result.layers,assets);
+  return compileScene({version:1,id,name,from,frames,width,height,seed,...(clip && {clip}),
+    ...(background !== undefined && {background}),layers}, {signal,assets:[...assets.values()]});
+}
