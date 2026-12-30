@@ -3,6 +3,7 @@ import {Html5Audio, Sequence, getRemotionEnvironment, useCurrentFrame} from 'rem
 import {playedSounds, soundName} from '../shared/sounds.ts';
 import {exportedSoundtrack, soundtrackClip} from '../shared/soundtrack.ts';
 import {clipFrames, clipGain, type Clip, type EditDoc} from '../shared/types.ts';
+import {SequenceList} from './SequenceList.tsx';
 
 // The part of an audio file that plays, with its volume and fades.
 const AudioPart: React.FC<{part: Clip; url: string; fps: number}> = ({part, url, fps}) => {
@@ -35,9 +36,11 @@ export const SoundtrackLayer: React.FC<{edit: EditDoc; urls: Record<string, stri
 };
 
 // premountFor: in the editor, a sound loads a second before it is due, so it starts on its frame.
-export const SoundLayer: React.FC<{edit: EditDoc; urls: Record<string, string>}> = ({edit, urls}) =>
-  playedSounds(edit).map(({sound, from, part}) => urls[part.src] ? (
-    <Sequence key={sound.id} from={from} durationInFrames={clipFrames(part, edit.fps)} premountFor={edit.fps} style={{pointerEvents: 'none'}} name={soundName(sound)}>
+export const SoundLayer: React.FC<{edit: EditDoc; urls: Record<string, string>}> = ({edit, urls}) => {
+  const sounds = React.useMemo(() => playedSounds(edit).map(item => ({...item, len: clipFrames(item.part, edit.fps)})), [edit]);
+  return <SequenceList items={sounds} premount={edit.fps}>{({sound, from, part, len}) => urls[part.src] ? (
+    <Sequence key={sound.id} from={from} durationInFrames={len} premountFor={edit.fps} style={{pointerEvents: 'none'}} name={soundName(sound)}>
       <AudioPart part={part} url={urls[part.src]} fps={edit.fps} />
     </Sequence>
-  ) : null);
+  ) : null}</SequenceList>;
+};

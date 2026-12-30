@@ -108,6 +108,26 @@ test('the next shot starts on its own first picture', {skip}, async () => {
   assert.equal(await cut.picture(), 90);
 });
 
+test('seeking preserves the warmed shot and holds outgoing frames through the transition', {skip}, async () => {
+  await cut.evaluate('show(true)');
+  await seek(0);
+  assert.equal(await cut.evaluate('document.querySelectorAll("video").length'), 2);
+  await cut.evaluate('window.warmed = document.querySelectorAll("video")[1]; void 0');
+  await seek(30);
+  assert.ok(await cut.evaluate('warmed.isConnected && warmed.checkVisibility({checkOpacity:true})'));
+  await seek(170);
+  await cut.evaluate('window.outgoing = document.querySelector("video"); void 0');
+  // Shot 6 ends at 180. Its 12-frame dissolve and two extra held frames finish at 194.
+  for (const frame of [180, 191, 193]) {
+    await seek(frame);
+    assert.ok(await cut.evaluate('outgoing.isConnected'), 'outgoing shot on frame ' + frame);
+  }
+  await seek(194);
+  assert.equal(await cut.evaluate('outgoing.isConnected'), false);
+  await seek(0);
+  assert.equal(await cut.picture(), 0);
+});
+
 test('a decoded frame lost during a seek does not break the next picture', {skip}, async () => {
   await cut.evaluate('show(false)');
   await seek(plain.len - 3);
