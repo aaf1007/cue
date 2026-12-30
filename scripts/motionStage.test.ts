@@ -17,6 +17,9 @@ const fixture = `
     background:'#101022', locked:i===2,
     layers:[{id:'dot',type:'circle',r:100,x:480,y:270,fill:'#ff5577'}]
   }))};
+  const renderer={id:'letterpress',version:'1.0.0',skill:'print',pin:'a'.repeat(40),digest:'c'.repeat(64)};
+  film.scenes[0].rendering={by:renderer,index:0,count:8,mode:'prefer'};
+  film.scenes[1].rendering={by:'cue',preference:renderer,index:1,count:8,mode:'prefer'};
   const before = {...base, scenes:[{...film.scenes[0],id:'prior',frames:96}]};
   function Fixture() {
     const player = useRef(null);
@@ -58,6 +61,10 @@ test('the motion stage picks real rendered layers, seeks both views and scrolls 
     await evaluate(result.outputFiles[0].text);
     await waitFor('stageScene() === "take-0"', {timeout: 8000});
     assert.equal(await evaluate('view("Proposed").getAttribute("aria-pressed")'), 'true');
+    assert.match(await evaluate('shot(0).textContent'),/letterpress/);
+    assert.match(await evaluate('shot(1).textContent'),/Cue/);
+    assert.match(await evaluate('shot(1).ariaLabel'),/Cue.*letterpress/);
+    assert.equal(await evaluate('shot(1).scrollWidth<=shot(1).clientWidth'),true);
     const point = await evaluate(`(() => {const r = host.querySelector(".ms-screen circle").getBoundingClientRect();
       return [r.left+r.width/2, r.top+r.height/2]})()`);
     await page.click(...point);

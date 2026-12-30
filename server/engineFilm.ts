@@ -61,6 +61,11 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
   const {digest,id,version,permissions} = describeEngine(engine);
   const {revision,shots,count,native,keep} = schedule(film,digest,run);
   const pin={id,version,digest,skill:skill.id,pin:skill.version};
+  const {brand,copy,accent,logo,pictures}=film.brief;
+  const kit={
+    ...(permissions.includes('brand') && {brand,copy,accent}),
+    ...(permissions.includes('pictures') && {...(logo && {logo}),pictures}),
+  };
   const scenes: MotionScene[] = [];
   let bytes = 0;
   for (const shot of shots) {
@@ -68,6 +73,7 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
     await confirm();
     const original=native.get(shot.id);
     const position=revision?.rendering ?? {index:shot.index,count,mode:run.mode ?? 'prefer',launch:isLaunchFilm(film.brief)};
+    const context={...position,candidate:pin,seed,kit};
     let scene:MotionScene|undefined;
     if (!keep.has(shot.index)) {
       try {
@@ -81,17 +87,14 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
       const missing=scene && missingContent(film,original,scene);
       if (missing) keep.set(shot.index,missing);
       if (keep.has(shot.index)) {
-        scenes.push({...original,rendering:{...position,by:'cue'}});
+        scenes.push({...original,rendering:{...context,by:'cue'}});
         continue;
       }
     }
     if (!scene) throw new SceneError('No compatible artwork for this shot.');
-    const {brand,copy,accent,logo,pictures} = film.brief;
-    const recipe = {...pin,index:shot.index,count,seed,
-      ...(permissions.includes('brand') && {brand,copy,accent}),
-      ...(permissions.includes('pictures') && {logo,pictures})};
+    const recipe = {...pin,index:shot.index,count,seed,...kit};
     const source = JSON.stringify({...JSON.parse(scene.source!),engine:recipe});
-    const saved = validateScene({...scene,source,rendering:{...position,by:pin,...(run.override && {preference:pin})}});
+    const saved = validateScene({...scene,source,rendering:{...context,by:pin,...(run.override && {preference:pin})}});
     bytes += Buffer.byteLength(JSON.stringify(saved));
     if (bytes > 3_500_000) throw new SceneError('Engine output is too large to save. Choose a shorter sequence.');
     scenes.push(saved);

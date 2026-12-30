@@ -1,3 +1,4 @@
+import {rendererCommand} from './rendererChat.ts';
 import {motionEngine} from '../../shared/skillRouting.ts';
 import type {MotionThread, PausedBrief} from './MotionChat.tsx';
 import {createPortal} from 'react-dom';
@@ -222,7 +223,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const drawing=motionEngine(library,chat.draft,choice);
   const motion = !draft && !handoff && !chat.pinClip && !pending?.only && !!props.onMotion && !!current && !request && !busy && !tooLong && !hidden &&
     (!!resume || !!drawing && !drawing.instructions && !!chat.draft.trim() || opensMotionStudio(chat.draft, {hasFootage:video.mediaIds.length > 0}) ||
-      !!current.edit.scenes?.length && !current.edit.clips.length && !!chat.draft.trim());
+      !!current.edit.scenes?.length && !!chat.draft.trim() && (!current.edit.clips.length || !!rendererCommand(chat.draft)));
   const selection = current ? editor?.assistant?.selection() ?? null : null;
   const selectedShot = draft ? shot : selection?.kind==='clip' ? selection.id : undefined;
   const pinMoved = chat.pinClip && (range || selectedShot !== chat.pinClip);

@@ -15,27 +15,30 @@ const fixture = `
   import './src/desktop/desktop.css';
   import {EditingProvider} from './src/desktop/EditingContext.tsx';
   import {VideoWorkspace} from './src/desktop/VideoWorkspace.tsx';
+  import {desktopApi} from './src/desktop/api.ts';
   import {DEFAULT_PREFERENCES} from './src/desktop/preferences.ts';
 
   window.EventSource = class { close() {} };
-  window.openCut = id => {
+  window.openCut = async (id, projectId) => {
+    const chat=!!projectId;
+    if (chat) await desktopApi.setSharing({allowFrames:false,allowTranscript:false});
     const editor = window.editor = {current: null};
-    const video = {id, projectId:'demo', title:'Acorn', mediaIds:[], createdAt:0};
-    const project = {id:'demo', title:'Launch', createdAt:0};
+    const video = {id, projectId:projectId || 'demo', title:'Acorn', mediaIds:[], createdAt:0};
+    const project = {id:video.projectId, title:'Launch', createdAt:0};
     const none = () => {};
     createRoot(document.getElementById('root')).render(<div className="cue-desktop" data-view="timeline">
-      <div className="cue-surface"><EditingProvider initialSkills={[]}>
-        <VideoWorkspace video={video} project={project} editor={editor} active agent={false}
-          prefs={{...DEFAULT_PREFERENCES, muted:true}} configure={none} onMode={none} onRefresh={none}
-          onIssue={none} onLibrary={none} onRename={none} onStyles={none}/>
+      <div className="cue-surface"><EditingProvider initialSkills={chat ? undefined : []}>
+        <VideoWorkspace video={video} project={project} editor={editor} active agent={chat}
+          prefs={{...DEFAULT_PREFERENCES, model:'gpt-6-luna', muted:true}} configure={none} onMode={none} onRefresh={none}
+          onIssue={issue=>{throw Error(issue)}} onLibrary={none} onRename={none} onStyles={none}/>
       </EditingProvider></div>
     </div>);
   };
 `;
 
-export async function checkLaunchEditor(api, {id, original, rendered, revised, pictures}) {
+export async function withLaunchEditor(api, {id,pictures=[],projectId,route}, check) {
   assert.equal(CHROME, path.join(process.env.CUE_DESKTOP_ROOT, 'browser/chrome-headless-shell'));
-  const files = await desktopEditorBundle(fixture, origin);
+  const files = await desktopEditorBundle(fixture, origin,{chat:!!projectId});
   const endpoint = '/api/project/' + id;
   const images = new Map(pictures.map(src => ['/media/'+id+'/'+src, readFileSync(path.join('videos',id,src))]));
   const page = await launch();
@@ -57,8 +60,10 @@ export async function checkLaunchEditor(api, {id, original, rendered, revised, p
       writes++;
       return json(result);
     }
+    if (route && pathname.startsWith('/api/desktop/')) return json(await route(pathname,request));
+    if (pathname==='/api/agents') return json({Codex:'ready',Claude:'unknown'});
     assert.equal(request.method,'GET');
-    if ([endpoint,endpoint+'/hash',endpoint+'/pictures'].includes(pathname)) return json(await api(pathname));
+    if ([endpoint,endpoint+'/hash',endpoint+'/pictures',endpoint+'/render'].includes(pathname)) return json(await api(pathname));
     return json(pathname.endsWith('/status') ? {sources:{},retryMs:null} : {});
   };
   try {
@@ -73,8 +78,20 @@ export async function checkLaunchEditor(api, {id, original, rendered, revised, p
         ? "document.head.appendChild(document.createElement('style')).textContent="+JSON.stringify(file.text)+";void 0"
         : file.text);
     }
-    await page.evaluate('openCut('+JSON.stringify(id)+')');
+    await page.evaluate('openCut('+JSON.stringify(id)+','+JSON.stringify(projectId)+')');
     await page.waitFor('!!editor.current?.current()');
+    await check(page,()=>writes);
+    assert.deepEqual([...errors,...page.errors],[]);
+  } catch (error) {
+    throw errors[0] ?? page.errors[0] ?? error;
+  } finally {
+    await page.close();
+  }
+}
+
+export async function checkLaunchEditor(api, {id, original, rendered, revised, pictures}) {
+  const endpoint='/api/project/'+id;
+  await withLaunchEditor(api,{id,pictures},async(page,writes)=>{
     const saved = async (edit, depth) => {
       await page.waitFor('__studio.undoDepth==='+depth+' && !__studio.dirty && !__studio.saving');
       assert.deepEqual(await page.evaluate('__studio.edit'),edit);
@@ -101,12 +118,7 @@ export async function checkLaunchEditor(api, {id, original, rendered, revised, p
     await page.evaluate('__studio.player.play();true');
     await page.waitFor('__studio.frame > 5 && !!'+scene);
     await page.evaluate('__studio.player.pause();true');
-    assert.equal(writes,6);
-    assert.deepEqual([...errors,...page.errors],[]);
+    assert.equal(writes(),6);
     console.log('Timeline showed the new color, saved two undos and two redos, and played after removal.');
-  } catch (error) {
-    throw errors[0] ?? error;
-  } finally {
-    await page.close();
-  }
+  });
 }
