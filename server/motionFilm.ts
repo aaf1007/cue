@@ -199,7 +199,7 @@ function route(input:FilmInput, shot:FilmShot):MotionScene {
   return scene;
 }
 
-function reframe(input:FilmInput,shot:FilmShot):MotionScene {
+export function reframe(input:FilmInput,shot:FilmShot):MotionScene {
   const {brief,ratios} = input;
   const scene = canvas(shot,'Moving mark');
   const {x,y} = center(scene);
@@ -348,6 +348,13 @@ export function reviseColor({edit,brief}:FilmInput):MotionProposal|undefined {
   return replaceScene(edit,{...scene,layers},[(layer.name??layer.id)+' · '+label+' → '+color]);
 }
 
+export class NoLocalArtwork extends SceneError {}
+
+export function customSketch(message:string):'waveform'|'route'|undefined {
+  if (/\b(?:skyline|waveform|sound ?wave)\b/i.test(message)) return 'waveform';
+  if (/\b(?:route|map|trail)\b/i.test(message)) return 'route';
+}
+
 export function localFilm(input:FilmInput):MotionProposal {
   const {brief,storyboard} = input;
   if (brief.mode==='revise') {
@@ -357,11 +364,12 @@ export function localFilm(input:FilmInput):MotionProposal {
   }
   const schedule = filmShots(input);
   if (isLaunchFilm(brief)) return assembleFilm(input,schedule,launchSequence(input,schedule));
+  const sketch = customSketch(brief.message);
   const scenes = schedule.map(shot=>{
-    if (/\b(?:skyline|waveform|sound ?wave)\b/i.test(brief.message)) return waveform(input,shot);
-    if (/\b(?:route|map|trail)\b/i.test(brief.message)) return route(input,shot);
+    if (sketch==='waveform') return waveform(input,shot);
+    if (sketch==='route') return route(input,shot);
     if (storyboard || /\b(?:mark|logo)\b/i.test(brief.message)) return reframe(input,shot);
-    throw new SceneError('Choose Design with agent for custom artwork. Local sketches support launches, logos, routes and waveforms.');
+    throw new NoLocalArtwork('Choose Design with agent for custom artwork. Local sketches support launches, logos, routes and waveforms.');
   });
   return assembleFilm(input,schedule,scenes);
 }

@@ -488,9 +488,13 @@ async function revise(input:FilmInput,value:unknown,signal:AbortSignal):Promise<
     updated={...updated,layers};
   }
   if (changes.length) return replaceScene(edit,updated,changes);
+  if (typeof scene.rendering?.preference==='object') {
+    throw new SceneError('This shot has a saved renderer. Use it to regenerate the shot or choose Cue before redrawing.');
+  }
   const assets = approved(input);
-  const {source:_,params:__,...saved} = scene;
+  const {source:_,params:__,rendering,...saved} = scene;
   const redrawn = await compileScene({...saved,layers:mapLayers(answer.layers,assets)},{signal,assets:[...assets.values()]});
+  if (rendering) redrawn.rendering={...rendering,by:'cue'};
   return replaceScene(edit,redrawn,[label+'Redrew the selected artwork']);
 }
 

@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {defaultMotion} from '../shared/motionBrief.ts';
+import {emptyEdit} from '../shared/types.ts';
+import {toStoryboard} from '../shared/storyboard.ts';
+import {SceneError} from '../shared/scene.ts';
+import {reviewEngineFilm, renderEngineFilm} from '../server/engineFilm.ts';
+import {readEngine} from '../server/graphicsPlugin.ts';
+import {changeRenderer} from '../server/shotRenderer.ts';
+import {localFilm} from '../server/motionFilm.ts';
+
+const film={edit:emptyEdit(),brief:{...defaultMotion('Make a launch video for Acorn'),seconds:3},
+  storyboard:toStoryboard({fps:30,shots:[0,30,60].map(fromFrame=>({
+    fromFrame,frames:30,motion:0,brightness:.6,chroma:.5,warmth:0,
+  }))})};
+const kit={api:1,operation:'render-shot',permissions:['brand'],id:'posters',version:'1.2.3'};
+const artwork=`{name:'Flight '+shot,layers:[{id:'title',type:'text',size:30,text:brand}]}`;
+const engine=readEngine({...kit,source:`({shot,brand})=>shot===2 ? {unsupported:true} : (${artwork})`});
+const options={engine,skill:{id:'print',version:'1'.repeat(64)},seed:16,signal:new AbortController().signal,confirm:async()=>{}};
+const by=(mode:'auto'|'prefer')=>({...options,mode});
+
+test('Auto uses the skill on supported shots, fills a gap and retains the project closing card',async()=>{
+  const review=reviewEngineFilm(film,by('auto'));
+  assert.deepEqual(review.inputs.map(input=>input.shot),[1,2]);
+  const native=localFilm(film);
+  const mixed=await renderEngineFilm(film,by('auto'));
+  const scenes=mixed.after.scenes!;
+  assert.equal(scenes[0].name,'Flight 1');
+  assert.deepEqual(scenes[1].layers,native.after.scenes![1].layers);
+  assert.deepEqual(scenes[2].layers,native.after.scenes![2].layers);
+  assert.equal(scenes[1].rendering?.by,'cue');
+  assert.equal(scenes[2].rendering?.by,'cue');
+  assert.deepEqual(mixed.origins?.map(o=>o.kind),['planned','local','title']);
+  assert.deepEqual(scenes.map(s=>s.rendering?.index),[0,1,2]);
+  assert.deepEqual(mixed.after.sounds,native.after.sounds);
+  assert.deepEqual(scenes.map(s=>[s.id,s.frames,s.from]),native.after.scenes!.map(s=>[s.id,s.frames,s.from]));
+  assert.match(mixed.changes.join(' '),/Shot 2.*unsupported/i);
+});
+
+test('Prefer uses a compatible skill title and keeps the same timing, while unsupported shots still use Cue',async()=>{
+  const review=reviewEngineFilm(film,by('prefer'));
+  assert.deepEqual(review.inputs.map(input=>input.shot),[1,2,3]);
+  const {after}=await renderEngineFilm(film,by('prefer'));
+  assert.equal(after.scenes![2].name,'Flight 3');
+  assert.equal(after.scenes![1].rendering?.by,'cue');
+  assert.equal(after.scenes![2].rendering?.mode,'prefer');
+});
+
+test('Auto honors measured project colors and the approved title copy survives a renderer change',async()=>{
+  const input=structuredClone(film);
+  input.storyboard.shots[0].palette=['#223344'];
+  input.brief.parts.push('palette');
+  input.brief.copy='Grow together';
+  assert.deepEqual(reviewEngineFilm(input,by('auto')).inputs.map(s=>s.shot),[2]);
+  const {after}=await renderEngineFilm(input,by('prefer'));
+  assert.equal(after.scenes![2].rendering?.by,'cue');
+  assert.ok(after.scenes![2].layers.some(layer=>layer.type==='text' && layer.text===input.brief.copy));
+});
+
+test('only an explicit unsupported result can opt out, never an invalid drawing or a crash',async()=>{
+  for (const source of ['()=>({unsupported:true,layers:[]})','()=>({layers:[]})','()=>{throw Error("no")}']) {
+    await assert.rejects(renderEngineFilm(film,{...by('prefer'),engine:readEngine({...kit,source})}),SceneError);
+  }
+  await assert.rejects(renderEngineFilm(film,options),SceneError);
+});
+
+const target=(edit:typeof film.edit)=>({edit,brief:{...film.brief,mode:'revise' as const,
+  message:'Regenerate this shot',target:{scene:'shot-3'}}});
+
+test('an explicit override redraws one native shot, survives a temporary substitution, and can be cleared',async()=>{
+  const mixed=(await renderEngineFilm(film,by('auto'))).after;
+  const override={...options,override:true};
+  const review=reviewEngineFilm(target(mixed),override);
+  assert.deepEqual(review.inputs.map(({shot,count})=>[shot,count]),[[3,3]]);
+  const rendered=(await renderEngineFilm(target(mixed),override)).after;
+  const scene=rendered.scenes![2];
+  assert.equal(scene.name,'Flight 3');
+  assert.deepEqual(scene.rendering?.preference,scene.rendering?.by);
+  assert.equal(scene.rendering?.launch,true);
+  assert.equal(scene.rendering?.mode,'auto');
+  const fallback=changeRenderer(target(rendered),'cue-once').after;
+  assert.equal(fallback.scenes![2].name,'End title');
+  assert.equal(fallback.scenes![2].rendering?.by,'cue');
+  assert.deepEqual(fallback.scenes![2].rendering?.preference,scene.rendering!.preference);
+  const restored=(await renderEngineFilm(target(JSON.parse(JSON.stringify(fallback))),options)).after;
+  assert.deepEqual(restored,rendered);
+  const reset=changeRenderer(target(restored),'auto').after;
+  assert.equal(reset.scenes![2].rendering?.preference,undefined);
+  assert.deepEqual(reset.scenes![2].layers,scene.layers);
+  const cue=changeRenderer(target(reset),'cue').after;
+  assert.equal(cue.scenes![2].rendering?.preference,'cue');
+  await assert.rejects(renderEngineFilm(target(cue),options),/Cue/);
+  for (const current of [rendered,fallback,restored,reset,cue]) {
+    assert.deepEqual(current.scenes!.slice(0,2),mixed.scenes!.slice(0,2));
+    assert.deepEqual(current.sounds,mixed.sounds);
+    assert.equal(current.scenes![2].frames,30);
+    assert.equal(current.scenes![2].from,60);
+  }
+});
+
+test('pinning the current rendering makes no artwork change and one-time fallback needs a skill pin',async()=>{
+  const {after}=await renderEngineFilm(film,by('prefer'));
+  assert.throws(()=>changeRenderer(target(after),'cue-once'),/saved/);
+  const pinned=changeRenderer(target(after),'pin').after;
+  assert.deepEqual(pinned.scenes![2].layers,after.scenes![2].layers);
+  assert.deepEqual(pinned.scenes![2].rendering?.preference,after.scenes![2].rendering?.by);
+  const mismatch={...options,skill:{...options.skill,version:'b'.repeat(64)}};
+  await assert.rejects(renderEngineFilm(target(pinned),mismatch),/original/);
+  pinned.scenes![2].layers[0].locked=true;
+  assert.throws(()=>changeRenderer(target(pinned),'auto'),/lock/);
+  await assert.rejects(renderEngineFilm(target(pinned),{...options,override:true}),/lock/);
+});
+
+test('legacy shots retain their film positions after being appended or reordered',async()=>{
+  const {after}=await renderEngineFilm(film,by('prefer'));
+  const scene=after.scenes![2];
+  delete scene.rendering;
+  after.scenes!.unshift(after.scenes!.pop()!);
+  after.scenes!.push({...scene,id:'duplicate',from:90});
+  const review=reviewEngineFilm(target(after),options);
+  assert.deepEqual(review.inputs.map(s=>[s.shot,s.count]),[[3,3]]);
+  const pinned=changeRenderer(target(after),'pin').after;
+  assert.equal(typeof pinned.scenes![0].rendering?.preference,'object');
+});

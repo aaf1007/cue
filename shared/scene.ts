@@ -1,6 +1,18 @@
 import {isPictureSrc} from './cards.ts';
 import {FONT_NAMES} from './types.ts';
 
+// A saved choice describes a renderer. Running it still needs the installed
+// revision and a fresh review of the inputs for this project.
+export type EnginePin = {skill:string; pin:string; id:string; version:string; digest:string};
+export type ShotRendering = {
+  by: 'cue' | EnginePin;
+  preference?: 'cue' | EnginePin;
+  mode: 'auto' | 'prefer';
+  index: number;
+  count: number;
+  launch?: boolean;
+};
+
 // Output frames, relative to the attached clip when present. Layers draw back to front
 // on a fixed design canvas, so resizing a preview never changes layout or animation.
 export type MotionScene = {
@@ -17,6 +29,7 @@ export type MotionScene = {
   seed?: number;
   params?: Record<string, number>;
   source?: string; // Original procedural input. Playback only reads the compiled layers.
+  rendering?: ShotRendering;
   layers: SceneLayer[];
 };
 
@@ -263,11 +276,45 @@ function layers(value: unknown, budget: Budget, depth = 1): void {
   }
 }
 
+function validateRendering(value:unknown):void {
+  fields(value,['by','preference','mode','index','count','launch']);
+  number(value.count,'Shot count',1,128,true);
+  number(value.index,'Shot position',0,value.count-1,true);
+  if (value.mode!=='auto' && value.mode!=='prefer') reject('Unknown rendering mode.');
+  if ('launch' in value && typeof value.launch!=='boolean') reject('Invalid launch setting.');
+  for (const pin of [value.by,...('preference' in value ? [value.preference] : [])]) {
+    if (pin==='cue') continue;
+    fields(pin,['skill','pin','id','version','digest']);
+    if (typeof pin.skill!=='string' || !/^[\p{L}\p{N}-]{1,128}$/u.test(pin.skill) ||
+      typeof pin.pin!=='string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(pin.pin) ||
+      typeof pin.id!=='string' || !/^[a-z][a-z0-9-]{0,63}$/.test(pin.id) ||
+      typeof pin.version!=='string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(pin.version) ||
+      typeof pin.digest!=='string' || !/^[a-f0-9]{64}$/.test(pin.digest)) reject('Invalid renderer version.');
+  }
+}
+
+// The first engine previews kept the renderer only in the procedural
+// source. A later append or reorder must not change those shot numbers.
+export function shotRendering(scene:MotionScene):ShotRendering|undefined {
+  if (scene.rendering || !scene.source) return scene.rendering;
+  const recipe=JSON.parse(scene.source)?.engine;
+  if (!recipe) return;
+  const {id,version,digest,skill,pin,index,count}=recipe;
+  const legacy:ShotRendering={by:{id,version,digest,skill,pin},index,count,mode:'prefer'};
+  try {
+    validateRendering(legacy);
+    return legacy;
+  } catch (error) {
+    if (!(error instanceof SceneError)) throw error;
+  }
+}
+
 export function validateScene(value: unknown): MotionScene {
-  fields(value, ['version', 'id', 'name', 'from', 'frames', 'clip', 'background', 'width', 'height', 'locked', 'seed', 'params', 'source', 'layers']);
+  fields(value, ['version', 'id', 'name', 'from', 'frames', 'clip', 'background', 'width', 'height', 'locked', 'seed', 'params', 'source', 'rendering', 'layers']);
   identifier(value.id);
   try {
     if (value.version !== 1) reject('Unknown scene version.');
+    if ('rendering' in value) validateRendering(value.rendering);
     label(value.name, 'Scene name');
     if ('clip' in value) label(value.clip, 'Clip ID');
     if ('background' in value) color(value.background);
