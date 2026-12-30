@@ -7,6 +7,9 @@ export type EnginePin = {skill:string; pin:string; id:string; version:string; di
 export type ShotRendering = {
   by: 'cue' | EnginePin;
   preference?: 'cue' | EnginePin;
+  candidate?: EnginePin;
+  seed?: number;
+  kit?: {brand?:string; copy?:string; accent?:string; logo?:string; pictures?:string[]};
   mode: 'auto' | 'prefer';
   index: number;
   count: number;
@@ -277,13 +280,28 @@ function layers(value: unknown, budget: Budget, depth = 1): void {
 }
 
 function validateRendering(value:unknown):void {
-  fields(value,['by','preference','mode','index','count','launch']);
+  fields(value,['by','preference','candidate','kit','seed','mode','index','count','launch']);
+  if ('seed' in value) number(value.seed,'Renderer seed',0,0xffffffff,true);
+  if ('kit' in value) {
+    fields(value.kit,['brand','copy','accent','logo','pictures']);
+    const {brand,copy,accent,logo,pictures}=value.kit;
+    if (brand!==undefined) label(brand,'Brand',64);
+    if (copy!==undefined && (typeof copy!=='string' || copy.length>120 || /[\u0000-\u001f]/.test(copy))) reject('Invalid brand copy.');
+    if (accent!==undefined && (typeof accent!=='string' || !/^#[a-f0-9]{6}$/i.test(accent))) reject('Invalid brand color.');
+    if (logo!==undefined && !isPictureSrc(logo)) reject('Invalid brand mark.');
+    if (pictures!==undefined) {
+      list(pictures,0,6);
+      if (!pictures.every(isPictureSrc)) reject('Invalid brand pictures.');
+    }
+  }
   number(value.count,'Shot count',1,128,true);
   number(value.index,'Shot position',0,value.count-1,true);
   if (value.mode!=='auto' && value.mode!=='prefer') reject('Unknown rendering mode.');
   if ('launch' in value && typeof value.launch!=='boolean') reject('Invalid launch setting.');
-  for (const pin of [value.by,...('preference' in value ? [value.preference] : [])]) {
-    if (pin==='cue') continue;
+  for (const name of ['by','preference','candidate']) {
+    if (name!=='by' && !(name in value)) continue;
+    const pin=value[name];
+    if (pin==='cue' && name!=='candidate') continue;
     fields(pin,['skill','pin','id','version','digest']);
     if (typeof pin.skill!=='string' || !/^[\p{L}\p{N}-]{1,128}$/u.test(pin.skill) ||
       typeof pin.pin!=='string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(pin.pin) ||

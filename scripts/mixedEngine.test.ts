@@ -122,3 +122,20 @@ test('legacy shots retain their film positions after being appended or reordered
   const pinned=changeRenderer(target(after),'pin').after;
   assert.equal(typeof pinned.scenes![0].rendering?.preference,'object');
 });
+
+test('Cue shots remember the matching skill and reviewed kit without pinning or saving the whole brief',async()=>{
+  const input={...film,brief:{...film.brief,brand:'Acorn',copy:'Grow together',brandNotes:'never store these notes'}};
+  const result=await renderEngineFilm(input,by('auto'));
+  const saved=JSON.parse(JSON.stringify(result.after)) as typeof result.after;
+  const opening=saved.scenes![0];
+  const end=saved.scenes!.at(-1)!;
+  assert.equal(end.rendering!.by,'cue');
+  assert.equal(end.rendering!.preference,undefined);
+  assert.deepEqual(end.rendering!.candidate,opening.rendering!.by);
+  assert.equal(end.rendering!.seed,16);
+  assert.deepEqual(end.rendering!.kit,{brand:'Acorn',copy:'Grow together',accent:input.brief.accent});
+  assert.doesNotMatch(JSON.stringify(saved),/never store|launch video|=>/);
+  const withoutAccess={...by('auto'),engine:readEngine({...kit,permissions:[],source:'()=>({unsupported:true})'})};
+  const untouched=await renderEngineFilm(input,withoutAccess);
+  assert.deepEqual(untouched.after.scenes![0].rendering!.kit,{});
+});
