@@ -51,6 +51,8 @@ export function engineInput({engine, film, shot, count, seed}: Omit<RenderOption
   };
 }
 
+export class UnsupportedShot extends SceneError {}
+
 export async function renderEngineShot(options: RenderOptions): Promise<MotionScene> {
   const {engine,film,shot,signal} = options;
   signal.throwIfAborted();
@@ -64,6 +66,9 @@ export async function renderEngineShot(options: RenderOptions): Promise<MotionSc
     result = JSON.parse(raw);
   } catch {
     throw new SceneError('The graphics engine returned unreadable artwork.');
+  }
+  if (result?.unsupported===true && Object.keys(result).length===1) {
+    throw new UnsupportedShot('This engine does not support the requested shot.');
   }
   if (!result || typeof result !== 'object' || Array.isArray(result) ||
       Object.keys(result).some(key => !['name','background','layers'].includes(key))) {
