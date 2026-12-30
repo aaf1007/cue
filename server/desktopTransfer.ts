@@ -70,7 +70,7 @@ export function registerDesktopTransfer(app: Express, preparePreviews: (videoId:
       if (directory === timedOut) return res.status(408).json({error:'The folder selection timed out. Choose the folder again.'});
       if (directory === null) return res.json({cancelled:true});
       if (stopping || !isSelectedDirectory(directory)) return res.status(503).json({error:unavailable});
-      if (skill) return res.json(await preview(() => readSkillFolder(directory)));
+      if (skill) return res.json(await preview(res,signal => readSkillFolder(directory,signal)));
       host.postMessage({importing: true});
       try {
         const imported = await importBrowserProject(directory);
@@ -80,6 +80,7 @@ export function registerDesktopTransfer(app: Express, preparePreviews: (videoId:
         host.postMessage({importing: false});
       }
     } catch (error) {
+      if (res.destroyed) return;
       if (skill) return res.status(422).json({error:error instanceof SkillImportError ? error.message :
         'Could not read this folder. Choose a skill you can open on this Mac.'});
       // The importer translates filesystem and media errors to path-free guidance.

@@ -231,3 +231,56 @@ test('unsupported engines stay inert with an explanation and only usable guidanc
   await call({folder:'kit',files:[file]},400,'/preview');
   await call({folder:'kit',files:[{...file,text:'{'}]},400,'/preview');
 });
+
+test('cancelling a GitHub review stops the outstanding download and leaves an installed skill usable',{timeout:6000},async t=>{
+  const installed=await install(await preview('Quiet'));
+  const client=new AbortController();
+  let started!:(signal:AbortSignal)=>void;
+  let finish!:()=>void;
+  const reading=new Promise<AbortSignal>(resolve=>{started=resolve;});
+  const hold=new Promise<void>(resolve=>{finish=resolve;});
+  const remote=t.mock.method(globalThis,'fetch',async (_url:string,{signal}:{signal:AbortSignal})=>{
+    started(signal);
+    await hold;
+    signal.throwIfAborted();
+    return new Response('a'.repeat(40));
+  });
+  const incoming=once(server,'request',{signal:AbortSignal.timeout(3000)});
+  const response=request(endpoint+'/preview',{method:'POST',signal:client.signal,
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({github:'https://github.com/sample/quiet'})});
+  const [,res]=await incoming;
+  const closed=once(res,'close',{signal:AbortSignal.timeout(3000)});
+  const signal=await reading;
+  try {
+    client.abort();
+    await assert.rejects(response,{name:'AbortError'});
+    await closed;
+    assert.ok(signal.aborted,'The cancelled review is still downloading.');
+  } finally {
+    finish();
+  }
+  assert.deepEqual(await call(),installed);
+  assert.equal(remote.mock.callCount(),1);
+  const next=await preview('Quiet','Updated after cancellation.');
+  assert.equal((await install(next,'quiet'))[0].instructions,next.skill.instructions);
+});
+
+test('a cancelled folder scan stops before opening the next guide, then a fresh read works',async t=>{
+  const {readSkillFolder}=await import('../server/skillFolder.ts');
+  const folder=path.join(root,'local');
+  await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder,'SKILL.md'),text('Quiet','[Pacing](pacing.md)'));
+  await fs.writeFile(path.join(folder,'pacing.md'),'Use longer takes.');
+  const scan=new AbortController();
+  const open=fs.open;
+  const opened=t.mock.method(fs,'open',async (...args:Parameters<typeof open>)=>{
+    const handle=await open(...args);
+    scan.abort();
+    return handle;
+  });
+  await assert.rejects(readSkillFolder(folder,scan.signal),{name:'AbortError'});
+  assert.equal(opened.mock.callCount(),1);
+  opened.mock.restore();
+  assert.match((await readSkillFolder(folder)).instructions,/Use longer takes/);
+  assert.deepEqual(await installedSkills(),[]);
+});
