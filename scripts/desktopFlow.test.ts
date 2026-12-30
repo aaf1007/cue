@@ -4,22 +4,40 @@ import {once} from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {test} from 'node:test';
+import {test, type TestContext} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
-import type {DesktopMedia, DesktopProject, DesktopVideo} from '../shared/desktopLibrary.ts';
+import type {DesktopMedia, DesktopProject, DesktopRecovery, DesktopVideo} from '../shared/desktopLibrary.ts';
 import type {EditDoc, ProjectSummary} from '../shared/types.ts';
 import type {ProjectData} from '../src/api.ts';
 import {editorURL, proxyRequest, type Backend} from '../desktop/proxy.ts';
 
-async function start(root: string) {
+type SaveFault = {file: string; when: 'before' | 'after' | 'full' | 'changed'};
+async function startServer(root: string, fault?: SaveFault) {
   const child = spawn(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import path from 'node:path';
+    if (process.env.SAVE_FAULT) {
+      const {file, when} = JSON.parse(process.env.SAVE_FAULT);
+      const history = path.join(path.dirname(file), '.studio/history');
+      const rename = fs.rename;
+      fs.rename = async (from, to) => {
+        if (to === file && when === 'before') process.kill(process.pid, 'SIGKILL');
+        if (path.dirname(to) === history && when === 'full') throw Object.assign(new Error('ENOSPC ' + to), {code:'ENOSPC'});
+        await rename(from, to);
+        if (to === file && when === 'after') process.kill(process.pid, 'SIGKILL');
+        if (path.dirname(to) === history && when === 'changed') {
+          const current = JSON.parse(await fs.readFile(file, 'utf8'));
+          await fs.writeFile(file, JSON.stringify({...current, notes:'External edit'}));
+        }
+      };
+    }
     process.parentPort = {
       postMessage: data => process.send(data),
       on: (name, listener) => process.on(name, data => listener({data})),
     };
     await import('./server/index.ts');
   `], {stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: {
-    HOME: root, TMPDIR: root, PATH: process.env.PATH, CUE_TEST_ROOT: root,
+    HOME: root, TMPDIR: root, PATH: process.env.PATH, CUE_TEST_ROOT: root, SAVE_FAULT: JSON.stringify(fault),
     CUE_DESKTOP_ROOT: root, STUDIO_REPO: root, STUDIO_STATE: path.join(root, 'state'),
   }});
   const exited = once(child, 'exit');
@@ -40,20 +58,108 @@ async function start(root: string) {
   }
   async function stop(): Promise<void> {
     if (child.connected) child.send('shutdown');
-    const [code] = await exited;
-    assert.equal(code, 0);
+    const [code, signal] = await exited;
+    if (fault?.when === 'before' || fault?.when === 'after') assert.equal(signal, 'SIGKILL');
+    else assert.equal(code, 0);
   }
-  return {ask, json, stop};
+  return {ask, json, stop, exited};
+}
+
+async function library(t: TestContext, prefix: string) {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
+  const stops: (() => Promise<void>)[] = [];
+  t.after(async () => {
+    // Preview jobs can recreate files during cleanup if their server is still running.
+    try {
+      await Promise.all(stops.map(stop => stop()));
+    } finally {
+      await fs.rm(root, {force: true, recursive: true});
+    }
+  });
+  await fs.mkdir(path.join(root, 'ui'));
+  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
+  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
+  async function start(fault?: SaveFault) {
+    const service = await startServer(root, fault);
+    stops.push(service.stop);
+    return service;
+  }
+  return {root, start};
+}
+
+for (const when of ['before', 'after', 'full', 'changed'] as const) {
+  test('desktop save interruption at publication · ' + when, {timeout: 30000}, async t => {
+    const {root, start} = await library(t, 'cue-save-crash-');
+    const setup = await start();
+    const project = (title: string) => setup.json<DesktopProject>('api/desktop/projects', 'POST', {title});
+    const video = (projectId: string, mediaIds: string[]) =>
+      setup.json<DesktopVideo>('api/desktop/videos', 'POST', {title:'Interview', projectId, mediaIds});
+    const healthy = await video((await project('Other')).id, []);
+    const {id: owner} = await project('Weekend');
+    const recording = execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:d=1',
+      '-c:v', 'libx264', '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1']);
+    const {src, mediaId} = await setup.json<{src:string; mediaId:string}>('api/project/' + owner + '/import?name=Take.mp4', 'POST', recording);
+    const {id} = await video(owner, [mediaId]);
+    await setup.stop();
+    const dir = path.join(root, 'videos', id);
+    const file = path.join(dir, 'edit.json');
+    const other = path.join(root, 'videos', healthy.id, 'edit.json');
+    const untouched = await fs.readFile(other);
+    // A valid cut brought in from outside Cue has no watcher snapshot yet.
+    const prior = JSON.stringify({version:2, width:640, height:360, fps:30, clips:[{src,id:'a',in:0,out:1}], texts:[], notes:'Prior'});
+    await fs.writeFile(file, prior);
+    const route = 'api/project/' + id;
+    const service = await start({file, when});
+    const {hash, edit} = await service.json<ProjectData>(route);
+    const response = await service.ask(route + '/edit', 'PUT', {...edit, notes:'Next'}, hash);
+    if (when === 'full') {
+      assert.ok(!response.ok);
+      const error = await response.text();
+      assert.match(error, /space/i);
+      assert.ok(!error.includes(root));
+    } else if (when === 'changed') assert.equal(response.status, 409);
+    else {
+      assert.equal(response.status, 502);
+      await service.exited;
+    }
+    await service.stop();
+    const current = await fs.readFile(file, 'utf8');
+    if (when === 'before' || when === 'full') assert.equal(current, prior);
+    else assert.equal(JSON.parse(current).notes, when === 'changed' ? 'External edit' : 'Next');
+    const reopened = await start();
+    assert.equal((await reopened.json<ProjectData>(route)).edit.notes, JSON.parse(current).notes);
+    assert.deepEqual(await fs.readFile(other), untouched);
+    if (when !== 'after') return;
+    await reopened.stop();
+
+    // Lose the published cut and the original while Cue is closed. Repair only on request.
+    await fs.writeFile(file, '{"version":');
+    await fs.rm(path.join(root, 'videos', owner, src));
+    const repair = await start();
+    assert.equal((await repair.ask('api/project/' + healthy.id)).status, 200);
+    const projectRoute = 'api/desktop/projects/' + owner;
+    const {videos:[offer]} = await repair.json<DesktopRecovery>(projectRoute + '/recovery');
+    assert.equal(offer.action, 'restore');
+    assert.equal(await fs.readFile(file, 'utf8'), '{"version":');
+    await repair.json(projectRoute + '/recovery', 'POST', {videoId:id, token:offer.token, acceptUnverifiedMasks:true});
+    assert.equal(await fs.readFile(file, 'utf8'), prior);
+    const restored = await repair.json<ProjectData>(route);
+    assert.deepEqual(restored.unreadable, [src]);
+    await repair.json(projectRoute + '/media/' + mediaId + '/relink', 'POST', recording);
+    await repair.json(route + '/edit', 'PUT', {...restored.edit, notes:'Repaired'}, restored.hash);
+    await repair.stop();
+    const final = await start();
+    const saved = await final.json<ProjectData>(route);
+    assert.equal(saved.edit.notes, 'Repaired');
+    assert.deepEqual(saved.unreadable, []);
+    assert.deepEqual(await fs.readFile(other), untouched);
+    assert.deepEqual(await fs.readFile(path.join(root, 'videos', owner, src)), recording);
+  });
 }
 
 test('the project list stays usable when a sibling project needs mask recovery', {timeout: 30000}, async t => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-recovery-list-')));
-  t.after(() => fs.rm(root, {force:true, recursive:true}));
-  await fs.mkdir(path.join(root,'ui'));
-  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
-  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
-  const first = await start(root);
-  t.after(first.stop);
+  const {root, start} = await library(t, 'cue-recovery-list-');
+  const first = await start();
   async function create(title: string): Promise<DesktopVideo> {
     const project = await first.json<DesktopProject>('api/desktop/projects', 'POST', {title});
     return first.json('api/desktop/videos', 'POST', {projectId:project.id, title, mediaIds:[]});
@@ -64,8 +170,7 @@ test('the project list stays usable when a sibling project needs mask recovery',
   const history = path.join(root, 'videos', damaged.id, '.studio/history');
   await fs.mkdir(history, {recursive:true});
   await fs.writeFile(path.join(history, 'edit-1700000000000.json'), '');
-  const reopened = await start(root);
-  t.after(reopened.stop);
+  const reopened = await start();
   const summaries = await reopened.json<ProjectSummary[]>('api/projects');
   assert.equal(summaries.length, 2);
   assert.ok(summaries.find(row => row.name === healthy.id)?.updated);
@@ -76,13 +181,8 @@ test('the project list stays usable when a sibling project needs mask recovery',
 });
 
 for (const cause of ['damaged sibling', 'new mask']) test('a ' + cause + ' interrupts Save a Copy before it finishes', {timeout: 30000}, async t => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-save-copy-')));
-  t.after(() => fs.rm(root, {force: true, recursive: true}));
-  await fs.mkdir(path.join(root, 'ui'));
-  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
-  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
-  const {ask, json, stop} = await start(root);
-  t.after(stop);
+  const {root, start} = await library(t, 'cue-save-copy-');
+  const {ask, json} = await start();
   const {id} = await json<DesktopProject>('api/desktop/projects', 'POST', {title: 'Off Script'});
   const create = (): Promise<DesktopVideo> => json('api/desktop/videos', 'POST', {projectId: id, title: 'Story', mediaIds: []});
   const [video, sibling] = await Promise.all([create(), create()]);
@@ -114,18 +214,13 @@ for (const cause of ['damaged sibling', 'new mask']) test('a ' + cause + ' inter
 });
 
 test('an imported project keeps Library browsing separate from its original video', {timeout: 30000}, async t => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-import-selection-')));
-  t.after(() => fs.rm(root, {force: true, recursive: true}));
-  await fs.mkdir(path.join(root, 'ui'));
-  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
-  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
+  const {root, start} = await library(t, 'cue-import-selection-');
   await fs.mkdir(path.join(root, 'videos/demo'), {recursive: true});
   const cut: EditDoc = {version: 2, width: 1080, height: 1920, fps: 30, clips: [], texts: []};
   await fs.writeFile(path.join(root, 'videos/demo/edit.json'), JSON.stringify(cut));
   const file = path.join(root, 'Guest.mp4');
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=0.5', '-c:v', 'libx264', file]);
-  const {ask, json, stop} = await start(root);
-  t.after(stop);
+  const {ask, json} = await start();
   const bytes = await fs.readFile(file);
   const {src, mediaId} = await json<{src: string; mediaId: string}>('api/project/demo/import?scope=project&name=Guest.mp4', 'POST', bytes);
   assert.deepEqual((await json<ProjectData>('api/project/demo')).media, []);
@@ -138,15 +233,10 @@ test('an imported project keeps Library browsing separate from its original vide
 });
 
 test('the desktop server keeps independent cuts and enforces shared privacy through a restart', {timeout: 30000}, async t => {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'cue-flow-')));
-  t.after(() => fs.rm(root, {force:true, recursive:true}));
-  await fs.mkdir(path.join(root,'ui'));
-  await fs.writeFile(path.join(root, 'ui/index.html'), '<html></html>');
-  await fs.writeFile(path.join(root, '.cue-test-root'), 'isolated\n');
+  const {root, start} = await library(t, 'cue-flow-');
   const file = path.join(root, 'Interview.mp4');
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:r=30:d=2', '-c:v', 'libx264', file]);
-  const {ask, json, stop} = await start(root);
-  t.after(stop);
+  const {ask, json, stop} = await start();
   const {id: project} = await json<DesktopProject>('api/desktop/projects', 'POST', {title: 'Off Script'});
   const uploaded = await json<{src:string;mediaId:string}>('api/project/' + project + '/import?name=Interview.mp4', 'POST', await fs.readFile(file));
   const src = uploaded.src;
@@ -279,8 +369,7 @@ test('the desktop server keeps independent cuts and enforces shared privacy thro
   assert.ok(copied?.protected);
   assert.equal(copied.thumb, null);
   await stop();
-  const reopened = await start(root);
-  t.after(reopened.stop);
+  const reopened = await start();
   assert.ok((await reopened.json<ProjectData>(editor(a.id))).sourceRules?.length);
   assert.equal((await reopened.ask(editor(b.id) + '/render','POST',{},savedB.hash)).status,409);
   assert.equal((await reopened.json<ProjectData>(editor(b.id))).hash,savedB.hash);
