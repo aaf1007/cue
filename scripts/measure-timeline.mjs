@@ -1,5 +1,6 @@
 // STUDIO_CHROME=/path/to/chrome-headless-shell node scripts/measure-timeline.mjs 30 300 1200
 // The production timeline and Player, with an in-memory API and two generated, silent recordings.
+// CUE_READY_MEDIA=1 supplies synthetic filmstrips and peaks instead of measuring during loading.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
@@ -7,6 +8,7 @@ import {build} from 'esbuild';
 import {launch} from './cdp.mjs';
 
 const origin = 'https://timeline.invalid/';
+const ready = process.env.CUE_READY_MEDIA === '1';
 const counts = process.argv.slice(2).map(Number);
 if (!counts.length) counts.push(30, 300, 1200);
 assert.ok(counts.every(n => Number.isInteger(n) && n >= 10 && n <= 3000));
@@ -24,19 +26,33 @@ const editor = `
   import {VideoWorkspace} from './src/desktop/VideoWorkspace.tsx';
   import {DEFAULT_PREFERENCES} from './src/desktop/preferences.ts';
 
-  window.start = count => {
+  window.start = (count, ready) => {
     const media = ['red', 'blue'].map(color => ({src:'raw/' + color + '.webm', width:320, height:180,
       rotation:0, duration:1, proxy:null, thumb:null, hdr:false}));
     const clips = Array.from({length:count}, (_,i) => ({id:'c'+i, src:media[i%2].src, in:0, out:.5}));
     const texts = clips.map(({id},i) => ({id:'t'+i, kind:'caption', clip:id, text:'Shot '+i}));
     const edit = {version:2, fps:30, width:1280, height:720, clips, texts};
+    const sources = {};
+    if (ready) for (const {src} of media) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 160;
+      canvas.height = 90;
+      const context = canvas.getContext('2d');
+      context.fillStyle = src.includes('red') ? 'red' : 'blue';
+      context.fillRect(0,0,160,90);
+      const base = {status:'ready', from:src, duration:1};
+      sources[src] = {src, status:'ready',
+        film:{...base, url:canvas.toDataURL(), step:1, cols:1, rows:1, cellW:160, cellH:90, pad:0, times:[0]},
+        peaks:{...base, url:'/peaks/'+src, rate:100, count:100, floorDb:-60}};
+    }
     window.initial = JSON.stringify(edit);
     window.EventSource = class { close() {} };
     window.fetch = async input => {
       const pathname = new URL(input, location.href).pathname;
       if (pathname === '/api/project/trial') return Response.json({edit, media, hash:'h', warnings:[], sourceRules:[]});
       if (pathname.endsWith('/hash')) return Response.json({hash:'h'});
-      if (pathname.endsWith('/status')) return Response.json({sources:{}, retryMs:null});
+      if (pathname.endsWith('/status')) return Response.json({sources, retryMs:null});
+      if (pathname.startsWith('/peaks/')) return Response.json({data:btoa('ixpnz'.repeat(20))});
       return Response.json({});
     };
     document.documentElement.dataset.desktop = 'mac';
@@ -130,6 +146,12 @@ async function measure(count) {
   const id = 'c' + (count-1);
   document.querySelector('[data-clip-id="' + id + '"]').click();
   await wait(() => __studio.selection?.id === id && __studio.frame === (count-1)*15 && document.querySelector('.clip.sel[data-clip-id="' + id + '"]'), 'Wrong selection');
+  await wait(() => {
+    const last = document.querySelector('.clip.sel');
+    const rect = last.getBoundingClientRect();
+    const viewport = last.closest('.tl-scroll').getBoundingClientRect();
+    return rect.left < viewport.right && rect.right > viewport.left && last.querySelector('.clip-name').offsetHeight > 0;
+  }, 'Last shot did not appear after seeking');
   if (JSON.stringify(__studio.edit) !== initial || __studio.dirty) throw new Error('Preview changed saved timing');
   const percentile = (list, p) => +list.sort((a,b) => a-b)[Math.ceil(list.length*p)-1].toFixed(1);
   return {shots:count, frames:observed.size, elapsedFrames:maxFrame+1, gapP95:percentile(gaps,.95),
@@ -172,8 +194,10 @@ for (const count of counts) {
       await page.evaluate(path.endsWith('.css')
         ? 'document.head.appendChild(document.createElement("style")).textContent = ' + JSON.stringify(text) + '; void 0' : text);
     }
-    await page.evaluate('start(' + count + ')');
+    await page.evaluate('start(' + count + ',' + ready + ')');
     await page.waitFor('!!window.__studio?.player && document.querySelector(".player-wrap video")?.readyState >= 2');
+    if (ready) await page.waitFor('document.querySelectorAll(".clip .tm-tiles").length === ' + count +
+      ' && document.querySelectorAll(".clip .tm-bars").length === ' + count);
     const heap = async () => {
       await page.send('HeapProfiler.collectGarbage');
       return +((await page.send('Runtime.getHeapUsage')).usedSize / 1048576).toFixed(1);
@@ -196,7 +220,7 @@ for (const count of counts) {
     const finalMiB = await heap();
     await page.evaluate('(' + checkSelection + ')()');
     assert.deepEqual(page.errors, []);
-    console.log(JSON.stringify({...result,initialMiB,finalMiB}));
+    console.log(JSON.stringify({...result,initialMiB,finalMiB,ready}));
   } catch (error) {
     console.error(page.errors.slice(0,3));
     throw error;
