@@ -15,7 +15,7 @@ const {values} = parseArgs({options:{
 const {keep, staged, offline, camera, app = defaultApp} = values;
 assert.ok(!staged || values.app === undefined, 'Choose either --staged or --app.');
 const root = await makeCueRoot();
-const launch = () => startCue({root, staged, offline, app});
+const launch = () => startCue({root, staged, offline, app, welcome:true});
 
 async function exercise() {
   const sample = camera ? cameraSample(root) : desktopSample(root);
@@ -25,6 +25,16 @@ async function exercise() {
   try {
     assert.equal(await page.evaluate('typeof window.require + "/" + typeof window.process'), 'undefined/undefined');
     assert.deepEqual(await page.evaluate('fetch("/api/projects").then(r=>r.json())'), []);
+    await page.press('[data-shot=Swell]');
+    await page.press('.welcome-primary');
+    await page.press('.welcome-link');
+    await page.press('.welcome-switches [aria-label="Add stills"]');
+    await page.waitFor('document.querySelector(".welcome-receipt")?.innerText.includes("1 still")');
+    await page.press('.welcome-skip');
+    await page.waitFor('!!document.querySelector("[data-view=new] .nv-page")');
+    assert.equal(await page.evaluate('localStorage.getItem("cue.desktop.preferences.v1")'), null);
+    assert.deepEqual(await page.evaluate('fetch("/api/projects").then(r=>r.json())'), []);
+    console.log('ok    Practice and sharing example left projects and account preferences untouched');
     assert.equal(await page.evaluate('document.querySelector(".cue-desktop")?.dataset.view'), 'new');
     await page.press('[aria-label="Describe your video"]');
     await page.type('Find the laugh');
@@ -95,6 +105,7 @@ async function exercise() {
     console.log('ok    Trim, undo, remove 90 frames and restore all 450 frames');
     await page.close();
     page = await launch();
+    assert.equal(await page.evaluate('!!document.querySelector(".cue-welcome")'), false);
     await page.waitFor(ready, {timeout:30000});
     assert.deepEqual(await page.evaluate('__studio.edit'), before);
     assert.equal(await page.evaluate('document.querySelector(".cue-desktop").dataset.view'), 'agent');

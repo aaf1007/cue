@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {after, before, beforeEach, test} from 'node:test';
+import {MODELS} from '../shared/assistant.ts';
 import {desktopEditorBundle} from './desktopEditorBundle.ts';
 
 const {launch, CHROME} = createRequire(import.meta.url)('./cdp.mjs');
@@ -18,12 +19,20 @@ const fixture = `
   import {WelcomeConnection} from './src/desktop/WelcomeConnection.tsx';
   import {PickEnding, PracticePlayback} from './src/desktop/WelcomePractice.tsx';
   import {Welcome} from './src/desktop/Welcome.tsx';
+  import {DesktopApp} from './src/desktop/DesktopApp.tsx';
 
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   window.requests = [];
-  window.fetch = async url => {
+  window.EventSource = class { close() {} };
+  window.fetch = async (url, options) => {
     requests.push(String(url));
     if (url === '/api/agents') return Response.json(await window.agents());
+    if (url === '/api/desktop/library') return Response.json(window.library);
+    if (url === '/api/projects') return Response.json([]);
+    if (url === '/api/desktop/sharing') {
+      window.sharing.push(JSON.parse(options.body));
+      return Response.json({ok:true});
+    }
     throw Error('Unexpected request');
   };
   function Connect() {
@@ -36,6 +45,13 @@ const fixture = `
     return ending ? <PracticePlayback ending={ending}/> : <PickEnding onChoose={setEnding}/>;
   }
   let run = 0;
+  window.desktop = (projects = []) => {
+    window.sharing = [];
+    window.agents = () => ({Codex:'ready', Claude:'missing'});
+    window.library = {projects, videos:[]};
+    flushSync(() => root.render(<DesktopApp key={++run}/>));
+  };
+  window.button = name => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === name);
   window.start = (connect = false) => flushSync(() => root.render(<div className="cue-desktop" key={++run} data-reduce-motion="false">
     <div className="cue-welcome" style={{position:'fixed',inset:0,display:'grid',placeItems:'center'}}>
       {connect === 'practice' ? <Practice/> : connect ? <Connect/> : <SharingExample />}
@@ -207,6 +223,7 @@ for (const opening of ['practice', 'connect']) {
     await click('[aria-label="Add stills"]');
     assert.equal(await page.evaluate('result'), null);
     await click('.welcome-back');
+    await page.waitFor('document.querySelector(".welcome-primary")?.textContent.includes("Continue with")');
     await click('.welcome-primary');
     assert.match(await visible('.welcome-receipt'), /No stills/);
     await click('.welcome-primary');
@@ -225,5 +242,71 @@ test('Escape from setup keeps preferences and editing without AI is an explicit 
   await click('[data-shot=Swell]');
   await click('.welcome-manual');
   assert.equal(await page.evaluate('result'), 'manual');
+  assert.deepEqual(page.errors, []);
+});
+
+const preferences = 'JSON.parse(localStorage.getItem("cue.desktop.preferences.v1"))';
+const home = '!!document.querySelector("[data-view=new] .nv-page")';
+
+test('a new install can connect, try the receipt and replay setup without changing consent or its draft', {skip}, async () => {
+  await page.evaluate('desktop()');
+  await page.waitFor('!!document.querySelector(".welcome-pick")');
+  assert.deepEqual(await page.evaluate('requests.sort()'), ['/api/desktop/library', '/api/desktop/sharing', '/api/projects']);
+  await click('.welcome-link');
+  await page.waitFor('!!document.querySelector("[data-status=ready]")');
+  await click('[data-provider=Codex]');
+  await click('.welcome-primary');
+  await click('[aria-label="Add transcript"]');
+  assert.equal(await page.evaluate(preferences), null);
+  await click('.welcome-primary');
+  await page.waitFor(home);
+  const prefs = await page.evaluate<{model:string; view:string; allowTranscript:boolean}>(preferences);
+  assert.equal(prefs.model, MODELS.find(model => model.provider === 'Codex')!.id);
+  assert.equal(prefs.view, 'agent');
+  assert.equal(prefs.allowTranscript, false);
+  assert.deepEqual(await page.evaluate('sharing'), [{allowFrames:false, allowTranscript:false}]);
+  const prompt = `document.querySelector('[aria-label="Describe your video"]')`;
+  await page.evaluate(prompt + '.focus()');
+  await page.send('Input.insertText', {text: 'Keep my draft'});
+  assert.equal(await page.evaluate(prompt + '.value'), 'Keep my draft');
+  await page.evaluate('button("Settings").click()');
+  await page.waitFor('!!button("Replay welcome tour")');
+  await page.evaluate('button("Replay welcome tour").click()');
+  await page.waitFor('!!document.querySelector(".cue-welcome:modal .welcome-provider")');
+  await page.key('Escape');
+  await page.waitFor('!document.querySelector(".cue-welcome")');
+  assert.deepEqual(await page.evaluate(preferences), prefs);
+  await page.evaluate('button("Done").click()');
+  await page.waitFor(home);
+  assert.equal(await page.evaluate(prompt + '.value'), 'Keep my draft');
+  await page.evaluate('desktop()');
+  await page.waitFor(home);
+  assert.equal(await page.evaluate('!!document.querySelector(".cue-welcome")'), false);
+  assert.deepEqual(page.errors, []);
+});
+
+test('offline practice opens the full editor by default without a single account check', {skip}, async () => {
+  await page.evaluate('desktop()');
+  await page.waitFor('!!document.querySelector(".welcome-pick")');
+  await click('[data-shot=Sunset]');
+  await click('.welcome-manual');
+  await page.waitFor(home);
+  assert.equal(await page.evaluate(preferences + '.view'), 'timeline');
+  assert.equal(await page.evaluate('requests.includes("/api/agents")'), false);
+  assert.deepEqual(page.errors, []);
+});
+
+test('existing projects and a fresh install after Skip both open directly into Cue', {skip}, async () => {
+  await page.evaluate('desktop([{id:"a",title:"Old project",createdAt:1}])');
+  await page.waitFor(home);
+  assert.equal(await page.evaluate('!!document.querySelector(".cue-welcome")'), false);
+  await page.evaluate('desktop()');
+  await page.waitFor('!!document.querySelector(".welcome-skip")');
+  await click('.welcome-skip');
+  await page.waitFor(home);
+  await page.evaluate('desktop()');
+  await page.waitFor(home);
+  assert.equal(await page.evaluate(preferences), null);
+  assert.equal(await page.evaluate('requests.includes("/api/agents")'), false);
   assert.deepEqual(page.errors, []);
 });

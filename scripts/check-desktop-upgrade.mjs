@@ -50,11 +50,12 @@ const editor = id => '/api/project/' + id;
 const media = id => '/api/desktop/projects/' + id + '/media';
 const prefs = 'cue.desktop.preferences.v1';
 async function run(root, build, exercise) {
-  const page = await startCue({root,app:build});
+  const page = await startCue({root,app:build,welcome:true});
   const api = (url,options) => cueRequest(page,url,options);
   const post = (url,body,base) => api(url,{method:'POST',body,base});
   const save = (id,edit,base) => api(editor(id)+'/edit',{method:'PUT',body:edit,base});
   try {
+    if (build === app) assert.equal(await page.evaluate('!!document.querySelector(".cue-welcome")'), false);
     assert.equal((await api('/api/desktop/storage')).location, root);
     const result = await exercise({api,post,save,page});
     assert.deepEqual(page.errors,[]);

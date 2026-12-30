@@ -57,6 +57,7 @@ const source = `
     return <div className="cue-desktop" data-view="settings" data-collapsed={collapsed}
         data-accent={prefs.accent} data-reduce-motion={prefs.reduceMotion}>
       <Settings {...{prefs, onChange, theme, onTheme, styles, collapsed}}
+        onReplay={() => events.push('replay')}
         onToggle={() => collapse(!collapsed)} onBack={() => events.push('done')} onImport={() => events.push('import')} />
     </div>;
   }
@@ -255,6 +256,8 @@ try {
     }
   }
   await click('General');
+  await click('Replay welcome tour');
+  await waitFor('events.includes("replay")');
   await page.viewport(390,640);
   await waitFor('!!findUI("Show sidebar")');
   await noOverflow();

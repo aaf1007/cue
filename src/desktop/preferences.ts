@@ -34,6 +34,10 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
 
 const key = 'cue.desktop.preferences.v1';
 
+export function hasSavedPreferences(): boolean {
+  return read(key) !== null;
+}
+
 function validated(value: unknown): Preferences {
   const defaults = DEFAULT_PREFERENCES;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {...defaults};
