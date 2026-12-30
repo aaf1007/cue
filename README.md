@@ -608,4 +608,27 @@ Each shot runs in a disposable QuickJS interpreter inside a worker process. The 
 
 For regeneration, review the same skill and engine revision again with a `revise` brief targeting the whole shot. The saved recipe identifies the skill, pin, digest, original shot index, seed and approved kit settings. It cannot authorize execution. Locked layers prevent regeneration. Timing and unrelated shots stay intact. Local changes such as a background recolor, playback and export work with the engine removed. A different engine version cannot silently replace the original.
 
+### Test the pinned launch package
+
+Use a local checkout of [launch-video at 5c9de60](https://github.com/SiddDevZ/launch-video-skill/tree/5c9de60baca51136548053dd3eb51c107647adef) with its original license. Supply the repository root. The preparation tool checks the exact bytes of eleven files, bundles three graphics modules in memory and writes a new folder. It leaves the source checkout untouched. No upstream install, film or sound script runs.
+
+```sh
+export CUE_LAUNCH_REPO="/path/to/launch-video-skill"
+node scripts/prepareLaunchEngine.ts "$CUE_LAUNCH_REPO" /tmp/launch-stock
+node --test scripts/prepareLaunchEngine.test.ts
+npm run build:desktop
+node scripts/check-launch-engine.mjs "$CUE_LAUNCH_REPO"
+```
+
+The output is a normal hybrid folder. The direct GitHub import still offers only written guidance for this upstream revision. The local adapter supplies a separate `launch-stock` engine for full-frame shots. Keep the MIT notice with the prepared package.
+
+| Path | What runs | What stays editable |
+| --- | --- | --- |
+| Six guides | Cue's planner and launch renderer with a simulated planner reply in the check | The proposed layers, local launch scenes and closing title |
+| Local engine | The upstream bars, film-strip, card and front-page builders inside the isolated interpreter | Native groups, shapes, keyframes, text and references to the selected logo and pictures |
+
+Cue schedules the shots. The adapter uses a fixed rotation of builders, approximates type metrics and represents pictures in square boxes. It samples vertical motion at up to 48 points per shot. Canvas effects, browser typography, the original scene selection and film pipeline, and upstream sound routines remain unsupported. No external renderer is invoked.
+
+The headless check uses the same brief and generated kit on both paths. It interrupts the second engine shot, retries from a new review, and compares a chat recolor to the same local change after removal. It restores and reapplies the saved edit through the service, restarts under a loopback-only network policy and checks a still, the decoded MP4 frame count and representative colors. The interactive editor's undo and redo controls are covered separately by `verify:direction`.
+
 </details>
