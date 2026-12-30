@@ -195,6 +195,32 @@ test('a missed drop stays put, a real drop plays all three shots, and the keyboa
   assert.deepEqual(page.errors, []);
 });
 
+test('the sample Skill styles the chosen cut and can be removed without installing or sending anything', {skip}, async () => {
+  await page.evaluate("tour('practice')");
+  await click('[data-shot=Sunset]');
+  assert.match(await visible('.welcome-tools'), /Skills/);
+  const title = () => page.evaluate('document.querySelector(".welcome-postcard")?.innerText ?? null');
+  assert.equal(await title(), null);
+  await click('[data-seek=Sunset]');
+  await page.evaluate('document.querySelector(".welcome-skill").focus()');
+  await page.key('Enter');
+  assert.match(String(await title()), /Golden hour/);
+  assert.equal(await page.evaluate('document.querySelector(".welcome-skill").ariaPressed'), 'true');
+  await click('[data-seek=Paddle]');
+  assert.match(String(await title()), /Paddle out/);
+  await click('.welcome-skill');
+  assert.equal(await title(), null);
+  await click('.welcome-skill');
+  await click('.welcome-back');
+  await click('[data-shot=Swell]');
+  assert.equal(await title(), null);
+  await click('[data-seek=Swell]');
+  await click('.welcome-skill');
+  assert.match(String(await title()), /One more wave/);
+  assert.deepEqual(await page.evaluate('[requests, localStorage.length, result]'), [[], 0, null]);
+  assert.deepEqual(page.errors, []);
+});
+
 test('Reduce Motion waits for Play, and leaving practice discards the playback timer', {skip}, async () => {
   await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'reduce'}]});
   try {

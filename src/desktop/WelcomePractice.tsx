@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {PhotoWindow, ShotPhoto} from './WelcomeArtwork.tsx';
 import {CameraGuide, WelcomeTitle} from './WelcomeGuide.tsx';
+import {Postcard, SampleSkill} from './WelcomeTools.tsx';
 import './welcomePractice.css';
 
 export type Ending = 'Swell' | 'Sunset';
@@ -81,6 +82,7 @@ export function PickEnding({onChoose}: PickProps): React.ReactElement {
 
 export function PracticePlayback({ending, reduced = false}: {ending: Ending; reduced?: boolean}): React.ReactElement {
   const shots = ['Arrival', 'Paddle', ending] as const;
+  const [postcard, setPostcard] = useState(false);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(() => !reduced && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const finished = frame === shots.length;
@@ -93,18 +95,31 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
 
   return <>
     <WelcomeTitle mark="cut!">That’s a</WelcomeTitle>
-    <CameraGuide celebrate hint="You can go back to try the other ending. This little edit stays out of your library.">
-      {ending === 'Swell' ? 'Big finish.' : 'A quiet ending.'} Want to direct your next cut with words?
+    <CameraGuide celebrate hint="Some Skills can draw graphics on your Mac. You review the engine separately before it runs.">
+      {ending === 'Swell' ? 'Big finish.' : 'A quiet ending.'} Try a Skill on your cut. Nothing gets installed or sent.
     </CameraGuide>
-    <button type="button" className="welcome-playback" aria-label={(finished ? 'Replay' : playing ? 'Pause' : 'Play') + ' practice edit'}
-      onClick={() => {
-        if (finished) setFrame(0);
-        setPlaying(finished || !playing);
-      }}>
-      <ShotPhoto shot={shots[index]}/>
-      <span data-current={shots[index]}>{finished ? '↻ Replay  ·  0:03' :
-        (playing ? 'Ⅱ' : '▶') + '  ' + (index + 1) + ' / 3  ·  ' + shots[index]}</span>
-      <i style={{width: (index + 1) / shots.length * 100 + '%'}}/>
-    </button>
+    <section className="welcome-editor" aria-label="Practice editor">
+      <div className="welcome-monitor">
+        <button type="button" className="welcome-playback" aria-label={(finished ? 'Replay' : playing ? 'Pause' : 'Play') + ' practice edit'}
+          onClick={() => {
+            if (finished) setFrame(0);
+            setPlaying(finished || !playing);
+          }}>
+          <ShotPhoto shot={shots[index]}/>
+          {postcard && <Postcard shot={shots[index]}/>}
+          <span data-current={shots[index]}>{finished ? '↻ Replay  ·  0:03' :
+            (playing ? 'Ⅱ' : '▶') + '  ' + (index + 1) + ' / 3  ·  ' + shots[index]}</span>
+        </button>
+        <div className="welcome-track" role="group" aria-label="Jump to a shot">
+          {shots.map((shot, i) => <button key={shot} aria-pressed={index === i} data-seek={shot}
+            onClick={() => { setPlaying(false); setFrame(i); }}>
+            <ShotPhoto shot={shot}/><span>{shot} · 1s</span>
+          </button>)}
+        </div>
+      </div>
+      <div className="welcome-tools">
+        <SampleSkill applied={postcard} onToggle={() => setPostcard(!postcard)}/>
+      </div>
+    </section>
   </>;
 }

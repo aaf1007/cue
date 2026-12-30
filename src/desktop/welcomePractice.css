@@ -25,7 +25,7 @@
 .welcome-note::before { content: ""; background: #ffffeb94; width: 58%; height: .57em; top: -.25em; left: 20%; position: absolute; rotate: 5deg; }
 .welcome-note svg { display: block; margin-top: .18em; width: 3.4em; }
 @media (max-width: 800px) { .welcome-note { display: none; } }
-.welcome-strip, .cue-welcome button.welcome-playback {
+.welcome-strip, .welcome-editor {
   background: #17181b; border-radius: 1em; box-shadow: 0 .4em 1.1em #04184855; color: white; border: 1px solid #ffffff35;
 }
 .welcome-strip {
@@ -35,7 +35,7 @@
 .welcome-strip small { font-size: .8em; font-weight: 550; padding-bottom: .25em; }
 .welcome-strip small + small { grid-column: 2 / 4; text-align: right; color: #b7bac3; }
 .welcome-cell { position: relative; border-radius: .5em; overflow: hidden; aspect-ratio: 1.68; }
-.welcome-cell span:not(.welcome-photo), .welcome-playback > span[data-current] {
+.welcome-cell span:not(.welcome-photo), .welcome-playback > span[data-current], .welcome-track button > span:last-child {
   position: absolute; bottom: .48em; right: .5em; background: #000b; border-radius: .42em;
   font-size: .73em; padding: .15em .44em; font-weight: 500; color: white;
 }
@@ -44,10 +44,3 @@
   white-space: normal; font: inherit; font-size: .85em; font-weight: 570; padding: 0;
 }
 .welcome-strip button.welcome-target:is(:hover, [data-over="true"]) { color: #181819; background: #ffea90; }
-.cue-welcome button.welcome-playback {
-  width: min(28em, 100%, 60dvh); aspect-ratio: 1.65; padding: .35em; overflow: hidden;
-  position: relative; font: inherit; border-radius: 1em; display: flex;
-}
-.welcome-playback .welcome-photo { border-radius: .7em; overflow: hidden; }
-.welcome-playback > span[data-current] { right: auto; left: 1.2em; bottom: 1.2em; padding: .45em .75em; white-space: pre; }
-.welcome-playback i { position: absolute; bottom: 0; left: 0; height: .25em; background: #ffe953; }
