@@ -1,4 +1,4 @@
-// Shared by the 28-unit sidebar glyph and the Mac icon.
+// Shared by the 28-unit sidebar glyph and rendered motion layers.
 export const cueMark = [
   'M1 8.3a2.6 2.6 0 0 1 5.2 0v11.4a2.6 2.6 0 0 1-5.2 0Z',
   'M9 4.8a2.6 2.6 0 0 1 5.2 0v18.4a2.6 2.6 0 0 1-5.2 0Z',

@@ -143,8 +143,10 @@ test('Cue ships its own multi-resolution Finder icon with a transparent margin a
   const channel = (x: number, y: number, offset: number): number => pixels[4 * (y * 32 + x) + offset];
   assert.equal(channel(0, 0, 3), 0);
   assert.equal(channel(16, 16, 3), 255);
-  // Check the separate bars and arrow at Dock scale, including the gap between them.
-  for (const x of [9, 14, 21]) assert.ok(channel(x, 16, 0) - channel(17, 16, 0) > 90, 'mark contrast at ' + x);
+  // The camera's eyes, face and two reel centers stay distinct at Dock scale.
+  for (const x of [11, 17]) assert.ok(channel(x, 18, 0) - channel(14, 18, 0) > 150, 'eye contrast at ' + x);
+  for (const x of [11, 19]) assert.ok(channel(x, 10, 1) - channel(14, 10, 1) > 55, 'reel contrast at ' + x);
+  assert.ok(channel(14, 18, 2) - channel(14, 18, 0) > 130);
 });
 
 test('the moved renderer loads with no checkout, dev dependencies or other platform binaries', {skip: !appleSilicon}, async () => {
