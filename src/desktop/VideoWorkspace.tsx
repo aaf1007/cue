@@ -11,7 +11,7 @@ import type {ChatHandle} from '../components/ChatPanel.tsx';
 import {EditView, type EditorHandle} from '../components/EditView.tsx';
 import {EditorBoundary} from '../components/EditorBoundary.tsx';
 import {IconFolder} from '../components/homeIcons.tsx';
-import {IconBack, IconChevron} from '../components/icons.tsx';
+import {IconBack, IconChevron, IconTracks} from '../components/icons.tsx';
 import {KeyboardGuide} from '../components/KeyboardGuide.tsx';
 import {TopbarSlots} from '../components/slots.ts';
 import {SideResizer} from '../components/WorkspaceChrome.tsx';
@@ -178,9 +178,7 @@ export function VideoWorkspace({video, project, editor, motionNavigation, active
         title="Borrow a look or rhythm, animate a title, edit the script or design a cover">Studio</button>
       <div className="topbar-slot" ref={setActions}>
         {agent ? <button className="cue-pill cue-toggle-timeline" disabled={inline} aria-label="Show tracks" title="Open your saved cut to trim and reorder clips, edit captions and adjust sound" onClick={switchView}>
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.35">
-            <rect x="2" y="2" width="14" height="14" rx="2"/><path d="M2 11h14M7 11v5"/>
-          </svg><span>Show tracks</span></button> :
+          <IconTracks size={18}/><span>Show tracks</span></button> :
           <button className="cue-pill cue-back-to-agent" aria-label="Back to Agent" title="Return to the storyboard, video player and chat" onClick={switchView}>
             <IconBack/><span>Back to Agent</span>
           </button>}

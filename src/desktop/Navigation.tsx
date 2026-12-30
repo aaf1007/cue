@@ -3,9 +3,13 @@ import React, {useEffect, useId, useLayoutEffect, useMemo, useRef, useState} fro
 import type {DesktopLibrary} from '../../shared/desktopLibrary.ts';
 import {cueMark} from '../../shared/cueMark.ts';
 import type {ProjectSummary} from '../../shared/types.ts';
-import {IconChevron, IconClose, IconCompose, IconPlay, IconPlus, IconSearch} from '../components/icons.tsx';
+import {
+  IconChevron, IconClose, IconCompose, IconGear, IconLibrary, IconPlay, IconPlus,
+  IconSearch, IconSidebar,
+} from '../components/icons.tsx';
 import {read, write} from '../workspace.ts';
 import {navigationItems, searchNavigation, type VideoLink} from './navigation.ts';
+import {IconFolder} from '../components/homeIcons.tsx';
 import {PixelIcon} from './PixelArt.tsx';
 import './shell.css';
 
@@ -26,18 +30,6 @@ type Props = {
   onRename: (kind: 'project' | 'video', id: string) => void;
 };
 
-const shapes = {
-  sidebar: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM9 3v18',
-  library: 'M3 3h4v18H3zM10 3v18M12 4l4-1 5 17-4 1Z',
-  folder: 'M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
-  settings: 'M9.5 5 10 2.6a10 10 0 0 1 4 0l.5 2.4 2.7 1.6 2.3-.8a10 10 0 0 1 2 3.5L19.6 11v2l1.9 1.7a10 10 0 0 1-2 3.5l-2.3-.8-2.7 1.6-.5 2.4a10 10 0 0 1-4 0L9.5 19l-2.7-1.6-2.3.8a10 10 0 0 1-2-3.5L4.4 13v-2L2.5 9.3a10 10 0 0 1 2-3.5l2.3.8ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
-};
-
-function SymbolIcon({name}: {name: keyof typeof shapes}): React.ReactElement {
-  return <svg width="18.5" height="18.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={shapes[name]} /></svg>;
-}
-
 export function Brand({collapsed, onToggle}: Pick<Props, 'collapsed' | 'onToggle'>): React.ReactElement {
   const label = collapsed ? 'Show sidebar' : 'Hide sidebar';
   return <div className="cue-brand" data-collapsed={collapsed}>
@@ -48,7 +40,7 @@ export function Brand({collapsed, onToggle}: Pick<Props, 'collapsed' | 'onToggle
       Cue
     </div>}
     <button type="button" className="cue-icon" aria-label={label} title={label} aria-expanded={!collapsed} onClick={onToggle}>
-      <SymbolIcon name="sidebar" />
+      <IconSidebar size={18}/>
     </button>
   </div>;
 }
@@ -179,7 +171,7 @@ function Search({items, onOpen, onLibrary, onDismiss}: SearchProps): React.React
     <div role="listbox" id={list} aria-label="Search results">
       {results.map((result, i) => <div role="option" key={result.kind + result.id} id={list + '-' + i}
         aria-selected={index === i} onMouseDown={event => event.preventDefault()} onClick={() => choose(result)}>
-        {result.kind === 'project' ? <SymbolIcon name="folder" /> : <IconPlay size={18} />}
+        {result.kind === 'project' ? <IconFolder size={18}/> : <IconPlay size={18} />}
         <span className="cue-nav-title" title={result.title}>{result.title}</span>
         <small>{result.kind === 'project' ? 'Project' : result.projectTitle + ' · ' + result.duration}</small>
       </div>)}
@@ -318,7 +310,7 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
               <button type="button" ref={firstAction} className="cue-nav-link" aria-label={'New video in ' + title}
                 onClick={() => { setDrawer(false); onNew(id); }}><IconPlus />New video here</button>
               <button type="button" className="cue-nav-link" aria-label={'Open ' + title + ' in Library'}
-                onClick={() => { setDrawer(false); onLibrary(id); }}><SymbolIcon name="library" />Open in Library</button>
+                onClick={() => { setDrawer(false); onLibrary(id); }}><IconLibrary size={18}/>Open in Library</button>
               {videos.map(video => row(video))}
             </div>}
           </div>;
@@ -327,7 +319,7 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
     </div>
     <div className="cue-nav-footer">
       <button type="button" className="cue-nav-link" onClick={() => { setDrawer(false); onSettings(); }}>
-        <SymbolIcon name="settings" />Settings
+        <IconGear size={18}/>Settings
       </button>
       <button type="button" className="cue-icon" title="Search videos and projects (⌘K)" aria-label="Search videos and projects"
         aria-keyshortcuts="Meta+K Control+K" onClick={showSearch}><IconSearch size={21} /></button>

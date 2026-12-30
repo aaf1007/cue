@@ -12,9 +12,13 @@ import {MatchControls} from './MatchControls.tsx';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {MODELS, type ModelId} from '../../shared/assistant.ts';
 import type {DesktopLibrary, DesktopMedia, DesktopProject, DesktopVideo} from '../../shared/desktopLibrary.ts';
+import {IconFolder} from '../components/homeIcons.tsx';
 import {PixelGarden} from './PixelArt.tsx';
 import {ModelPicker} from './ModelPicker.tsx';
-import {IconCheck, IconChevron, IconClose, IconDown, IconMedia, IconPlus, IconSend, IconUp} from '../components/icons.tsx';
+import {
+  IconCheck, IconChevron, IconClose, IconDown, IconLink, IconMedia, IconPen,
+  IconPlus, IconSend, IconStyle, IconTracks, IconUp,
+} from '../components/icons.tsx';
 import {clock} from '../components/projectList.ts';
 import {ACCEPT} from '../newProject.ts';
 import {desktopApi} from './api.ts';
@@ -46,20 +50,6 @@ type Props = {
   onCreated: (video: DesktopVideo, manual: boolean, setup?:MatchSetup, sendTo?:ModelId) => void;
   onRefresh: () => Promise<void>;
 };
-
-const paths = {
-  link: 'M10 7H7a5 5 0 0 0 0 10h3M14 7h3a5 5 0 0 1 0 10h-3M8 12h8',
-  folder: 'M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
-  timeline: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 15h18',
-  portrait: 'M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2Z',
-  pencil: 'm15 5 4 4M4 16l-.9 5 5-.9L21 7a1.8 1.8 0 0 0 0-2.5L19.5 3a1.8 1.8 0 0 0-2.5 0Z',
-  brush: 'm8 8 8 8m-8-8 4-4 3 2 4-4a2.1 2.1 0 0 1 3 3l-4 4 2 3-4 4-3 5-3 1-8-9 1-3Z',
-};
-
-function SymbolIcon({name}: {name: keyof typeof paths}): React.ReactElement {
-  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
-}
 
 function Picker({title, close, children, busy}: {
   title: string; close: () => void; children: React.ReactNode; busy?: boolean;
@@ -98,7 +88,7 @@ function ProjectPicker({projects, selection, choose, close}: {
     <div className="nv-list">
       {projects.map(project => <button key={project.id} className="nv-row" disabled={busy}
         aria-pressed={project.id === selection.project?.id} onClick={() => choose(project)}>
-        <SymbolIcon name="folder" /><span>{project.title}</span>
+        <IconFolder size={18}/><span>{project.title}</span>
         {project.id === selection.project?.id && <IconCheck />}
       </button>)}
     </div>
@@ -187,7 +177,7 @@ function SavedLook({styles, style, onChange, busy}: {
   return <div className="nv-look">
     <button type="button" popoverTarget={id} className="direction-trigger" disabled={busy}
       title="Reuse typography, colors or a reference treatment you've saved" aria-label="Saved look" value={style?.id ?? ''}>
-      <SymbolIcon name="brush"/><span>{style?.title ?? 'Saved looks'}</span><IconChevron/>
+      <IconStyle size={18} weight="regular"/><span>{style?.title ?? 'Saved looks'}</span><IconChevron/>
     </button>
     {style && <button type="button" disabled={busy} className="cue-icon" aria-label="Clear saved look"
       title="Start this video without the current look" onClick={()=>onChange(null)}><IconClose size={14}/></button>}
@@ -347,10 +337,10 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
           onFocus={event => event.target.select()} onChange={event => setTitle(event.target.value)}
           onBlur={() => { if (!title?.trim()) setTitle(undefined); }}
           onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />
-        <SymbolIcon name="pencil" />
+        <IconPen size={18}/>
       </label>
       <button className="cue-pill nv-manual" title="Open the timeline and arrange clips yourself" disabled={busy || loading || !validFormat(format)} onClick={() => start('tracks')} aria-label="Show tracks">
-        <SymbolIcon name="timeline" /><span>Show tracks</span>
+        <IconTracks size={18}/><span>Show tracks</span>
       </button>
     </header>
     <main className="cue-page cue-panel nv-page" onDragOver={event => {
@@ -386,7 +376,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
             }} />
             <button className="cue-pill nv-add" title="Add recordings from this Mac to your video" disabled={busy} onClick={pickFiles}><IconPlus size={18} />Add footage</button>
             <button className="cue-pill" title="Choose recordings already in this project" disabled={busy} aria-haspopup="dialog"
-              onClick={() => setPicker(project ? 'media' : 'project')}><SymbolIcon name="folder" />Project media</button>
+              onClick={() => setPicker(project ? 'media' : 'project')}><IconFolder size={18}/>Project media</button>
             <input type="file" hidden ref={reference} accept={ACCEPT} onChange={e => {
               const file = e.target.files?.[0];
               if (file) {setExample({file});setError('');}
@@ -394,7 +384,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
             }}/>
             <button type="button" className="cue-pill nv-reference" disabled={busy} onClick={()=>reference.current?.click()}
               title="Borrow timing or a look from another video. It stays off your timeline.">
-              <SymbolIcon name="link" />{example ? 'Change reference' : 'Reference'}
+              <IconLink size={18}/>{example ? 'Change reference' : 'Reference'}
             </button>
             <button className="cue-pill cue-primary nv-create" disabled={busy || loading || !validFormat(format)} aria-label={action}
               title={action + ' (⌘↵)'} onClick={() => start('create')}><IconSend size={22} /></button>
@@ -410,7 +400,7 @@ export function NewVideo({library, entry, defaultStyleId, defaultFormat,
         {typeof format==='object' && <PixelFields size={format} onChange={setFormat} disabled={busy}/>}
         <SavedLook {...{styles,style,busy}} onChange={id=>{setChoice(id);setMatch(undefined);}}/>
         {example && <div className="nv-example">
-          <SymbolIcon name="brush"/><span>{example.file.name}</span>Reference only
+          <IconLink size={18}/><span>{example.file.name}</span>Reference only
           <button aria-label="Remove reference" className="cue-icon" title="Remove the reference from this request"
             disabled={busy} onClick={()=>setExample(undefined)}><IconClose/></button>
         </div>}

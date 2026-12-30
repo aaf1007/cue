@@ -5,7 +5,10 @@ import {validFormat, type VideoFormat, type VideoSize} from '../../shared/videoF
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
 import type {Provider, ProviderStatus} from '../../shared/providers.ts';
 import {req} from '../api.ts';
-import {IconCheck, IconClose, IconExport, IconKeyboard, IconSearch} from '../components/icons.tsx';
+import {
+  IconBell, IconChat, IconCheck, IconChoice, IconClose, IconDrive, IconExport,
+  IconGear, IconInfo, IconKeyboard, IconMedia, IconPlayback, IconSearch, IconTracks,
+} from '../components/icons.tsx';
 import {shortcutGroups} from '../keyboard.ts';
 import type {Theme} from '../theme.ts';
 import {PixelCamera, PixelIcon} from './PixelArt.tsx';
@@ -33,21 +36,16 @@ const videoPages = ['New videos', 'Playback', 'Export', 'Storage'] as const;
 const pages = [...appPages, ...videoPages, 'About Cue'] as const;
 type Page = typeof pages[number];
 
-function LineIcon({path}: {path: string}): React.ReactElement {
-  return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7"><path d={path} /></svg>;
-}
-
 const icons: Record<Page, React.ReactElement> = {
-  General: <LineIcon path="M9.6 4.6 10.3 2h3.4l.7 2.6 2.6 1.5 2.6-.7 1.7 3-1.9 1.9v3.4l1.9 1.9-1.7 3-2.6-.7-2.6 1.5-.7 2.6h-3.4l-.7-2.6L7 17.9l-2.6.7-1.7-3 1.9-1.9v-3.4L2.7 8.4l1.7-3 2.6.7ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z" />,
-  Agent: <LineIcon path="m9 4 2.2 7L18 13l-6.8 2.1L9 22l-2.1-6.9L1 13l5.9-2ZM18 1v8m-4-4h8M3 3v3M1.5 4.5h3" />,
-  Notifications: <LineIcon path="M3 18q3-3 3-8a6 6 0 1 1 12 0q0 5 3 8H3Zm7 3q2 2 4 0M12 2v2" />,
+  General: <IconGear size={18}/>,
+  Agent: <IconChat size={18} weight="regular"/>,
+  Notifications: <IconBell size={18}/>,
   Shortcuts: <IconKeyboard size={18} />,
-  'New videos': <LineIcon path="M3 10h18v9q0 2-2 2H5q-2 0-2-2ZM3 10 2 6l17-4 1 4ZM7 5l3 3m3-4 3 3" />,
-  Playback: <LineIcon path="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM10 8l6 4-6 4Z" />,
+  'New videos': <IconMedia size={18} weight="regular"/>,
+  Playback: <IconPlayback size={18}/>,
   Export: <IconExport size={18} />,
-  Storage: <LineIcon path="M3 12 6 5h12l3 7M5 12h14q3 0 3 3v2q0 3-3 3H5q-3 0-3-3v-2q0-3 3-3ZM6 16h.2M10 16h.2" />,
-  'About Cue': <LineIcon path="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.5" />,
+  Storage: <IconDrive size={18}/>,
+  'About Cue': <IconInfo size={18}/>,
 };
 
 function matches(query: string, styles: VideoStyle[]): Page[] {
@@ -156,7 +154,7 @@ function DefaultFormat({value, change}: {value?: VideoFormat; change: (format?: 
     <Row label="Default canvas" note="30 fps · You can change this per video.">
       <span className="pref-choice">
         <FormatSelect label="Default canvas" value={format} onChange={select}/>
-        <LineIcon path="m7 9 5-5 5 5M7 15l5 5 5-5" />
+        <IconChoice size={18}/>
       </span>
     </Row>
     {typeof format === 'object' && <div className="cue-setting"
@@ -194,7 +192,7 @@ function Choice<T extends string>({label, value, options, change, note}: Caption
       }}>
         {options.map(option => <option value={option.id} key={option.id}>{option.label}</option>)}
       </select>
-      <LineIcon path="m7 9 5-5 5 5M7 15l5 5 5-5" />
+      <IconChoice size={18}/>
     </span>
   </Row>;
 }
@@ -280,10 +278,10 @@ function General({prefs, onChange, theme, onTheme, onReplay}: Controls & Pick<Se
       <Row label="Open videos in">
         <div className="pref-segments" role="group" aria-label="Open videos in">
           <button aria-pressed={prefs.view === 'agent'} onClick={() => onChange({view:'agent'})}>
-            <LineIcon path="M3 15V5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6l-3 3ZM8 17v1a2 2 0 0 0 2 2h8l3 2V10" />Agent
+            <IconChat size={18} weight="regular"/>Agent
           </button>
           <button aria-pressed={prefs.view === 'timeline'} onClick={() => onChange({view:'timeline'})}>
-            <LineIcon path="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 15h18" />Full editor
+            <IconTracks size={18}/>Full editor
           </button>
         </div>
       </Row>

@@ -3,9 +3,10 @@ import type {DesktopLibrary, DesktopMedia, DesktopProject} from '../../shared/de
 import type {SpokenWord} from '../../shared/captions.ts';
 import {libraryUrl} from './libraryUrl.ts';
 import {
-  IconCheck, IconClose, IconDown, IconFrames, IconFullscreen, IconPlay, IconPlus, IconSearch, IconTrash,
-  IconSwap, IconUp,
+  IconCheck, IconClose, IconDown, IconFrames, IconFullscreen, IconHeart, IconInfo,
+  IconLock, IconPlay, IconPlus, IconSearch, IconSwap, IconTrash, IconUp,
 } from '../components/icons.tsx';
+import {IconGrid, IconRows} from '../components/homeIcons.tsx';
 import {ACCEPT, isVideo} from '../newProject.ts';
 import {moveEdge} from '../sourceRange.ts';
 import {read, write} from '../workspace.ts';
@@ -27,19 +28,6 @@ type Props = {
   revision: number;
   previewRevision: number;
 };
-
-const icons = {
-  grid: 'M4 3H20Q21 3 21 4V20Q21 21 20 21H4Q3 21 3 20V4Q3 3 4 3ZM12 3V21M3 12H21',
-  list: 'M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13',
-  heart: 'M20.8 5.6a5.6 5.6 0 0 0-8-.1l-.8.9-.9-.9a5.6 5.6 0 0 0-8 7.9L12 22l8.8-8.6a5.6 5.6 0 0 0 0-7.8Z',
-  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v6M12 7v.1',
-  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 15v2',
-};
-
-function SymbolIcon({name}: {name: keyof typeof icons}): React.ReactElement {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]}/></svg>;
-}
 
 function Sheet({title, close, children, busy}: {
   title: string; close: () => void; children: React.ReactNode; busy?: boolean;
@@ -234,7 +222,7 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, on
       <div className="cl-toolbar">
         <div className="cl-tabs">
           <button aria-pressed={!onlyFavorites} onClick={() => setOnlyFavorites(false)}>All clips</button>
-          <button aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><SymbolIcon name="heart"/>Favorites</button>
+          <button aria-pressed={onlyFavorites} onClick={() => setOnlyFavorites(true)}><IconHeart size={18}/>Favorites</button>
         </div>
         {available.length > 0 && <button className="cue-icon cl-removed" type="button"
           aria-label="Removed recordings" title="Removed recordings"
@@ -248,8 +236,8 @@ function LibraryView({library, initialProjectId, onNew, onRefresh, onRecover, on
           </select>
         </label>
         <div className="cl-tabs cl-view">
-          <button aria-label="Grid view" title="Grid view" aria-pressed={!list} onClick={() => setList(false)}><SymbolIcon name="grid"/></button>
-          <button aria-label="List view" title="List view" aria-pressed={list} onClick={() => setList(true)}><SymbolIcon name="list"/></button>
+          <button aria-label="Grid view" title="Grid view" aria-pressed={!list} onClick={() => setList(false)}><IconGrid size={18}/></button>
+          <button aria-label="List view" title="List view" aria-pressed={list} onClick={() => setList(true)}><IconRows size={18}/></button>
         </div>
       </div>
       {notice && <div className="cl-notice" role="alert">{notice}<button className="cue-icon" aria-label="Dismiss" onClick={() => setNotice('')}><IconClose/></button></div>}
@@ -450,7 +438,7 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
   return <>
     {transcript.status && <div className="cl-notice" role="status">{transcript.status}</div>}
     {handoffError && <div className="cl-notice" role="alert">{handoffError}</div>}
-    {hasProtected && <div className="cl-notice" role="status"><SymbolIcon name="lock"/>
+    {hasProtected && <div className="cl-notice" role="status"><IconLock size={18}/>
       Protected footage attaches by name only. Start with an empty timeline and cover protected frames in the editor.
       {localClip && <button className="cue-pill" disabled={checking} onClick={() => setPanel('words')}>Search words locally</button>}
     </div>}
@@ -466,7 +454,7 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
             manage={() => onManage(projects.find(project => project.id === clip.projectId)!, clip)}/>;
         })}
       </div> : <div className="cl-empty" role="status">
-        {query ? <IconSearch size={30}/> : onlyFavorites ? <SymbolIcon name="heart"/> : <IconFrames size={30}/>}
+        {query ? <IconSearch size={30}/> : onlyFavorites ? <IconHeart size={30}/> : <IconFrames size={30}/>}
         <strong>{query ? 'No matching clips' : onlyFavorites ? 'No favorites here' : 'No footage yet'}</strong>
         {query && <span>Try another filename or phrase, or clear filters to choose a range by hand.</span>}
         <button className="cue-pill" onClick={filtered ? clearFilters : onImport}>{filtered ? 'Clear filters' : 'Add footage'}</button>
@@ -481,7 +469,7 @@ function Collection({projects, clips, query, sort, list, favorites, onlyFavorite
         <button className="cue-pill cue-primary" disabled={checking} onClick={() => void handoff()}><IconPlus/>{checking ? 'Checking…' : 'New video'}</button>
       </> : <>
         <span>{results.length} clip{results.length === 1 ? '' : 's'} · {projectCount} project{projectCount === 1 ? '' : 's'}</span>
-        <button className="cue-icon" aria-label="Library help" onClick={() => setPanel('help')}><SymbolIcon name="info"/></button>
+        <button className="cue-icon" aria-label="Library help" onClick={() => setPanel('help')}><IconInfo size={18}/></button>
       </>}
     </footer>
     {panel === 'words' && localClip && <LocalWords clip={localClip} changed={changed} close={() => setPanel(undefined)}/>}
@@ -671,11 +659,11 @@ function ClipCard({result: {clip, moments}, title, index, favorite, enabled, act
           {active && <Skim clip={clip} changed={changed} at={at}/>}
           <time>{displayTime(active ? at : clip.duration)}</time>
           {active && <span className="cl-track"><span style={{width: (at / clip.duration * 100) + '%'}}/></span>}
-        </> : <span className="cl-locked">{clip.protected ? <SymbolIcon name="lock"/> : <IconFrames/>}{label}</span>}
+        </> : <span className="cl-locked">{clip.protected ? <IconLock size={18}/> : <IconFrames/>}{label}</span>}
         {enabled && <span className="cl-number">{index >= 0 ? index + 1 : ''}</span>}
       </button>
       <button className="cl-fav" title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-        aria-label={'Favorite ' + name} aria-pressed={favorite} onClick={onFavorite}><SymbolIcon name="heart"/></button>
+        aria-label={'Favorite ' + name} aria-pressed={favorite} onClick={onFavorite}><IconHeart size={18} weight={favorite ? 'fill' : 'regular'}/></button>
       {playable && <button className="cl-peek" aria-label={'Preview ' + name} title="Preview" onClick={preview}><IconFullscreen/></button>}
     </div>
     <div className="cl-meta">
@@ -683,7 +671,7 @@ function ClipCard({result: {clip, moments}, title, index, favorite, enabled, act
         <strong title={name}>{name}</strong>}
       <span title={title}>{title}</span>
       {!clip.unverified && <button type="button" className="cl-manage" aria-label={'Review usage of ' + name}
-        onClick={manage} title="Review usage and removal"><SymbolIcon name="info"/></button>}
+        onClick={manage} title="Review usage and removal"><IconInfo size={18}/></button>}
       {clip.unverified ? <span className="cl-relink" title="The original was missing during import. Import a replacement and swap the shot in the editor.">Original unavailable at import</span>
         : clip.missing && <button className="cl-relink" onClick={relink} aria-label={'Relink ' + name}>Relink source</button>}
       {moments.length > 0 && <button className="cl-match" onClick={preview}><Excerpt hit={moments[0]}/>
