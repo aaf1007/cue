@@ -10,7 +10,9 @@
 .welcome-playback > .welcome-photo { position: absolute; inset: 0; }
 .welcome-playback[data-zoomed] > .welcome-photo { scale: 1.5; }
 .welcome-playback[data-zoomed=Swell] > .welcome-photo { transform-origin: 50% 94%; }
-.welcome-monitor .welcome-playback > span[data-current] { right: auto; left: .8em; bottom: .8em; padding: .36em .6em; white-space: pre; }
+.welcome-monitor .welcome-playback > span[data-current] {
+  right: auto; left: .8em; bottom: .8em; padding: .36em .6em; white-space: pre; display: flex; align-items: center; gap: .4em;
+}
 .welcome-track { display: flex; gap: .45em; }
 .welcome-track button { flex: 1; height: 3.25em; min-width: 3.25em; container-type: inline-size; }
 @container (max-width: 105px) {
@@ -21,7 +23,7 @@
 .welcome-track button:focus-visible { outline-color: white; }
 .welcome-tools {
   border-radius: .75em; background: #fafaff; color: #15192a; padding: 1.16em 1.25em;
-  display: flex; flex-direction: column; justify-content: center; gap: .82em; font-size: max(14px, .9em);
+  display: flex; flex-direction: column; justify-content: space-between; gap: .82em; font-size: max(14px, .9em);
 }
 .welcome-picker { display: flex; gap: .26em; }
 .welcome-picker button {
@@ -30,6 +32,9 @@
   font: 600 max(.85em, 13px)/1.2 var(--ui-font); color: #36394b; background: transparent;
 }
 .welcome-picker button:hover { background: #eceefa; }
+.welcome-picker [data-tool=Skills] svg { color: #08764b; }
+.welcome-picker [data-tool=Direct] svg { color: #ad5002; }
+.welcome-picker [data-tool=Trim] svg { color: #195de0; }
 .welcome-picker button[aria-pressed=true] { color: #102860; background: #e0eaff; box-shadow: 0 0 0 1px #acc6ff; }
 .welcome-tools p { margin: 0; }
 .welcome-tools small { color: #52596d; font-size: max(13px, .86em); }

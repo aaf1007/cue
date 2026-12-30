@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import {IconPause, IconPlay, IconRefresh} from '../components/icons.tsx';
 import {PhotoWindow, ShotPhoto} from './WelcomeArtwork.tsx';
 import {CameraGuide, WelcomeTitle} from './WelcomeGuide.tsx';
 import {Postcard, SampleDirection, SampleSkill, SampleTrim, ToolPicker, type PracticeTool} from './WelcomeTools.tsx';
@@ -119,8 +120,11 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
           }}>
           <ShotPhoto shot={shots[index]}/>
           {postcard && <Postcard shot={shots[index]}/>}
-          <span data-current={shots[index]}>{finished ? '↻ Replay  ·  ' + lengths.reduce((sum, n) => sum + n) + 's' :
-            (playing ? 'Ⅱ' : '▶') + '  ' + (index + 1) + ' / 3  ·  ' + shots[index]}</span>
+          <span data-current={shots[index]}>
+            {finished ? <IconRefresh size={14}/> : playing ? <IconPause size={14}/> : <IconPlay size={14}/>}
+            {finished ? 'Replay  ·  ' + lengths.reduce((sum, n) => sum + n) + 's' :
+              (index + 1) + ' / 3  ·  ' + shots[index]}
+          </span>
         </button>
         <div className="welcome-track" role="group" aria-label="Jump to a shot">
           {shots.map((shot, i) => <button key={shot} aria-pressed={index === i} data-seek={shot}

@@ -1,18 +1,18 @@
 import React from 'react';
-import {PixelIcon} from './PixelArt.tsx';
+import {IconChat, IconScissors, IconSkills} from '../components/icons.tsx';
 import type {SampleShot} from './WelcomeArtwork.tsx';
 import './welcomeTools.css';
 
 const tools = [
-  {name: 'Skills', icon: 'skills'}, {name: 'Direct', icon: 'captions'}, {name: 'Trim', icon: 'video'},
+  {name: 'Skills', Icon: IconSkills}, {name: 'Direct', Icon: IconChat}, {name: 'Trim', Icon: IconScissors},
 ] as const;
 export type PracticeTool = typeof tools[number]['name'];
 
 export function ToolPicker({tool, onSelect}: {tool: PracticeTool; onSelect: (tool: PracticeTool) => void}): React.ReactElement {
   return <div role="group" aria-label="Practice tools" className="welcome-picker">
-    {tools.map(({name, icon}) => <button key={name} data-tool={name} aria-pressed={name === tool}
+    {tools.map(({name, Icon}) => <button key={name} data-tool={name} aria-pressed={name === tool}
       onClick={() => onSelect(name)}>
-      <PixelIcon name={icon} size={20}/>{name}
+      <Icon size={22}/>{name}
     </button>)}
   </div>;
 }
