@@ -35,13 +35,22 @@
 .welcome-picker [data-tool=Skills] svg { color: #08764b; }
 .welcome-picker [data-tool=Direct] svg { color: #ad5002; }
 .welcome-picker [data-tool=Trim] svg { color: #195de0; }
+.welcome-picker [data-tool=Draw] svg { color: #c42c71; }
 .welcome-picker button[aria-pressed=true] { color: #102860; background: #e0eaff; box-shadow: 0 0 0 1px #acc6ff; }
 .welcome-tools p { margin: 0; }
 .welcome-tools small { color: #52596d; font-size: max(13px, .86em); }
-.welcome-tools > button {
+.welcome-tools > button, .welcome-pens button {
   background: #ffe961; border: none; box-shadow: inset 0 -2px 2px #8b571638;
   font: 650 1em/1.22 var(--ui-font); padding: .69em 1em; color: #181811; border-radius: .66em;
 }
+.welcome-pens { display: flex; gap: .5em; }
+.welcome-pens .welcome-stamp { flex: 1; }
+.welcome-pens .welcome-erase { background: #e2eafa; box-shadow: none; }
+.welcome-ink {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  filter: drop-shadow(0 1px 1px #34240085);
+}
+.welcome-ink[data-active=true] { pointer-events: auto; cursor: crosshair; touch-action: none; }
 .welcome-tools :is(input, button):focus-visible { outline: 3px solid #1550dc; outline-offset: 2px; }
 .welcome-trim { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; font-weight: 630; }
 .welcome-trim input[type=range] { --text: #1354d1; --track: #c7d0e8; margin: 0; width: 100%; height: 24px; }

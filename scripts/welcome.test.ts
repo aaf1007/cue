@@ -252,6 +252,38 @@ test('practice directions change just the ending and trimming changes the select
   assert.deepEqual(page.errors, []);
 });
 
+test('drawing, stamping and undo are local to the selected practice shot', {skip}, async () => {
+  await page.evaluate("tour('practice')");
+  await click('[data-shot=Sunset]');
+  await click('[data-seek=Paddle]');
+  await click('[data-tool=Draw]');
+  const count = () => page.evaluate('document.querySelectorAll(".welcome-ink [data-ink-stroke]").length');
+  const [x, y] = await page.evaluate<[number, number]>(`(() => {
+    const box = document.querySelector('.welcome-ink').getBoundingClientRect();
+    return [box.x + 30, box.y + 30];
+  })()`);
+  await page.drag(x, y, x + 95, y + 45);
+  assert.equal(await count(), 1);
+  assert.equal(await page.evaluate('document.querySelector(".welcome-playback").ariaLabel'), 'Play practice edit');
+  await page.evaluate('document.querySelector(".welcome-stamp").focus()');
+  await page.key('Enter');
+  assert.equal(await count(), 2);
+  await click('[data-seek=Sunset]');
+  assert.equal(await count(), 0);
+  await click('[data-seek=Paddle]');
+  await click('.welcome-erase');
+  assert.equal(await count(), 1);
+  await click('[data-tool=Skills]');
+  await click('.welcome-skill');
+  assert.equal(await count(), 1);
+  await click('.welcome-back');
+  await click('[data-shot=Sunset]');
+  await click('[data-seek=Paddle]');
+  assert.equal(await count(), 0);
+  assert.deepEqual(await page.evaluate('[requests, localStorage.length]'), [[], 0]);
+  assert.deepEqual(page.errors, []);
+});
+
 test('Reduce Motion waits for Play, and leaving practice discards the playback timer', {skip}, async () => {
   await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'reduce'}]});
   try {

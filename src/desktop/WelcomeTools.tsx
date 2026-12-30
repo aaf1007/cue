@@ -1,10 +1,11 @@
 import React from 'react';
-import {IconChat, IconScissors, IconSkills} from '../components/icons.tsx';
+import {IconChat, IconPen, IconScissors, IconSkills} from '../components/icons.tsx';
 import type {SampleShot} from './WelcomeArtwork.tsx';
 import './welcomeTools.css';
 
 const tools = [
-  {name: 'Skills', Icon: IconSkills}, {name: 'Direct', Icon: IconChat}, {name: 'Trim', Icon: IconScissors},
+  {name: 'Skills', Icon: IconSkills}, {name: 'Direct', Icon: IconChat},
+  {name: 'Trim', Icon: IconScissors}, {name: 'Draw', Icon: IconPen},
 ] as const;
 export type PracticeTool = typeof tools[number]['name'];
 
@@ -12,7 +13,7 @@ export function ToolPicker({tool, onSelect}: {tool: PracticeTool; onSelect: (too
   return <div role="group" aria-label="Practice tools" className="welcome-picker">
     {tools.map(({name, Icon}) => <button key={name} data-tool={name} aria-pressed={name === tool}
       onClick={() => onSelect(name)}>
-      <Icon size={22}/>{name}
+      <Icon size={22} weight={name === 'Draw' ? 'fill' : undefined}/>{name}
     </button>)}
   </div>;
 }
@@ -38,7 +39,7 @@ export function SampleSkill({applied, onToggle}: {applied: boolean; onToggle: ()
     <button type="button" className="welcome-skill" aria-label="Postcard sample Skill" aria-pressed={applied} onClick={onToggle}>
       {applied ? 'Remove Postcard' : 'Try Postcard'}
     </button>
-    <small aria-live="polite">{applied ? 'Postcard is on. Jump between shots to see the titles.' :
+    <small aria-live="polite">{applied ? 'In your own edit, pick a Skill or let Auto match one to your message.' :
       'Open Skills to review and add a Skill from GitHub or a local folder.'}</small>
   </>;
 }

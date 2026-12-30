@@ -1,4 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
+import type {InkStroke} from '../../shared/freehand.ts';
+import {DrawingTools, PracticeInk} from './PracticeInk.tsx';
 import {IconPause, IconPlay, IconRefresh} from '../components/icons.tsx';
 import {PhotoWindow, ShotPhoto} from './WelcomeArtwork.tsx';
 import {CameraGuide, WelcomeTitle} from './WelcomeGuide.tsx';
@@ -87,14 +89,26 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
   const [postcard, setPostcard] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [lengths, setLengths] = useState([1, 1, 1]);
+  const [drawings, setDrawings] = useState<InkStroke[][]>([[], [], []]);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(() => !reduced && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const finished = frame === shots.length;
   const index = Math.min(frame, shots.length - 1);
   const seconds = lengths[index];
+  const tips: Record<PracticeTool, string> = {
+    Skills: postcard ? 'Pick another shot to see its title.' :
+      (ending === 'Swell' ? 'Big finish.' : 'A quiet ending.') + ' Try a Skill. Nothing gets installed or sent.',
+    Direct: zoomed ? 'Closer! Undo the zoom to see the wide shot again.' : 'What if we got a little closer for the ending?',
+    Trim: 'Hold a shot longer, then play your cut.',
+    Draw: 'Press Play to bring your drawing to life.',
+  };
   const seek = (target: number): void => {
     setPlaying(false);
     setFrame(target);
+  };
+  const onDraw = (strokes: InkStroke[]): void => {
+    setPlaying(false);
+    setDrawings(drawings.map((old, i) => i === index ? strokes : old));
   };
   useEffect(() => {
     if (!playing || finished) return;
@@ -106,9 +120,8 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
     <WelcomeTitle mark="cut!">That’s a</WelcomeTitle>
     <CameraGuide key={tool} celebrate hint={tool === 'Skills' ?
       'Some Skills draw graphics on your Mac. You review the engine separately before it runs.' :
-      'Click the picture to play or pause. Pick a thumbnail to jump to that shot.'}>
-      {tool === 'Skills' ? <>{ending === 'Swell' ? 'Big finish.' : 'A quiet ending.'} Try a Skill. Nothing gets installed or sent.</> :
-        'Make it yours. These practice edits stay here on your Mac.'}
+      'Use the playback button in the corner. Pick a thumbnail to jump to that shot.'}>
+      {tips[tool]}
     </CameraGuide>
     <section className="welcome-editor" aria-label="Practice editor">
       <div className="welcome-monitor">
@@ -120,6 +133,8 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
           }}>
           <ShotPhoto shot={shots[index]}/>
           {postcard && <Postcard shot={shots[index]}/>}
+          <PracticeInk key={index} active={tool === 'Draw' && (!playing || finished)}
+            animate={playing && !finished && !reduced} seconds={seconds} strokes={drawings[index]} onChange={onDraw}/>
           <span data-current={shots[index]}>
             {finished ? <IconRefresh size={14}/> : playing ? <IconPause size={14}/> : <IconPlay size={14}/>}
             {finished ? 'Replay  ·  ' + lengths.reduce((sum, n) => sum + n) + 's' :
@@ -135,7 +150,7 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
       </div>
       <div className="welcome-tools">
         <ToolPicker tool={tool} onSelect={next => {
-          if (next === 'Trim') setPlaying(false);
+          if (next === 'Trim' || next === 'Draw') setPlaying(false);
           setTool(next);
         }}/>
         {tool === 'Skills' && <SampleSkill applied={postcard} onToggle={() => setPostcard(!postcard)}/>}
@@ -147,6 +162,7 @@ export function PracticePlayback({ending, reduced = false}: {ending: Ending; red
           seek(index);
           setLengths(lengths.map((n, i) => i === index ? length : n));
         }}/>}
+        {tool === 'Draw' && <DrawingTools strokes={drawings[index]} onChange={onDraw}/>}
       </div>
     </section>
   </>;

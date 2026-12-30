@@ -45,3 +45,16 @@ export function inkBounds(strokes: InkStroke[]): {x: number; y: number; width: n
 export function drawFrames(seconds: number, len: number, fps: number): number {
   return Math.max(1, Math.min(Math.round(seconds * fps), Math.floor(len * 0.6)));
 }
+
+// Repeated corners give the sparkle a sharp point on the same smoothed path as pen strokes.
+export function starPoints(x: number, y: number, radius: number): InkPoint[] {
+  const points: InkPoint[] = [];
+  for (let i = 0; i < 8; i++) {
+    const angle = i * Math.PI / 4;
+    const r = radius * (i % 2 ? 0.31 : 1);
+    const p: InkPoint = [x + r * Math.cos(angle), y + r * Math.sin(angle)];
+    points.push(p);
+    if (i % 2 === 0) points.push(p);
+  }
+  return [...points, points[0]];
+}

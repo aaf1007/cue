@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {validate} from '../server/validate.ts';
 import {isLaid} from '../shared/cards.ts';
-import {drawFrames, inkBounds, MAX_INK_POINTS, MAX_STROKES, validInk, type InkStroke} from '../shared/freehand.ts';
+import {drawFrames, inkBounds, MAX_INK_POINTS, MAX_STROKES, starPoints, validInk, type InkStroke} from '../shared/freehand.ts';
 import {settledFrame} from '../shared/motion.ts';
 import {addText, deleteClip, duplicateText, normalizeEdit, orderEdit, partsOf, patchText, retimeText, splitClip, textSpan} from '../shared/texts.ts';
 import {emptyEdit, type EditDoc, type TextItem} from '../shared/types.ts';
-import {drawingSurface, starPoints} from '../src/freehand.ts';
+import {drawingSurface} from '../src/freehand.ts';
 
 const stroke: InkStroke = {color: '#ff675d', width: 12, points: [[140, 150], [334, 490], [675, 380]]};
 const ink = {seconds: 0.8, strokes: [stroke]};
