@@ -1,4 +1,4 @@
-import type {RendererAction} from '../../shared/engineReview.ts';
+import {matchesRenderer, type RendererAction} from '../../shared/engineReview.ts';
 import {namedShot, type MotionTarget} from '../../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../../shared/motionTimeline.ts';
 import {SceneError, type EnginePin, type MotionScene, type ShotRendering} from '../../shared/scene.ts';
@@ -36,11 +36,6 @@ export function rendererTarget(edit:EditDoc, {target}:RendererCommand, selected?
   if (!shot) throw new SceneError('Select a visible shot or name a single shot in this timeline.');
   if (hasLocks(shot)) throw new SceneError('Unlock this shot and its layers before switching renderer.');
   return shot;
-}
-
-export function matchesRenderer(skill:DrawingSkill, pin:EnginePin):boolean {
-  return skill.id===pin.skill && skill.version===pin.pin && skill.engine.id===pin.id &&
-    skill.engine.version===pin.version && skill.engine.digest===pin.digest;
 }
 
 export type RendererDecision=

@@ -121,6 +121,8 @@ test('legacy shots retain their film positions after being appended or reordered
   assert.deepEqual(review.inputs.map(s=>[s.shot,s.count]),[[3,3]]);
   const pinned=changeRenderer(target(after),'pin').after;
   assert.equal(typeof pinned.scenes![0].rendering?.preference,'object');
+  assert.equal(pinned.scenes![0].rendering!.seed,options.seed);
+  assert.deepEqual(pinned.scenes![0].rendering!.kit,{brand:film.brief.brand,copy:film.brief.copy,accent:film.brief.accent});
 });
 
 test('Cue shots remember the matching skill and reviewed kit without pinning or saving the whole brief',async()=>{
@@ -138,4 +140,23 @@ test('Cue shots remember the matching skill and reviewed kit without pinning or 
   const withoutAccess={...by('auto'),engine:readEngine({...kit,permissions:[],source:'()=>({unsupported:true})'})};
   const untouched=await renderEngineFilm(input,withoutAccess);
   assert.deepEqual(untouched.after.scenes![0].rendering!.kit,{});
+});
+
+test('a stale engine name or version cannot be used under the saved label even with the old digest',async()=>{
+  const {after}=await renderEngineFilm(film,by('prefer'));
+  const pinned=changeRenderer(target(after),'pin').after;
+  const temporary=changeRenderer(target(pinned),'cue-once').after;
+  for (const before of [pinned,temporary]) {
+    const copy=structuredClone(before);
+    const saved=copy.scenes![2].rendering!;
+    const choice=saved.preference;
+    assert.ok(typeof choice==='object');
+    saved.preference={...choice,version:'2.0.0'};
+    assert.throws(()=>reviewEngineFilm(target(copy),options),/original/);
+  }
+  const scene=pinned.scenes![2];
+  const program=JSON.parse(scene.source!);
+  program.engine.id='different';
+  scene.source=JSON.stringify(program);
+  assert.throws(()=>reviewEngineFilm(target(pinned),options),/original/);
 });

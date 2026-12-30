@@ -18,8 +18,8 @@ type Run = {
   confirm: () => Promise<void>;
 };
 
-function schedule(film:FilmInput, digest:string, {skill,mode,override,baseline}:Pick<Run,'skill'|'mode'|'override'|'baseline'>) {
-  const revision = film.brief.mode === 'revise' ? revisionTarget(film,skill,digest,override) : undefined;
+function schedule(film:FilmInput, engine:EngineReview['engine'], {skill,mode,override,baseline}:Pick<Run,'skill'|'mode'|'override'|'baseline'>) {
+  const revision = film.brief.mode === 'revise' ? revisionTarget(film,{...skill,engine},override) : undefined;
   const slots = revision ? [revision.shot] : filmShots(film);
   const planned=baseline?.after.scenes?.slice(film.edit.scenes?.length ?? 0);
   const shots=planned ? planned.map(({id,from,frames,width,height,clip},index)=>{
@@ -47,7 +47,7 @@ function schedule(film:FilmInput, digest:string, {skill,mode,override,baseline}:
 
 export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override,baseline}: Omit<Run,'signal'|'confirm'>):Omit<EngineReview,'token'> {
   const manifest = describeEngine(engine);
-  const {shots,count,keep} = schedule(film,manifest.digest,{skill,mode,override,baseline});
+  const {shots,count,keep} = schedule(film,manifest,{skill,mode,override,baseline});
   const inputs = shots.filter(shot=>!keep.has(shot.index)).map(shot=>engineInput({engine,film,shot,count,seed}));
   return {engine:manifest,skill,inputs,output:'editable-layers',mode,...(override && {override}),
     cue:Array.from(keep,([index,reason])=>({shot:index+1,reason}))};
@@ -58,8 +58,9 @@ export async function renderEngineFilm(film: FilmInput, run: Run): Promise<Motio
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff) throw new SceneError('Choose a valid engine seed.');
   const signal = AbortSignal.any([run.signal,AbortSignal.timeout(45_000)]);
   signal.throwIfAborted();
-  const {digest,id,version,permissions} = describeEngine(engine);
-  const {revision,shots,count,native,keep} = schedule(film,digest,run);
+  const manifest = describeEngine(engine);
+  const {digest,id,version,permissions} = manifest;
+  const {revision,shots,count,native,keep} = schedule(film,manifest,run);
   const pin={id,version,digest,skill:skill.id,pin:skill.version};
   const {brand,copy,accent,logo,pictures}=film.brief;
   const kit={

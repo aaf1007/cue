@@ -1,4 +1,4 @@
-import type {RendererAction} from '../shared/engineReview.ts';
+import {matchesRenderer, type EngineReview, type RendererAction} from '../shared/engineReview.ts';
 import {backgroundRequest, motionSelection, type MotionProposal} from '../shared/motionBrief.ts';
 import {hasLocks, sceneSpans} from '../shared/motionTimeline.ts';
 import {SceneError, shotRendering, type MotionScene, type ShotRendering} from '../shared/scene.ts';
@@ -26,7 +26,7 @@ function selectShot({edit,brief}:FilmInput):Selection {
   return {scene,shot,rendering};
 }
 
-export function revisionTarget(film:FilmInput,skill:SkillRef,digest:string,override=false):Selection {
+export function revisionTarget(film:FilmInput,skill:SkillRef & {engine:EngineReview['engine']},override=false):Selection {
   const selected=selectShot(film);
   if (override) return selected;
   const {scene,rendering}=selected;
@@ -36,9 +36,9 @@ export function revisionTarget(film:FilmInput,skill:SkillRef,digest:string,overr
   // A temporary native replacement may have no procedural source. Its
   // saved preference still requires the same exact, freshly reviewed code.
   const expected=preference ?? rendering.by;
-  if (expected==='cue' || expected.digest!==digest || expected.skill!==skill.id || expected.pin!==skill.version ||
-      rendering.by!=='cue' && (!recipe || recipe.index!==rendering.index || recipe.count!==rendering.count ||
-        recipe.digest!==digest || recipe.skill!==skill.id || recipe.pin!==skill.version)) {
+  if (expected==='cue' || !matchesRenderer(skill,expected) ||
+      rendering.by!=='cue' && (!matchesRenderer(skill,rendering.by) || !recipe || !matchesRenderer(skill,recipe) ||
+        recipe.index!==rendering.index || recipe.count!==rendering.count)) {
     throw new SceneError('Regeneration needs the original skill and engine version. This shot is still editable locally.');
   }
   return selected;

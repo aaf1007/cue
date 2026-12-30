@@ -317,8 +317,10 @@ export function shotRendering(scene:MotionScene):ShotRendering|undefined {
   if (scene.rendering || !scene.source) return scene.rendering;
   const recipe=JSON.parse(scene.source)?.engine;
   if (!recipe) return;
-  const {id,version,digest,skill,pin,index,count}=recipe;
-  const legacy:ShotRendering={by:{id,version,digest,skill,pin},index,count,mode:'prefer'};
+  const {id,version,digest,skill,pin,index,count,seed,brand,copy,accent,logo,pictures}=recipe;
+  const legacy:ShotRendering={by:{id,version,digest,skill,pin},index,count,mode:'prefer',
+    ...(seed!==undefined && {seed}),kit:{...(brand!==undefined && {brand,copy,accent}),...(logo && {logo}),
+      ...(pictures && {pictures})}};
   try {
     validateRendering(legacy);
     return legacy;

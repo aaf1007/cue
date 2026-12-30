@@ -3,7 +3,8 @@ import {hasLocks} from '../../shared/motionTimeline.ts';
 import {shotRendering, type EnginePin, type MotionScene} from '../../shared/scene.ts';
 import {canDraw, type DrawingSkill} from '../../shared/skillRouting.ts';
 import {useEditing} from './EditingContext.tsx';
-import {matchesRenderer, type RendererCommand} from './rendererChat.ts';
+import {matchesRenderer} from '../../shared/engineReview.ts';
+import type {RendererCommand} from './rendererChat.ts';
 
 type Props={
   scene:MotionScene; disabled:boolean; label:string;
