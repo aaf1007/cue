@@ -1,7 +1,8 @@
-// npm run build:desktop && node scripts/check-export-retry.mjs 600
+// npm run build:desktop && node scripts/check-export-retry.mjs 600 [--hd]
 // Two cuts per second. All project files, media, and exports are disposable.
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
+import {parseArgs} from 'node:util';
 import {execFileSync,spawn} from 'node:child_process';
 import {readFile,readdir,rm} from 'node:fs/promises';
 import path from 'node:path';
@@ -10,13 +11,25 @@ import {makeCueRoot,stageCue} from './desktop-test.mjs';
 import {offlineLaunch,sampleMemory,verifyNetwork} from './desktopMetrics.ts';
 import {startFixtureServer} from './desktopServerFixture.mjs';
 
-const seconds=Number(process.argv[2]??60);
+const {values:{hd,worker:isWorker},positionals}=parseArgs({allowPositionals:true,options:{
+  hd:{type:'boolean'},worker:{type:'boolean'},
+}});
+assert.ok(positionals.length<=1,'Choose a duration in seconds and optionally --hd.');
+const seconds=Number(positionals[0]??60);
+const [width,height]=hd ? [1920,1080] : [160,90];
 assert.ok(Number.isInteger(seconds) && seconds>=4 && seconds<=1800,'Choose 4 to 1800 seconds.');
 const fps=30;
 const ffmpeg=args=>execFileSync(path.join(process.env.CUE_DESKTOP_ROOT,'tools/ffmpeg'),
   ['-nostdin','-v','error',...args],{maxBuffer:seconds*16000+1024*1024});
 
 function verify(file) {
+  const output=execFileSync(path.join(process.env.CUE_DESKTOP_ROOT,'tools/ffprobe'),
+    ['-v','error','-select_streams','v:0','-show_entries','stream=width,height,nb_frames,avg_frame_rate','-of','json',file],
+    {encoding:'utf8'});
+  const [stream]=JSON.parse(output).streams;
+  assert.deepEqual([stream.width,stream.height],[width,height]);
+  assert.equal(Number(stream.nb_frames),seconds*fps);
+  assert.equal(stream.avg_frame_rate,fps+'/1');
   const pixels=ffmpeg(['-i',file,'-vf','scale=2:2:flags=area','-pix_fmt','rgb24','-f','rawvideo','-']);
   assert.equal(pixels.length,seconds*fps*12);
   for (let frame=0;frame<seconds*fps;frame++) {
@@ -42,7 +55,7 @@ async function exercise(api) {
   const sources=[];
   for (const [color,hz] of [['red',440],['blue',880]]) {
     const name=color+'.mp4';
-    ffmpeg(['-f','lavfi','-i','color=c='+color+':s=160x90:r=30:d=1','-f','lavfi','-i',
+    ffmpeg(['-f','lavfi','-i','color=c='+color+':s='+width+'x'+height+':r=30:d=1','-f','lavfi','-i',
       'sine=frequency='+hz+':sample_rate=48000:duration=1','-c:v','libx264','-c:a','aac',name]);
     sources.push(await post('/api/project/'+owner.id+'/import?scope=project&name='+name,await readFile(name)));
   }
@@ -51,7 +64,7 @@ async function exercise(api) {
   const dir=path.join('videos',id);
   const {edit,hash}=await api(url);
   const clips=Array.from({length:seconds*2},(_,i)=>({id:'shot-'+i,src:sources[i%2].src,in:0,out:.5}));
-  const save=(clips,base)=>api(url+'/edit',{method:'PUT',body:{...edit,width:160,height:90,fps,clips},base});
+  const save=(clips,base)=>api(url+'/edit',{method:'PUT',body:{...edit,width,height,fps,clips},base});
   const first=await save(clips.slice(0,2),hash);
   const start=async base=>{
     const job=await post(url+'/render',{filename:'Story'},base);
@@ -102,10 +115,10 @@ async function exercise(api) {
   assert.deepEqual(jobs.map(j=>j.status.stage),['done','cancelled','done']);
   assert.ok((await readdir(path.join(dir,'.studio/exports'))).every(name=>name.endsWith('.json')));
   verify(path.join(dir,result.out));
-  console.log(JSON.stringify({seconds,cuts:clips.length,frames:seconds*fps,audioIntervals:clips.length,retryMs}));
+  console.log(JSON.stringify({seconds,width,height,cuts:clips.length,frames:seconds*fps,audioIntervals:clips.length,retryMs}));
 }
 
-if (process.argv[3]==='--worker') {
+if (isWorker) {
   try {
     await verifyNetwork();
     await exercise(await startFixtureServer());
@@ -118,7 +131,7 @@ if (process.argv[3]==='--worker') {
   const root=await makeCueRoot();
   try {
     const app=await stageCue(root);
-    const {command,args}=await offlineLaunch(process.execPath,[import.meta.filename,String(seconds),'--worker']);
+    const {command,args}=await offlineLaunch(process.execPath,[import.meta.filename,String(seconds),'--worker',...(hd ? ['--hd'] : [])]);
     const worker=spawn(command,args,{cwd:root,stdio:'inherit',timeout:300000+seconds*6000,env:{
       CUE_DESKTOP_ROOT:app,CUE_TEST_ROOT:root,STUDIO_REPO:root,STUDIO_STATE:path.join(root,'state'),
       HOME:root,TMPDIR:root,LANG:'en_US.UTF-8',PATH:path.join(app,'tools')+':/usr/bin:/bin',

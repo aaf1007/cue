@@ -251,8 +251,9 @@ node scripts/check-desktop-recovery.mjs
 # node scripts/check-desktop-upgrade.mjs --previous "/path/to/older/Cue.app"
 node scripts/check-desktop-fidelity.mjs --packaged
 # Cancel a real export, retry 1,200 cuts and verify every frame and tone in the ten-minute movie.
-# Use the staged headless tools from npm run build:desktop. The optional duration is in seconds.
-node scripts/check-export-retry.mjs 600
+# Use the staged tools from npm run build:desktop. The duration is in seconds.
+# Omit --hd for a faster 160×90 trial. With --hd the recordings and export are 1920×1080.
+node scripts/check-export-retry.mjs 600 --hd
 node scripts/check-offline-render.mjs
 ```
 
