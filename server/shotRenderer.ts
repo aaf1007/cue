@@ -3,7 +3,7 @@ import {backgroundRequest, motionSelection, type MotionProposal} from '../shared
 import {hasLocks, sceneSpans} from '../shared/motionTimeline.ts';
 import {SceneError, shotRendering, type MotionScene, type ShotRendering} from '../shared/scene.ts';
 import type {SkillRef} from '../shared/skillRouting.ts';
-import {launchShot, reframe, replaceScene, wordmark, type FilmInput, type FilmShot} from './motionFilm.ts';
+import {localShot, replaceScene, type FilmInput, type FilmShot} from './motionFilm.ts';
 
 type Selection = {shot:FilmShot; scene:MotionScene; rendering:ShotRendering};
 
@@ -54,10 +54,8 @@ export function changeRenderer(film:FilmInput,action:RendererAction):MotionPropo
   }
   if (action==='cue-once' && typeof preference!=='object') throw new SceneError('No saved skill preference to keep.');
   if (action==='redraw' && typeof preference==='object') throw new SceneError('Review the saved renderer before redrawing.');
-  const input:FilmInput={...film,brief:{...film.brief,mode:shot.clip?'overlay':'compose'}};
-  const next=settings.launch && !shot.clip
-    ? shot.index===settings.count-1 ? wordmark(input,shot) : launchShot(input,shot,film.brief.pictures[0])
-    : reframe(input,shot);
+  const input:FilmInput={...film,brief:{...film.brief,mode:shot.clip || settings.overlay?'overlay':'compose'}};
+  const next=localShot(input,shot,settings);
   const saved=action==='cue' ? 'cue' : preference;
   next.rendering={...settings,by:'cue',...(saved && {preference:saved})};
   return change(next,action==='cue-once' ? 'Previewed with Cue once · saved preference kept' : 'Rendered with Cue');

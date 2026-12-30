@@ -160,3 +160,65 @@ test('a stale engine name or version cannot be used under the saved label even w
   scene.source=JSON.stringify(program);
   assert.throws(()=>reviewEngineFilm(target(pinned),options),/original/);
 });
+
+test('Cue fills a declined custom drawing with a labeled, editable sketch only for a mixed draft',async()=>{
+  const custom={edit:emptyEdit(),brief:defaultMotion('Animate a paper glider for Acorn')};
+  const declines=readEngine({...kit,source:'()=>({unsupported:true})'});
+  for (const mode of ['auto','prefer'] as const) {
+    const result=await renderEngineFilm(custom,{...by(mode),engine:declines});
+    const [shot]=result.after.scenes!;
+    assert.equal(shot.rendering!.by,'cue');
+    assert.equal(shot.name,'Moving mark');
+    assert.equal(shot.layers[0].id,'mark');
+    assert.match(result.warnings.join(' '),/Shot 1.*moving mark/i);
+    const selected={...target(result.after),brief:{...target(result.after).brief,target:{scene:shot.id}}};
+    await assert.rejects(renderEngineFilm(selected,{...options,engine:declines,override:true}),/does not support/);
+  }
+  await assert.rejects(renderEngineFilm(custom,{...options,engine:declines}),/does not support/);
+});
+
+for (const message of ['Draw a route across the map','Animate a waveform']) {
+  test('switching to Cue returns to the matching local drawing for '+message,async()=>{
+    const custom={edit:emptyEdit(),brief:defaultMotion(message)};
+    const {after}=await renderEngineFilm(custom,by('prefer'));
+    const [original]=localFilm(custom).after.scenes!;
+    const selected={...target(after),brief:{...target(after).brief,target:{scene:original.id}}};
+    const cue=changeRenderer(selected,'cue').after.scenes![0];
+    assert.equal(cue.name,original.name);
+    assert.deepEqual(cue.layers,original.layers);
+    assert.equal(cue.rendering!.preference,'cue');
+  });
+}
+
+test('switching a launch back to Cue uses the correct screen for its slot',async()=>{
+  const screens=['pictures/screen-11111111.png','pictures/detail-22222222.png'];
+  const input={edit:emptyEdit(),brief:{...film.brief,seconds:2,pictures:screens}};
+  const native=localFilm(input).after.scenes!;
+  const compatible=readEngine({...kit,permissions:['brand','pictures'],source:`({shot,brand})=>(${artwork})`});
+  const {after}=await renderEngineFilm(input,{...options,engine:compatible});
+  const last=native.find(scene=>JSON.stringify(scene.layers).includes(screens[1]))!;
+  assert.ok(last);
+  for (const expected of [native[0],last]) {
+    const selected={edit:after,brief:{...input.brief,mode:'revise' as const,message:'Regenerate this shot',target:{scene:expected.id}}};
+    const cue=changeRenderer(selected,'cue').after.scenes!.find(scene=>scene.id===expected.id)!;
+    assert.deepEqual(cue.layers,expected.layers);
+  }
+});
+
+test('a transparent overlay on a graphics-only timeline keeps that constraint on later renderer switches',async()=>{
+  const base=localFilm({edit:emptyEdit(),brief:defaultMotion('Animate a logo')}).after;
+  const overlay={edit:base,brief:{...defaultMotion('Animate a waveform'),mode:'overlay' as const}};
+  const {after}=await renderEngineFilm(overlay,by('auto'));
+  const scene=after.scenes!.at(-1)!;
+  assert.equal(scene.rendering?.overlay,true);
+  assert.equal(scene.background,undefined);
+  assert.equal(scene.clip,undefined);
+  const selected={edit:after,brief:{...overlay.brief,mode:'revise' as const,message:'Regenerate this shot',target:{scene:scene.id}}};
+  const solid=readEngine({...kit,source:"()=>({background:'#112233',layers:[{type:'circle',id:'a',r:12}]})"});
+  await assert.rejects(renderEngineFilm(selected,{...options,engine:solid,override:true}),/transparent/);
+  const transparent=readEngine({...kit,source:'()=>({layers:[{type:"circle",id:"a",r:12}]})'});
+  const override=await renderEngineFilm(selected,{...options,engine:transparent,override:true});
+  const cue=changeRenderer({...selected,edit:override.after},'cue').after;
+  assert.equal(cue.scenes!.at(-1)!.background,undefined);
+  assert.deepEqual(cue.scenes![0],base.scenes![0]);
+});

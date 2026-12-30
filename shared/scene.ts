@@ -14,6 +14,8 @@ export type ShotRendering = {
   index: number;
   count: number;
   launch?: boolean;
+  sketch?: 'route' | 'waveform';
+  overlay?: boolean;
 };
 
 // Output frames, relative to the attached clip when present. Layers draw back to front
@@ -280,7 +282,7 @@ function layers(value: unknown, budget: Budget, depth = 1): void {
 }
 
 function validateRendering(value:unknown):void {
-  fields(value,['by','preference','candidate','kit','seed','mode','index','count','launch']);
+  fields(value,['by','preference','candidate','kit','seed','mode','index','count','launch','sketch','overlay']);
   if ('seed' in value) number(value.seed,'Renderer seed',0,0xffffffff,true);
   if ('kit' in value) {
     fields(value.kit,['brand','copy','accent','logo','pictures']);
@@ -298,6 +300,8 @@ function validateRendering(value:unknown):void {
   number(value.index,'Shot position',0,value.count-1,true);
   if (value.mode!=='auto' && value.mode!=='prefer') reject('Unknown rendering mode.');
   if ('launch' in value && typeof value.launch!=='boolean') reject('Invalid launch setting.');
+  if ('sketch' in value && value.sketch!=='route' && value.sketch!=='waveform') reject('Invalid local sketch.');
+  if ('overlay' in value && typeof value.overlay!=='boolean') reject('Invalid overlay setting.');
   for (const name of ['by','preference','candidate']) {
     if (name!=='by' && !(name in value)) continue;
     const pin=value[name];
