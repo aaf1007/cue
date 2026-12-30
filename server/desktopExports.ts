@@ -52,16 +52,19 @@ function stampOf(file: string): string | undefined {
 
 // Playback checks every range request, so read each version of a file only once.
 const hashes = new Map<string, Promise<string>>();
-function contentHash(video: string, rel: string): Promise<string> {
+function contentHash(video: string, rel: string, signal?: AbortSignal): Promise<string> {
   const before = identity(video, rel);
-  const known = hashes.get(before);
-  if (known) return known;
   const read = async (): Promise<string> => {
     const hash = createHash('sha256');
-    for await (const chunk of fs.createReadStream(projectPath(video, rel))) hash.update(chunk);
+    for await (const chunk of fs.createReadStream(projectPath(video, rel),{signal})) hash.update(chunk);
     if (identity(video, rel) !== before) throw new DesktopExportError(changed);
     return hash.digest('hex');
   };
+  // A staging file belongs to a single cancellable job. Linking it will
+  // change its identity, so never share that read with playback or cache it.
+  if (signal) return read();
+  const known = hashes.get(before);
+  if (known) return known;
   const result = read();
   hashes.set(before, result);
   result.catch(() => hashes.delete(before));
@@ -83,7 +86,15 @@ function save(receipt: Receipt): void {
     const checksum = digest(JSON.stringify(receipt));
     fs.writeFileSync(temp, JSON.stringify({receipt, checksum}), {flag: 'wx', flush: true, mode: 0o600});
     fs.renameSync(temp, file);
-    syncFile(folder);
+    try {
+      syncFile(folder);
+    } catch (cause) {
+      // After the final rename the movie is already durable. Even if a
+      // restart sees the previous receipt, its flushed publication stamp
+      // recovers the movie. Rolling it back now can leave a false success.
+      if (status.stage !== 'done' || !receipt.outputIdentity || !receipt.publication) throw cause;
+      console.warn('Could not flush completed export history for ' + status.id);
+    }
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') fs.rmSync(temp, {force: true});
     throw new DesktopExportError('Could not save export history. Check disk space and retry.', {cause});
@@ -318,11 +329,12 @@ export class DesktopExport {
   }
 
   // Flush and hash the movie outside the privacy lock and while cancellation is still available.
-  async finishMovie(): Promise<void> {
+  async finishMovie(signal: AbortSignal): Promise<void> {
     const completed = identity(this.video, this.movie);
     const file = await open(this.outputLocation, 'r');
     try { await file.sync(); } finally { await file.close(); }
-    this.completed = {identity: completed, sha256: await contentHash(this.video, this.movie)};
+    signal.throwIfAborted();
+    this.completed = {identity: completed, sha256: await contentHash(this.video, this.movie, signal)};
   }
 
   async freeze(urls: Record<string, string>, signal: AbortSignal): Promise<void> {

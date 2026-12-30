@@ -93,7 +93,8 @@ await once(server, 'listening');
 setDesktopMediaOrigin('http://127.0.0.1:' + (server.address() as AddressInfo).port + '/private');
 for (const id of ['one', 'two', 'late', 'cancel', 'change', 'legacy', 'crash', 'disk', 'tamper', 'err', 'invalid', 'scratch', 'mix', 'finish', 'copy', 'record', 'retry', 'broken', 'mutation',
   'unlinked', 'linked', 'moved', 'swapped', 'receipt', 'queued', 'tagged', 'busy', 'race', 'replaced', 'deleted', 'reading', 'older', 'damaged',
-  'correcting', 'still', 'fitted', 'animation', 'quicktime', 'movcrash', 'movlinked', 'movfailed', 'movcancel']) {
+  'correcting', 'still', 'fitted', 'animation', 'quicktime', 'movcrash', 'movlinked', 'movfailed', 'movcancel',
+  'hashcancel', 'queuefull', 'encodefull', 'flushfull']) {
   const dir = path.join(root, 'videos', id);
   await fs.mkdir(path.join(dir, 'raw'), {recursive: true});
   await fs.writeFile(path.join(dir, 'raw/take.mp4'), 'original');
@@ -768,4 +769,82 @@ test('a fitted export keeps its partial mask coverage until another crop needs p
   await assertShareableExport(id, result.out);
   await registerSourcePrivacy(id, {...cut, clips: [clip]});
   await assert.rejects(assertShareableExport(id, result.out), /review/i);
+});
+
+test('cancelling during final verification stops reading the movie before retry', async t => {
+  const id = 'hashcancel';
+  let bytes = 0;
+  let cancelled = false;
+  const read = disk.createReadStream;
+  const streams = t.mock.method(disk, 'createReadStream', (...args: Parameters<typeof read>) => {
+    const stream = read(...args);
+    if (String(args[0]).endsWith('/video.mp4')) {
+      stream.on('data', chunk => { bytes += chunk.length; });
+      cancelled = cancelRender(id,renderStatus(id)!.id).accepted;
+    }
+    return stream;
+  });
+  const job = await begin(id, async ({outputLocation})=>fs.writeFile(outputLocation,Buffer.alloc(1024*1024)));
+  assert.equal((await job.finished).stage,'cancelled');
+  streams.mock.restore();
+  assert.ok(cancelled);
+  assert.equal(bytes,0);
+  assert.deepEqual(await listExports(id),[]);
+  assert.equal((await (await begin(id)).finished).stage,'done');
+});
+
+const full = (code='ENOSPC') => Object.assign(new Error('Write failed in '+root),{code});
+
+test('a full disk before the first journal write reports a space problem and accepts a later retry',async t=>{
+  const id='queuefull';
+  const create=t.mock.method(disk,'mkdirSync',()=>{throw full();},{times:1});
+  await assert.rejects(begin(id),/disk space/i);
+  create.mock.restore();
+  assert.deepEqual(desktopExportJobs(id),[]);
+  assert.equal((await (await begin(id)).finished).stage,'done');
+});
+
+test('an encoder quota failure preserves the last movie, clears partial data and persists safe retry guidance',async t=>{
+  t.mock.method(console,'error',()=>{});
+  const id='encodefull';
+  await (await begin(id)).finished;
+  const failed=await begin(id,async ({outputLocation,attempt})=>{
+    await fs.writeFile(outputLocation,'partial');
+    attempt.report(.55,99);
+    throw new Error('Encoder stopped at '+outputLocation,{cause:full('EDQUOT')});
+  });
+  const status=await failed.finished;
+  assert.equal(status.stage,'error');
+  assert.match(status.error,/free up.*space/i);
+  assert.ok(!status.error.includes(root));
+  assert.equal(disk.existsSync(projectPath(id,'.studio/exports/'+failed.id)),false);
+  assert.deepEqual(await fs.readdir(projectPath(id,'out')),['Story.mp4']);
+  assert.equal(await fs.readFile(projectPath(id,'out/Story.mp4'),'utf8'),'movie');
+  recoverDesktopExports(id);
+  assert.deepEqual(desktopExportJobs(id)[0].status,status);
+  assert.equal((await (await begin(id)).finished).stage,'done');
+  assert.deepEqual(desktopExportJobs(id).map(row=>row.status.stage),['done','error','done']);
+});
+
+test('a disk failure after the final journal rename cannot leave history pointing at a rolled-back movie',async t=>{
+  const id='flushfull';
+  const {renameSync,fsyncSync,writeFileSync}=disk;
+  let renamed=false;
+  t.mock.method(disk,'renameSync',(...args:Parameters<typeof renameSync>)=>{
+    renameSync(...args);
+    if (String(args[1]).endsWith('.json') && disk.readFileSync(args[1],'utf8').includes('"stage":"done"')) renamed=true;
+  });
+  t.mock.method(disk,'fsyncSync',(fd:number)=>{if (renamed) throw full(); fsyncSync(fd);});
+  t.mock.method(disk,'writeFileSync',(...args:Parameters<typeof writeFileSync>)=>{
+    if (renamed) throw full();
+    writeFileSync(...args);
+  });
+  const result=await (await begin(id)).finished;
+  assert.ok(renamed);
+  t.mock.restoreAll();
+  recoverDesktopExports(id);
+  assert.deepEqual(desktopExportJobs(id)[0].status,result);
+  assert.equal(result.stage,'done');
+  assert.equal(await fs.readFile(projectPath(id,result.out),'utf8'),'movie');
+  assert.deepEqual(await fs.readFile(projectPath(id,'edit.json'),'utf8'),raw);
 });

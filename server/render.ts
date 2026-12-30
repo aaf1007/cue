@@ -20,7 +20,7 @@ import {matteOf, matteUrls} from './mattes.ts';
 import {pictureUrls} from './pictures.ts';
 import {renderSource} from './media.ts';
 import {mediaUrl, projectPath, renderOrigin} from './paths.ts';
-import {explainRenderFailure} from './renderFailure.ts';
+import {diskSpaceFailure, explainRenderFailure} from './renderFailure.ts';
 import {renderStatus, runRender, untilAborted, type RenderTarget, type RenderTask} from './renderJobs.ts';
 import {withStartupRetry, type RenderAttempt} from './renderRecovery.ts';
 import {assertSourcePrivacy, publishWithSourcePrivacy, SourcePrivacyError} from './sourcePrivacy.ts';
@@ -83,6 +83,8 @@ export async function startDesktopRender(
       return runRender(video, task => encode(video, edit, task, writer, target), notify, target);
     });
   } catch (error) {
+    const space = diskSpaceFailure(error);
+    if (space) throw new DesktopExportError(space);
     if (error instanceof DesktopExportError || error instanceof SourcePrivacyError) throw error;
     throw new DesktopExportError('Check the saved cut and its media files, then retry.', {cause: error});
   }
@@ -111,6 +113,8 @@ async function encode(project: string, edit: EditDoc, task: RenderTask, writer: 
     return await withStartupRetry(task, attempt => renderVideo(project, edit, urls, attempt, writer, target));
   } catch (error) {
     if (signal.aborted) throw error;
+    const space = diskSpaceFailure(error);
+    if (desktop && space) throw new DesktopExportError(space);
     if (desktop && (error instanceof SourcePrivacyError || error instanceof DesktopExportError)) throw error;
     const safe = redactRenderError(error);
     const message = explainRenderFailure(safe, edit);
@@ -155,7 +159,7 @@ async function renderVideo(
     const outputLocation = desktop.outputLocation;
     await writer({edit: structuredClone(edit), urls: {...urls}, outputLocation, attempt, crf: quality === 'high' ? 16 : 18, muted: !includeAudio});
     attempt.signal.throwIfAborted();
-    await desktop.finishMovie();
+    await desktop.finishMovie(attempt.signal);
     return withProjectWrite(project, () => publishWithSourcePrivacy(project, edit, () => {
       requireDesktopVideo(project);
       return desktop.publish(edit, attempt.claimOutput);
