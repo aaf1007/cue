@@ -3,6 +3,20 @@ import {PixelIcon} from './PixelArt.tsx';
 import type {SampleShot} from './WelcomeArtwork.tsx';
 import './welcomeTools.css';
 
+const tools = [
+  {name: 'Skills', icon: 'skills'}, {name: 'Direct', icon: 'captions'}, {name: 'Trim', icon: 'video'},
+] as const;
+export type PracticeTool = typeof tools[number]['name'];
+
+export function ToolPicker({tool, onSelect}: {tool: PracticeTool; onSelect: (tool: PracticeTool) => void}): React.ReactElement {
+  return <div role="group" aria-label="Practice tools" className="welcome-picker">
+    {tools.map(({name, icon}) => <button key={name} data-tool={name} aria-pressed={name === tool}
+      onClick={() => onSelect(name)}>
+      <PixelIcon name={icon} size={20}/>{name}
+    </button>)}
+  </div>;
+}
+
 const titles: Record<SampleShot, string> = {
   Arrival: 'Pacific Coast', Paddle: 'Paddle out', Swell: 'One more wave', Sunset: 'Golden hour',
 };
@@ -20,12 +34,39 @@ export function Postcard({shot}: {shot: SampleShot}): React.ReactElement {
 
 export function SampleSkill({applied, onToggle}: {applied: boolean; onToggle: () => void}): React.ReactElement {
   return <>
-    <strong><PixelIcon name="skills"/> Skills</strong>
-    <p>Skills give Cue editing instructions you can reuse. This sample adds handwritten titles to all three shots.</p>
+    <p>Skills give Cue reusable editing instructions. This sample adds a handwritten title to each shot.</p>
     <button type="button" className="welcome-skill" aria-label="Postcard sample Skill" aria-pressed={applied} onClick={onToggle}>
       {applied ? 'Remove Postcard' : 'Try Postcard'}
     </button>
     <small aria-live="polite">{applied ? 'Postcard is on. Jump between shots to see the titles.' :
       'Open Skills to review and add a Skill from GitHub or a local folder.'}</small>
+  </>;
+}
+
+export function SampleDirection({wave, zoomed, onToggle}: {
+  wave: boolean; zoomed: boolean; onToggle: () => void;
+}): React.ReactElement {
+  return <>
+    <p>Tell Cue what to change in plain words. Try this example without sending a message.</p>
+    <button type="button" className="welcome-direct" onClick={onToggle}>
+      {zoomed ? 'Undo zoom' : wave ? '“Zoom in on the wave”' : '“Zoom in on the sun”'}
+    </button>
+    <small>Quick draft makes a rough cut. Direct with me asks one question at a time.</small>
+  </>;
+}
+
+export function SampleTrim({shot, seconds, onTrim}: {
+  shot: SampleShot; seconds: number; onTrim: (seconds: number) => void;
+}): React.ReactElement {
+  return <>
+    <p>Pick a shot below the player. Drag the slider to change how long it lasts.</p>
+    <label className="welcome-trim">
+      <span>{shot}</span><output>{seconds}s</output>
+      <input type="range" min={.5} max={2} step={.25} value={seconds} aria-label={shot + ' duration'}
+        aria-valuetext={seconds + (seconds === 1 ? ' second' : ' seconds')}
+        style={{'--at': (seconds - .5) / 1.5} as React.CSSProperties}
+        onChange={event => onTrim(event.currentTarget.valueAsNumber)}/>
+    </label>
+    <small>In the editor, open Show tracks and drag the edge of a clip to trim it.</small>
   </>;
 }

@@ -63,7 +63,7 @@ declare const __CUE_SAMPLE_PHOTOS__: Partial<Record<SampleShot, string>>;
 const photos = typeof __CUE_SAMPLE_PHOTOS__ === 'undefined' ? {} : __CUE_SAMPLE_PHOTOS__;
 
 function Sunset(): React.ReactElement {
-  return <svg viewBox="0 0 160 96" shapeRendering="crispEdges" aria-hidden="true">
+  return <svg viewBox="0 0 160 96" preserveAspectRatio="xMidYMid slice" shapeRendering="crispEdges" aria-hidden="true">
     <path fill="#f4bce8" d="M0 0h160v96H0z"/>
     <path fill="#ffcee4" d="M0 11h24v2h20v-2h31v2h16v-2h36v2h12v-2h21v85H0z"/>
     <path fill="#ffe5ca" d="M0 30h14v2h23v-2h33v2h43v-2h32v2h15v64H0z"/>
@@ -78,7 +78,7 @@ function Sunset(): React.ReactElement {
 // The practice reel always has an offline set of shots, even when developing without sample photos.
 function Coast({shot}: {shot: SampleShot}): React.ReactElement {
   if (shot === 'Sunset') return <Sunset/>;
-  if (shot === 'Paddle') return <svg viewBox="0 0 160 96" shapeRendering="crispEdges" aria-hidden="true">
+  if (shot === 'Paddle') return <svg viewBox="0 0 160 96" preserveAspectRatio="xMidYMid slice" shapeRendering="crispEdges" aria-hidden="true">
     <path fill="#086d7b" d="M0 0h160v96H0z"/>
     {Array.from({length: 75}, (_, i) => <path key={i} fill={i % 3 ? '#057c85' : '#148e95'}
       transform={'translate(' + (i * 47 % 160) + ' ' + (i * 13 % 96) + ')'} d="M0 0h4v-1h5v2H6v1H0z"/>)}
@@ -89,7 +89,7 @@ function Coast({shot}: {shot: SampleShot}): React.ReactElement {
       <path fill="#123451" d="M76 33h8v7h3v2h6v-8h3v12h-11v9H75v-8h-7v7h-4V44h10v-4h2z"/>
     </g>
   </svg>;
-  return <svg viewBox="0 0 160 96" shapeRendering="crispEdges" aria-hidden="true">
+  return <svg viewBox="0 0 160 96" preserveAspectRatio="xMidYMid slice" shapeRendering="crispEdges" aria-hidden="true">
     <path fill="#ff9965" d="M0 0h160v96H0z"/>
     <path fill="#ffd29e" d="M0 9h32v4h14v3H0zM91 17h28v-4h30v3h11v6H91z"/>
     <path fill="#ffed9a" d="M97 28h4v-6h7v-3h12v3h7v6h4v22H97z"/>

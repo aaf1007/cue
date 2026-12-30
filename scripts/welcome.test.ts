@@ -221,6 +221,37 @@ test('the sample Skill styles the chosen cut and can be removed without installi
   assert.deepEqual(page.errors, []);
 });
 
+test('practice directions change just the ending and trimming changes the selected shot even with a Skill on', {skip}, async () => {
+  await page.evaluate("tour('practice')");
+  await click('[data-shot=Swell]');
+  await click('.welcome-skill');
+  await click('[data-tool=Direct]');
+  assert.match(await visible('.welcome-direct'), /wave/);
+  await click('.welcome-direct');
+  const crop = () => page.evaluate('getComputedStyle(document.querySelector(".welcome-playback .welcome-photo")).scale');
+  assert.notEqual(await crop(), 'none');
+  assert.match(await visible('.welcome-postcard'), /One more wave/);
+  await click('[data-seek=Paddle]');
+  assert.equal(await crop(), 'none');
+  await click('[data-tool=Trim]');
+  await page.evaluate('document.querySelector(".welcome-tools input").focus()');
+  await page.key('End');
+  assert.match(await visible('[data-seek=Paddle]'), /2s/);
+  assert.match(await visible('[data-seek=Swell]'), /1s/);
+  await click('[data-seek=Swell]');
+  assert.notEqual(await crop(), 'none');
+  await click('[data-tool=Direct]');
+  await click('.welcome-direct');
+  assert.equal(await crop(), 'none');
+  await click('.welcome-playback');
+  await page.waitFor('!!document.querySelector(\'[aria-label="Replay practice edit"]\')');
+  assert.match(await visible('[data-current]'), /4s/);
+  await click('[data-tool=Skills]');
+  assert.equal(await page.evaluate('document.querySelector(".welcome-skill").ariaPressed'), 'true');
+  assert.deepEqual(await page.evaluate('[requests, localStorage.length]'), [[], 0]);
+  assert.deepEqual(page.errors, []);
+});
+
 test('Reduce Motion waits for Play, and leaving practice discards the playback timer', {skip}, async () => {
   await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'reduce'}]});
   try {

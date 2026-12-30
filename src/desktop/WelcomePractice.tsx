@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {PhotoWindow, ShotPhoto} from './WelcomeArtwork.tsx';
 import {CameraGuide, WelcomeTitle} from './WelcomeGuide.tsx';
-import {Postcard, SampleSkill} from './WelcomeTools.tsx';
+import {Postcard, SampleDirection, SampleSkill, SampleTrim, ToolPicker, type PracticeTool} from './WelcomeTools.tsx';
 import './welcomePractice.css';
 
 export type Ending = 'Swell' | 'Sunset';
@@ -82,43 +82,67 @@ export function PickEnding({onChoose}: PickProps): React.ReactElement {
 
 export function PracticePlayback({ending, reduced = false}: {ending: Ending; reduced?: boolean}): React.ReactElement {
   const shots = ['Arrival', 'Paddle', ending] as const;
+  const [tool, setTool] = useState<PracticeTool>('Skills');
   const [postcard, setPostcard] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [lengths, setLengths] = useState([1, 1, 1]);
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(() => !reduced && !matchMedia('(prefers-reduced-motion: reduce)').matches);
   const finished = frame === shots.length;
   const index = Math.min(frame, shots.length - 1);
+  const seconds = lengths[index];
+  const seek = (target: number): void => {
+    setPlaying(false);
+    setFrame(target);
+  };
   useEffect(() => {
     if (!playing || finished) return;
-    const timer = setTimeout(() => setFrame(value => value + 1), 1000);
+    const timer = setTimeout(() => setFrame(value => value + 1), seconds * 1000);
     return () => clearTimeout(timer);
-  }, [frame, playing, finished]);
+  }, [frame, playing, finished, seconds]);
 
   return <>
     <WelcomeTitle mark="cut!">That’s a</WelcomeTitle>
-    <CameraGuide celebrate hint="Some Skills can draw graphics on your Mac. You review the engine separately before it runs.">
-      {ending === 'Swell' ? 'Big finish.' : 'A quiet ending.'} Try a Skill on your cut. Nothing gets installed or sent.
+    <CameraGuide key={tool} celebrate hint={tool === 'Skills' ?
+      'Some Skills draw graphics on your Mac. You review the engine separately before it runs.' :
+      'Click the picture to play or pause. Pick a thumbnail to jump to that shot.'}>
+      {tool === 'Skills' ? <>{ending === 'Swell' ? 'Big finish.' : 'A quiet ending.'} Try a Skill. Nothing gets installed or sent.</> :
+        'Make it yours. These practice edits stay here on your Mac.'}
     </CameraGuide>
     <section className="welcome-editor" aria-label="Practice editor">
       <div className="welcome-monitor">
-        <button type="button" className="welcome-playback" aria-label={(finished ? 'Replay' : playing ? 'Pause' : 'Play') + ' practice edit'}
+        <button type="button" className="welcome-playback" data-zoomed={zoomed && shots[index] === ending ? ending : undefined}
+          aria-label={(finished ? 'Replay' : playing ? 'Pause' : 'Play') + ' practice edit'}
           onClick={() => {
             if (finished) setFrame(0);
             setPlaying(finished || !playing);
           }}>
           <ShotPhoto shot={shots[index]}/>
           {postcard && <Postcard shot={shots[index]}/>}
-          <span data-current={shots[index]}>{finished ? '↻ Replay  ·  0:03' :
+          <span data-current={shots[index]}>{finished ? '↻ Replay  ·  ' + lengths.reduce((sum, n) => sum + n) + 's' :
             (playing ? 'Ⅱ' : '▶') + '  ' + (index + 1) + ' / 3  ·  ' + shots[index]}</span>
         </button>
         <div className="welcome-track" role="group" aria-label="Jump to a shot">
           {shots.map((shot, i) => <button key={shot} aria-pressed={index === i} data-seek={shot}
-            onClick={() => { setPlaying(false); setFrame(i); }}>
-            <ShotPhoto shot={shot}/><span>{shot} · 1s</span>
+            aria-label={shot + ' · ' + lengths[i] + 's'} style={{flexGrow: lengths[i]}} onClick={() => seek(i)}>
+            <ShotPhoto shot={shot}/><span><span>{shot} · </span>{lengths[i]}s</span>
           </button>)}
         </div>
       </div>
       <div className="welcome-tools">
-        <SampleSkill applied={postcard} onToggle={() => setPostcard(!postcard)}/>
+        <ToolPicker tool={tool} onSelect={next => {
+          if (next === 'Trim') setPlaying(false);
+          setTool(next);
+        }}/>
+        {tool === 'Skills' && <SampleSkill applied={postcard} onToggle={() => setPostcard(!postcard)}/>}
+        {tool === 'Direct' && <SampleDirection wave={ending === 'Swell'} zoomed={zoomed} onToggle={() => {
+          seek(shots.length - 1);
+          setZoomed(!zoomed);
+        }}/>}
+        {tool === 'Trim' && <SampleTrim shot={shots[index]} seconds={seconds} onTrim={length => {
+          seek(index);
+          setLengths(lengths.map((n, i) => i === index ? length : n));
+        }}/>}
       </div>
     </section>
   </>;
