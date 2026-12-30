@@ -169,12 +169,13 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
   const [textTab, setTextTab] = useState<TextTab>('text');
   const importVideos = useRef<(() => void) | null>(null);
   const revealAudio = useRef<(() => void) | null>(null);
-  const showAudio = () => {
+  const showAudio = useCallback(() => {
     setClipTab('audio');
     showItem({asked: true});
     // Selecting a waveform can mount the clip's properties in place of a text's.
     requestAnimationFrame(() => revealAudio.current?.());
-  };
+  }, [showItem]);
+  const showFootage = useCallback(() => showLibrary('media'), [showLibrary]);
   const [guides, setGuides] = useState(() => read('studio.guides') === '1');
   const [zoom, setZoom] = useState(1); // the video on the stage: 1 fits it
   const commenting = useCommenting();
@@ -755,6 +756,11 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
     playOnce.current = null;
     player.current?.seekTo(Math.max(0, Math.min(totalFrames(e) - 1, f)));
   }, [pausePlayback]);
+
+  const selectOnTimeline = useCallback((s: Sel) => {
+    pick(s);
+    if (s?.kind === 'clip' && edit) seekTo(focusFrame(edit, s) ?? 0);
+  }, [edit, pick, seekTo]);
 
   const openDrawing = useCallback((item?: TextItem, range?: {from: number; to: number}) => {
     const doc = editRef.current;
@@ -1756,16 +1762,13 @@ export const EditView: React.FC<Props> = ({project, desktop, setContext, ask, as
         frame={frame}
         onJump={jumpTo}
         onMotion={desktop?.onMotion}
-        onSelect={(s) => {
-          pick(s);
-          if (s?.kind === 'clip') seekTo(focusFrame(edit, {kind: 'clip', id: s.id}) ?? 0);
-        }}
+        onSelect={selectOnTimeline}
         onSeek={seekTo}
         update={update}
         endGroup={endGroup}
-        onType={(id) => startTyping(id)}
+        onType={startTyping}
         onComment={openComment}
-        onAddFootage={() => showLibrary('media')}
+        onAddFootage={showFootage}
         onGesture={onGesture}
         flash={flashIds}
         onSplit={splitAtPlayhead}

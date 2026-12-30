@@ -8,6 +8,7 @@ import {countUnits, hasMotion, settledFrame, visibleLength, wordsSaid} from '../
 import {MotionError} from '../shared/motionDesign.ts';
 import type {ResolvedMotion} from '../shared/originalMotion.ts';
 import {clipSpans, heldPairs, motionPlan, textName, textWindow} from '../shared/texts.ts';
+import {SequenceList} from './SequenceList.tsx';
 import type {EditDoc, TextAlign, TextItem} from '../shared/types.ts';
 import {ANCHOR, BUBBLE_TOP, BUBBLE_W, POPUP_W, POPUP_WORDS, SAFE_W, SYSTEM_FONT, endTop, placementOf, scaled, textCanvas, withFont, type Look} from './styles.ts';
 import {CardLook, DrawingLook, PictureLook} from './cards.tsx';
@@ -263,12 +264,16 @@ export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: str
   const spans = useMemo(() => new Map(clipSpans(edit).map((s) => [s.clip.id, s])), [edit]);
   const {held, kept} = useMemo(() => heldPairs(edit, spans), [edit, spans]);
   const {drawings, issues} = useMemo(() => motionPlan(edit, spans), [edit, spans]);
+  const windows = useMemo(() => edit.texts.flatMap((t, i) => {
+    const w = textWindow(edit, t, spans);
+    return w ? [{...w, t, i}] : [];
+  }), [edit, spans]);
   if (issues.length && getRemotionEnvironment().isRendering) throw new MotionError(issues[0].msg);
   return (
     <>
-      {edit.texts.map((t, i) => {
-        const w = show && !show(t.id) ? null : textWindow(edit, t, spans);
-        if (!w) return null;
+      <SequenceList items={windows} offset={from}>{w => {
+        const {t, i} = w;
+        if (show && !show(t.id)) return null;
         // The titles, popups and end card keep v1's full-frame Sequence; the others draw straight into
         // the frame.
         const fill = t.kind === 'title' || t.kind === 'end' || t.kind === 'popup' || isLaid(t);
@@ -277,7 +282,7 @@ export const TextLayer: React.FC<{edit: EditDoc; look: Look; hideText?: {id: str
             <TextBlock item={t} look={look} drawing={drawings.get(t)} len={w.len} held={held.has(t.id)} kept={kept.has(t.id)} editing={hideText?.id === t.id ? hideText.part : undefined} width={edit.width} height={edit.height} urls={urls} />
           </Sequence>
         );
-      })}
+      }}</SequenceList>
     </>
   );
 };

@@ -6,9 +6,9 @@ import {CSS} from '@dnd-kit/utilities';
 import {trimEdge} from '../mediaEdit.ts';
 import {dropShot, stepShot} from '../shotOrder.ts';
 import {sceneSpans} from '../../shared/motionTimeline.ts';
-import {clipSpans, clipTexts, laneRows} from '../../shared/texts.ts';
+import {clipSpans, isClipText, laneRows} from '../../shared/texts.ts';
 import {transitionName} from '../../shared/transitions.ts';
-import {hasContent, clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {hasContent, clipFrames, clipSpeed, totalFrames, type Clip, type EditDoc, type MediaInfo, type TextItem} from '../../shared/types.ts';
 import {ClipFilm, ClipWave} from './TimelineMedia.tsx';
 import type {Sel, Update} from './EditView.tsx';
 import {SoundLane, useSoundRows} from './SoundLane.tsx';
@@ -177,6 +177,111 @@ const ClipBlock: React.FC<{
   );
 };
 
+type TrackProps = Pick<Props, 'edit' | 'mediaBySrc' | 'project' | 'selection' | 'playerMuted' | 'flash' | 'onSelect'
+  | 'onAudio' | 'onSeek' | 'update' | 'endGroup' | 'onAddFootage' | 'onGesture'> & {pps: number; setMoved: (message: string) => void};
+
+// The playhead moves every frame. The sortable shots only need to change when their own inputs do.
+const ClipTrack = React.memo(function ClipTrack({
+  edit, pps, mediaBySrc, project, selection, playerMuted, flash, onSelect, onAudio, onSeek,
+  update, endGroup, onAddFootage, onGesture, setMoved,
+}: TrackProps) {
+  const fps = edit.fps;
+  const onMain = selection?.kind === 'clip' ? 'on' : '';
+  const sensors = useSensors(useSensor(ClipSensor, {activationConstraint: {distance: 6}}));
+  const labels = useMemo(() => {
+    const first = new Map<string, TextItem>();
+    for (const text of edit.texts) {
+      if (!isClipText(text)) continue;
+      const previous = first.get(text.clip!);
+      if (!previous || (previous.kind !== 'label' && text.kind === 'label')) first.set(text.clip!, text);
+    }
+    return new Map([...first].map(([id, text]) => [id, plainName(text)]));
+  }, [edit.texts]);
+
+  const onDragEnd = (e: DragEndEvent) => {
+    if (!e.over || e.active.id === e.over.id) return;
+    const id = String(e.active.id);
+    const overId = String(e.over.id);
+    update((ed) => dropShot(ed, id, overId));
+  };
+
+  // A shot reached with Tab keeps the keyboard until something else is selected: a press on the video, a text or
+  // a trim handle doesn't move the focus itself, and Enter and Space are the editor's again after it.
+  const keptSelection = useRef<Sel>(null);
+  const selectShot = (id: string, keepFocus = false): void => {
+    const next: Sel = {kind: 'clip', id};
+    if (keepFocus) keptSelection.current = next;
+    onSelect(next);
+  };
+  useEffect(() => {
+    if (!selection || selection === keptSelection.current) return;
+    document.activeElement?.closest<HTMLElement>('.clip')?.blur();
+  }, [selection]);
+
+  // One place earlier or later, as one undo step. React keeps the focus on the shot as it moves.
+  const moveShot = (shot: HTMLElement, id: string, by: -1 | 1): void => {
+    let index = -1;
+    let start = 0;
+    update((ed) => {
+      const next = stepShot(ed, id, by);
+      const span = next === ed ? undefined : clipSpans(next).find((s) => s.clip.id === id);
+      if (span) ({index, from: start} = span);
+      return next;
+    });
+    if (index < 0) return;
+    selectShot(id, true);
+    onSeek(start); // selecting went to where the shot was
+    setMoved(`Moved to ${index + 1} of ${edit.clips.length}`);
+    requestAnimationFrame(() => shot.scrollIntoView({block: 'nearest', inline: 'nearest'}));
+  };
+
+  // The focused shot's own keys stop here; every other key goes on to the editor. A held key acts once.
+  const onShotKey = (id: string) => (e: React.KeyboardEvent<HTMLElement>): void => {
+    if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    const selects = e.key === 'Enter' || e.key === ' ';
+    if (e.shiftKey ? !by : !selects) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (by) moveShot(e.currentTarget, id, by);
+    else selectShot(id, true);
+  };
+
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{screenReaderInstructions: SHOT_KEYS}}>
+      <SortableContext items={edit.clips.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
+        <div className={`track ${onMain} ${edit.clips.length ? '' : 'empty'} ${playerMuted ? 'off' : ''}`} style={{paddingLeft: PAD}}>
+          {edit.clips.map((c, i) => (
+            <ClipBlock
+              key={c.id}
+              clip={c}
+              place={`${i + 1} of ${edit.clips.length}`}
+              words={labels.get(c.id) ?? ''}
+              fps={fps}
+              pps={pps}
+              media={mediaBySrc[c.src]}
+              project={project}
+              selected={selection?.kind === 'clip' && selection.id === c.id}
+              flash={flash.has(c.id)}
+              onSelect={(keepFocus) => selectShot(c.id, keepFocus)}
+              onAudio={() => {
+                onSelect({kind: 'clip', id: c.id});
+                onAudio();
+              }}
+              onKeyDown={onShotKey(c.id)}
+              update={update}
+              endGroup={endGroup}
+              onGesture={onGesture}
+            />
+          ))}
+          <button className="track-add" onClick={(e) => { e.stopPropagation(); onAddFootage(); }} title="Add footage" aria-label="Add footage"><IconPlus size={18} /></button>
+        </div>
+      </SortableContext>
+    </DndContext>
+  );
+});
+
 export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTools, onAddCaption, playerMuted,
   edit, mediaBySrc, project, selection, cut, allCuts, onCut, frame, onMotion, onJump, onSelect, onAudio, onSeek, update,
   endGroup, onType, onComment, onAddFootage, onGesture, flash, onSplit, onDelete, canDelete, onDuplicate, open, onOpen}) => {
@@ -218,12 +323,11 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
   // deselect what was just dragged.
   const dragging = useRef(false);
   const dragEnded = useRef(0);
-  const gesture = (on: boolean) => {
+  const gesture = React.useCallback((on: boolean) => {
     dragging.current = on;
     if (!on) dragEnded.current = performance.now();
     onGesture(on);
-  };
-  const sensors = useSensors(useSensor(ClipSensor, {activationConstraint: {distance: 6}}));
+  }, [onGesture]);
   const fps = edit.fps;
   const total = totalFrames(edit);
   const secs = total / fps;
@@ -248,56 +352,7 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
     }
   }, [frame, pps, fps, viewW, secs]);
 
-  const onDragEnd = (e: DragEndEvent) => {
-    if (!e.over || e.active.id === e.over.id) return;
-    const id = String(e.active.id);
-    const overId = String(e.over.id);
-    update((ed) => dropShot(ed, id, overId));
-  };
-
-  // A shot reached with Tab keeps the keyboard until something else is selected: a press on the video, a text or
-  // a trim handle doesn't move the focus itself, and Enter and Space are the editor's again after it.
-  const keptSelection = useRef<Sel>(null);
-  const selectShot = (id: string, keepFocus = false): void => {
-    const next: Sel = {kind: 'clip', id};
-    if (keepFocus) keptSelection.current = next;
-    onSelect(next);
-  };
-  useEffect(() => {
-    if (!selection || selection === keptSelection.current) return;
-    document.activeElement?.closest<HTMLElement>('.clip')?.blur();
-  }, [selection]);
-
-  // One place earlier or later, as one undo step. React keeps the focus on the shot as it moves.
   const [moved, setMoved] = useState(''); // read out after a move
-  const moveShot = (shot: HTMLElement, id: string, by: -1 | 1): void => {
-    let index = -1;
-    let start = 0;
-    update((ed) => {
-      const next = stepShot(ed, id, by);
-      const span = next === ed ? undefined : clipSpans(next).find((s) => s.clip.id === id);
-      if (span) ({index, from: start} = span);
-      return next;
-    });
-    if (index < 0) return;
-    selectShot(id, true);
-    onSeek(start); // selecting went to where the shot was
-    setMoved(`Moved to ${index + 1} of ${edit.clips.length}`);
-    requestAnimationFrame(() => shot.scrollIntoView({block: 'nearest', inline: 'nearest'}));
-  };
-
-  // The focused shot's own keys stop here; every other key goes on to the editor. A held key acts once.
-  const onShotKey = (id: string) => (e: React.KeyboardEvent<HTMLElement>): void => {
-    if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
-    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-    const selects = e.key === 'Enter' || e.key === ' ';
-    if (e.shiftKey ? !by : !selects) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.repeat) return;
-    if (by) moveShot(e.currentTarget, id, by);
-    else selectShot(id, true);
-  };
 
   // Click or drag on the ruler to move the playhead.
   const scrub = (e: React.PointerEvent) => {
@@ -361,7 +416,10 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
   const selectedRow = selection?.kind === 'text' ? texts.row.get(selection.id) : undefined;
   const soundRow = selection?.kind === 'sound' ? sounds.row.get(selection.id) : undefined;
   const onMain = selection?.kind === 'clip' ? 'on' : '';
-  const lane = {edit, pps, pad: PAD, selection, frame, onSelect, update, endGroup, onGesture: gesture, snap, onGuide: setGuide, flash};
+  // Snapping and click-to-seek read the live frame at the gesture, even during playback.
+  const playhead = useRef(frame);
+  useLayoutEffect(() => { playhead.current = frame; }, [frame]);
+  const lane = {edit, pps, pad: PAD, selection, playhead, onSelect, update, endGroup, onGesture: gesture, snap, onGuide: setGuide, flash};
   return (
     <section className="timeline" ref={panel} aria-label="Timeline">
       <TimelineSplitter target={panel} />
@@ -445,40 +503,8 @@ export const Timeline: React.FC<Props> = ({fitOnOpen, leadingTools, trailingTool
               {allMuted ? <IconMute /> : <IconVolume />}
             </button>
           </div>
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} accessibility={{screenReaderInstructions: SHOT_KEYS}}>
-            <SortableContext items={edit.clips.map((c) => c.id)} strategy={horizontalListSortingStrategy}>
-              <div className={`track ${onMain} ${edit.clips.length ? '' : 'empty'} ${playerMuted ? 'off' : ''}`} style={{paddingLeft: PAD}}>
-                {edit.clips.map((c, i) => (
-                  <ClipBlock
-                    key={c.id}
-                    clip={c}
-                    place={`${i + 1} of ${edit.clips.length}`}
-                    words={(() => {
-                      const t = clipTexts(edit, c.id);
-                      const first = t.find((x) => x.kind === 'label') ?? t[0];
-                      return first ? plainName(first) : '';
-                    })()}
-                    fps={fps}
-                    pps={pps}
-                    media={mediaBySrc[c.src]}
-                    project={project}
-                    selected={selection?.kind === 'clip' && selection.id === c.id}
-                    flash={flash.has(c.id)}
-                    onSelect={(keepFocus) => selectShot(c.id, keepFocus)}
-                    onAudio={() => {
-                      onSelect({kind: 'clip', id: c.id});
-                      onAudio();
-                    }}
-                    onKeyDown={onShotKey(c.id)}
-                    update={update}
-                    endGroup={endGroup}
-                    onGesture={gesture}
-                  />
-                ))}
-                <button className="track-add" onClick={(e) => { e.stopPropagation(); onAddFootage(); }} title="Add footage" aria-label="Add footage"><IconPlus size={18} /></button>
-              </div>
-            </SortableContext>
-          </DndContext>
+          <ClipTrack {...{edit, pps, mediaBySrc, project, selection, playerMuted, flash, onSelect, onAudio, onSeek,
+            update, endGroup, onAddFootage, setMoved}} onGesture={gesture} />
           <div className="cuts">
             {clipSpans(edit).slice(1).map(({clip, index, from, len}) => {
               const type = clip.transition?.type;

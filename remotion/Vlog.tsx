@@ -1,4 +1,5 @@
 import {Scene} from './Scene.tsx';
+import {SequenceList} from './SequenceList.tsx';
 import {sceneSpans} from '../shared/motionTimeline.ts';
 import React, {useEffect, useMemo, useRef} from 'react';
 import {AbsoluteFill, Freeze, Sequence, getRemotionEnvironment, useCurrentFrame} from 'remotion';
@@ -26,6 +27,7 @@ export type VlogProps = {
 };
 
 const HOLD: React.CSSProperties = {opacity: 1}; // a postmounted clip stays visible (Sequence hides it by default)
+const POSTMOUNT = 2;
 
 // Frames past the one wanted that the editor seeks to. Chrome cuts a seek to a whole microsecond, which can fall just
 // before the frame and show the one before it, not what the export has. 10 µs at 30 fps, less than the 33 µs a frame
@@ -155,6 +157,16 @@ const Shot: React.FC<{urls: VlogProps['urls']; clip: Clip; url?: string; fps: nu
 export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused}) => {
   const edit = useMemo(() => normalizeEdit(input).edit, [input]);
   const scenes = useMemo(() => sceneSpans(edit), [edit]);
+  const shots = useMemo(() => {
+    const move = (at: number): Move | null => {
+      const frames = transitionFrames(edit, at);
+      return frames ? {type: edit.clips[at].transition!.type, frames} : null;
+    };
+    return clipSpans(edit).map(({clip, from, len, index}) => {
+      const leave = move(index + 1);
+      return {clip, from, len: len + (leave?.frames ?? 0), shotFrames: len, enter: move(index), leave};
+    });
+  }, [edit]);
   const fps = edit.fps;
   const look = lookFor(edit.style);
   const {persons, behind} = useMemo(() => {
@@ -165,11 +177,7 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
   return (
     // lineHeight: the editor page's CSS would otherwise leak its 1.4 into the preview; renders use normal.
     <AbsoluteFill style={{backgroundColor: 'black', color: 'white', lineHeight: 'normal'}}>
-      {clipSpans(edit).map(({clip: c, from, len}, i) => {
-        const [enter, leave] = [i, i + 1].map((at): Move | null => {
-          const frames = transitionFrames(edit, at);
-          return frames ? {type: edit.clips[at].transition!.type, frames} : null;
-        });
+      <SequenceList items={shots} premount={fps} postmount={POSTMOUNT}>{({clip: c, from, len, shotFrames, enter, leave}) => {
         // premountFor: in the editor, mount the next clip's video a second early (hidden) so it has a
         // frame ready at the cut. postmountFor + HOLD: keep this clip's last frame (paused) on screen for
         // 2 frames under the next clip, so a first frame that is late under load holds this picture instead
@@ -177,17 +185,17 @@ export const Vlog: React.FC<VlogProps> = ({edit: input, urls, hideText, paused})
         // (the parity stills confirm the mp4 is unchanged). A transition into the next clip needs that last
         // frame in the mp4 too, so the clip itself lasts until it is over.
         return (
-          <Sequence key={c.id} from={from} durationInFrames={len + (leave?.frames ?? 0)} premountFor={fps} postmountFor={2} styleWhilePostmounted={HOLD} name={c.src}>
-            <Shot urls={urls} clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={len} enter={enter} leave={leave} paused={paused}
+          <Sequence key={c.id} from={from} durationInFrames={len} premountFor={fps} postmountFor={POSTMOUNT} styleWhilePostmounted={HOLD} name={c.src}>
+            <Shot urls={urls} clip={c} url={urls[c.src]} fps={fps} width={edit.width} height={edit.height} len={shotFrames} enter={enter} leave={leave} paused={paused}
               matte={persons.has(c.id) ? urls[matteKey(c.src)] : undefined}
               behind={persons.has(c.id) && behind.size ? <TextLayer edit={edit} look={look} hideText={hideText} show={(id) => behind.has(id)} from={from} urls={urls} /> : null} />
           </Sequence>
         );
-      })}
-      {scenes.map(({scene,from,len}) =>
+      }}</SequenceList>
+      <SequenceList items={scenes}>{({scene,from,len}) =>
         <Sequence key={'motion-' + scene.id} name={scene.name} from={from} durationInFrames={len}>
           <Scene scene={scene} urls={urls} />
-        </Sequence>)}
+        </Sequence>}</SequenceList>
       <SoundtrackLayer edit={edit} urls={urls} />
       <SoundLayer edit={edit} urls={urls} />
       <TextLayer edit={edit} look={look} hideText={hideText} show={behind.size ? (id) => !behind.has(id) : undefined} urls={urls} />

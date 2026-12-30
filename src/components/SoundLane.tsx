@@ -7,7 +7,7 @@ import {hasContent, totalFrames, type Clip, type EditDoc, type Sound} from '../.
 import {soundUrl} from '../api.ts';
 import {PEAKS, usePeaks} from '../soundPeaks.ts';
 import {waveBars} from './TimelineMedia.tsx';
-import {LANE_STEP, rowNames, useLaneDrag, type LaneProps} from './laneDrag.ts';
+import {LANE_STEP, rowNames, createLaneDrag, type LaneProps} from './laneDrag.ts';
 import {snapTargets} from './textSnap.ts';
 
 type Item = Span & {id: string; sound: Sound; missing: boolean};
@@ -64,11 +64,12 @@ function showNew(block: HTMLElement | null): void {
   if (hidden > 0) box.scrollTop += hidden;
 }
 
-export const SoundLane: React.FC<LaneProps & {project: string; rows: SoundRows; selectedRow?: number}> = (props) => {
+type Props = LaneProps & {project: string; rows: SoundRows; selectedRow?: number};
+export const SoundLane = React.memo(function SoundLane(props: Props) {
   const {edit, project, rows, selectedRow, pps, pad, selection, onSelect, flash} = props;
   const {fps} = edit;
   const total = totalFrames(edit);
-  const drag = useLaneDrag(props, rows.hold);
+  const drag = createLaneDrag(props, rows.hold);
 
   const startDrag = ({sound, from, len}: Item, mode: 'move' | 'start' | 'end') => {
     const end = from + len;
@@ -136,4 +137,4 @@ export const SoundLane: React.FC<LaneProps & {project: string; rows: SoundRows; 
       })}
     </div>
   );
-};
+});
