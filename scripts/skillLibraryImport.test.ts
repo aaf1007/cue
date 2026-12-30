@@ -211,3 +211,26 @@ for (const hybrid of [false,true]) test('GitHub identifies one '+(hybrid?'hybrid
   assert.deepEqual(result.runtime,engine);
   assert.equal(result.instructions,hybrid?'Follow the rhythm.':'');
 });
+
+for (const reference of [String.raw`C:\Documents\private.md`,String.raw`..\other\notes.txt`,String.raw`\\server\share\story.md`]) {
+  test('plain Windows paths cannot become skill guidance — '+reference,async()=>{
+    await assert.rejects(importSkill(local(skill('Read '+reference+' first.'))),/inside the skill folder/);
+  });
+}
+
+for (const command of ['Run the included `cut.sh` script.', 'Run bash -e ./render.sh',
+  'node --no-warnings render.mjs', 'python3 -u "review.py"', 'Execute\nrender.py']) {
+  test('script steps are omitted from mixed workflows and rejected in guides — '+command,async()=>{
+    await assert.rejects(importSkill(local(skill(command))),/running code/);
+    const main=skill('Read [the brief](brief.md). '+command);
+    const guides=await importSkill(local(main,[{path:'brief.md',text:'Hold the wide shot.'}]));
+    assert.deepEqual(guides.files,['brief.md']);
+    assert.ok(!guides.instructions.includes(command));
+    await assert.rejects(importSkill(local(main,[{path:'brief.md',text:command}])),/running code/);
+  });
+}
+
+test('editorial verbs, script-writing advice and ordinary file labels remain usable',async()=>{
+  const guidance='Run the intro twice. Edit the script for clarity. Show the hero typing `main.js`.';
+  assert.equal((await importSkill(local(skill(guidance)))).instructions,guidance);
+});
