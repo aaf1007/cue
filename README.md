@@ -207,7 +207,7 @@ npm run dev
 | Check types and run the default tests | `npm run typecheck && npm test` |
 | Build the ad hoc app without opening it | `npm run package:desktop` |
 | Exercise the last build with generated footage | `npm run verify:desktop` |
-| Run the Mac CI checks locally | `npm run ci:mac` |
+| Reproduce Mac CI locally, including window-based checks | `npm run ci:mac && npm run verify:direction` |
 
 Launching the app directly from Finder or using `npm run desktop` uses your regular Cue Desktop library and agent sign-ins. Use `npm run dev` to keep practice edits separate.
 
@@ -258,6 +258,8 @@ The last check restricts the packaged server and its helpers to loopback traffic
 ### Test and release Mac builds
 
 [Mac build](https://github.com/aaf1007/cue/actions/workflows/mac.yml) runs on pull requests and pushes to main. It checks the source tree and types, packages Cue on Apple silicon, runs tests including the Electron lifecycle and updater, and checks import, timeline edits, restart, motion and MP4 export. It has read-only repository access and no Apple credentials. A merge never publishes an update.
+
+The packaged direction step reuses that build for Skills, directing, reference chat and motion checks. It uses temporary libraries, generated media and simulated providers. To avoid opening windows on your own desktop, let the Mac runner run this step.
 
 For a full packaging rehearsal, run **Mac build → Run workflow** and select the installer option. To keep an image on your own Mac, install Python 3 and pkg-config and run `npm run release:rehearse`. Start with a fresh `dist/release` directory path (move any previous run aside). The script downloads checksum-pinned media sources, compiles FFmpeg, tests the prepared app and checks the mounted `-local.dmg`. Local images have no Developer ID or updater. Keep them off GitHub.
 

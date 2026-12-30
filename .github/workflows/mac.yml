@@ -35,6 +35,8 @@ jobs:
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then brew install ffmpeg; fi
       - run: npm run ci:mac
+      - name: Test packaged Skills, directing, reference chat and motion
+        run: npm run verify:direction
       - name: Rehearse the installer without signing credentials
         if: inputs.installer
         run: |
