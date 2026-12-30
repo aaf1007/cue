@@ -80,8 +80,45 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  publish:
+  # Exercise the actual update archive on a fresh Mac without signing keys.
+  upgrade:
     needs: sign
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          merge-multiple: true
+          path: dist/release/assets
+      - name: Check signed upgrade from 0.3.0 and restore the original backup
+        shell: bash
+        env:
+          MANIFEST_SHA256: ${{ needs.sign.outputs.manifest }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist/release/assets
+          printf '%s  SHA256SUMS.txt\n' "$MANIFEST_SHA256" | shasum -a 256 --check
+          shasum -a 256 --check SHA256SUMS.txt
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+            -o baseline.zip https://github.com/aaf1007/cue/releases/download/v0.3.0/Cue-0.3.0-arm64.zip
+          printf '%s  baseline.zip\n' d66c9c4c692602fc8a0796609e4d038acdb91a0060404c5dc6e15958ae525f8b | shasum -a 256 --check
+          ditto -x -k baseline.zip ../baseline
+          ditto -x -k "Cue-$VERSION-arm64.zip" ../update
+          cd "$GITHUB_WORKSPACE"
+          node scripts/check-desktop-upgrade.mjs --previous dist/release/baseline/Cue.app --app dist/release/update/Cue.app
+
+  publish:
+    needs: [sign, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
