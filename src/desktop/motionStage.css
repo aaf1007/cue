@@ -66,5 +66,11 @@
   & :is(.ms-lock, .ms-index) { position: absolute; top: 6px; padding: 1px 4px; font: 10px/1.4 var(--ui-font); background: #000a; color: white; border-radius: 4px; }
   & .ms-index { left: 6px; }
   & .ms-lock { right: 6px; }
-  & .ms-time { color: var(--muted); font-size: 11px; padding: 1px 4px; }
+  & .ms-meta { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; }
+  & .ms-renderer {
+    min-width: 0; margin-right: 4px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 10px;
+  }
+  & .ms-renderer[data-pinned=true] { color: var(--accent-line); font-weight: 600; }
+  & .ms-time { flex: none; color: var(--muted); font-size: 11px; padding: 1px 4px; }
 }

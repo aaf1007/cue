@@ -2,7 +2,7 @@ import React, {memo, useEffect, useEffectEvent, useMemo, useRef, useState} from 
 import type {PlayerRef} from '@remotion/player';
 import {SceneFrame} from '../../remotion/Scene.tsx';
 import {cueMark} from '../../shared/cueMark.ts';
-import {sceneAssets} from '../../shared/scene.ts';
+import {sceneAssets, shotRendering, type ShotRendering} from '../../shared/scene.ts';
 import {playedSounds, soundName} from '../../shared/sounds.ts';
 import type {MotionBrief, MotionTarget, ShotOrigin} from '../../shared/motionBrief.ts';
 import {hasLocks, sceneSpans, type ScheduledScene} from '../../shared/motionTimeline.ts';
@@ -78,8 +78,13 @@ function navigateStrip(event: React.KeyboardEvent<HTMLDivElement>) {
 
 const source = {planned:'Planned artwork',local:'Local sketch',fallback:'Fallback artwork',title:'Closing card'};
 
+function rendererLabel(value:ShotRendering['by']):string {
+  return value==='cue' ? 'Cue' : value.id;
+}
+
 function ShotDetails({shot,edit,origin,brief}:{shot:ScheduledScene;edit:EditDoc;origin:ShotOrigin;brief:MotionBrief}) {
   const {scene,from,len} = shot;
+  const rendered=shotRendering(scene);
   const assets = sceneAssets(scene,{visibleOnly:true});
   const mark = scene.layers.find(l=>l.id==='mark' && !l.hidden);
   const label = brief.logo && assets.includes(brief.logo) ? brief.brand+' logo' :
@@ -90,7 +95,7 @@ function ShotDetails({shot,edit,origin,brief}:{shot:ScheduledScene;edit:EditDoc;
   const description = [label,images && 'Product image',sounds.length ? [...new Set(sounds)].join(', ') : 'No new sound'].filter(Boolean).join(' · ');
   return <div className="ms-detail">
     <span><b>{scene.name}</b> · {(len/edit.fps).toFixed(2)}s · {description}</span>
-    <span data-attention={origin.uncertain || origin.kind==='fallback'}>{source[origin.kind]}
+    <span data-attention={origin.uncertain || origin.kind==='fallback'}>{rendered ? 'Rendered by '+rendererLabel(rendered.by) : source[origin.kind]}
       {origin.reference && ' · Reference '+origin.reference}{origin.uncertain && ' · Check match'}</span>
   </div>;
 }
@@ -205,11 +210,15 @@ export function MotionStage({project, edit, before, media, selected, origins, br
         {shots.map((shot, index) => {
           const {scene, from, len, locked} = shot;
           const info = origins?.find(o=>o.scene===scene.id);
+          const rendered=shotRendering(scene);
+          const by=rendered && rendererLabel(rendered.by);
+          const choice=rendered?.preference && rendererLabel(rendered.preference);
+          const attribution=by && 'Rendered by '+by+(choice ? ' · Remember '+choice : ' · Auto');
           const time = (from / edit.fps).toFixed(2) + ' s';
           const hint = 'Jump to '+time+' and select '+scene.name+(followPlayhead?' in chat':'');
-          return <button type="button" key={scene.id} disabled={disabled} title={[hint,info && source[info.kind],info?.uncertain && 'Check this match'].filter(Boolean).join(' · ')}
+          return <button type="button" key={scene.id} disabled={disabled} title={[hint,attribution || info && source[info.kind],info?.uncertain && 'Check this match'].filter(Boolean).join(' · ')}
             data-check={!!info && (info.uncertain || info.kind==='fallback')} aria-pressed={selected?.scene === scene.id}
-            aria-label={`Shot ${index + 1}, ${scene.name}, ${time}${locked ? ', locked' : ''}`}
+            aria-label={`Shot ${index + 1}, ${scene.name}, ${time}${locked ? ', locked' : ''}${attribution ? ', '+attribution : ''}`}
             aria-current={!prior && frame >= from && frame < from + len ? 'time' : undefined} onClick={event=>{
               if (event.detail) strip.current?.focus({preventScroll:true});
               choose(shot);
@@ -217,7 +226,10 @@ export function MotionStage({project, edit, before, media, selected, origins, br
             <Thumbnail shot={shot} urls={urls}/>
             <span className="ms-index">{index + 1}</span>
             {locked && <span className="ms-lock">Locked</span>}
-            <span className="ms-time">{time}</span>
+            <span className="ms-meta">
+              <span className="ms-time">{time}</span>
+              {by && <span className="ms-renderer" data-pinned={!!choice}>{by}</span>}
+            </span>
           </button>;
         })}
       </div>
