@@ -1,16 +1,10 @@
+import type {EngineManifest} from '../shared/skillLibrary.ts';
 import {createHash} from 'node:crypto';
 import {SceneError, type MotionScene} from '../shared/scene.ts';
 import {approved, mapLayers} from './motionDirector.ts';
 import type {FilmInput, FilmShot} from './motionFilm.ts';
 import {compileScene, runGraphicsWorker} from './sceneCompiler.ts';
 
-export type EngineManifest = {
-  api: 1;
-  id: string;
-  version: string;
-  operation: 'render-shot';
-  permissions: ('brand' | 'pictures')[];
-};
 export type GraphicsEngine = EngineManifest & {source: string};
 type EngineInput = {
   width: number; height: number; frames: number; fps: number; shot: number; count: number; seed: number;

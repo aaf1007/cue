@@ -4,19 +4,32 @@ import path from 'node:path';
 import type {Express, Request, Response} from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
 import {STATE} from './paths.ts';
-import {importSkill} from './skillImport.ts';
+import {describeEngine, readEngine} from './graphicsPlugin.ts';
+import {importSkill, type SkillBundle} from './skillImport.ts';
 import {SkillImportError} from './skillImportSource.ts';
 
-type Entry = {current: SkillPackage; previous?: SkillPackage; enabled: boolean};
-type Review = {skill: SkillPackage; base?: string; expires: number};
+type Entry = {current: SkillBundle; previous?: SkillBundle; enabled: boolean};
+type Review = {skill: SkillBundle; base?: string; expires: number};
 class SkillConflict extends Error {}
 
 const file = path.join(STATE, 'skills.json');
 const storageLimit = 8 * 1024 * 1024;
 
-function validSkill(skill: SkillPackage): boolean {
-  return !!skill && [skill.id, skill.version, skill.name, skill.source, skill.description, skill.instructions]
+function publicSkill({runtime, ...skill}: SkillBundle): SkillPackage {
+  return runtime ? {...skill,engine:describeEngine(runtime)} : skill;
+}
+
+function revision(skill: SkillBundle): string {
+  return JSON.stringify([skill.version,skill.runtime && describeEngine(skill.runtime).digest]);
+}
+
+function validSkill(skill: SkillBundle): boolean {
+  if (skill?.runtime !== undefined) readEngine(skill.runtime);
+  return !!skill && [skill.id, skill.version, skill.name, skill.source, skill.description]
     .every(value => typeof value === 'string' && value.length > 0)
+    && typeof skill.instructions === 'string' && (!!skill.instructions || !!skill.runtime)
+    && skill.engine === undefined
+    && (skill.engineUnavailable === undefined || typeof skill.engineUnavailable === 'string')
     && (skill.license === undefined || typeof skill.license === 'string')
     && [skill.files, skill.omitted, skill.tools, skill.access].every(list =>
       Array.isArray(list) && list.every(value => typeof value === 'string'));
@@ -49,7 +62,7 @@ async function load(): Promise<Entry[]> {
 }
 
 function installed(entries: Entry[]): InstalledSkill[] {
-  return entries.map(({current, enabled, previous}) => ({...current, enabled, canRollback: !!previous}));
+  return entries.map(({current, enabled, previous}) => ({...publicSkill(current), enabled, canRollback: !!previous}));
 }
 
 export async function installedSkills(): Promise<InstalledSkill[]> {
@@ -83,14 +96,14 @@ function change(update: (entries: Entry[]) => void): Promise<InstalledSkill[]> {
 
 function install(entries: Entry[], {skill, base}: Review, replace: unknown): void {
   const entry = entries.find(item => item.current.id === skill.id);
-  if (base !== entry?.current.version || replace !== entry?.current.id) {
+  if (base !== (entry && revision(entry.current)) || replace !== entry?.current.id) {
     throw new SkillConflict('The skill library changed or a skill with this name already exists. Review the update again.');
   }
   if (!entry) {
     entries.push({current: skill, enabled: true});
     return;
   }
-  if (entry.current.version === skill.version) throw new SkillConflict('This version is already installed.');
+  if (entry.current.version === skill.version && (!skill.runtime || entry.current.runtime)) throw new SkillConflict('This version is already installed.');
   entry.previous = entry.current;
   entry.current = skill;
 }
@@ -131,8 +144,8 @@ export function registerSkillLibrary(app: Express) {
   const reviews = new Map<string, Review>();
   const endpoint = '/api/desktop/skills';
   app.get(endpoint, route(installedSkills));
-  async function preview(read: () => Promise<SkillPackage>) {
-    const versions = new Map((await load()).map(({current}) => [current.id, current.version]));
+  async function preview(read: () => Promise<SkillBundle>) {
+    const versions = new Map((await load()).map(({current}) => [current.id, revision(current)]));
     const skill = await read();
     const now = Date.now();
     for (const [token, review] of reviews) {
@@ -140,14 +153,14 @@ export function registerSkillLibrary(app: Express) {
     }
     const token = randomUUID();
     reviews.set(token, {skill, base: versions.get(skill.id), expires: now + 5 * 60_000});
-    return {token, skill};
+    return {token, skill:publicSkill(skill)};
   }
   app.post(endpoint + '/preview', route(req => preview(() => importSkill(req.body))));
   app.post(endpoint + '/previous',route(async req=>{
     const {id,version} = req.body ?? {};
     const entry = (await load()).find(e=>e.current.id===id);
     if (!entry?.previous || entry.current.version!==version) throw new SkillConflict('This skill changed. Review it again.');
-    return entry.previous;
+    return publicSkill(entry.previous);
   }));
   app.post(endpoint, route(async req => {
     const {action, token, replace, id} = req.body ?? {};
@@ -157,10 +170,18 @@ export function registerSkillLibrary(app: Express) {
       const review = reviews.get(token);
       reviews.delete(token);
       if (!review || review.expires <= Date.now()) throw new SkillConflict('Preview this skill again before installing.');
-      if (Object.keys(req.body).some(key => !['action', 'token', 'replace'].includes(key))) {
+      if (Object.keys(req.body).some(key => !['action', 'token', 'replace', 'engineDigest'].includes(key))) {
         throw new SkillImportError('Install only the reviewed skill.');
       }
-      return change(entries => install(entries, review, replace));
+      const {runtime, ...guides} = review.skill;
+      if (req.body.engineDigest !== undefined) {
+        if (!runtime || req.body.engineDigest !== describeEngine(runtime).digest) {
+          throw new SkillConflict('Review this engine and its permissions before installing.');
+        }
+        return change(entries => install(entries, review, replace));
+      }
+      if (!guides.instructions) throw new SkillConflict('This package needs explicit engine approval.');
+      return change(entries => install(entries, {...review,skill:guides}, replace));
     }
     const {version,previous} = req.body ?? {};
     if (typeof id !== 'string' || typeof action !== 'string' ||

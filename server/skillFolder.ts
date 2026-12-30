@@ -1,14 +1,13 @@
 import fs, {constants} from 'node:fs/promises';
 import path from 'node:path';
-import type {SkillPackage} from '../shared/skillLibrary.ts';
-import {readGuidance} from './skillImport.ts';
+import {readGuidance, type SkillBundle} from './skillImport.ts';
 import {manifest, SkillImportError, textLimit} from './skillImportSource.ts';
 
 const links = 'Choose a regular skill folder without links or shared files.';
 
 // The directory comes only from the main process. Discover names here, then
 // read just the files the same guidance parser would request from GitHub.
-export async function readSkillFolder(directory: string): Promise<SkillPackage> {
+export async function readSkillFolder(directory: string): Promise<SkillBundle> {
   if (!(await fs.lstat(directory)).isDirectory()) throw new SkillImportError(links);
   const root = await fs.realpath(directory);
   if (/(?:^|\/)\.(?:codex|claude|agents)\/skills(?:\/|$)/i.test(root)) {
