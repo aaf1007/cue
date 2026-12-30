@@ -213,4 +213,55 @@ export async function checkRendererChat(api) {
     assert.deepEqual((await api(endpoint)).edit,kept.edit);
     console.log('Reinstalled via Skills, reviewed one shot and restored the original compiled artwork and timing.');
   });
+
+  await post('skills',{action:'disable',id:pin.skill});
+  await session(async(page,chat)=>{
+    await regenerate(page,chat);
+    assert.match(await page.evaluate(q(recover)+'.innerText'),/skill is off/);
+    await chat('Keep current shot');
+    await page.press('[aria-label="Advanced controls"]');
+    const select='.motion-controls select[aria-label="Shot renderer"]';
+    await wait(page,select);
+    await page.evaluate('const picker='+q(select)+';picker.value="auto";picker.dispatchEvent(new Event("change",{bubbles:true}))');
+    await wait(page,'.motion-summary');
+    await capture(page,'auto');
+    await pressText(page,'.motion-summary button','Apply changes');
+    const saved=depth=>page.waitFor('__studio.undoDepth==='+depth+' && !__studio.dirty && !__studio.saving');
+    await saved(1);
+    const reset=(await api(endpoint)).edit;
+    assert.deepEqual(reset.scenes[0].layers,kept.edit.scenes[0].layers);
+    assert.equal(reset.scenes[0].rendering.preference,undefined);
+    assert.deepEqual(reset.scenes[0].rendering.by,pin);
+    for (const [keys,depth,expected] of [[4,0,kept.edit],[12,1,reset],[4,0,kept.edit]]) {
+      await page.evaluate('document.activeElement.blur()');
+      await page.key('z',keys);
+      await saved(depth);
+      assert.deepEqual((await api(endpoint)).edit,expected);
+    }
+    console.log('Disabled the engine, switched back to Auto in Controls and verified undo and redo on disk.');
+  });
+
+  await post('skills',{action:'remove',id:pin.skill});
+  const requests=await readFile('calls.jsonl','utf8');
+  const runs=approvals.length;
+  await session(async(page,chat)=>{
+    await page.press(inChat+field);
+    await page.type('Keep the motion, change the background to blue.');
+    await page.press('[aria-label="Review motion brief"]');
+    await chat('Try locally');
+    await wait(page,'.mc-draft');
+    await pressText(page,'.mc-draft button','Keep draft');
+    await page.waitFor('__studio.undoDepth===1 && !__studio.dirty && !__studio.saving');
+    const saved=await api(endpoint);
+    const expected=structuredClone(kept.edit);
+    expected.scenes[0].background='#2563eb';
+    assert.deepEqual(saved.edit,expected);
+    assert.equal(approvals.length,runs);
+    assert.equal(await readFile('calls.jsonl','utf8'),requests);
+    await page.evaluate('__studio.player.play();true');
+    await page.waitFor('__studio.frame>5');
+    await page.evaluate('__studio.player.pause();true');
+    await writeFile('kept.json',JSON.stringify({id,hash:saved.hash,frames:60}));
+    console.log('Recolored and played the saved motion without the skill or a provider. All other scene data stayed identical.');
+  });
 }

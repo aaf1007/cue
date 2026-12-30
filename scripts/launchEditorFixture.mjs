@@ -41,7 +41,7 @@ export async function withLaunchEditor(api, {id,pictures=[],projectId,route}, ch
   const files = await desktopEditorBundle(fixture, origin,{chat:!!projectId});
   const endpoint = '/api/project/' + id;
   const images = new Map(pictures.map(src => ['/media/'+id+'/'+src, readFileSync(path.join('videos',id,src))]));
-  const page = await launch();
+  const page = await launch({args:['--mute-audio']});
   const errors = [];
   let writes = 0;
   const respond = async ({requestId, request}) => {
