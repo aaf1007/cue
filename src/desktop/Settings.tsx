@@ -3,14 +3,14 @@ import {MODELS} from '../../shared/assistant.ts';
 import {readableSize} from '../../shared/exports.ts';
 import {validFormat, type VideoFormat, type VideoSize} from '../../shared/videoFormat.ts';
 import {FormatSelect, PixelFields} from '../components/VideoFormat.tsx';
-import type {Provider, ProviderAvailability, ProviderStatus} from '../../shared/providers.ts';
+import type {Provider, ProviderStatus} from '../../shared/providers.ts';
 import {req} from '../api.ts';
 import {IconCheck, IconClose, IconExport, IconKeyboard, IconSearch} from '../components/icons.tsx';
 import {shortcutGroups} from '../keyboard.ts';
 import type {Theme} from '../theme.ts';
 import {PixelCamera, PixelIcon} from './PixelArt.tsx';
 import {Brand, SidebarResizer} from './Navigation.tsx';
-import {desktopApi} from './api.ts';
+import {useProviderStatus} from './useProviderStatus.ts';
 import type {VideoStyle} from './newVideo.ts';
 import {ACCENTS, PLAYBACK_RATES, type Preferences} from './preferences.ts';
 import './settings.css';
@@ -304,21 +304,9 @@ function providerNote(provider: Provider, status: ProviderStatus): string {
 }
 
 function AgentOptions({prefs, onChange}: Controls): React.ReactElement {
-  const [agents, setAgents] = useState<ProviderAvailability>();
-  const [check, setCheck] = useState(0);
+  const {agents, checkAgain} = useProviderStatus();
   const sharingNote = React.useId();
   const selected = MODELS.find(model => model.id === prefs.model)!;
-  useEffect(() => {
-    const controller = new AbortController();
-    const {signal} = controller;
-    setAgents(undefined);
-    void desktopApi.agents(signal).then(status => {
-      if (!signal.aborted) setAgents(status ?? {Claude: 'unknown', Codex: 'unknown'});
-    }).catch(() => {
-      if (!signal.aborted) setAgents({Claude: 'unknown', Codex: 'unknown'});
-    });
-    return () => controller.abort();
-  }, [check]);
 
   const providers = <div className="pref-providers" role="group" aria-label="Provider">
     {(['Claude','Codex'] as const).map(provider => {
@@ -335,7 +323,7 @@ function AgentOptions({prefs, onChange}: Controls): React.ReactElement {
   </div>;
   return <>
     <Group title="Default agent" above={providers} action={
-      <button className="cue-pill" onClick={() => setCheck(n => n + 1)} disabled={!agents}>Check again</button>
+      <button className="cue-pill" onClick={checkAgain} disabled={!agents}>Check again</button>
     }>
       <Choice label="Model" value={prefs.model} options={MODELS.filter(model => model.provider === selected.provider)}
         change={model => onChange({model})} />
