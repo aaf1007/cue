@@ -1,3 +1,4 @@
+import type {EngineReview} from '../shared/engineReview.ts';
 import {isLaunchFilm, type MotionProposal} from '../shared/motionBrief.ts';
 import {revisionTarget} from './shotRenderer.ts';
 import {SceneError, validateScene, type MotionScene, type ShotRendering} from '../shared/scene.ts';
@@ -36,11 +37,11 @@ function schedule(film:FilmInput, digest:string, {skill,mode,override}:Pick<Run,
   return {revision,shots,count,native,keep};
 }
 
-export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override}: Omit<Run,'signal'|'confirm'>) {
+export function reviewEngineFilm(film: FilmInput, {engine,skill,seed,mode,override}: Omit<Run,'signal'|'confirm'>):Omit<EngineReview,'token'> {
   const manifest = describeEngine(engine);
   const {shots,count,keep} = schedule(film,manifest.digest,{skill,mode,override});
   const inputs = shots.filter(shot=>!keep.has(shot.index)).map(shot=>engineInput({engine,film,shot,count,seed}));
-  return {engine:manifest,skill,inputs,output:'editable-layers',mode,
+  return {engine:manifest,skill,inputs,output:'editable-layers',mode,...(override && {override}),
     cue:Array.from(keep,([index,reason])=>({shot:index+1,reason}))};
 }
 

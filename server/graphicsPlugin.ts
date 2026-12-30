@@ -1,3 +1,4 @@
+import type {EngineInput} from '../shared/engineReview.ts';
 import type {EngineManifest} from '../shared/skillLibrary.ts';
 import {createHash} from 'node:crypto';
 import {SceneError, type MotionScene} from '../shared/scene.ts';
@@ -6,10 +7,6 @@ import type {FilmInput, FilmShot} from './motionFilm.ts';
 import {compileScene, runGraphicsWorker} from './sceneCompiler.ts';
 
 export type GraphicsEngine = EngineManifest & {source: string};
-type EngineInput = {
-  width: number; height: number; frames: number; fps: number; shot: number; count: number; seed: number;
-  brand?: string; copy?: string; accent?: string; pictures?: string[];
-};
 
 export function readEngine(value: unknown): GraphicsEngine {
   const engine = value as GraphicsEngine;

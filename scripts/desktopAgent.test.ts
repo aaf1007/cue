@@ -2272,3 +2272,51 @@ test('the same hybrid package can direct the planner or run locally without send
   assert.equal((await runEngine(review.token)).after.scenes![0].name,'Engine side');
   assert.deepEqual(await calls(),[]);
 });
+
+test('mixed engine review binds the mode, schedule and one-shot override to the next approved run',async()=>{
+  const body=await engineExample('sprinkles',`({shot})=>({name:'Tile '+shot,layers:[{type:'circle',id:'ink',r:10}]})`);
+  const input={...body,brief:defaultMotion('Make a 2 second launch film for Cue'),skill:'sprinkles',mode:'auto'};
+  const review=await reviewEngine(input);
+  assert.ok(review.inputs.length>0);
+  assert.equal((await post('motion/engine-run',{token:review.token,approve:true,mode:'prefer'})).status,400);
+  const result=await runEngine(review.token);
+  const last=result.after.scenes!.length-1;
+  assert.equal(last,review.inputs.length);
+  assert.equal(result.after.scenes![last].rendering!.by,'cue');
+  const request=revision(input,result,'Regenerate this shot',last);
+  const single=await reviewEngine({...request,mode:undefined,override:true});
+  assert.equal(single.inputs.length,1);
+  const changed=await runEngine(single.token);
+  const version=changed.after.scenes![last].rendering!.preference;
+  assert.ok(version && version!=='cue');
+  assert.equal(version.skill,'sprinkles');
+  assert.deepEqual(changed.after.scenes!.slice(0,last),result.after.scenes!.slice(0,last));
+  await api('skills',{action:'remove',id:version.skill});
+  const next=revision(input,changed,'Regenerate this shot',last);
+  const payload={...next,skill:undefined,seed:undefined,mode:undefined};
+  assert.equal((await post('motion/renderer',{...payload,action:'redraw'})).status,422);
+  const once=await api<MotionProposal>('motion/renderer',{...payload,action:'cue-once'});
+  assert.deepEqual(once.after.scenes![last].rendering!.preference,version);
+  assert.deepEqual(await api('motion/draft',{...payload,check:once.scope}),{ok:true});
+  const reset=await api<MotionProposal>('motion/renderer',{...payload,action:'auto'});
+  assert.equal(reset.after.scenes![last].rendering!.preference,undefined);
+  assert.deepEqual(reset.after.scenes![last].layers,changed.after.scenes![last].layers);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('request boundaries reject invented routing, blind overrides and crossed shot previews',async()=>{
+  const {seed,...input}=await engineExample('ticker');
+  for (const flags of [{mode:'guess'},{override:true},{override:'yes'},{mode:'prefer',override:true},
+    {preference:'ticker'},{after:input}]) {
+    assert.equal((await post('motion/engine-review',{...input,seed,...flags})).status,400);
+  }
+  const film=await runEngine((await reviewEngine({...input,seed})).token);
+  const single=revision(input,film,'Regenerate this shot');
+  assert.equal((await post('motion/engine-review',{...single,seed,override:true})).status,400);
+  assert.equal((await post('motion/engine-review',{...single,seed,mode:'auto'})).status,400);
+  for (const change of [{action:'danger'},{action:'pin',source:'x'},{action:'cue',conversation:undefined}]) {
+    assert.equal((await post('motion/renderer',{...single,...change})).status,400);
+  }
+  assert.equal((await post('motion/renderer',{...single,action:'cue',conversation:randomUUID()})).status,409);
+  assert.deepEqual(await calls(),[]);
+});
