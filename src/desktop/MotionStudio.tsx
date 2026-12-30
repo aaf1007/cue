@@ -347,8 +347,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       if (proposal && !proposal.previewId) throw new Error('Keep your manual changes before switching renderer.');
       const scene=rendererTarget(current,command,selection);
       const rendering=shotRendering(scene);
-      const decision=rendererDecision({action:command.action,rendering,library,
-        selected:skill ?? (pending?.choice?.lead ? motionEngine(library,message,pending.choice) : undefined)});
+      const decision=rendererDecision({action:command.action,rendering,library,lead:skill?.id ?? choice.lead});
       const currentBrief=withShotKit(form,{rendering,edits:edits[scene.id],preview:proposal?.request?.brief});
       const input:MotionRequest={project:video.id,base,reference,conversation,motionPreview:proposal?.previewId,
         brief:{...currentBrief,mode:'revise',word:undefined,stills:[],
@@ -363,6 +362,7 @@ export function MotionStudio(props:Props):React.ReactElement {
       }
       const result=await desktopApi.changeRenderer(input,decision.action,signal);
       await preview(result,input,signal,message,'local');
+      if (command.action==='skill') book.consume(video.id,pending);
     });
   }
 

@@ -60,17 +60,20 @@ export type RendererDecision=
   | {kind:'local'; action:RendererAction}
   | {kind:'missing'; pin:EnginePin};
 
-export function rendererDecision({rendering,action,library,selected}:{
-  rendering?:ShotRendering; action:RendererCommand['action']; library:readonly InstalledSkill[]; selected?:DrawingSkill;
+export function rendererDecision({rendering,action,library,lead}:{
+  rendering?:ShotRendering; action:RendererCommand['action']; library:readonly InstalledSkill[]; lead?:string|null;
 }):RendererDecision {
   if (action==='cue' || action==='auto') return {kind:'local',action};
   const {by,preference,candidate}=rendering ?? {};
   const available=library.filter(canDraw);
   if (action==='skill') {
     const wanted=typeof preference==='object' ? preference : typeof by==='object' ? by : candidate;
-    const skill=selected ?? (wanted ? available.find(item=>matchesRenderer(item,wanted)) : available.length===1 ? available[0] : undefined);
+    const skill=lead!==undefined ? available.find(item=>item.id===lead) :
+      wanted ? available.find(item=>matchesRenderer(item,wanted)) : available.length===1 ? available[0] : undefined;
     if (!skill) {
-      if (typeof preference==='object') return {kind:'missing',pin:preference};
+      if (typeof preference==='object' && (lead===undefined || preference.skill===lead)) return {kind:'missing',pin:preference};
+      const selected=library.find(item=>item.id===lead);
+      if (selected && !selected.engine) throw new SceneError(selected.name+' provides guidance only. Choose a graphics engine for this shot.');
       throw new SceneError('Choose an installed skill with a graphics engine for this shot.');
     }
     if (typeof by==='object' && matchesRenderer(skill,by)) return {kind:'local',action:'pin'};

@@ -95,3 +95,14 @@ test('Auto follows the original shot decision after a different version was kept
     assert.deepEqual(rendererDecision({action:'regenerate',rendering,library:[skill]}),expected);
   }
 });
+
+test('a manual guide-only or missing lead cannot borrow another installed engine',()=>{
+  const guides={...skill,id:'light',name:'Sunlight',instructions:'Keep it soft.',engine:undefined};
+  const library=[guides,skill];
+  for (const lead of [guides.id,'removed',null]) {
+    assert.throws(()=>rendererDecision({action:'skill',rendering:automatic,library,lead}),/guidance only|choose/i);
+  }
+  assert.deepEqual(rendererDecision({action:'skill',rendering:automatic,library,lead:skill.id}),
+    {kind:'engine',skill,override:true});
+  assert.deepEqual(rendererDecision({action:'regenerate',rendering:pinned,library,lead:guides.id}),{kind:'engine',skill});
+});

@@ -75,6 +75,15 @@ export async function checkPackageChoices(api,hybrid) {
     assert.deepEqual(Object.keys(input).sort(),['count','fps','frames','height','seed','shot','width']);
     await chat('Render preview');
     await page.waitFor(q('.ms-renderer')+'?.innerText==="mosaic"');
+    await page.press(host+'[aria-label^="Skills ·"]');
+    await page.press('.direction-menu:popover-open [data-lead="sunlight"]');
+    await page.key('Escape');
+    await page.press(host+'textarea[aria-label="Message Cue"]');
+    await page.type('Use the skill’s version for this shot');
+    await chat('Review change');
+    await page.waitFor('!!'+q(host+'[role="alert"]')+' || '+q('[aria-label="Shot renderer"]')+'?.value!=="auto"');
+    assert.match(await page.evaluate(q(host+'[role="alert"]')+'?.innerText ?? ""'),/Sunlight.*guidance only/i);
+    assert.equal(await page.evaluate(q('[aria-label="Shot renderer"]')+'.value'),'auto');
     assert.deepEqual(approvals,[true]);
     assert.equal(await readFile('calls.jsonl','utf8'),requests);
     console.log('Imported all three package types. Reviewed Markdown guidance, then chose the standalone engine without a model call.');
