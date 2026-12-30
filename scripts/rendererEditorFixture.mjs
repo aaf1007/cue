@@ -24,7 +24,9 @@ export async function checkRendererChat(api) {
   const {id}=await post('videos',{title:'Acorn',projectId,mediaIds:[],style:'bold',format:{width:640,height:360}});
   const endpoint='/api/project/'+id;
   const original=await api(endpoint);
+  const approvals=[];
   const route=async(path,{method,postData})=>{
+    if (path==='/api/desktop/motion/engine-run') approvals.push(JSON.parse(postData).approve);
     if (path==='/api/desktop/skills/folder') return post('skills/preview',{folder:'launch-video',files});
     return api(path,{method,body:postData && JSON.parse(postData)});
   };
@@ -55,7 +57,35 @@ export async function checkRendererChat(api) {
       await page.type('Make a two second launch video for Acorn');
       await page.press('[aria-label="Review motion brief"]');
       await wait('.cue-motion-thread');
+      const mode='[aria-label="Rendering preference"]';
+      const chat=text=>pressText(page,'.cue-motion-thread button',text);
+      await wait(mode);
+      assert.equal(await page.evaluate(q(mode+' [aria-pressed=true]')+'.innerText'),'Auto');
       await capture(page,'brief');
+      await chat('Prefer skill’s engine');
+      await chat('Review engine');
+      const panel='[aria-label="Review engine access"]';
+      await wait(panel);
+      assert.match(await page.evaluate(q(panel)+'.innerText'),/11 shots/);
+      assert.deepEqual(approvals,[]);
+      await chat('Cancel');
+      await wait(mode);
+      await chat('Auto');
+      await chat('Review engine');
+      await wait(panel);
+      const info=await page.evaluate(q(panel)+'.innerText');
+      assert.match(info,/10 shots/);
+      assert.match(info,/brand closing card/);
+      assert.doesNotMatch(info,/pictures\/|token|pinned-modules/);
+      assert.deepEqual(approvals,[false]);
+      await capture(page,'access');
+      await chat('Render preview');
+      await page.waitFor('document.querySelectorAll(".ms-renderer").length===11',{timeout:45000});
+      await wait('.mc-draft');
+      assert.deepEqual(approvals,[false,true]);
+      assert.equal(await page.evaluate(q('.ms-strip button:last-child .ms-renderer')+'.innerText'),'Cue');
+      assert.equal(await page.evaluate(q('.ms-renderer')+'.innerText'),'launch-stock');
+      await capture(page,'mixed');
       assert.equal((await api(endpoint)).hash,original.hash);
       console.log('Installed guides, added the reviewed engine on the same revision and opened the motion brief.');
     } catch (error) {
