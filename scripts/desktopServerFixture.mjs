@@ -32,14 +32,14 @@ export async function startFixtureServer({directory} = {}) {
   });
   await import(path.join(app, 'server/index.mjs'));
   const {port, token} = await ready;
-  return async (route, {method = 'GET', body, base} = {}) => {
+  return async (route, {method = 'GET', body, base, signal} = {}) => {
     assert.ok(route.startsWith('/api/'));
     const headers = {Authorization: 'Bearer ' + token};
     if (base) headers['X-Base-Hash'] = base;
     const upload = Buffer.isBuffer(body);
     if (body) headers['Content-Type'] = upload ? 'application/octet-stream' : 'application/json';
     const response = await fetch('http://127.0.0.1:' + port + route, {
-      method, headers, body: upload ? body : JSON.stringify(body), redirect: 'error',
+      method, headers, signal, body: upload ? body : JSON.stringify(body), redirect: 'error',
     });
     if (!response.ok) throw new Error(route + ' failed: ' + await response.text());
     if (response.headers.get('content-type') === 'image/png') return Buffer.from(await response.arrayBuffer());

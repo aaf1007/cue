@@ -1,11 +1,10 @@
 // What a creator sees when a save fails. The real workspace, editor and styles run in a disposable Chrome
 // profile against an in-memory project: no server, library, media or outside requests.
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
-import {readFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {after, before, beforeEach, test} from 'node:test';
-import {build} from 'esbuild';
+import {desktopEditorBundle} from './desktopEditorBundle.ts';
 
 const {launch, CHROME} = createRequire(import.meta.url)('./cdp.mjs');
 const skip = !existsSync(CHROME) && 'Set STUDIO_CHROME to run the editor fixture';
@@ -129,23 +128,7 @@ let opened = 0;
 
 before(async () => {
   if (skip) return;
-  const {outputFiles} = await build({
-    stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'},
-    bundle: true, write: false, outdir: 'fixture', format: 'iife', jsx: 'automatic', loader: {'.woff2': 'dataurl'},
-    define: {'process.env.NODE_ENV': '"production"', 'import.meta.url': JSON.stringify(ORIGIN)}, logLevel: 'error',
-    plugins: [{name: 'no-chat', setup(builder) {
-      builder.onLoad({filter: /\/desktop\/AgentChat\.tsx$/}, () => ({
-        loader: 'tsx', contents: 'export function AgentChat() { return <aside className="chat cue-chat"/>; }',
-      }));
-    }}, {name: 'local-fonts', setup(builder) {
-      // The bundle has no address of its own to load the fonts beside it from.
-      builder.onLoad({filter: /\/remotion\/fonts\.ts$/}, async ({path}) => ({
-        loader: 'ts',
-        contents: (await readFile(path, 'utf8')).replace(/new URL\('([^']+)', import\.meta\.url\)/g, (_, name: string) =>
-          `new URL('data:font/woff2;base64,${readFileSync('node_modules/' + name, 'base64')}')`),
-      }));
-    }}],
-  });
+  const outputFiles = await desktopEditorBundle(fixture, ORIGIN);
   page = await launch({width: 1440, height: 900});
   await page.send('Fetch.enable', {patterns: [{urlPattern: 'http*'}]});
   page.on('Fetch.requestPaused', ({requestId}) => void page.send('Fetch.fulfillRequest', {
