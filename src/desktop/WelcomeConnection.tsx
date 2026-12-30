@@ -62,9 +62,10 @@ type ConnectionProps = {
   onPick: (provider: Provider) => void;
   onContinue: (provider: Provider) => void;
   onPrivacy: () => void;
+  children?: React.ReactNode;
 };
 
-export function WelcomeConnection({provider, onPick, onContinue, onPrivacy}: ConnectionProps): React.ReactElement {
+export function WelcomeConnection({provider, onPick, onContinue, onPrivacy, children}: ConnectionProps): React.ReactElement {
   const {agents, checkAgain} = useProviderStatus();
   useEffect(() => {
     if (!provider) return;
@@ -89,6 +90,7 @@ export function WelcomeConnection({provider, onPick, onContinue, onPrivacy}: Con
       })}
     </div>
     <button type="button" className="welcome-link" onClick={onPrivacy}>What can my AI see?</button>
+    <div className="welcome-actions">{children}</div>
   </>;
 
   const name = names[provider];
@@ -98,7 +100,10 @@ export function WelcomeConnection({provider, onPick, onContinue, onPrivacy}: Con
     <CameraGuide celebrate hint="Your provider’s plan and usage limits still apply. You can switch in Settings → Agent.">
       I found {name} on this Mac. Let’s see what goes into a message.
     </CameraGuide>
-    <button type="button" className="welcome-primary" onClick={() => onContinue(provider)}>Continue with {name} →</button>
+    <div className="welcome-actions">
+      <button type="button" className="welcome-primary" onClick={() => onContinue(provider)}>Continue with {name} →</button>
+      {children}
+    </div>
     <p className="welcome-disclaimer">No footage has been shared. Your provider’s usage limits apply.</p>
   </>;
 
@@ -109,8 +114,11 @@ export function WelcomeConnection({provider, onPick, onContinue, onPrivacy}: Con
         status === 'signed-out' ? name + ' is installed. Let’s sign in.' : 'I couldn’t verify your sign-in. Try these steps, then check again.'}
     </CameraGuide>
     {status && <SetupSteps provider={provider} status={status}/>}
-    <button type="button" className="welcome-primary" disabled={!agents} onClick={checkAgain}>
-      {agents ? 'Check connection' : 'Checking…'}
-    </button>
+    <div className="welcome-actions">
+      <button type="button" className="welcome-primary" disabled={!agents} onClick={checkAgain}>
+        {agents ? 'Check connection' : 'Checking…'}
+      </button>
+      {children}
+    </div>
   </>;
 }

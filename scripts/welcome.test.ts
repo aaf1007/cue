@@ -17,6 +17,7 @@ const fixture = `
   import {SharingExample} from './src/desktop/WelcomeGuide.tsx';
   import {WelcomeConnection} from './src/desktop/WelcomeConnection.tsx';
   import {PickEnding, PracticePlayback} from './src/desktop/WelcomePractice.tsx';
+  import {Welcome} from './src/desktop/Welcome.tsx';
 
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   window.requests = [];
@@ -40,6 +41,13 @@ const fixture = `
       {connect === 'practice' ? <Practice/> : connect ? <Connect/> : <SharingExample />}
     </div>
   </div>));
+  window.tour = opening => {
+    window.result = null;
+    window.agents = () => ({Codex:'ready', Claude:'missing'});
+    flushSync(() => root.render(<div className="cue-desktop" key={++run} data-reduce-motion="false">
+      <Welcome opening={opening} reduced={false} onFinish={value => {window.result = value;}}/>
+    </div>));
+  };
 `;
 
 type Page = {
@@ -183,4 +191,39 @@ test('Reduce Motion waits for Play, and leaving practice discards the playback t
   } finally {
     await page.send('Emulation.setEmulatedMedia', {features: [{name:'prefers-reduced-motion', value:'no-preference'}]});
   }
+});
+
+for (const opening of ['practice', 'connect']) {
+  test(opening + ' leads to privacy before saving an account choice', {skip}, async () => {
+    await page.evaluate(`tour('${opening}')`);
+    if (opening === 'practice') {
+      await click('[data-shot=Sunset]');
+      assert.deepEqual(await page.evaluate('requests'), []);
+      await click('.welcome-primary');
+    }
+    await page.waitFor('!!document.querySelector("[data-status=ready]")');
+    await click('[data-provider=Codex]');
+    await click('.welcome-primary');
+    await click('[aria-label="Add stills"]');
+    assert.equal(await page.evaluate('result'), null);
+    await click('.welcome-back');
+    await click('.welcome-primary');
+    assert.match(await visible('.welcome-receipt'), /No stills/);
+    await click('.welcome-primary');
+    assert.equal(await page.evaluate('result'), 'Codex');
+    assert.equal(await page.evaluate('requests.every(url => url === "/api/agents")'), true);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('Escape from setup keeps preferences and editing without AI is an explicit choice', {skip}, async () => {
+  await page.evaluate("tour('connect')");
+  await click('[data-provider=Claude]');
+  await page.key('Escape');
+  assert.equal(await page.evaluate('result'), 'skip');
+  await page.evaluate("tour('practice')");
+  await click('[data-shot=Swell]');
+  await click('.welcome-manual');
+  assert.equal(await page.evaluate('result'), 'manual');
+  assert.deepEqual(page.errors, []);
 });
