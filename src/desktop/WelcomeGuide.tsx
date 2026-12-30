@@ -1,5 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {PixelCamera} from './PixelArt.tsx';
+import {ShotPhoto} from './WelcomeArtwork.tsx';
+import type {Ending} from './WelcomePractice.tsx';
 import './welcomeGuide.css';
 
 export function WelcomeTitle({children, mark}: {children: React.ReactNode; mark: string}): React.ReactElement {
@@ -31,15 +33,16 @@ export function CameraGuide({children, hint, celebrate = false}: {
   }, []);
   return <div className="welcome-guide">
     <button type="button" ref={camera} className="welcome-camera" aria-label="Camera hint" aria-pressed={help}
+      title={help ? 'Hide hint' : 'Ask the camera for a hint'}
       onClick={() => setHelp(value => !value)}>
-      <span key={String(help)} data-hop={celebrate || help}><PixelCamera /></span>
+      <span key={String(help)} data-hop={celebrate || help}><PixelCamera celebrate={celebrate || help}/></span>
     </button>
     <p className="welcome-hint" role="status">{help ? hint : children}</p>
   </div>;
 }
 
 // This is a sample request. It must work offline, without reading clips or granting real sharing permissions.
-export function SharingExample(): React.ReactElement {
+export function SharingExample({ending = 'Swell'}: {ending?: Ending}): React.ReactElement {
   const [stills, setStills] = useState(false);
   const [words, setWords] = useState(false);
   return <>
@@ -48,7 +51,7 @@ export function SharingExample(): React.ReactElement {
       Try a switch to see what your AI would get with this message.
     </CameraGuide>
     <section className="welcome-example" aria-label="Sample message">
-      <strong>“Hold the last wave a little longer.”</strong>
+      <strong>“Hold the {ending === 'Sunset' ? 'sunset' : 'last wave'} a little longer.”</strong>
       <div className="welcome-switches">
         <button type="button" role="switch" aria-label="Add stills" aria-checked={stills}
           onClick={() => setStills(value => !value)}>Add stills</button>
@@ -58,12 +61,7 @@ export function SharingExample(): React.ReactElement {
       <div className="welcome-receipt" role="status" aria-atomic="true">
         <b>Included</b> · Your prompt, clip numbers, timing and style
         <div>
-          {stills ? <><svg aria-hidden="true" viewBox="0 0 58 32">
-            <path fill="#ffcb97" d="M0 0h58v32H0z"/><circle fill="#fff88e" cx="39" cy="13" r="7"/>
-            <path fill="#094e66" d="M0 24Q21 25 33 15T58 10V32H0Z"/>
-            <path fill="#58cfcc" d="M0 29Q27 28 35 19T58 13V32H0Z"/>
-            <path fill="none" stroke="white" strokeWidth="2" d="M0 23Q24 24 34 14T58 9"/>
-          </svg>1 still</> : 'No stills'}
+          {stills ? <><span data-shot={ending}><ShotPhoto shot={ending}/></span>1 still</> : 'No stills'}
           <span>·</span>{words ? '“That’s the one!”' : 'No transcript'}
         </div>
       </div>

@@ -20,6 +20,12 @@
 .welcome-camera::after {
   content: ""; position: absolute; inset: auto 10% -3px; height: 7%; background: #092c885c; filter: blur(4px); border-radius: 50%;
 }
+.welcome-camera::before {
+  content: "?"; position: absolute; top: 0; left: -7%; z-index: 1; display: grid; place-items: center;
+  width: 1.43em; aspect-ratio: 1; border-radius: 50%; background: #ffed63; color: #102865;
+  font: 760 1em/1 var(--ui-font); box-shadow: 0 2px 4px #00329945; transform: rotate(-12deg);
+}
+.welcome-camera[aria-pressed="true"]::before { content: "×"; transform: none; }
 .welcome-camera span, .welcome-camera svg { display: block; transform-origin: 50% 90%; }
 .welcome-camera svg {
   width: 100%;
@@ -71,5 +77,5 @@
 }
 .welcome-receipt { border-top: 1px dashed #afbbd3; padding-top: .9em; font-size: .91em; }
 .welcome-receipt > div { min-height: 2.6em; }
-.welcome-receipt svg { width: 3.55em; border-radius: .3em; }
+.welcome-receipt [data-shot] { width: 3.55em; height: 2em; overflow: hidden; border-radius: .3em; }
 .welcome-disclaimer { color: white; font-size: .9em; font-weight: 500; margin: 0; text-shadow: 0 1px 4px #10388a; }

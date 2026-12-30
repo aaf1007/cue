@@ -39,12 +39,13 @@ export function PixelIcon({name, size = 25}: {name: keyof typeof symbols; size?:
   </svg>;
 }
 
-export function PixelCamera(): React.ReactElement {
+export function PixelCamera({celebrate = false}: {celebrate?: boolean} = {}): React.ReactElement {
   return <svg aria-hidden="true" viewBox="0 0 25 22" shapeRendering="crispEdges" fill="none">
     <path fill="var(--camera-shadow, #162f91)" d={cameraPaths.shadow} />
     <path fill="var(--camera-body, #286df8)" d={cameraPaths.body} />
     <path fill="var(--camera-glass, #a5e3ff)" d={cameraPaths.glass} />
-    <path className="camera-eyes" fill="white" d={cameraPaths.eyes} />
+    <path className="camera-eyes" fill="white"
+      d={celebrate ? 'M6 15v-2h1v-1h2v1h1v2H9v-1H7v1zM12 15v-2h1v-1h2v1h1v2h-1v-1h-2v1z' : cameraPaths.eyes} />
     <path fill="#183eb1" d={cameraPaths.base} />
   </svg>;
 }
