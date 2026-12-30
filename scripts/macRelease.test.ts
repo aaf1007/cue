@@ -20,6 +20,9 @@ const draft = {
 for (const channel of ['preview', 'stable'] as const) {
   test(channel + ' draft maps to the correct Cue update feed', () => {
     const plan = releasePlan('0.1.10', channel, ['v0.1.9']);
+    assert.equal(plan.title, channel === 'preview'
+      ? 'Cue 0.1.10 · Public beta for Apple silicon'
+      : 'Cue 0.1.10 for Apple silicon (stable)');
     const release = {...draft, prerelease: plan.prerelease};
     assert.equal(checkDraft(release, plan, sha), hash);
     for (const installed of ['preview', 'stable'] as const) {

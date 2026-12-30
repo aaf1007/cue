@@ -23,7 +23,7 @@ if (operation === 'preflight') {
 } else if (operation === 'publish' && /^[0-9a-f]{64}$/.test(MANIFEST_SHA256)) {
   const files = [...plan.files, 'SHA256SUMS.txt'].map(file => 'dist/release/assets/' + file);
   read('gh', 'release', 'create', plan.tag, '--repo', repo, '--target', commit, '--draft', '--generate-notes',
-    '--title', 'Cue ' + version + ' for Apple silicon (' + CHANNEL + ')', '--prerelease=' + plan.prerelease, ...files);
+    '--title', plan.title, '--prerelease=' + plan.prerelease, ...files);
   const [draft, duplicate] = releases();
   if (!draft || duplicate || checkDraft(draft, plan, commit) !== MANIFEST_SHA256) {
     throw new ReleaseError('Could not verify the uploaded draft against the signing job. Check the draft before retrying.');
