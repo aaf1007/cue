@@ -3,7 +3,8 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {exportName, movieMime, readableSize, type ExportFile, type Share} from '../../shared/exports.ts';
 import {api, mediaUrl} from '../api.ts';
-import {IconExport, IconFrames} from './icons.tsx';
+import {IconExport} from './icons.tsx';
+import {IconFolder} from './homeIcons.tsx';
 import {Menu} from './Menu.tsx';
 import '../share.css';
 
@@ -109,7 +110,7 @@ const Body: React.FC<{project: string; share: Share | null; onShare: (share: Sha
             )}
           </div>
           {!review && sharesFiles(chosen) ? <button type="button" className="card-row" disabled={busy} onClick={() => void sheet()}><IconExport /><span>AirDrop, Messages…</span></button> : null}
-          <button type="button" className="card-row" onClick={() => void attempt(() => api.showInFinder(project, chosen))}><IconFrames /><span>Show in Finder</span></button>
+          <button type="button" className="card-row" onClick={() => void attempt(() => api.showInFinder(project, chosen))}><IconFolder/><span>Show in Finder</span></button>
         </>
       ) : <p className="muted small">Nothing is exported yet. Export first, then share the video from here.</p>}
       {said ? <p role={said.bad ? 'alert' : 'status'} className={said.bad ? 'bin-error' : 'muted small'}>{said.text}</p> : null}

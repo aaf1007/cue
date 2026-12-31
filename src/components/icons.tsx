@@ -28,6 +28,7 @@ import {CrosshairSimpleIcon} from '@phosphor-icons/react/dist/ssr/CrosshairSimpl
 import {CursorIcon} from '@phosphor-icons/react/dist/ssr/Cursor';
 import {DownloadSimpleIcon} from '@phosphor-icons/react/dist/ssr/DownloadSimple';
 import {EraserIcon} from '@phosphor-icons/react/dist/ssr/Eraser';
+import {EyeIcon} from '@phosphor-icons/react/dist/ssr/Eye';
 import {FilePlusIcon} from '@phosphor-icons/react/dist/ssr/FilePlus';
 import {FilmSlateIcon} from '@phosphor-icons/react/dist/ssr/FilmSlate';
 import {FolderOpenIcon} from '@phosphor-icons/react/dist/ssr/FolderOpen';
@@ -41,8 +42,11 @@ import {ImagesSquareIcon} from '@phosphor-icons/react/dist/ssr/ImagesSquare';
 import {InfoIcon} from '@phosphor-icons/react/dist/ssr/Info';
 import {IntersectThreeIcon} from '@phosphor-icons/react/dist/ssr/IntersectThree';
 import {KeyboardIcon} from '@phosphor-icons/react/dist/ssr/Keyboard';
+import {LightningIcon} from '@phosphor-icons/react/dist/ssr/Lightning';
 import {LinkSimpleIcon} from '@phosphor-icons/react/dist/ssr/LinkSimple';
 import {LockSimpleIcon} from '@phosphor-icons/react/dist/ssr/LockSimple';
+import {LockSimpleOpenIcon} from '@phosphor-icons/react/dist/ssr/LockSimpleOpen';
+import {MagicWandIcon} from '@phosphor-icons/react/dist/ssr/MagicWand';
 import {MagnetStraightIcon} from '@phosphor-icons/react/dist/ssr/MagnetStraight';
 import {MagnifyingGlassIcon} from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import {MagnifyingGlassMinusIcon} from '@phosphor-icons/react/dist/ssr/MagnifyingGlassMinus';
@@ -177,6 +181,11 @@ export const IconLock = glyph(LockSimpleIcon);
 export const IconPlayback = glyph(PlayCircleIcon);
 export const IconSidebar = glyph(SidebarSimpleIcon);
 export const IconTracks = glyph(RowsIcon);
+
+export const IconAuto = glyph(MagicWandIcon);
+export const IconQuick = glyph(LightningIcon);
+export const IconEye = glyph(EyeIcon);
+export const IconUnlock = glyph(LockSimpleOpenIcon);
 
 // Cue-specific editing diagrams and motion previews use the same 16-unit grid.
 type P = {size?: number; className?: string};

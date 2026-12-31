@@ -9,7 +9,7 @@ import {DesktopExport} from '../desktop/ExportDialog.tsx';
 import type {DesktopExportDefaults, ExportAudio} from '../desktop/exportOptions.ts';
 import {ExportHistory} from './ExportHistory.tsx';
 import {useFrameExport, type FrameCut} from './FrameExport.tsx';
-import {IconCamera, IconChevron, IconClose, IconExport, IconFrames} from './icons.tsx';
+import {IconCamera, IconChevron, IconClose, IconExport, IconHistory} from './icons.tsx';
 import {Card, Menu} from './Menu.tsx';
 
 const INTERRUPTED: RenderStatus = {id: '', stage: 'error', progress: 0, error: 'Export interrupted. Try again.'};
@@ -142,7 +142,7 @@ function VideoExports({project, empty, audio, desktop, saveCut, captureFrame, no
                   onClick={() => {close(); void start({format:'mov'});}}><IconExport/><span>Export QuickTime</span><small>MOV</small></button>
                 <button type="button" className="card-row frame-export" disabled={empty || frame.busy} title={empty ? 'Add clips first' : 'The frame at the playhead, full size and without guides'}
                   onClick={() => {close(); void frame.saveFrame();}}><IconCamera/><span>Save this frame</span><small>PNG</small></button>
-                <button type="button" className="card-row exports-trigger" aria-haspopup="dialog" onClick={() => {close(); setHistory(true);}}><IconFrames/><span>Past exports</span></button>
+                <button type="button" className="card-row exports-trigger" aria-haspopup="dialog" onClick={() => {close(); setHistory(true);}}><IconHistory/><span>Past exports</span></button>
               </>
             )}
           </Menu>

@@ -3,6 +3,7 @@ import {Thumbnail} from '@remotion/player';
 import {Vlog} from '../../remotion/Vlog.tsx';
 import {clipSpans, type ClipSpan} from '../../shared/timing.ts';
 import {totalFrames, type EditDoc, type MediaInfo} from '../../shared/types.ts';
+import {IconLock, IconUnlock} from '../components/icons.tsx';
 import {cutUrls} from '../api.ts';
 import {editorPrivacy} from './editorPrivacy.ts';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
@@ -93,9 +94,7 @@ export function ShotStrip({project,edit,media,frame,locks,fixed,changed,selected
           aria-label={(isLocked?'Unlock ':'Lock ')+name.toLowerCase()} aria-pressed={isLocked}
           title={saved?'Open Decisions and locks to unlock this saved shot':isLocked?'Unlock to let Cue change this shot':'Keep this shot, its timing and its layers fixed in future edits'}
           onClick={()=>onLock?.(clip.id)}>
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-            <rect x="3" y="7" width="10" height="7" rx="2"/><path d={isLocked?'M5 7V5a3 3 0 0 1 6 0v2':'M5 7V5a3 3 0 0 1 6 0'}/>
-          </svg>
+          {isLocked ? <IconLock size={14} weight="fill"/> : <IconUnlock size={14}/>}
         </button>}
       </div>;
     })}

@@ -13,7 +13,8 @@ const symbols = {
     <path fill="light-dark(#df357d, #fa529c)" d="M5 1h6v1h2v1h1v1h1v2h1v3h-1v1h-1v1H9v2h1v2H9v1H5v-1H3v-1H2v-1H1v-2H0V6h1V4h1V3h1V2h2z" />
     <path fill="white" d="M5 3h1v1h1v1H6v1H5V5H4V4h1zM10 4h1v1h1v1h-1v1h-1V6H9V5h1zM2 7h1v1h1v1H3v1H2V9H1V8h1zM4 12h1v1h1v1H5v1H4v-1H3v-1h1z" />
   </>,
-  skills: <path fill="light-dark(#079458, #26ce82)" d="M10 1h2v2h2v1h-2v2h-2V4H8V3h2zM4 2h1v2h1v2h1v1h1v1h1v1H7v1H6v2H5v2H4v-2H3v-2H2V9H0V8h1V7h1V6h1V4h1zM11 9h1v2h2v1h1v1h-2v1h-1v2h-1v-2h-1v-1H8v-1h1v-1h2z" />,
+  skills: <path fill="light-dark(#07864e, #26ce82)" d="M8 0h3v1h1v2h-1v1h4v4h-1V7h-2v1h-1v2h1v1h2v-1h1v5H4v-4H3v1H1v-1H0V8h1V7h2v1h1V4h4V3H7V1h1Z"/>,
+  effects: <path fill="light-dark(#07864e, #26ce82)" d="M0 3h7v2H2v2h4v2H2v4H0ZM8 3h2v2h1v1h1V5h1V3h2v3h-1v1h-1v2h1v1h1v3h-2v-2h-1v-1h-1v1h-1v2H8v-3h1V9h1V7H9V6H8Z"/>,
   project: <path fill="light-dark(#cb680e, #ff993f)" fillRule="evenodd" d="M2 1h6v1h1v1h6v11h-1v1H2v-1H1V2h1zM2 6v7h12V6z" />,
   images: <path fill="light-dark(#8054db, #a57bff)" fillRule="evenodd" d="M2 2h12v1h1v11H1V3h1zM2 12l4-5 3 3 2-2 3 4zM10 4h2v2h-2z" />,
   sounds: <path fill="light-dark(#079458, #2bcf87)" d="M6 3h3V2h4V1h2v10h-1v1h-3v-1h-1V9h1V8h2V5H9v1H7v7H6v1H2v-1H1v-2h1v-1h3V3z" />,
@@ -26,7 +27,7 @@ const symbols = {
 const tabIcons: Record<LibraryTab, keyof typeof symbols> = {
   media: 'video', images: 'images', sounds: 'sounds',
   captions: 'captions', text: 'text', overlays: 'overlays',
-  effects: 'skills', transitions: 'transitions', styles: 'looks',
+  effects: 'effects', transitions: 'transitions', styles: 'looks',
 };
 
 export function assetIcon(tab: LibraryTab): React.ReactElement {

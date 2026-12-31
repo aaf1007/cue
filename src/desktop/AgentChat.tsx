@@ -22,7 +22,10 @@ import {api, onEvent} from '../api.ts';
 import {AssistantText} from '../components/AssistantText.tsx';
 import type {ChatHandle} from '../components/ChatPanel.tsx';
 import type {EditorHandle} from '../components/EditView.tsx';
-import {IconCheck, IconClose, IconCompose, IconHistory, IconNotes, IconPlay, IconPlus, IconSearch, IconSend, IconSettings, IconStop} from '../components/icons.tsx';
+import {
+  IconCheck, IconClose, IconCompose, IconEye, IconHistory, IconMedia, IconNotes,
+  IconPlay, IconPlus, IconSearch, IconSend, IconStop, IconStyle,
+} from '../components/icons.tsx';
 import {
   ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkPreview, checkRestore, checkReview, checkWatch,
   matchVideoMessage, mayApply, previewEdit, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
@@ -695,17 +698,13 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       review={()=>previous && void review(previous,'compare')}/>}
     <div className="cue-chat-top">
       <button className="cue-pill" title="Choose recordings for this video or import more" onClick={props.onMedia}>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.1">
-          <rect x="2" y="1.8" width="12" height="12.4" rx="2"/><path d="M5 2v12m6-12v12M2 5h3m6 0h3M2 8h12M2 11h3m6 0h3"/>
-        </svg>
+        <IconMedia size={15} weight="regular"/>
         <span>Media <small>· {video.mediaIds.length}</small></span>
       </button>
       {props.onFind && <button className="cue-pill cue-chat-find" onClick={props.onFind} aria-label="Find a moment"
         title="Find a moment locally without sharing"><IconSearch size={15}/><span>Find a moment</span></button>}
       <button className="cue-pill cue-chat-styles" title="Reuse colors, typography and treatments" onClick={props.onStyles}>
-        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round">
-          <path d="m1.5 5 6.5-3.5L14.5 5 8 8.5zM1.5 8 8 11.5 14.5 8M1.5 11 8 14.5l6.5-3.5"/>
-        </svg>
+        <IconStyle size={15} weight="regular"/>
         Saved looks{current?.edit.preset && ' · 1'}
       </button>
       <div className="cue-chat-tools">
@@ -853,7 +852,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
             if (!request) void compose(chat.draft, 'context');
             else setExpanded(!expanded);
           }}>
-          <IconSettings size={16}/><span>What Cue sees</span>{included.length > 0 && <b>+{included.length}</b>}
+          <IconEye size={16}/><span>What Cue sees</span>{included.length > 0 && <b>+{included.length}</b>}
         </button>}
         {active ? <button type="button" disabled={active.committing} className="cue-icon cue-primary" aria-label="Stop request" title="Stop request"
           onClick={event => {

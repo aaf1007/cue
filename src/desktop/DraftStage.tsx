@@ -10,7 +10,7 @@ import {cutUrls} from '../api.ts';
 import {draftComment, draftRequest, type Spot} from '../commentDraft.ts';
 import {CommentBox, usePictureClick} from '../components/CommentBox.tsx';
 import {CommentPins, useCommenting} from '../components/CommentsPanel.tsx';
-import {IconMute, IconPause, IconPlay, IconSettings, IconVolume} from '../components/icons.tsx';
+import {IconLock, IconMute, IconPause, IconPlay, IconSettings, IconVolume} from '../components/icons.tsx';
 import type {Comparison} from './AgentDialogs.tsx';
 import {previewEdit, type Turn} from './agentChat.ts';
 import {previewClock} from './session.ts';
@@ -153,9 +153,7 @@ export function DraftStage({comparison,previous,locks,busy,muted,selected,onSele
       <button className="cue-pill" disabled={locked} onClick={onDiscard} title="Dismiss this preview and return to your saved cut">Discard</button>
       {!hasContent(before) && !!edit.clips.length && !lockOpening && <button className="cue-pill" disabled={locked || original}
         title="Keep this draft and prevent changes to its first shot" onClick={()=>onKeep(true)}>
-          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.2">
-            <rect x="2.5" y="6.5" width="11" height="8" rx="2"/><path d="M5 6.5V4.8a3 3 0 0 1 6 0v1.7"/>
-          </svg>Keep &amp; lock opening
+          <IconLock size={14}/>Keep &amp; lock opening
         </button>}
       <button className="cue-pill cue-primary" disabled={locked || original} title="Save the complete preview as one undoable edit" onClick={()=>onKeep(false)}>Keep</button>
     </footer>
