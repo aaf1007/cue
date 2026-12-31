@@ -183,6 +183,26 @@ For a color change, try “Keep the motion, change the background to blue” and
 
 The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows. The [recreation handoff](#recreate-a-launch-film-with-a-new-brand) explains what it would take to preserve every shot and animation when changing brands.
 
+### Compare published videos
+
+In the desktop app, open **Insights → Explore sample** to try a report without an account. Choose **Import report** for your own videos. Review the titles, available measurements and skipped rows before saving.
+
+Use a UTF-8 CSV or tab-separated export with English headers, up to 2 MB and 1,500 videos. Each video needs an ID and at least one measurement. Keep IDs as text so spreadsheet rounding cannot change them.
+
+| Platform | What to export |
+| --- | --- |
+| Instagram Reels | In Meta Business Suite, select Reels and include Post ID or Permalink, Description and metrics such as Views, Reach and Saves. If the export contains both Plays and Views, keep one. |
+| TikTok | In TikTok Studio, use one row per video with Video ID or Video link, Video title and metrics such as Video views, Likes and Shares. |
+| YouTube | In [Studio’s Advanced mode](https://support.google.com/youtube/answer/9717005), filter to Shorts if desired. Export by video and pick `Table data.csv` with Content, Video title and Views. |
+
+Creators with developer access can choose **Use an access token** for a one-time read. [Instagram professional accounts](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media/insights) require an Instagram Login token with `instagram_business_basic` and `instagram_business_manage_insights`. [TikTok](https://developers.tiktok.com/docs/en/tiktok-api-v2-video-list) requires `video.list`. Cue requests up to 20 recent public videos, looking through at most 60 recent Instagram posts for Reels. Cue sends the token to the selected platform through the local desktop service, discards it after the request and never refreshes in the background. Use the CSV option if you don't have a token. Never paste a password.
+
+**Rank by** changes the comparison across the report. Searching narrows the list and leaves the summary alone. A dash means the measurement was missing. Cue omits totals for incomplete columns, averages, percentages and reach. The platforms count views differently.
+
+Select a video and choose its **Cue edit** to reopen it later. Link the same edit on another platform to see its results alongside the first. Links point to the current edit. They don’t freeze a version. Saving replaces that platform’s report, keeping links only for matching post IDs. A Reel permalink and a numeric media ID are different keys, so stick to one format when refreshing.
+
+Reports and links stay in the app profile on this Mac, outside projects, exports and AI requests. **Forget report** removes that platform’s local data without changing published posts or Cue edits.
+
 ### Library, recovery and migration
 
 The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles.

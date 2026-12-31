@@ -3,14 +3,16 @@ import {metrics, metricKeys, type Metric, type VideoStats} from '../../shared/cr
 import {IconSearch} from '../components/icons.tsx';
 import {rankVideos} from './creatorReports.ts';
 
-function display(metric: Metric, value?: number): string {
+export function displayMetric(metric: Metric, value?: number): string {
   if (value === undefined) return '—';
   const unit = metric === 'watchSeconds' ? 's' : metric === 'completion' ? '%' : '';
   if (value > 0 && value < 0.01) return '<' + (0.01).toLocaleString() + unit;
   return value.toLocaleString(undefined, {maximumFractionDigits:2}) + unit;
 }
 
-export function VideoRanking({videos}: {videos:VideoStats[]}): React.ReactElement {
+export function VideoRanking({videos, edit}: {
+  videos:VideoStats[]; edit?:(video:VideoStats, metric:Metric) => React.ReactNode;
+}): React.ReactElement {
   const available = metricKeys.filter(key => videos.some(row => row[key] !== undefined));
   const [metric, setMetric] = useState<Metric>(available[0]);
   const [query, setQuery] = useState('');
@@ -27,9 +29,9 @@ export function VideoRanking({videos}: {videos:VideoStats[]}): React.ReactElemen
       <label>Rank by<select aria-label="Rank by" value={metric} onChange={({target}) => {
         setMetric(target.value as Metric); setChoice(''); setLimit(30);
       }}>{available.map(key => <option key={key} value={key}>{metrics[key]}</option>)}</select></label>
-      {total !== undefined && <div>Total {metrics[metric].toLowerCase()}<strong>{display(metric,total)}</strong></div>}
-      <div>Median per video<strong>{display(metric,median)}</strong></div>
-      <div>Best video<strong>{display(metric,records[0][metric])}</strong></div>
+      {total !== undefined && <div>Total {metrics[metric].toLowerCase()}<strong>{displayMetric(metric,total)}</strong></div>}
+      <div>Median per video<strong>{displayMetric(metric,median)}</strong></div>
+      <div>Best video<strong>{displayMetric(metric,records[0][metric])}</strong></div>
     </div>
     <div className="insights-columns">
       <section className="insights-rank">
@@ -43,7 +45,7 @@ export function VideoRanking({videos}: {videos:VideoStats[]}): React.ReactElemen
         {!selected && <p>No matching videos. Try a title or post ID.</p>}
         <ol>{visible.map(video => <li key={video.id}>
           <button type="button" aria-pressed={selected === video} onClick={() => setChoice(video.id)}>
-            <span>{video.title}</span><strong>{display(metric, video[metric])}</strong>
+            <span>{video.title}</span><strong>{displayMetric(metric, video[metric])}</strong>
             <i aria-hidden="true" style={{width:(video[metric] ?? 0) / peak * 100 + '%'}}/>
           </button>
         </li>)}</ol>
@@ -53,9 +55,10 @@ export function VideoRanking({videos}: {videos:VideoStats[]}): React.ReactElemen
         <p>{selected.published ? 'Published ' + selected.published : 'Post ' + selected.id}</p>
         <h2>{selected.title}</h2>
         <dl>{available.map(key => <div key={key} data-current={key === metric}>
-          <dt>{metrics[key]}</dt><dd>{display(key, selected[key])}</dd>
+          <dt>{metrics[key]}</dt><dd>{displayMetric(key, selected[key])}</dd>
         </div>)}</dl>
         {available.some(key => selected[key] === undefined) && <small>— means the report didn’t include a value.</small>}
+        {edit?.(selected, metric)}
       </aside>}
     </div>
   </>;

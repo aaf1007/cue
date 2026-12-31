@@ -4,7 +4,9 @@ import {IconImport} from '../components/icons.tsx';
 import {CreatorImport, PlatformPicker} from './CreatorImport.tsx';
 import {PixelCamera, PixelIcon} from './PixelArt.tsx';
 import {readReports, writeReport} from './creatorStore.ts';
-import type {SavedReport} from './creatorReports.ts';
+import {setEditLink, type SavedReport} from './creatorReports.ts';
+import type {VideoLink} from './navigation.ts';
+import {LinkedEdit} from './LinkedEdit.tsx';
 import {useDesktopDialog} from './useDesktopDialog.ts';
 import {VideoRanking} from './VideoRanking.tsx';
 import './creatorInsights.css';
@@ -48,12 +50,16 @@ function ForgetReport({report, onClose, onForget}: {
   </dialog>;
 }
 
-export function CreatorInsights(): React.ReactElement {
+export function CreatorInsights({edits, onOpen}: {
+  edits:VideoLink[]; onOpen:(id:string)=>void;
+}): React.ReactElement {
   const [reports, setReports] = useState<SavedReport[]>();
   const [platform, setPlatform] = useState<Platform>();
   const [error, setError] = useState('');
   const [modal, setModal] = useState<'import'|'forget'>();
   const [demo, setDemo] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState('');
   useEffect(() => {
     let active = true;
     readReports().then(list => {
@@ -65,8 +71,23 @@ export function CreatorInsights(): React.ReactElement {
   }, []);
   const saved = reports?.find(report => report.platform === platform) ?? reports?.[0];
   const report = demo ? sample : saved;
-  const importButton = <button className="cue-pill cue-primary" onClick={() => setModal('import')}>
+  const importButton = <button className="cue-pill cue-primary" disabled={linking} onClick={() => setModal('import')}>
     <IconImport size={16}/>Import report</button>;
+
+  async function linkEdit(post: string, edit: string): Promise<void> {
+    if (!saved || linking) return;
+    setLinking(true);
+    setLinkError('');
+    try {
+      const next = setEditLink(saved, post, edit);
+      await writeReport(saved, next);
+      setReports(list => list?.map(item => item === saved ? next : item));
+    } catch (cause) {
+      setLinkError(cause instanceof ReportError ? cause.message : 'Couldn’t update the link.');
+    } finally {
+      setLinking(false);
+    }
+  }
 
   return <>
     <header className="cue-bar insights-header">
@@ -85,23 +106,28 @@ export function CreatorInsights(): React.ReactElement {
         </section> : <div className="insights-report">
           <div className="insights-source">
             {demo ? <strong>Sample data · TikTok</strong> : saved && <>
-              <PlatformPicker options={reports.map(item => item.platform)} current={saved.platform} onChange={setPlatform}/>
+              <PlatformPicker options={reports.map(item => item.platform)} current={saved.platform} disabled={linking}
+                onChange={value => {setPlatform(value); setLinkError('');}}/>
               <span>{saved.source === 'api' ? 'API' : 'CSV'} · Imported {new Date(saved.importedAt).toLocaleString(undefined,
                 {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'})}</span>
-              <button className="cue-pill" onClick={() => setModal('forget')}>Forget report…</button>
+              <button className="cue-pill" disabled={linking} onClick={() => setModal('forget')}>Forget report…</button>
             </>}
           </div>
-          <VideoRanking key={saved?.revision ?? 'sample'} videos={report.videos}/>
+          {linkError && <p role="alert">{linkError}</p>}
+          <VideoRanking key={saved ? saved.platform + saved.importedAt : 'sample'} videos={report.videos}
+            edit={(video,metric) => saved && <LinkedEdit {...{edits, reports, onOpen, metric}} current={saved}
+              linked={saved.links.get(video.id)} busy={linking} onChange={id => void linkEdit(video.id, id)}/>}/>
         </div>}
       {modal === 'import' && reports && <CreatorImport initial={report?.platform ?? 'instagram'} reports={reports}
         onClose={() => setModal(undefined)} onSaved={next => {
           setReports([next, ...reports.filter(item => item.platform !== next.platform)]);
           setPlatform(next.platform);
+          setLinkError('');
           setDemo(false);
           setModal(undefined);
         }}/>}
       {modal === 'forget' && saved && reports && <ForgetReport report={saved} onClose={() => setModal(undefined)}
-        onForget={() => {setReports(reports.filter(item => item !== saved)); setModal(undefined);}}/>}
+        onForget={() => {setReports(reports.filter(item => item !== saved)); setLinkError(''); setModal(undefined);}}/>}
     </main>
   </>;
 }

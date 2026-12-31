@@ -349,7 +349,7 @@ export function DesktopApp(): React.ReactElement {
       </div>}
     </Suspense>
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
-      {view === 'insights' && <CreatorInsights/>}
+      {view === 'insights' && <CreatorInsights edits={navigationItems(available, summaries, videoId).videos} onOpen={open}/>}
       {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
         onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision} previewRevision={previewRevision}
         onManage={(project, recording) => setManagement({project, recording})}/>}

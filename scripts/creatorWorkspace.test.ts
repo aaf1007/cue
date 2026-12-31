@@ -22,7 +22,7 @@ const fixture = `
   window.reports = {readReports, writeReport, saveSnapshot};
   window.EventSource = class { close() {} };
   window.fetch = async (url, init) => {
-    if (url === '/api/desktop/library') return Response.json({videos:[], projects:[]});
+    if (url === '/api/desktop/library') return Response.json(window.library ?? {videos:[], projects:[]});
     if (url === '/api/projects') return Response.json([]);
     if (url === '/api/desktop/sharing') return Response.json({ok:true});
     return window.respond(url, init?.body && JSON.parse(init.body), init?.signal);
@@ -164,6 +164,7 @@ async function openInsights(): Promise<void> {
   await page.evaluate(`
     window.respond = url => {
       if (url === '/api/desktop/skills') return Response.json([]);
+      if (url === '/api/project/cut-1') {window.opened = url; return new Promise(() => {});}
       throw Error(url);
     };
     start();
@@ -224,4 +225,48 @@ test('a large report stays searchable and treats HTML as plain text', {skip}, as
   await click('Forget report');
   await wait('Explore sample');
   assert.deepEqual(page.errors, []);
+});
+
+async function chooseEdit(id: string): Promise<void> {
+  await page.waitFor('!!document.querySelector(".cue-post select:enabled")');
+  await page.evaluate(`(() => {
+    const select = document.querySelector('.cue-post select');
+    select.value = ${JSON.stringify(id)};
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+  await page.waitFor('document.querySelector(".cue-post select:enabled")?.value === ' + JSON.stringify(id));
+}
+
+test('link only available edits, compare across platforms and reopen a cut by ID', {skip}, async () => {
+  await page.evaluate(`
+    window.library = {projects:[{id:'project',title:'Shorts',createdAt:1}],videos:[
+      {id:'cut-1',projectId:'project',title:'Roll 01',mediaIds:[],createdAt:1},
+      {id:'cut-2',projectId:'project',title:'Bad cut',mediaIds:[],createdAt:1,damage:{message:'Missing'}},
+    ]};
+  `);
+  await openInsights();
+  await click('Import report');
+  await importCsv('Post ID,Description,Views\n1,Best take,200\n2,Again,130');
+  await click('Save report');
+  await page.press('.insights-rank li:nth-child(2) button');
+  await chooseEdit('cut-1');
+  assert.equal(await page.evaluate('document.querySelector(".cue-post h2").textContent'), 'Again');
+  assert.equal(await page.evaluate('!!document.querySelector(".cue-post option[value=cut-2]")'), false);
+  await click('Import report');
+  await pressText(page, 'dialog button', 'TikTok');
+  await importCsv('Video ID,Video title,Views\n2,Version B,100');
+  await click('Save report');
+  await page.waitFor('document.querySelector(".cue-post h2")?.textContent === "Version B"');
+  assert.equal(await page.evaluate('document.querySelector(".cue-post select").value'), '');
+  await chooseEdit('cut-1');
+  await wait('Same edit on Instagram Reels');
+  assert.match(await page.evaluate('document.querySelector(".cue-post").innerText'), /130/);
+  await chooseEdit('');
+  await page.waitFor('!document.querySelector(".cue-post").innerText.includes("Same edit")');
+  await click('Instagram Reels');
+  await page.press('.insights-rank li:nth-child(2) button');
+  await click('Open edit');
+  await page.waitFor('window.opened === "/api/project/cut-1"');
+  assert.deepEqual(page.errors, []);
+  await page.evaluate('delete window.library; reports.readReports().then(items => Promise.all(items.map(r => reports.writeReport(r))))');
 });
