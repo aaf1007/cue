@@ -287,7 +287,7 @@ function General({prefs, onChange, theme, onTheme, onReplay}: Controls & Pick<Se
       </Row>
       <Toggle label="Show recent videos" note="Keep your latest videos in the sidebar." checked={prefs.showRecents}
         change={showRecents => onChange({showRecents})} />
-      <Row label="Welcome to Cue" note="Try a practice edit, connect an account or see what your AI receives.">
+      <Row label="Welcome to Cue" note="Try Skills on a practice cut, connect an account or see what your AI receives.">
         <button className="cue-pill" onClick={onReplay}>Replay welcome tour</button>
       </Row>
     </Group>

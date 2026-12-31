@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import type {InkStroke} from '../../shared/freehand.ts';
 import {DrawingTools, PracticeInk} from './PracticeInk.tsx';
-import {IconPause, IconPlay, IconRefresh} from '../components/icons.tsx';
+import {IconPause, IconPlay, IconPlus, IconRefresh} from '../components/icons.tsx';
 import {PhotoWindow, ShotPhoto} from './WelcomeArtwork.tsx';
 import {CameraGuide, WelcomeTitle} from './WelcomeGuide.tsx';
 import {Postcard, SampleDirection, SampleSkill, SampleTrim, ToolPicker, type PracticeTool} from './WelcomeTools.tsx';
@@ -78,7 +78,7 @@ export function PickEnding({onChoose}: PickProps): React.ReactElement {
         <ShotPhoto shot={shot}/><span>{shot} · 1s</span>
       </div>)}
       <button type="button" className="welcome-target" data-over={over}
-        onClick={() => deck.current?.querySelector('button')?.focus()}>＋ Last shot</button>
+        onClick={() => deck.current?.querySelector('button')?.focus()}><IconPlus size={16}/> Last shot</button>
     </div>
   </>;
 }

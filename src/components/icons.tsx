@@ -1,4 +1,5 @@
 import React from 'react';
+import {cueMark} from '../../shared/cueMark.ts';
 import {glyph} from './glyph.tsx';
 import {ArrowBendUpLeftIcon} from '@phosphor-icons/react/dist/ssr/ArrowBendUpLeft';
 import {ArrowBendUpRightIcon} from '@phosphor-icons/react/dist/ssr/ArrowBendUpRight';
@@ -6,6 +7,7 @@ import {ArrowClockwiseIcon} from '@phosphor-icons/react/dist/ssr/ArrowClockwise'
 import {ArrowDownIcon} from '@phosphor-icons/react/dist/ssr/ArrowDown';
 import {ArrowLeftIcon} from '@phosphor-icons/react/dist/ssr/ArrowLeft';
 import {ArrowUpIcon} from '@phosphor-icons/react/dist/ssr/ArrowUp';
+import {ArrowUpRightIcon} from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import {ArrowsHorizontalIcon} from '@phosphor-icons/react/dist/ssr/ArrowsHorizontal';
 import {ArrowsLeftRightIcon} from '@phosphor-icons/react/dist/ssr/ArrowsLeftRight';
 import {ArrowsOutCardinalIcon} from '@phosphor-icons/react/dist/ssr/ArrowsOutCardinal';
@@ -13,6 +15,7 @@ import {ArrowsOutSimpleIcon} from '@phosphor-icons/react/dist/ssr/ArrowsOutSimpl
 import {BellIcon} from '@phosphor-icons/react/dist/ssr/Bell';
 import {CameraIcon} from '@phosphor-icons/react/dist/ssr/Camera';
 import {CaretDownIcon} from '@phosphor-icons/react/dist/ssr/CaretDown';
+import {CaretRightIcon} from '@phosphor-icons/react/dist/ssr/CaretRight';
 import {CaretUpDownIcon} from '@phosphor-icons/react/dist/ssr/CaretUpDown';
 import {ChatCircleTextIcon} from '@phosphor-icons/react/dist/ssr/ChatCircleText';
 import {ChatTextIcon} from '@phosphor-icons/react/dist/ssr/ChatText';
@@ -134,6 +137,8 @@ export const IconZoomIn = glyph(MagnifyingGlassPlusIcon);
 export const IconZoomOut = glyph(MagnifyingGlassMinusIcon);
 export const IconFit = glyph(ArrowsHorizontalIcon);
 export const IconCursor = glyph(CursorIcon);
+export const IconNext = glyph(CaretRightIcon);
+export const IconExternal = glyph(ArrowUpRightIcon);
 export const IconChevron = glyph(CaretDownIcon);
 export const IconPlus = glyph(PlusIcon);
 export const IconSwap = glyph(ArrowsLeftRightIcon);
@@ -224,11 +229,8 @@ export const IconMotionType: React.FC<P> = (p) => <Svg {...p}><path d="M2.4 5.4V
 export const IconMotionWords: React.FC<P> = (p) => <Svg {...p}><path d="M2.6 5.2h4.2M9.2 5.2h4.2M2.6 8.6h6" /><path d="M11 8.6h2.4M2.6 12h3" opacity="0.4" /></Svg>;
 export const IconSafe: React.FC<P> = (p) => <Svg {...p}><path d="M2.5 5.4V2.5h2.9M10.6 2.5h2.9v2.9M13.5 10.6v2.9h-2.9M5.4 13.5H2.5v-2.9" /><rect x="5.3" y="5.3" width="5.4" height="5.4" rx=".9" /></Svg>;
 
-// The app's mark: a rounded frame with a play wedge and a text bar.
 export const Logo: React.FC<{size?: number}> = ({size = 20}) => (
-  <svg className="logo" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-    <rect x="1.5" y="1.5" width="21" height="21" rx="6" />
-    <path d="M9.6 6.9v7.2c0 .5.5.8.9.5l5.6-3.6a.6.6 0 0 0 0-1l-5.6-3.6c-.4-.3-.9 0-.9.5Z" />
-    <path d="M7.5 18h9" />
+  <svg className="logo" width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
+    <path d={cueMark} />
   </svg>
 );

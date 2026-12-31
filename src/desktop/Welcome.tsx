@@ -1,6 +1,8 @@
 import React, {useLayoutEffect, useState} from 'react';
 import {cueMark} from '../../shared/cueMark.ts';
 import type {Provider} from '../../shared/providers.ts';
+import {IconBack} from '../components/icons.tsx';
+import {IconArrow} from '../components/homeIcons.tsx';
 import {useDesktopDialog} from './useDesktopDialog.ts';
 import {WelcomeArtwork} from './WelcomeArtwork.tsx';
 import {WelcomeConnection} from './WelcomeConnection.tsx';
@@ -42,18 +44,18 @@ export function Welcome({opening, reduced, onFinish}: Props): React.ReactElement
     <header className="welcome-bar">
       <strong><svg viewBox="0 0 28 28" fill="currentColor" aria-hidden="true"><path d={cueMark}/></svg>Cue</strong>
       <span>Beta</span>
-      {path.length > 1 && <button className="welcome-back" onClick={back}>← Back</button>}
+      {path.length > 1 && <button className="welcome-back" onClick={back}><IconBack size={16}/> Back</button>}
       <button className="welcome-skip" onClick={skip}>Skip tour</button>
     </header>
     <div className="welcome-content">
       {step.screen === 'practice' && <>
         <PickEnding onChoose={ending => show({screen:'play', ending})}/>
-        <button className="welcome-link" onClick={connect}>Go straight to AI setup →</button>
+        <button className="welcome-link" onClick={connect}>Go straight to AI setup <IconArrow size={18} weight="bold"/></button>
       </>}
       {step.screen === 'play' && <>
         <PracticePlayback ending={step.ending} reduced={reduced}/>
         <div className="welcome-actions">
-          <button className="welcome-primary" onClick={connect}>Connect my AI →</button>
+          <button className="welcome-primary" onClick={connect}>Connect my AI <IconArrow size={18} weight="bold"/></button>
           {manual}
         </div>
       </>}
@@ -67,9 +69,9 @@ export function Welcome({opening, reduced, onFinish}: Props): React.ReactElement
         </WelcomeConnection>}
       {step.screen === 'privacy' && <>
         <SharingExample ending={ending}/>
-        {step.provider ? <button className="welcome-primary" onClick={() => onFinish(step.provider!)}>Start editing →</button> :
+        {step.provider ? <button className="welcome-primary" onClick={() => onFinish(step.provider!)}>Start editing <IconArrow size={18} weight="bold"/></button> :
           <div className="welcome-actions">
-            <button className="welcome-primary" onClick={back}>Choose an account →</button>
+            <button className="welcome-primary" onClick={back}>Choose an account <IconArrow size={18} weight="bold"/></button>
             {manual}
           </div>}
       </>}

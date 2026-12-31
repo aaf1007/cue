@@ -7,12 +7,12 @@
   display: flex; gap: .8em; align-items: center; padding: .85em 1.1em;
   font: inherit; font-weight: 640; border: 1px solid white; white-space: normal;
 }
-.welcome-provider svg { flex: none; width: 2.65em; padding: .25em; border-radius: .76em; background: linear-gradient(160deg, #13a2ec, #234acb); }
-.welcome-provider[data-provider="Claude"] svg { padding: .4em; background: #da714b; }
+.welcome-provider .welcome-brand { flex: none; width: 2.65em; height: 2.65em; padding: .39em; border-radius: .76em; background: linear-gradient(160deg, #13a2ec, #234acb); }
+.welcome-provider[data-provider="Claude"] .welcome-brand { padding: .43em; background: #cf6441; }
 .welcome-provider small, .welcome-provider [role="status"] { display: block; font-size: .82em; color: #505e75; font-weight: 470; }
 .welcome-provider [role="status"] { margin-left: auto; }
 .welcome-provider [data-status="ready"] { color: #05724a; font-weight: 620; }
-.welcome-provider span:last-child { font-size: 1.6em; line-height: 1; color: #526482; font-weight: 415; }
+.welcome-provider .icon { color: #526482; }
 .welcome-steps { padding: 1.3em 1.5em; width: min(29em, 100%); }
 .welcome-steps :is(p, details, a) { font-size: .93em; margin: .35em 0 0; }
 .welcome-steps a { display: inline-block; font-weight: 545; color: #1153c2; text-underline-offset: .15em; }

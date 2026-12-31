@@ -8,6 +8,9 @@
 .cue-welcome[open] { display: flex; flex-direction: column; }
 .cue-welcome .welcome-sky { position: fixed; }
 .cue-welcome button { letter-spacing: inherit; cursor: pointer; }
+.cue-welcome :is(.welcome-back, .welcome-primary, .welcome-link, .welcome-target, a) > .icon {
+  display: inline-block; width: 1em; height: 1em; vertical-align: -.16em;
+}
 .cue-welcome button:focus-visible { outline: 3px solid #ffe953; outline-offset: 4px; }
 .welcome-bar, .welcome-bar strong, .welcome-actions { display: flex; align-items: center; }
 .welcome-bar {
