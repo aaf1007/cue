@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {starters, catalogSource, type Starter} from '../../shared/skillCatalog.ts';
 import type {InstalledSkill} from '../../shared/skillLibrary.ts';
 import {validateScene, type MotionScene} from '../../shared/scene.ts';
@@ -43,7 +43,17 @@ function ChapterSample({starter, index}: {starter:Starter; index:number}): React
   const [label, setLabel] = useState<string>(starter.steps[index][0]);
   const [state, setState] = useState<'idle'|'busy'|'failed'>('idle');
   const pending = useRef<AbortController | null>(null);
+  const rename = useRef<HTMLInputElement>(null);
   useEffect(() => () => pending.current?.abort(), []);
+  useLayoutEffect(() => {
+    const field = rename.current;
+    if (!field) return;
+    // The Run button disappears. Keep focus elsewhere if the user already moved on.
+    if (document.activeElement !== document.body && document.activeElement !== field.closest('dialog')) return;
+    field.focus({preventScroll:true});
+    field.select();
+    field.closest('.starter-exercise')?.scrollIntoView({block:'end'});
+  }, [scene]);
 
   async function tryEngine(): Promise<void> {
     const controller = pending.current = new AbortController();
@@ -71,7 +81,7 @@ function ChapterSample({starter, index}: {starter:Starter; index:number}): React
       <SceneFrame scene={{...scene,layers}} frame={0} urls={{}}/>
     </div>
     <label className="starter-rename">Edit sample label
-      <input aria-label="Edit sample label" maxLength={22} value={label}
+      <input ref={rename} aria-label="Edit sample label" maxLength={22} value={label}
         onChange={event => setLabel(event.target.value.replace(/[\u0000-\u001f]+/g,' '))}/>
     </label>
     <small>Changes stay in this preview.</small>

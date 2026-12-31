@@ -307,7 +307,13 @@ test('explore guidance and try an editable chapter locally before reviewing an i
   assert.deepEqual(await page.evaluate('sent'), []);
   await click('Run local sample');
   await wait('Edit sample label');
-  await page.press('[aria-label="Edit sample label"]');
+  assert.deepEqual(await page.evaluate(`(() => {
+    const input = document.querySelector('.starter-rename input');
+    const viewport = document.querySelector('.cue-skills-body').getBoundingClientRect();
+    const frame = document.querySelector('.starter-frame').getBoundingClientRect();
+    return {ready:document.activeElement === input, frameVisible:frame.top >= viewport.top,
+      labelVisible:input.getBoundingClientRect().bottom <= viewport.bottom};
+  })()`),{ready:true,frameVisible:true,labelVisible:true});
   await page.key('End');
   await page.type('\ttoday');
   await page.waitFor('document.querySelector("[data-motion-scene=sample]")?.textContent.includes("Capture today")');
@@ -327,6 +333,29 @@ test('explore guidance and try an editable chapter locally before reviewing an i
   await page.key('Escape');
   await page.key('Escape');
   assert.deepEqual(page.errors, []);
+});
+
+test('a late chapter preview leaves focus where the user moved it', {skip}, async () => {
+  const {sampleChapter} = await import('../server/skillCatalog.ts');
+  const frame = await sampleChapter({id:'chapter-labels',index:0},new AbortController().signal);
+  await page.evaluate(`
+    window.respond = url => {
+      if (url === '/api/desktop/skills') return Response.json([]);
+      if (url !== '/api/desktop/skills/catalog/sample') throw Error(url);
+      return new Promise(resolve => { window.drawChapter = () => resolve(Response.json(${JSON.stringify(frame)})); });
+    };
+    start();
+  `);
+  await click('Skills');
+  await click('Browse starter skills');
+  await page.press('[data-focus="starter/chapter-labels"]');
+  await click('Run local sample');
+  await page.waitFor('!!window.drawChapter');
+  await page.evaluate('document.querySelector("[data-focus=review-starter]").focus()');
+  await page.evaluate('drawChapter()');
+  await wait('Edit sample label');
+  assert.equal(await page.evaluate('document.activeElement.dataset.focus'),'review-starter');
+  assert.deepEqual(page.errors,[]);
 });
 
 test('pasted cells stay local and a Shorts ID matches the same post on a file refresh', {skip}, async () => {
