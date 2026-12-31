@@ -7,11 +7,14 @@ import path from 'node:path';
 import {after, beforeEach, test} from 'node:test';
 import express from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
+import {validateScene, type MotionScene} from '../shared/scene.ts';
+import {defaultMotion} from '../shared/motionBrief.ts';
+import {emptyEdit} from '../shared/types.ts';
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'cue-skills-'));
 const state = path.join(root, 'state');
 Object.assign(process.env, {CUE_DESKTOP_ROOT: root, STUDIO_REPO: root, STUDIO_STATE: state});
-const {installedSkills, registerSkillLibrary} = await import('../server/skillLibrary.ts');
+const {graphicsEngineFor, installedSkills, registerSkillLibrary} = await import('../server/skillLibrary.ts');
 const app = express();
 app.use(express.json({limit: '5mb'}));
 registerSkillLibrary(app);
@@ -334,4 +337,76 @@ test('a cancelled folder scan stops before opening the next guide, then a fresh 
   opened.mock.restore();
   assert.match((await readSkillFolder(folder)).instructions,/Use longer takes/);
   assert.deepEqual(await installedSkills(),[]);
+});
+
+const catalog = (id: string) => call<Review>({id}, 200, '/catalog');
+
+test('bundled skills use the reviewed bytes, distinguish guides and engines and stay inert until installed', async () => {
+  const day = await catalog('day-in-the-life');
+  assert.equal(day.skill.source, 'Cue catalog · day-in-the-life');
+  assert.match(day.skill.instructions, /chronolog/i);
+  assert.equal(day.skill.engine, undefined);
+  assert.equal((await catalog(day.skill.id)).skill.version, day.skill.version);
+  const tutorial = await catalog('one-take-tutorial');
+  assert.notEqual(tutorial.skill.version, day.skill.version);
+  const chapter = await catalog('chapter-labels');
+  assert.deepEqual(chapter.skill.engine?.permissions, ['brand']);
+  assert.equal('runtime' in chapter.skill, false);
+  assert.deepEqual(await installedSkills(), []);
+  await install(day);
+  const installed = await install(chapter);
+  assert.equal(installed[1].engine, undefined);
+  const {token, skill} = await catalog(chapter.skill.id);
+  const full = await call({action:'install', token, replace:skill.id, engineDigest:skill.engine!.digest});
+  assert.equal(full[1].engine?.digest, chapter.skill.engine?.digest);
+  assert.equal(full[1].canRollback, true);
+  const reverted = await call({action:'rollback',id:skill.id,version:skill.version, previous:skill.version,
+    engineDigest:skill.engine!.digest, previousEngineDigest:null});
+  assert.equal(reverted[1].engine, undefined);
+  assert.equal(reverted[1].instructions, chapter.skill.instructions);
+  assert.deepEqual((await call({action:'remove',id:skill.id})).map(entry => entry.id), [day.skill.id]);
+});
+
+test('the catalog rejects custom code, unknown packages, private files and user input to demos', async () => {
+  for (const body of [{}, {id:'constructor'}, {id:'../private'}, {id:'chapter-labels', source:'1'},
+    {id:'day-in-the-life',files:[{path:'SKILL.md',text:'Private'}]}, {id:'one-take-tutorial',dependencies:[]}]) {
+    await call(body,400,'/catalog');
+  }
+  for (const body of [{id:'chapter-labels', index:3},{id:'day-in-the-life',index:0},
+    {id:'chapter-labels',index:0,brand:'Private'},{id:'chapter-labels',index:1.5}]) {
+    await call(body,400,'/catalog/sample');
+  }
+  assert.deepEqual(await installedSkills(), []);
+});
+
+test('trying a chapter uses the bundled engine in isolation and returns only editable native layers', async () => {
+  for (const [index,label] of ['Capture','Arrange','Share'].entries()) {
+    const sample = await call<MotionScene>({id:'chapter-labels',index},200,'/catalog/sample');
+    const actual = sample.layers.flatMap(layer => layer.type === 'text' ? [layer.text] : []);
+    assert.deepEqual(actual, ['0' + (index+1), label]);
+    assert.equal(sample.background, undefined);
+    assert.equal(sample.layers.some(layer => layer.type === 'image'),false);
+    assert.doesNotMatch(JSON.stringify(sample), /=>|file:|https:|pictures\//);
+  }
+  assert.deepEqual(await installedSkills(), []);
+});
+
+test('Chapter labels can be selected by name and saved layers survive removal', async () => {
+  const {renderEngineShot, UnsupportedShot} = await import('../server/graphicsPlugin.ts');
+  const {token,skill} = await catalog('chapter-labels');
+  await call({action:'install',token,engineDigest:skill.engine!.digest});
+  const selected = await graphicsEngineFor('$chapter-labels');
+  assert.ok(selected);
+  assert.equal(selected.skill.version,skill.version);
+  const draw = (copy: string) => renderEngineShot({
+    engine:selected.engine, film:{edit:emptyEdit(),brief:{...defaultMotion('Test'),copy,mode:'overlay'}},
+    shot:{index:1,id:'shot-2',start:120,from:120,frames:120,width:1080,height:1920},
+    count:3,seed:1,signal:new AbortController().signal,
+  });
+  const scene = await draw('Prep|Make   coffee|Pack');
+  assert.ok(scene.layers.some(layer => layer.type === 'text' && layer.text === 'Make coffee'));
+  await assert.rejects(draw('Prep|A very long heading that would be cut off'), UnsupportedShot);
+  await call({action:'remove',id:skill.id});
+  assert.equal(await graphicsEngineFor('$chapter-labels'),undefined);
+  assert.deepEqual(validateScene(JSON.parse(JSON.stringify(scene))).layers,scene.layers);
 });

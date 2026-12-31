@@ -8,6 +8,7 @@ import {STATE} from './paths.ts';
 import {describeEngine, readEngine} from './graphicsPlugin.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
 import {SkillImportError} from './skillImportSource.ts';
+import {catalogSkill, sampleChapter} from './skillCatalog.ts';
 
 type Entry = {current: SkillBundle; previous?: SkillBundle; enabled: boolean};
 type Review = {skill: SkillBundle; base?: string; expires: number};
@@ -209,6 +210,12 @@ export function registerSkillLibrary(app: Express) {
     return {token, skill:publicSkill(skill)};
   }
   app.post(endpoint + '/preview', route((req,res) => preview(res,signal => importSkill(req.body,signal))));
+  app.post(endpoint + '/catalog', route((req,res) => preview(res,() => catalogSkill(req.body))));
+  app.post(endpoint + '/catalog/sample', route(async (req,res) => {
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    return sampleChapter(req.body, controller.signal);
+  }));
   app.post(endpoint + '/previous',route(async req=>{
     const {id,version,engineDigest} = req.body ?? {};
     const entry = (await load()).find(e=>e.current.id===id);
