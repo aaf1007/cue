@@ -378,3 +378,40 @@ test('comparison needs consent and can be removed without forgetting the current
   await click('Forget report');
   await wait('Explore sample');
 });
+
+test('review an API report before saving, then recognize the same Reel in a spreadsheet', {skip}, async () => {
+  await openInsights();
+  await page.evaluate(`
+    window.tokenCalls = [];
+    window.respond = (url,body) => {
+      if (url !== '/api/desktop/insights' || body.accessToken !== 'ephemeral-example') throw Error(url);
+      tokenCalls.push(body.platform);
+      return Response.json({platform:'instagram',videos:[
+        {id:'91', title:'Reel SEA_01', reelCode:'SEA_01', views:204, raw:'ephemeral-example'},
+      ], skipped:0});
+    };
+  `);
+  await click('Import report');
+  await click('Use an access token');
+  await page.press('dialog input[type=password]');
+  await page.type('ephemeral-example');
+  await click('Read videos');
+  await wait('Reel SEA_01');
+  assert.deepEqual(await page.evaluate('reports.readReports()'),[]);
+  await click('Save report');
+  await wait('Median per video');
+  const stored = await page.evaluate('reports.readReports().then(items => JSON.stringify([items,localStorage]))');
+  assert.doesNotMatch(stored,/ephemeral-example/);
+  assert.match(stored,/SEA_01/);
+  await click('Import report');
+  await importCsv('Permalink,Views\nhttps://instagram.com/reel/SEA_01/,255');
+  await wait('Compare with my last report');
+  await page.press('.cue-report-import input[type=checkbox]');
+  await click('Replace report');
+  await wait('+51');
+  assert.deepEqual(await page.evaluate('tokenCalls'),['instagram']);
+  await click('Forget report…');
+  await click('Forget report');
+  await wait('Explore sample');
+  assert.deepEqual(page.errors,[]);
+});

@@ -203,7 +203,7 @@ Creators with developer access can choose **Use an access token** for a one-time
 
 **Rank by** changes the comparison across the report. Searching narrows the list and leaves the summary alone. A dash means the measurement was missing. Cue omits totals for incomplete columns, averages, percentages and reach. The platforms count views differently.
 
-Select a video and choose its **Cue edit** to reopen it later. Link the same edit on another platform to see its results alongside the first. Links point to the current edit. They don’t freeze a version. Saving replaces that platform’s report, keeping links only for matching post IDs. A Reel permalink and a numeric media ID are different keys, so stick to one format when refreshing.
+Select a video and choose its **Cue edit** to reopen it later. Link the same edit on another platform to see its results alongside the first. Links point to the current edit. They don’t freeze a version. Saving replaces that platform’s report and keeps links for matching post IDs. When switching between Reel permalinks and media IDs, include both in one of the two reports so Cue can match them. Conflicting IDs stay separate.
 
 To compare two imports, select **Compare with my last report** before replacing one. Cue keeps just the previous numbers for matching posts and measurements. A change is the difference between the two reported values. Check that the reporting windows and metric definitions make sense together. The import dates only tell you when you brought the data into Cue.
 

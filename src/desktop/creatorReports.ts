@@ -15,9 +15,35 @@ export type SavedReport = VideoReport & {
   comparison?: PreviousNumbers;
 };
 
+// A link-only row uses its shortcode as the row key. Even an all-digit
+// shortcode belongs to a different namespace from Instagram media IDs.
+function matchingVideos(previous: SavedReport | undefined, next: VideoReport): Map<string,VideoStats> {
+  const matches = new Map<string,VideoStats>();
+  if (!previous || previous.platform !== next.platform) return matches;
+  const byId = new Map<string,VideoStats>();
+  const byCode = new Map<string,VideoStats>();
+  for (const video of previous.videos) {
+    if (video.id !== video.reelCode) byId.set(video.id,video);
+    if (video.reelCode) byCode.set(video.reelCode,video);
+  }
+  const used = new Set<string>();
+  for (const video of next.videos) {
+    const hasMediaId = video.id !== video.reelCode;
+    const mediaMatch = hasMediaId ? byId.get(video.id) : undefined;
+    const codeMatch = video.reelCode ? byCode.get(video.reelCode) : undefined;
+    const prior = mediaMatch ?? codeMatch;
+    if (!prior || (mediaMatch && codeMatch && mediaMatch !== codeMatch)) continue;
+    if (prior.reelCode && video.reelCode && prior.reelCode !== video.reelCode) continue;
+    if (hasMediaId && prior.id !== prior.reelCode && prior.id !== video.id) continue;
+    if (used.has(prior.id)) throw new ReportError('Two rows match the same Reel. Keep one row per video.');
+    used.add(prior.id);
+    matches.set(video.id,prior);
+  }
+  return matches;
+}
+
 export function compareSnapshot(previous: SavedReport, next: VideoReport): PreviousNumbers | undefined {
-  if (previous.platform !== next.platform) return;
-  const prior = new Map(previous.videos.map(video => [video.id, video]));
+  const prior = matchingVideos(previous,next);
   const values = new Map<string,Counts>();
   for (const video of next.videos) {
     const before = prior.get(video.id);
@@ -35,11 +61,14 @@ export function saveSnapshot(report: VideoReport, source: SavedReport['source'],
   checkReport(report);
   const {platform, skipped} = report;
   const links = new Map<string, string>();
+  const matches = matchingVideos(previous,report);
   const videos = report.videos.map(row => {
     const {id, title, published} = row;
     const clean: VideoStats = {id, title, published};
+    if (row.reelCode) clean.reelCode = row.reelCode;
     for (const key of metricKeys) if (row[key] !== undefined) clean[key] = row[key];
-    const edit = previous?.platform === platform && previous.links.get(id);
+    const prior = matches.get(id);
+    const edit = prior && previous?.links.get(prior.id);
     if (edit) links.set(id, edit);
     return clean;
   });

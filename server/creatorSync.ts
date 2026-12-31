@@ -1,5 +1,5 @@
 import type {Express} from 'express';
-import {checkReport, postTitle, ReportError, type VideoReport, type VideoStats} from '../shared/creatorInsights.ts';
+import {checkReport, postTitle, reelCode, ReportError, type VideoReport, type VideoStats} from '../shared/creatorInsights.ts';
 
 const maxPosts = 20;
 const graph = 'https://graph.instagram.com/v27.0/';
@@ -95,11 +95,10 @@ async function instagram(request: RequestData): Promise<VideoReport> {
     const result = await request(url);
     for (const post of rows(result.data)) {
       // Instagram Login doesn't expose the Facebook Login media_product_type field.
-      const code = typeof post.permalink === 'string' &&
-        /^https:\/\/(?:www\.)?instagram\.com\/reels?\/([\w-]{1,96})(?:[/?#]|$)/i.exec(post.permalink)?.[1];
+      const code = reelCode(post.permalink);
       if (!code || post.media_type !== 'VIDEO') { skipped++; continue; }
       const id = numericId(post.id);
-      const video: VideoStats = {id, title:'Reel ' + code};
+      const video: VideoStats = {id, reelCode:code, title:'Reel ' + code};
       if (typeof post.timestamp === 'string') video.published = post.timestamp.slice(0,10);
       reels.set(id,video);
       if (reels.size === maxPosts) break;

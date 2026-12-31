@@ -17,7 +17,7 @@ test('Meta exports only contribute Reels, keeping views separate from reach', ()
     '081;unrelated;IG carousel;https://www.instagram.com/p/abc/;450;401;4;1;3;Shop\r\n' +
     '089;Surf;IG reel;https://www.instagram.com/reel/R_Hx-7/;0;0;0;0;--;Shop\r\n');
   assert.equal(skipped, 1);
-  assert.deepEqual(videos, [{id:'089',title:'Surf',views:0,reach:0,likes:0,saves:0}]);
+  assert.deepEqual(videos, [{id:'089',reelCode:'R_Hx-7',title:'Surf',views:0,reach:0,likes:0,saves:0}]);
 });
 
 test('YouTube Studio skips the total, parses playback time and retains a missing count', () => {
@@ -128,4 +128,43 @@ test('an optional comparison retains one earlier value per matching post and mea
   const refreshed = saveSnapshot(current,'csv',second);
   assert.equal(refreshed.comparison, undefined);
   assert.equal(compareSnapshot(second,refreshed)?.values.get('01')?.views,52);
+});
+
+test('links and comparisons survive switching between a Reel URL and a numeric ID with the same permalink', () => {
+  const url = 'https://www.instagram.com/reel/Sea_xyz/?si=private';
+  const raw = parseReport('instagram','Permalink,Views\n' + url + ',12');
+  const first = setEditLink(saveSnapshot(raw,'paste'),'Sea_xyz','my-cut');
+  const updated = parseReport('instagram','Post ID,Permalink,Views\n123,' + url + ',31');
+  const numeric = saveSnapshot(updated,'api',first);
+  assert.equal(numeric.links.get('123'),'my-cut');
+  assert.equal(compareSnapshot(first,numeric)?.values.get('123')?.views,12);
+  assert.equal(saveSnapshot(raw,'csv',numeric).links.get('Sea_xyz'),'my-cut');
+  assert.doesNotMatch(JSON.stringify(numeric),/private|https:/);
+  const conflict = parseReport('instagram','Post ID,Permalink,Views\n999,' + url + ',7');
+  assert.equal(saveSnapshot(conflict,'csv',numeric).links.size,0);
+  assert.equal(compareSnapshot(numeric,conflict),undefined);
+  const swapped = parseReport('instagram','Post ID,Permalink,Views\n123,https://instagram.com/reel/Else/,10');
+  assert.equal(saveSnapshot(swapped,'csv',numeric).links.size,0);
+  assert.throws(() => parseReport('instagram','Post ID,Permalink,Views\n1,'+url+',2\n2,'+url+',3'),ReportError);
+});
+
+test('a numeric Instagram shortcode cannot inherit links from an unrelated media ID', () => {
+  const source = parseReport('instagram','Post ID,Views\n123,10');
+  const previous = setEditLink(saveSnapshot(source,'csv'),'123','my-cut');
+  const next = parseReport('instagram','Permalink,Views\nhttps://instagram.com/reel/123/,50');
+  assert.equal(saveSnapshot(next,'csv',previous).links.size,0);
+});
+
+test('reject conflicting or duplicate Reel matches before replacing the current report', () => {
+  const link = 'https://instagram.com/reel/Cove/';
+  assert.throws(() => parseReport('instagram','Post ID,Permalink,Views\n'+link+',https://instagram.com/reel/Snow/,2'),ReportError);
+  const initial = parseReport('instagram','Post ID,Permalink,Views\n100,'+link+',1');
+  const previous = setEditLink(saveSnapshot(initial,'api'),'100','edit');
+  const next = parseReport('instagram','Post ID,Permalink,Views\n100,,2\n,'+link+',3');
+  assert.throws(() => saveSnapshot(next,'csv',previous), /Two rows/);
+  assert.equal(previous.links.get('100'),'edit');
+  for (const reelCode of [link,'','code?token=private']) {
+    assert.throws(() => saveSnapshot({...initial,videos:[{...initial.videos[0],reelCode}]},'api'),ReportError);
+  }
+  assert.throws(() => saveSnapshot({...initial,platform:'tiktok'},'api'),ReportError);
 });

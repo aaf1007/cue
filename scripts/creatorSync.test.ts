@@ -89,6 +89,7 @@ test('Instagram uses the authorized account, reads Reel metrics, and never follo
   });
   const report = await fetchCreatorReport({platform:'instagram', accessToken},signal);
   assert.deepEqual(paths,['me','12345/media','12345/media','987/insights']);
+  assert.equal(report.videos[0].reelCode,'SURF_01');
   assert.equal(report.videos.length,1);
   assert.equal(report.videos[0].views,500);
   assert.equal(report.videos[0].reach,17);

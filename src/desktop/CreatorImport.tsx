@@ -93,7 +93,7 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
         <span>{video.title}</span>{video.views !== undefined && <span>{video.views.toLocaleString()} views</span>}
       </li>)}</ul>
       {preview.videos.length > 3 && <p>And {preview.videos.length - 3} more</p>}
-      {previous && <p>This replaces your saved {platforms[platform]} report. Only links with matching post IDs carry over.
+      {previous && <p>This replaces your saved {platforms[platform]} report. Cue keeps edit links for matching post IDs{platform === 'instagram' && ' or Reel permalinks'}.
         {' '}{previous.links.size - preview.links.size > 0 && <strong>Links removed · {previous.links.size - preview.links.size}</strong>}</p>}
       {comparison && <label className="report-compare">
         <input type="checkbox" checked={compare} disabled={saving} onChange={event => setCompare(event.target.checked)}/>

@@ -1,6 +1,6 @@
 import {parse} from 'csv-parse/browser/esm/sync';
 import {
-  checkReport, maxVideos, metricKeys, metrics, platforms, postTitle, ReportError, validMetric,
+  checkReport, maxVideos, metricKeys, metrics, platforms, postTitle, reelCode, ReportError, validMetric,
   type Metric, type Platform, type VideoReport, type VideoStats,
 } from '../../shared/creatorInsights.ts';
 
@@ -33,8 +33,7 @@ function postId(platform: Platform, value: string): string {
   const id = value.replace(/^'(?=\d+$)/,'').replace(/^="(\d+)"$/, '$1');
   if (platform === 'tiktok') return /^\d+$/.test(id) ? id :
     /^https:\/\/(?:www\.)?tiktok\.com\/@[^/?#]+\/video\/(\d+)(?:[/?#]|$)/i.exec(id)?.[1] ?? '';
-  if (platform === 'instagram') return /^[\w-]+$/.test(id) ? id :
-    /^https:\/\/(?:www\.)?instagram\.com\/reels?\/([\w-]+)(?:[/?#]|$)/i.exec(id)?.[1] ?? '';
+  if (platform === 'instagram') return /^[\w-]+$/.test(id) ? id : reelCode(id) ?? '';
   if (/^[\w-]{11}$/.test(id)) return id;
   if (!URL.canParse(id)) return '';
   const url = new URL(id);
@@ -90,6 +89,12 @@ export function parseReport(platform: Platform, input: string): VideoReport {
       throw new ReportError('The ID and link in row ' + (i+2) + ' don’t match. Keep one or correct the row.');
     }
     const video: VideoStats = {id:key, title:postTitle(row[title] ?? '', key)};
+    if (platform === 'instagram') {
+      const primaryCode = reelCode(primary);
+      const code = reelCode(url) ?? primaryCode;
+      if (primaryCode && code !== primaryCode) throw new ReportError('Check the two Reel links in row ' + (i+2) + '.');
+      if (code) video.reelCode = code;
+    }
     if (row[date]?.trim()) video.published = row[date].trim();
     for (const {key,i:column} of fields) {
       const raw = row[column].trim();
