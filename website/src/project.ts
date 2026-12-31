@@ -1,8 +1,8 @@
 export const github = 'https://github.com/aaf1007/cue';
 // A branch can move ahead of the signed preview available to download.
-const version = '0.3.0';
+const version = '0.3.1';
 export const installer = `${github}/releases/download/v${version}/Cue-${version}-arm64.dmg`;
-export const requirements = 'macOS 26 or later · Apple silicon';
+export const requirements = 'Public beta · macOS 26 or later · Apple silicon';
 
 export type EditorView = 'storyboard' | 'timeline';
 export type Feature = 'direct' | 'trim' | 'draw';

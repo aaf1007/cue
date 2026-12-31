@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {extname} from 'node:path';
+import {installer} from '../website/src/project.ts';
 import {launch} from './cdp.mjs';
 
 const output = new URL('../website/dist/', import.meta.url);
@@ -153,9 +154,11 @@ try {
     else if (!href.startsWith('https://')) assert.ok(existsSync(new URL(href, output)), href);
   }
   const downloads = await page.evaluate('[...document.querySelectorAll("a[download]")].map(a => a.href)');
-  assert.equal(downloads.length, 3);
-  assert.equal(new Set(downloads).size, 1);
+  assert.deepEqual(downloads, [installer, installer, installer]);
   assert.match(downloads[0], /^https:\/\/github\.com\/aaf1007\/cue\/releases\/download\/v([\d.]+)\/Cue-\1-arm64\.dmg$/);
+  const requirements = await page.evaluate('[...document.querySelectorAll(".requirements")].map(el => el.innerText)');
+  assert.equal(requirements.length, 2);
+  for (const label of requirements) assert.match(label, /Public beta.*macOS 26.*Apple silicon/);
 
   for (const [width, height] of [[320, 640], [390, 844], [620, 800], [621, 800], [768, 1024], [1280, 720], [1440, 900]]) {
     await page.viewport(width, height);
