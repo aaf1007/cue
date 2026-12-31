@@ -29,6 +29,7 @@ const fixture = `
   window.mount = changes=>{
     Object.assign(state.props,changes);
     root.render(<div className="cue-desktop"><header className="cue-bar" style={{justifyContent:'end'}}>
+      {state.props.desktop && <button type="button" className="cue-pill">Show tracks</button>}
       {!state.props.desktop && <ShareMenu project={state.props.project}/>}
       <ExportControls {...state.props}/>
     </header></div>);
@@ -106,9 +107,25 @@ try {
   await click(render);
   await wait('!!'+el(confirm));
   assert.equal(await evaluate('state.saves'),0);
-  // The toolbar button scales with the desktop text size.
-  const fontSize = await evaluate('parseFloat(getComputedStyle('+el(render)+').fontSize)');
-  assert.equal(await evaluate(el(render)+'.offsetHeight'),Math.round(2.58*fontSize));
+  // Match the other desktop controls at both ends of Cue’s type scale.
+  async function toolbarHeight(width) {
+    await page.viewport(width,780);
+    const metrics = await evaluate(`(() => {
+      const button = ${el(render)};
+      const bounds = button.getBoundingClientRect();
+      const icon = button.querySelector('svg').getBoundingClientRect();
+      const label = button.querySelector('span').getBoundingClientRect();
+      const inside = box => box.width > 0 && box.height > 0 && box.left >= bounds.left && box.right <= bounds.right
+        && box.top >= bounds.top && box.bottom <= bounds.bottom;
+      return {height:bounds.height, peer:button.previousElementSibling.getBoundingClientRect().height,
+        fits:inside(icon) && inside(label) && icon.right < label.left};
+    })()`);
+    assert.equal(metrics.height,metrics.peer);
+    assert.ok(metrics.fits,'Export icon and label should fit without overlap at '+width+'px');
+    return metrics.height;
+  }
+  const compactHeight = await toolbarHeight(1050);
+  assert.ok(await toolbarHeight(1650) > compactHeight,'Export should grow with the toolbar');
   assert.equal(await evaluate(el(file)+'.value'),'First cut.mp4');
   const format = 'select[aria-label="File format"]';
   async function chooseFormat(value) {

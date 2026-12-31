@@ -71,6 +71,7 @@ async function checkEditor() {
   await run('check-first-run.mjs');
   await run('check-home.mjs');
   await run('check-agent-chat.mjs');
+  await run('check-export-ui.mjs');
   if (process.argv.includes('--workspaces')) {
     const args = process.argv.includes('--uncached-history') ? ['--uncached-history'] : [];
     await run('check-workspaces.mjs', ...args);
