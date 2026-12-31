@@ -159,3 +159,69 @@ test('a token is used once, cleared immediately and a canceled request cannot sa
   assert.equal(await page.evaluate('JSON.stringify(localStorage).includes("demo-key")'), false);
   assert.deepEqual(page.errors, []);
 });
+
+async function openInsights(): Promise<void> {
+  await page.evaluate(`
+    window.respond = url => {
+      if (url === '/api/desktop/skills') return Response.json([]);
+      throw Error(url);
+    };
+    start();
+  `);
+  await page.waitFor('!!document.querySelector(".cue-desktop[data-view=new]")');
+  await click('Insights');
+}
+
+test('Insights keeps sample videos separate, ranks sparse reports and forgets only on confirmation', {skip}, async () => {
+  await openInsights();
+  await click('Explore sample');
+  await wait('Sample data');
+  assert.deepEqual(await page.evaluate('reports.readReports()'), []);
+  await click('Exit sample');
+  await click('Import report');
+  await importCsv('Post ID,Description,Views,Saves\n88,Film grain,12000,\n89,Sunrise,20,51\n90,Night bus,11,0');
+  await click('Save report');
+  await wait('12,031');
+  const selected = () => page.evaluate('document.querySelector(".cue-post h2")?.textContent');
+  assert.equal(await selected(), 'Film grain');
+  await page.evaluate(`const metric = document.querySelector('select[aria-label="Rank by"]');
+    metric.value = 'saves'; metric.dispatchEvent(new Event('change', {bubbles:true}))`);
+  await wait('1 missing');
+  assert.equal(await selected(), 'Sunrise');
+  await page.press('input[aria-label="Find video"]');
+  await page.type('bus');
+  await page.waitFor('document.querySelector(".cue-post h2")?.textContent === "Night bus"');
+  await click('Library');
+  await page.waitFor('!!document.querySelector(".cl-library")');
+  await click('Insights');
+  await wait('12,031');
+  await click('Forget report…');
+  await page.key('Escape');
+  await page.waitFor('!document.querySelector("dialog")');
+  assert.equal(await selected(), 'Film grain');
+  await click('Forget report…');
+  await click('Forget report');
+  await wait('Explore sample');
+  assert.deepEqual(await page.evaluate('reports.readReports()'), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a large report stays searchable and treats HTML as plain text', {skip}, async () => {
+  await openInsights();
+  await click('Import report');
+  const rows = Array.from({length:1500}, (_,i) => [i+1,'<img src=x> Take ' + (i+1),1500-i].join(','));
+  await importCsv(['Post ID,Description,Views', ...rows].join('\n'));
+  await click('Save report');
+  await wait('Show more');
+  assert.equal(await page.evaluate('document.querySelectorAll(".insights-rank li").length'), 30);
+  await click('Show more');
+  await page.waitFor('document.querySelectorAll(".insights-rank li").length === 60');
+  await page.press('input[aria-label="Find video"]');
+  await page.type('1500');
+  await wait('Take 1500');
+  assert.equal(await page.evaluate('document.querySelectorAll(".cue-insights img").length'), 0);
+  await click('Forget report…');
+  await click('Forget report');
+  await wait('Explore sample');
+  assert.deepEqual(page.errors, []);
+});
