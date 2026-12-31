@@ -11,7 +11,10 @@ const symbols = {
     <path fill="light-dark(#df357d, #fa529c)" d="M5 1h6v1h2v1h1v1h1v2h1v3h-1v1h-1v1H9v2h1v2H9v1H5v-1H3v-1H2v-1H1v-2H0V6h1V4h1V3h1V2h2z" />
     <path fill="white" d="M5 3h1v1h1v1H6v1H5V5H4V4h1zM10 4h1v1h1v1h-1v1h-1V6H9V5h1zM2 7h1v1h1v1H3v1H2V9H1V8h1zM4 12h1v1h1v1H5v1H4v-1H3v-1h1z" />
   </>,
-  captions: <path fill="light-dark(#cb680e, #f99e40)" fillRule="evenodd" d="M1 2h14v11H6v1H4v1H3v-2H1ZM3 6h6v1H3zm7 0h3v1h-3zM3 9h3v1H3zm4 0h6v1H7z" />,
+  captions: <>
+    <path fill="light-dark(#cb680e, #f99e40)" d="M1 2h14v11H6v1H4v1H3v-2H1Z" />
+    <path fill="white" d="M3 6h6v1H3zm7 0h3v1h-3zM3 9h3v1H3zm4 0h6v1H7z" />
+  </>,
 };
 
 export function PixelIcon({name, size = 25}: {name: keyof typeof symbols; size?: number}): React.ReactElement {
