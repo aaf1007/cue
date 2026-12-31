@@ -16,7 +16,7 @@ try {
 const suites = [
   'cutPlayback', 'desktopSaveFailure', 'desktopRecoveryUi', 'start-over', 'secondaryPreview',
   'motionInspector', 'motionReview', 'motionStage', 'render-motion', 'sceneGradient', 'skillLibraryUi',
-  'offline-exports', 'welcome', 'welcomeState',
+  'offline-exports', 'welcome', 'welcomeState', 'creatorWorkspace',
 ];
 
 const home = realpathSync(mkdtempSync('/tmp/cue-background-'));

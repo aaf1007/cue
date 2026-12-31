@@ -130,17 +130,40 @@ function install(entries: Entry[], {skill, base}: Review, replace: unknown): voi
   entry.current = skill;
 }
 
-function manage(entries: Entry[], action: string, id: string, version?:string, previous?:string): void {
+// A package pin can identify two installations. A creator may add its
+// renderer later without changing the commit or the written instructions.
+function checkRevision(skill: SkillBundle | undefined, version: unknown, engineDigest: unknown): void {
+  if ((version !== undefined && version !== skill?.version)
+    || (engineDigest !== undefined && engineDigest !== (skill?.runtime ? describeEngine(skill.runtime).digest : null))) {
+    throw new SkillConflict('This skill changed. Review it again.');
+  }
+}
+
+function guidesOnly({runtime, ...guides}: SkillBundle): SkillBundle {
+  if (!guides.instructions) throw new SkillConflict('This package needs explicit engine approval.');
+  if (runtime) guides.engineUnavailable = 'Only the guides were installed. Review the engine separately to enable it.';
+  return guides;
+}
+
+type Confirmation = {version?: string; engineDigest?: string | null; previous?: string; previousEngineDigest?: string | null};
+
+function manage(entries: Entry[], action: string, id: string, expected: Confirmation): void {
   const index = entries.findIndex(item => item.current.id === id);
   if (index < 0) throw new SkillConflict('This skill is no longer installed.');
   const entry = entries[index];
-  if (version!==undefined && version!==entry.current.version || previous!==undefined && previous!==entry.previous?.version) {
-    throw new SkillConflict('This skill changed. Review it again.');
-  }
+  checkRevision(entry.current, expected.version, expected.engineDigest);
+  checkRevision(entry.previous, expected.previous, expected.previousEngineDigest);
   switch (action) {
     case 'enable': entry.enabled = true; return;
     case 'disable': entry.enabled = false; return;
     case 'remove': entries.splice(index, 1); return;
+    case 'guides-only':
+      if (!expected.version || !expected.engineDigest || !entry.current.runtime || !entry.current.instructions) {
+        throw new SkillConflict('Choose a skill that includes both guides and an engine.');
+      }
+      entry.current = guidesOnly(entry.current);
+      if (entry.previous && revision(entry.previous) === revision(entry.current)) delete entry.previous;
+      return;
     case 'rollback':
       if (!entry.previous) throw new SkillConflict('No previous version is available.');
       entry.current = entry.previous;
@@ -187,9 +210,10 @@ export function registerSkillLibrary(app: Express) {
   }
   app.post(endpoint + '/preview', route((req,res) => preview(res,signal => importSkill(req.body,signal))));
   app.post(endpoint + '/previous',route(async req=>{
-    const {id,version} = req.body ?? {};
+    const {id,version,engineDigest} = req.body ?? {};
     const entry = (await load()).find(e=>e.current.id===id);
-    if (!entry?.previous || entry.current.version!==version) throw new SkillConflict('This skill changed. Review it again.');
+    if (!entry?.previous || typeof version !== 'string') throw new SkillConflict('This skill changed. Review it again.');
+    checkRevision(entry.current, version, engineDigest);
     return publicSkill(entry.previous);
   }));
   app.post(endpoint, route(async req => {
@@ -203,24 +227,23 @@ export function registerSkillLibrary(app: Express) {
       if (Object.keys(req.body).some(key => !['action', 'token', 'replace', 'engineDigest'].includes(key))) {
         throw new SkillImportError('Install only the reviewed skill.');
       }
-      const {runtime, ...guides} = review.skill;
+      const {runtime} = review.skill;
       if (req.body.engineDigest !== undefined) {
         if (!runtime || req.body.engineDigest !== describeEngine(runtime).digest) {
           throw new SkillConflict('Review this engine and its permissions before installing.');
         }
         return change(entries => install(entries, review, replace));
       }
-      if (!guides.instructions) throw new SkillConflict('This package needs explicit engine approval.');
-      if (runtime) guides.engineUnavailable = 'Only the guides were installed. Review the engine separately to enable it.';
+      const guides = guidesOnly(review.skill);
       return change(entries => install(entries, {...review,skill:guides}, replace));
     }
-    const {version,previous} = req.body ?? {};
+    const {previous,previousEngineDigest} = req.body ?? {};
     if (typeof id !== 'string' || typeof action !== 'string' ||
-        Object.keys(req.body).some(key=>!['action','id','version','previous'].includes(key)) ||
-        previous!==undefined && action!=='rollback') {
+        Object.keys(req.body).some(key=>!['action','id','version','previous','engineDigest','previousEngineDigest'].includes(key)) ||
+        (previous!==undefined || previousEngineDigest!==undefined) && action!=='rollback') {
       throw new SkillImportError('Choose an installed skill and action.');
     }
-    return change(entries => manage(entries,action,id,version,previous));
+    return change(entries => manage(entries, action, id, req.body));
   }));
   return preview;
 }

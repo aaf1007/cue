@@ -111,6 +111,8 @@ For the optional local graphics engine API, see [Editable graphics engines](#edi
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
 4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.
 
+To keep the instructions and remove the current renderer, open the installed skill and choose **Keep guides only**. A disabled skill stays off. Restoring the engine from its source requires a new review, even if the package version is unchanged.
+
 For example, save the following as `SKILL.md` in a folder named `quiet-story`.
 
 ```markdown

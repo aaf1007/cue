@@ -12,9 +12,13 @@ type Origin = {github?: string; updating?: InstalledSkill; rollback?:boolean};
 type Preview = {token: string; skill: SkillPackage; cancelled?: never} | {cancelled: true};
 // A token can be spent once, even by a failed install. Without one the review can only be repeated.
 type Review = {name: 'review'; origin: Origin; skill: SkillPackage; base?: InstalledSkill; token?: string};
-type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback'; previous?:SkillPackage} | Review
+type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback' | 'guides-only'; previous?:SkillPackage} | Review
   | {name: 'restored'; before: InstalledSkill; after: InstalledSkill};
-type Action = 'enable' | 'disable' | 'remove' | 'rollback';
+type Action = 'enable' | 'disable' | 'remove' | 'rollback' | 'guides-only';
+
+function confirmation({id, version, engine}: SkillPackage) {
+  return {id, version, engineDigest:engine?.digest ?? null};
+}
 
 const endpoint = '/api/desktop/skills';
 const explain = (error: unknown): string =>
@@ -82,10 +86,9 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     try {
       const {github,updating,rollback} = origin;
       if (rollback && updating) {
-        const {id,version} = updating;
-        const previous = await req<SkillPackage>('POST',endpoint+'/previous',{id,version},{},{signal});
+        const previous = await req<SkillPackage>('POST',endpoint+'/previous',confirmation(updating),{},{signal});
         if (signal.aborted) return;
-        next = {name:'skill',id,confirm:'rollback',previous};
+        next = {name:'skill',id:updating.id,confirm:'rollback',previous};
       } else {
         const result = await req<Preview>('POST',endpoint+(github ? '/preview' : '/folder'),github ? {github} : {},{},{signal});
         if (signal.aborted) return;
@@ -145,14 +148,26 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
 
   async function manage(action: Action, skill: InstalledSkill): Promise<void> {
     const previous = action==='rollback' && view.name==='skill' ? view.previous : undefined;
-    const saved = await save({action,id:skill.id,version:skill.version,previous:previous?.version}, list => {
+    const rollback = previous && {previous:previous.version, previousEngineDigest:previous.engine?.digest ?? null};
+    const saved = await save({action,...confirmation(skill),...rollback}, list => {
       const now = list.find(({id}) => id === skill.id);
-      return action === 'remove' ? !now : action === 'rollback' ? !!previous && sameInstallation(now,previous)
-        : now?.enabled === (action === 'enable');
+      if (action === 'remove') return !now;
+      if (action === 'rollback') return !!previous && sameInstallation(now,previous);
+      if (action === 'guides-only') return sameInstallation(now,{...skill,engine:undefined});
+      return sameInstallation(now,skill) && now?.enabled === (action === 'enable');
     });
-    if (!saved) return;
+    if (!saved) {
+      // A failed write refreshes the list. A second click must not act on
+      // the newly loaded installation using the old confirmation screen.
+      setView({name:'list'});
+      return;
+    }
     const after = saved.find(({id}) => id === skill.id);
     if (action === 'rollback' && after) return show({name: 'restored', before: skill, after});
+    if (action === 'guides-only') {
+      show({name: 'list'}, skill.id);
+      return setNotice('Removed the engine from “' + skill.name + '”. The guides are ' + (after?.enabled ? 'on.' : 'still off.'));
+    }
     if (action === 'remove') show({name: 'list'});
     setNotice('“' + skill.name + '” is ' + (action === 'remove' ? 'removed.' : action === 'enable' ? 'on.' : 'off. It stays installed.'));
   }
@@ -203,11 +218,21 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   } else if (view.name === 'skill' && open) {
     const github = fromGithub(open.source) ? open.source : undefined;
     title = open.name;
-    if (view.confirm) {
+    if (view.confirm === 'guides-only') {
+      title = 'Keep only the guides for ' + open.name + '?';
+      content = <p>Cue removes the current engine. You can still play and export existing shots.
+        To draw them again with this engine, review and install it again.</p>;
+      actions = <>
+        <button type="button" className="cue-pill" disabled={saving} onClick={back}>Cancel</button>
+        <button type="button" className="cue-pill cue-skills-danger" disabled={saving}
+          onClick={() => void manage('guides-only', open)}>{saving ? 'Saving…' : 'Keep guides only'}</button>
+      </>;
+    } else if (view.confirm) {
       const remove = view.confirm === 'remove';
       title = (remove ? 'Remove ' : 'Roll back ') + open.name + '?';
       content = <>
         <p>{remove ? 'Cue deletes its copy of this skill' + (open.canRollback ? ' and the previous version it kept' : '') + '. To use it again, review and install it from its source.'
+          : view.previous?.version === open.version ? 'Restore the guides without the engine? Both use the same package version.'
           : 'Restore version '+shortVersion(view.previous!.version)+' and delete '+shortVersion(open.version)+'? This version will only be available from its source.'}</p>
         {view.previous && <Changes before={open} after={view.previous}/>}
         <p>Your existing edits don’t change.{remove && ' To stop using it for now, turn it off instead.'}</p>
@@ -218,7 +243,10 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           onClick={() => void manage(remove ? 'remove' : 'rollback', open)}>{saving ? 'Saving…' : remove ? 'Remove skill' : 'Roll back'}</button>
       </>;
     } else {
-      content = <><Facts skill={open}/><Instructions text={open.instructions}/></>;
+      content = <><Facts skill={open}/>{open.engine && open.instructions &&
+        <button type="button" className="cue-pill" data-focus="guides-only"
+          onClick={() => show({name:'skill',id:open.id,confirm:'guides-only'})}>Keep guides only…</button>}
+        <Instructions text={open.instructions}/></>;
       actions = <>
         <button type="button" className="cue-pill cue-skills-danger" data-focus="remove"
           onClick={() => show({name: 'skill', id: open.id, confirm: 'remove'})}>Remove…</button>

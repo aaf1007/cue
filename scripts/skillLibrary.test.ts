@@ -232,6 +232,57 @@ test('unsupported engines stay inert with an explanation and only usable guidanc
   await call({folder:'kit',files:[{...file,text:'{'}]},400,'/preview');
 });
 
+test('a guides-only confirmation cannot modify an engine added from the same release', async () => {
+  const [guides] = await install(await reviewEngine(true));
+  const {id, version} = guides;
+  const {token, skill} = await reviewEngine(true);
+  const engineDigest = skill.engine!.digest;
+  const [both] = await call({action:'install', token, replace:id, engineDigest});
+  assert.equal(both.version, version);
+  const stale = {id, version, engineDigest:null};
+  await call(stale, 409, '/previous');
+  for (const action of ['disable', 'remove', 'rollback']) await call({...stale, action}, 409);
+  const current = {id, version, engineDigest};
+  const previous = await call<SkillPackage>(current, 200, '/previous');
+  assert.equal(previous.engine, undefined);
+  await call({...current, action:'rollback', previous:version, previousEngineDigest:engineDigest}, 409);
+  assert.deepEqual(await call(), [both]);
+  const [restored] = await call({...current, action:'rollback', previous:version, previousEngineDigest:null});
+  assert.deepEqual(restored, guides);
+  await call({...current, action:'remove'}, 409);
+});
+
+test('keep guides without reinstalling, preserving the off switch and revoking the engine', async () => {
+  const {token, skill} = await reviewEngine(true);
+  const {id, version} = skill;
+  const engineDigest = skill.engine!.digest;
+  await call({action:'install', token, engineDigest});
+  await call({action:'disable', id, version, engineDigest});
+  await call({action:'guides-only', id, version}, 409);
+  const [guides] = await call({action:'guides-only', id, version, engineDigest});
+  assert.equal(guides.enabled, false);
+  assert.equal(guides.engine, undefined);
+  assert.equal(guides.instructions, skill.instructions);
+  assert.deepEqual(guides.files, ['SKILL.md']);
+  assert.deepEqual(guides.omitted, ['cue-engine.json']);
+  assert.doesNotMatch(await fs.readFile(path.join(state,'skills.json'),'utf8'), /Never run/);
+  await call({action:'guides-only', id, version, engineDigest}, 409);
+  const next = await reviewEngine(true);
+  const [reinstalled] = await call({action:'install', token:next.token, replace:id, engineDigest});
+  assert.deepEqual(reinstalled.engine, skill.engine);
+  assert.equal(reinstalled.enabled, false);
+  assert.equal(reinstalled.canRollback, true);
+  assert.deepEqual(await call({action:'guides-only', id, version, engineDigest}), [guides]);
+});
+
+test('an engine-only skill cannot be converted to empty guides', async () => {
+  const {token, skill} = await reviewEngine();
+  const engineDigest = skill.engine!.digest;
+  const initial = await call({action:'install', token, engineDigest});
+  await call({action:'guides-only', id:skill.id, version:skill.version, engineDigest}, 409);
+  assert.deepEqual(await call(), initial);
+});
+
 test('cancelling a GitHub review stops the outstanding download and leaves an installed skill usable',{timeout:6000},async t=>{
   const installed=await install(await preview('Quiet'));
   const client=new AbortController();
