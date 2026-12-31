@@ -1,0 +1,104 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {starters, catalogSource, type Starter} from '../../shared/skillCatalog.ts';
+import type {InstalledSkill} from '../../shared/skillLibrary.ts';
+import {validateScene, type MotionScene} from '../../shared/scene.ts';
+import {SceneFrame} from '../../remotion/Scene.tsx';
+import {req} from '../api.ts';
+import {IconChevron, IconSearch} from '../components/icons.tsx';
+import {PixelGarden, PixelIcon} from './PixelArt.tsx';
+import './starterSkills.css';
+
+export function StarterList({skills, search, onSearch, onChoose}: {
+  skills:InstalledSkill[]; search:string; onSearch:(value:string)=>void; onChoose:(starter:Starter)=>void;
+}): React.ReactElement {
+  const words = search.toLowerCase().trim().split(/\s+/);
+  const matches = starters.filter(item => {
+    const terms = [item.name,item.description,item.asks,item.editable,'engine' in item ? 'engine' : 'guides'].join(' ').toLowerCase();
+    return words.every(word => terms.includes(word));
+  });
+  return <>
+    <p>Free skills from Cue. Try an example without opening a project or connecting an AI account.</p>
+    <label className="starter-search"><IconSearch size={16}/>
+      <input type="search" aria-label="Search starter skills" value={search} placeholder="Search by outcome, like launch film"
+        onChange={event => onSearch(event.target.value)}/>
+    </label>
+    {matches.length ? <div className="starter-list">{matches.map(item => {
+      const current = skills.find(skill => skill.source === catalogSource(item.id));
+      return <button key={item.id} data-focus={'starter/' + item.id} onClick={() => onChoose(item)}>
+        <PixelIcon name={item.id === 'day-in-the-life' ? 'video' : item.id === 'one-take-tutorial' ? 'captions' : 'text'} size={28}/>
+        <span>
+          <strong>{item.name}</strong>
+          <span>{item.description}</span>
+          <small>{'engine' in item ? 'Guide + optional local engine' : 'Written guide'}
+            {current && (current.enabled ? ' · Installed' : ' · Installed, off')}</small>
+        </span>
+        <IconChevron size={14}/>
+      </button>;
+    })}</div> : <p>No matching skills. Try “tutorial” or “Reels”.</p>}
+  </>;
+}
+
+function ChapterSample({starter, index}: {starter:Starter; index:number}): React.ReactElement {
+  const [scene, setScene] = useState<MotionScene>();
+  const [label, setLabel] = useState<string>(starter.steps[index][0]);
+  const [state, setState] = useState<'idle'|'busy'|'failed'>('idle');
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function tryEngine(): Promise<void> {
+    const controller = pending.current = new AbortController();
+    setState('busy');
+    try {
+      const result = await req<MotionScene>('POST', '/api/desktop/skills/catalog/sample',
+        {id:starter.id, index}, {}, {signal:controller.signal});
+      if (!controller.signal.aborted) setScene(validateScene(result));
+    } catch {
+      if (!controller.signal.aborted) setState('failed');
+    }
+  }
+  if (!scene) return <>
+    <p>Chapter Stamp uses only the sample number, size, timing and preset text and color. Runs locally in Cue’s isolated graphics worker.</p>
+    {state === 'failed' && <p role="alert">The sample couldn’t run. Check that the desktop graphics worker is available.</p>}
+    <button className="cue-pill" disabled={state === 'busy'} onClick={() => void tryEngine()}>
+      {state === 'busy' ? 'Drawing…' : 'Run local sample'}
+    </button>
+  </>;
+  const layers = scene.layers.map(layer => layer.id === 'title' && layer.type === 'text' ? {...layer,
+    text:label.trim() || layer.text, size:Math.min(17,156 / Math.max(1,Array.from(label).length))} : layer);
+  return <>
+    <div className="starter-frame">
+      <PixelGarden/>
+      <SceneFrame scene={{...scene,layers}} frame={0} urls={{}}/>
+    </div>
+    <label className="starter-rename">Edit sample label
+      <input aria-label="Edit sample label" maxLength={22} value={label}
+        onChange={event => setLabel(event.target.value.replace(/[\u0000-\u001f]+/g,' '))}/>
+    </label>
+    <small>Changes stay in this preview.</small>
+  </>;
+}
+
+export function StarterDetail({starter}: {starter:Starter}): React.ReactElement {
+  const [index, setIndex] = useState(0);
+  const engine = 'engine' in starter;
+  return <article className="starter-detail">
+    <p>{starter.description}</p>
+    <dl>
+      <div><dt>What you bring</dt><dd>{starter.asks}</dd></div>
+      <div><dt>What you can edit</dt><dd>{starter.editable}</dd></div>
+      <div><dt>Included</dt><dd>{engine ? 'Written guide and optional Chapter Stamp 1.0.0 engine for Cue API 1' : 'Written guide for Cue Desktop'}. No extra tools.</dd></div>
+    </dl>
+    <div className="starter-exercise">
+      <small>{engine ? 'Local engine demo' : 'Manually planned storyboard'} · Example by Cue</small>
+      <h3>{starter.brief}</h3>
+      <div className="starter-steps" role="group" aria-label="Example shots">
+        {starter.steps.map(([name],i) => <button key={name} aria-pressed={i === index}
+          onClick={() => setIndex(i)}>{name}</button>)}
+      </div>
+      <p aria-live="polite">{starter.steps[index][1]}</p>
+      {engine && <ChapterSample key={index} {...{starter,index}}/>}
+    </div>
+    <small>Cue Desktop · Bundled · Free · No separate license declared</small>
+    <p>The sample stays on this Mac. Using the guide in chat shares its instructions and your approved context with your model. Time and account costs depend on the model and project.</p>
+  </article>;
+}

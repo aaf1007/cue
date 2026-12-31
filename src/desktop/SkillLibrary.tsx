@@ -1,5 +1,7 @@
 import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {InstalledSkill, SkillPackage} from '../../shared/skillLibrary.ts';
+import {catalogSource, findStarter, type Starter} from '../../shared/skillCatalog.ts';
+import {StarterDetail, StarterList} from './StarterSkills.tsx';
 import {HttpError, req} from '../api.ts';
 import {IconBack, IconChevron, IconClose} from '../components/icons.tsx';
 import {collapse, diffLines, engineAccess, sameInstallation, fromGithub, NO_LICENCE, packageChanges, shortSource, shortVersion} from './skillLibrary.ts';
@@ -7,17 +9,23 @@ import {useDesktopDialog} from './useDesktopDialog.ts';
 import './skillLibrary.css';
 
 type Props = {skills: InstalledSkill[]; onChange: (skills: InstalledSkill[]) => void; onClose: () => void};
-// github is absent for a folder, which only the native chooser can name.
-type Origin = {github?: string; updating?: InstalledSkill; rollback?:boolean};
+type Origin = {github?: string; starter?:Starter; updating?: InstalledSkill; rollback?:boolean};
 type Preview = {token: string; skill: SkillPackage; cancelled?: never} | {cancelled: true};
 // A token can be spent once, even by a failed install. Without one the review can only be repeated.
 type Review = {name: 'review'; origin: Origin; skill: SkillPackage; base?: InstalledSkill; token?: string};
 type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback' | 'guides-only'; previous?:SkillPackage} | Review
+  | {name:'catalog'; starter?:Starter}
   | {name: 'restored'; before: InstalledSkill; after: InstalledSkill};
 type Action = 'enable' | 'disable' | 'remove' | 'rollback' | 'guides-only';
 
 function confirmation({id, version, engine}: SkillPackage) {
   return {id, version, engineDigest:engine?.digest ?? null};
+}
+
+function originFocus(origin?: Origin): string {
+  if (origin?.updating) return 'update';
+  if (origin?.starter) return 'review-starter';
+  return origin?.github ? 'github' : 'folder';
 }
 
 const endpoint = '/api/desktop/skills';
@@ -32,6 +40,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
   const [link, setLink] = useState('');
+  const [search, setSearch] = useState('');
   const request = useRef<AbortController | null>(null);
   const writing = useRef(false);
   // The control to return to. Without one, the next screen starts at its heading.
@@ -63,14 +72,16 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     if (reading) return stopReading();
     if (view.name === 'list' || (view.name === 'skill' && !open)) return onClose();
     if (view.name === 'skill' && view.confirm) return show({name: 'skill', id: view.id}, view.confirm);
+    if (view.name === 'catalog') return view.starter ? show({name:'catalog'}, 'starter/' + view.starter.id) : show({name:'list'}, 'catalog');
     if (view.name === 'review' && view.origin.updating) return show({name: 'skill', id: view.origin.updating.id}, 'update');
+    if (view.name === 'review' && view.origin.starter) return show({name:'catalog',starter:view.origin.starter}, 'review-starter');
     show({name: 'list'}, view.name === 'skill' ? view.id : view.name === 'restored' ? view.after.id : view.origin.github ? 'github' : 'folder');
   }
 
   function stopReading(): void {
     request.current?.abort();
     request.current = null;
-    focus.current = reading?.updating ? 'update' : reading?.github ? 'github' : 'folder';
+    focus.current = originFocus(reading);
     setReading(undefined);
   }
 
@@ -84,13 +95,15 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     setReading(origin);
     let next: View | undefined;
     try {
-      const {github,updating,rollback} = origin;
+      const {github,starter,updating,rollback} = origin;
       if (rollback && updating) {
         const previous = await req<SkillPackage>('POST',endpoint+'/previous',confirmation(updating),{},{signal});
         if (signal.aborted) return;
         next = {name:'skill',id:updating.id,confirm:'rollback',previous};
       } else {
-        const result = await req<Preview>('POST',endpoint+(github ? '/preview' : '/folder'),github ? {github} : {},{},{signal});
+        const path = starter ? '/catalog' : github ? '/preview' : '/folder';
+        const body = starter ? {id:starter.id} : github ? {github} : {};
+        const result = await req<Preview>('POST',endpoint+path,body,{},{signal});
         if (signal.aborted) return;
         if (!result.cancelled) {
           const installed = await req<InstalledSkill[]>('GET', endpoint, undefined, {}, {signal});
@@ -106,7 +119,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     }
     request.current = null;
     if (next) setView(next);
-    else focus.current = origin.updating ? 'update' : origin.github ? 'github' : 'folder';
+    else focus.current = originFocus(origin);
     setReading(undefined);
   }
 
@@ -176,13 +189,25 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
   let content: React.ReactNode;
   let actions: React.ReactNode;
   if (reading) {
-    title = reading.rollback ? 'Comparing versions…' : reading.github ? 'Reading from GitHub…' : 'Choose a skill folder…';
+    title = reading.rollback ? 'Comparing versions…' : reading.starter ? 'Checking bundled version…'
+      : reading.github ? 'Reading from GitHub…' : 'Choose a skill folder…';
     content = <>
-      <p>{reading.rollback ? 'Checking the previous version on this Mac.' : reading.github ? 'Cue checks the guides and engine in ' + shortSource(reading.github) + '. Nothing is installed yet.'
+      <p>{reading.rollback ? 'Checking the previous version on this Mac.' : reading.starter ? reading.starter.name :
+        reading.github ? 'Cue checks the guides and engine in ' + shortSource(reading.github) + '. Nothing is installed yet.'
         : 'Choose a folder containing SKILL.md or cue-engine.json. Nothing is installed until you review it.'}</p>
       <progress aria-label={title}/>
     </>;
     actions = <button type="button" className="cue-pill" onClick={stopReading}>Cancel</button>;
+  } else if (view.name === 'catalog') {
+    const {starter} = view;
+    title = starter?.name ?? 'Starter skills';
+    content = starter ? <StarterDetail starter={starter}/> : <StarterList skills={skills} search={search}
+      onSearch={setSearch} onChoose={item => show({name:'catalog',starter:item})}/>;
+    if (starter) actions = <>
+      <button className="cue-pill" onClick={back}>Back</button>
+      <button className="cue-pill cue-primary" data-focus="review-starter"
+        onClick={() => void review({starter})}>Review installation</button>
+    </>;
   } else if (view.name === 'review') {
     const {skill, base, origin, token} = view;
     const current = sameInstallation(base,skill);
@@ -217,6 +242,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     actions = <button type="button" className="cue-pill cue-primary" onClick={back}>Done</button>;
   } else if (view.name === 'skill' && open) {
     const github = fromGithub(open.source) ? open.source : undefined;
+    const candidate = findStarter(open.id);
+    const starter = candidate && open.source === catalogSource(candidate.id) ? candidate : undefined;
     title = open.name;
     if (view.confirm === 'guides-only') {
       title = 'Keep only the guides for ' + open.name + '?';
@@ -252,13 +279,18 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           onClick={() => show({name: 'skill', id: open.id, confirm: 'remove'})}>Remove…</button>
         {open.canRollback && <button type="button" className="cue-pill" data-focus="rollback"
           onClick={() => void review({updating:open,rollback:true})}>Roll back…</button>}
-        <button type="button" className="cue-pill" data-focus="update" onClick={() => void review({github, updating: open})}>
-          {github ? 'Check GitHub for an update' : 'Choose an updated folder…'}</button>
+        <button type="button" className="cue-pill" data-focus="update" onClick={() => void review({github, starter, updating: open})}>
+          {starter ? 'Check bundled version' : github ? 'Check GitHub for an update' : 'Choose an updated folder…'}</button>
       </>;
     }
   } else {
     content = <>
       <p>Skills can guide edits or draw shots. Turning one off keeps it installed. Your existing edits stay playable.</p>
+      <div className="cue-browse-starters">
+        <strong>{skills.length ? 'Installed skills' : 'No skills installed yet.'}</strong>
+        <button className="cue-pill" data-focus="catalog" disabled={saving}
+          onClick={() => {setSearch(''); show({name:'catalog'});}}>Browse starter skills</button>
+      </div>
       {skills.length > 0 ? <ul aria-label="Installed skills">
         {skills.map(skill => <li key={skill.id} data-off={!skill.enabled}>
           <button type="button" data-focus={skill.id} onClick={() => show({name: 'skill', id: skill.id})}>
@@ -270,7 +302,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           <input type="checkbox" role="switch" className="switch" aria-label={'Use ' + skill.name} checked={skill.enabled}
             onChange={() => void manage(skill.enabled ? 'disable' : 'enable', skill)}/>
         </li>)}
-      </ul> : <p className="cue-skills-empty">No skills installed yet.</p>}
+      </ul> : null}
       <section aria-labelledby={heading + 'add'}>
         <h3 id={heading + 'add'}>Add a skill</h3>
         <form onSubmit={event => {

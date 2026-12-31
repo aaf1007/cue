@@ -17,7 +17,7 @@ class SkillConflict extends Error {}
 const file = path.join(STATE, 'skills.json');
 const storageLimit = 8 * 1024 * 1024;
 
-function publicSkill({runtime, ...skill}: SkillBundle): SkillPackage {
+export function publicSkill({runtime, ...skill}: SkillBundle): SkillPackage {
   if (!runtime) return skill;
   const manifest = 'cue-engine.json';
   return {...skill,engine:describeEngine(runtime),files:[...skill.files,manifest],
