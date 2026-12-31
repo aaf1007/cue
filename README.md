@@ -245,6 +245,8 @@ npm run dev
 
 **To work without opening windows**, run `npm run verify:background` after `npm ci`. It type-checks and builds Cue, exercises the editor in a muted, temporary browser profile, then restarts the staged server and checks an offline image and video export. It uses generated footage, simulated chat and a temporary home folder. It stops if the bundled headless browser is unavailable. To repeat the checks on the same build, run `node scripts/verify-background.mjs`.
 
+The creator workspace check imports a CSV, reloads Insights, tries a starter Skill, installs its reviewed engine and switches to guidance alone. It uses the built UI and utility process with a temporary library. Run `node scripts/check-creator-workspace.mjs` against the packaged app or add `--staged` after a desktop build.
+
 The headless shell reloads pages on Back. Mac CI also runs `npm run verify:editor -- --workspaces` in full Chrome to cover cached pages. Native windows, menus and permission prompts still need the desktop checks.
 
 **For everyday Mac development**, `npm run dev` rebuilds and launches Cue. Import a practice clip, edit, export, then quit with ⌘Q. Run it again after code changes. Use `npm run dev:open` to reopen the last build in seconds. Both commands keep projects and preferences in this checkout’s ignored `.cue-dev/` folder across launches. They skip updates and don’t use your normal agent sign-ins. Keep originals elsewhere. Removing the checkout also removes its practice library.

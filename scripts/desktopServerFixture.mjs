@@ -10,7 +10,7 @@ async function requireTestRoot(root) {
   assert.equal(await readFile(path.join(root, '.cue-test-root'), 'utf8'), 'isolated\n');
 }
 
-export async function startFixtureServer({directory} = {}) {
+export async function startFixtureBackend({directory} = {}) {
   const root = process.cwd();
   assert.equal(root, process.env.CUE_TEST_ROOT);
   assert.equal(root, process.env.STUDIO_REPO);
@@ -31,7 +31,11 @@ export async function startFixtureServer({directory} = {}) {
     };
   });
   await import(path.join(app, 'server/index.mjs'));
-  const {port, token} = await ready;
+  return ready;
+}
+
+export async function startFixtureServer(options) {
+  const {port, token} = await startFixtureBackend(options);
   return async (route, {method = 'GET', body, base, signal} = {}) => {
     assert.ok(route.startsWith('/api/'));
     const headers = {Authorization: 'Bearer ' + token};
