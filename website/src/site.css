@@ -68,7 +68,7 @@
     box-shadow: 0 1px 2px #103e9950;
     line-height: normal;
   }
-  .nav-download svg { @apply size-4 stroke-[2.3]; }
+  .nav-download svg { @apply size-4; }
   .menu svg { @apply size-[22px]; }
   .menu[aria-expanded="false"] svg:last-child, .menu[aria-expanded="true"] svg:first-child { display: none; }
 
@@ -233,7 +233,7 @@
     background: #171719;
     box-shadow: 0 1.5cqw 4cqw #15307142;
   }
-  .ruler svg { @apply size-[4cqw] stroke-[3]; }
+  .ruler svg { @apply size-[4cqw]; }
   .cells { border-radius: .65cqw; }
   .cells > div {
     background-repeat: repeat-x;

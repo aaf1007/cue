@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {extname} from 'node:path';
+import {cameraPaths} from '../shared/pixelCamera.ts';
 import {installer} from '../website/src/project.ts';
 import {launch} from './cdp.mjs';
 
 const output = new URL('../website/dist/', import.meta.url);
+const favicon = readFileSync(new URL('cue.svg', output), 'utf8');
+for (const path of Object.values(cameraPaths)) assert.ok(favicon.includes(path), 'Favicon differs from Cue’s camera');
 const index = new URL((process.env.SITE_BASE || '/').replace(/\/?$/, '/'), 'https://cue.test/');
 const mime = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
@@ -149,6 +152,16 @@ try {
   assert.equal(await page.evaluate('document.fonts.check("600 32px Inter")'), true);
   assert.ok(await page.evaluate('[...document.querySelectorAll("video")].every(video => !video.currentSrc)'), 'no videos on first paint');
   const links = await page.evaluate('[...document.links].map(a => a.getAttribute("href"))');
+  assert.equal(await page.evaluate('document.querySelector("link[rel=icon]").href'), new URL('cue.svg', index).href);
+  const controls = await page.evaluate(`[...document.querySelectorAll('use[href^="#control-"]')].map(icon => ({
+    target: icon.getAttribute('href'),
+    exists: !!document.querySelector(icon.getAttribute('href')),
+    decorative: icon.closest('svg').getAttribute('aria-hidden') === 'true',
+  }))`);
+  assert.ok(controls.length > 0);
+  for (const icon of controls) assert.ok(icon.exists && icon.decorative, icon.target);
+  assert.deepEqual(readFileSync(new URL('media/phosphor-license.txt', output)),
+    readFileSync(new URL('../website/node_modules/@phosphor-icons/react/LICENSE', import.meta.url)));
   for (const href of links) {
     if (href.startsWith('#')) assert.ok(await page.evaluate('!!' + query(href)), href);
     else if (!href.startsWith('https://')) assert.ok(existsSync(new URL(href, output)), href);

@@ -1,34 +1,11 @@
 import React from 'react';
+import type {IconName} from './ControlIcons.tsx';
 import {cueMark} from '../cueMark.ts';
 import {PixelCamera} from './PixelArt.tsx';
 
-const paths = {
-  apple: 'M17.1 1.4c.1 1.4-.5 2.8-1.4 3.8-.9 1.1-2.2 1.8-3.6 1.7-.2-1.4.5-2.8 1.4-3.8.9-1 2.4-1.7 3.6-1.7Zm3.8 15.5c-.5 1.5-.8 2.2-1.6 3.4-1.1 1.7-2.2 3.2-3.9 3.2-1.4 0-1.9-.9-3.7-.9-1.8 0-2.4.9-3.8.9-1.6 0-2.7-1.5-3.9-3.3C.8 15.3 1 9.8 4.5 7.9a5.6 5.6 0 0 1 4.9-.3c.9.3 1.6.6 2.4.6.8 0 1.7-.4 2.6-.7 2.4-.8 4.9-.5 6.6 1.9-4 2.2-3.4 6.4-.1 7.5Z',
-  play: 'M5 4.4c0-1.6 1.7-2.5 3-1.7l12.2 7.6a2 2 0 0 1 0 3.4L8 21.3a2 2 0 0 1-3-1.7z',
-  external: 'M6 18 18 6M6 6h12v12',
-  pause: 'M8 5v14m8-14v14',
-  stop: 'M5 5h14v14H5z',
-  shuffle: 'M20 10a8 8 0 0 0-14-3L3 10m0-6v6h6M4 14a8 8 0 0 0 14 3l3-3m0 6v-6h-6',
-  download: 'M12 3v13m-6-6 6 6 6-6M4 20h16',
-  left: 'M20 12H4m7 7-7-7 7-7',
-  right: 'M4 12h16m-7-7 7 7-7 7',
-  up: 'M12 20V4m-7 7 7-7 7 7',
-  close: 'M5 5l14 14m0-14L5 19',
-  plus: 'M4 12h16M12 4v16',
-  menu: 'M3 8h18M3 16h18',
-  panels: 'M3 4h18v16H3zM9 4v16',
-  tracks: 'M3 6h7v4H3zm10 0h8v4h-8zM3 14h12v4H3zm15 0h3v4h-3z',
-  undo: 'M9 5 3 11l6 6M3 11h11c4 0 7 2 7 7',
-  tidy: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 1v2.5M12 20.5V23M1 12h2.5M20.5 12H23M4.2 4.2 6 6M18 18l1.8 1.8M4.2 19.8 6 18M18 6l1.8-1.8',
-  moon: 'M21.5 13.7A9.6 9.6 0 0 1 10.3 2.5a9.7 9.7 0 1 0 11.2 11.2Z',
-};
-
-export function Icon({name}: {name: keyof typeof paths}): React.ReactElement {
-  const solid = name === 'play' || name === 'apple' || name === 'stop';
-  return <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill={solid ? 'currentColor' : 'none'}
-    stroke={solid ? 'none' : 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d={paths[name]} />
+export function Icon({name}: {name: IconName}): React.ReactElement {
+  return <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+    <use href={'#control-' + name} />
   </svg>;
 }
 

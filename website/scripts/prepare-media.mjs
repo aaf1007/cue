@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {path as bundled} from '@seankit/ffmpeg';
-import {cueMark} from '../src/cueMark.ts';
+import {cameraPaths} from '../src/pixelCamera.ts';
 import {printClouds} from './website-clouds.mjs';
 
 export async function prepareMedia() {
@@ -64,8 +64,27 @@ export async function prepareMedia() {
     copyFileSync(path.join(folder, 'files', font + '-latin-wght-normal.woff2'), path.join(media, font + '.woff2'));
     copyFileSync(path.join(folder, 'LICENSE'), path.join(media, font + '-license.txt'));
   }
+  copyFileSync(path.join(root, 'node_modules/@phosphor-icons/react/LICENSE'), path.join(media, 'phosphor-license.txt'));
 
-  writeFileSync(path.join(output, 'cue.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36">
-    <rect width="36" height="36" rx="9" fill="#286df8"/><path transform="translate(4 4)" fill="white" d="${cueMark}"/>
+  // The two eyes each occupy a whole pixel at the smallest tab size.
+  writeFileSync(path.join(output, 'cue.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#3fc4ff"/><stop offset=".6" stop-color="#c5f2ff"/><stop offset="1" stop-color="#fffbd8"/>
+      </linearGradient>
+      <clipPath id="tile"><rect width="32" height="32" rx="7"/></clipPath>
+    </defs>
+    <g clip-path="url(#tile)">
+      <rect width="32" height="32" fill="url(#sky)"/>
+      <path fill="white" d="M0 12h3v-2h3v2h3v3H0zM22 10h3V8h3v2h4v4H22z"/>
+      <path fill="#c1f445" d="M0 28h4v-2h6v-2h12v2h6v2h4v4H0z"/>
+      <g transform="translate(3 6)" shape-rendering="crispEdges">
+        <path fill="#11339c" d="${cameraPaths.shadow}"/>
+        <path fill="#236aff" d="${cameraPaths.body}"/>
+        <path fill="#163bc0" d="${cameraPaths.base}"/>
+        <path fill="#a7eeff" d="${cameraPaths.glass}"/>
+        <path fill="white" d="${cameraPaths.eyes}"/>
+      </g>
+    </g>
   </svg>`);
 }

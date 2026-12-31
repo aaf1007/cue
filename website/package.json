@@ -15,6 +15,7 @@
     "@astrojs/react": "7.1.11",
     "@fontsource-variable/caveat": "5.3.1",
     "@fontsource-variable/inter": "5.3.1",
+    "@phosphor-icons/react": "2.1.10",
     "@seankit/ffmpeg": "9.0.2",
     "@tailwindcss/vite": "4.3.5",
     "astro": "7.5.5",
