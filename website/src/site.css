@@ -197,6 +197,7 @@
   .stage[data-scene="direct"] { background-color: #ffb8d8; }
   .stage[data-scene="trim"] { background-color: #c5edff; }
   .stage[data-scene="draw"] { background-color: #d5c5ff; }
+  .stage[data-scene="skills"] { background-color: #b2efce; }
   [data-example] { @apply absolute inset-0; }
   .contact-sheet { margin-top: 9%; transform: rotate(-4deg); }
   .contact-sheet img, .shot-frame, .canvas-frame {
@@ -255,6 +256,71 @@
   }
   .ruler input::-moz-range-thumb { width: 3px; height: 18cqw; border: none; background: white; }
   .hint { @apply mt-[3.25%] -rotate-3 text-center font-hand text-[4.6cqw] leading-none font-semibold; }
+  .postcard-print {
+    @apply absolute left-[12%] top-[8%] w-[76%] -rotate-3;
+    box-shadow: 0 1px 2px #103e2633, 0 3cqw 6cqw -1cqw #103e2650;
+  }
+  .postcard-photo {
+    @apply relative grid aspect-video place-items-center overflow-hidden bg-white;
+    border: 1.15cqw solid #fffbe6;
+  }
+  .postcard-photo img, .postcard-shots img {
+    @apply absolute inset-0 size-full object-cover;
+    object-position: center 56%;
+  }
+  .postcard-title {
+    @apply relative -rotate-3 pb-[.2em] text-center font-hand font-bold leading-none tracking-tight;
+    color: #fffbe6;
+    font-size: 10cqw;
+    text-shadow: 0 .5cqw 1cqw #190e09b0;
+  }
+  .postcard-photo:has(.postcard-title) img { filter: brightness(.78); }
+  .postcard-title svg { @apply absolute inset-x-0 top-[.96em] mx-auto w-[92%] text-marker; }
+  .postcard-stamp {
+    @apply absolute grid place-items-center bg-white;
+    width: 16cqw;
+    aspect-ratio: .9;
+    top: -3cqw;
+    right: -5cqw;
+    rotate: 14deg;
+    padding: 1.5cqw;
+    mask: radial-gradient(circle at 50% 0, transparent .48cqw, black .55cqw) 0 0 / 2cqw 100%,
+      radial-gradient(circle at 50% 100%, transparent .48cqw, black .55cqw) 0 0 / 2cqw 100%,
+      radial-gradient(circle at 0 50%, transparent .48cqw, black .55cqw) 0 0 / 100% 2cqw,
+      radial-gradient(circle at 100% 50%, transparent .48cqw, black .55cqw) 0 0 / 100% 2cqw;
+    mask-composite: intersect;
+  }
+  .postcard-stamp svg { @apply size-full bg-marker; padding: 1.25cqw; }
+  .postcard-shots {
+    @apply absolute left-[12%] top-[59%] grid w-[76%] grid-cols-3 gap-[2cqw];
+    height: max(44px, 14cqw);
+  }
+  .postcard-shots button {
+    @apply relative overflow-hidden rounded-[1.6cqw] bg-ink text-white;
+    box-shadow: 0 .6cqw 1cqw #103e2624;
+  }
+  .postcard-shots button[aria-pressed=true] { box-shadow: 0 0 0 2px white, 0 0 0 4px var(--color-cue); }
+  .postcard-shots span {
+    @apply absolute inset-x-0 bottom-0 pb-[1cqw] pt-[3cqw] font-semibold tracking-tight;
+    font-size: clamp(12px, 3cqw, 16px);
+    background: linear-gradient(transparent, #000d);
+  }
+  .postcard-switch {
+    @apply absolute inset-x-0 top-[80%] mx-auto flex min-h-11 w-fit items-center rounded-full bg-white font-semibold tracking-tight;
+    font-size: clamp(16px, 3.7cqw, 21px);
+    gap: .48em;
+    padding: .62em 1em;
+    box-shadow: 0 1px 2px #1632261a, 0 1.4cqw 3cqw #103e2626;
+  }
+  .postcard-switch svg { @apply size-[1.2em]; }
+  .postcard-switch span { @apply ml-1 h-[1.3em] w-[2.15em] rounded-full bg-[#77787e] p-[.15em]; }
+  .postcard-switch span::after {
+    content: "";
+    @apply block size-[1em] rounded-full bg-white shadow-sm;
+    transition: translate .2s var(--ease-pop);
+  }
+  .postcard-switch[aria-checked=true] span { background: #07864e; }
+  .postcard-switch[aria-checked=true] span::after { translate: .85em; }
   .canvas-frame { width: 39%; margin: 6% auto 0; }
   .pencils { margin-top: -4%; box-shadow: 0 1px 3px #19122230,0 2cqw 3cqw #241c4c20; }
   .pencils button { width: clamp(37px, 8cqw, 48px); aspect-ratio: 1; display: grid; place-items: center; }
@@ -406,6 +472,9 @@
   .stage[data-visible="true"] .contact-sheet img { animation: deal .52s var(--ease-pop) backwards; }
   .stage[data-visible="true"] .bubble { transform-origin: bottom right; animation: unfold .33s .27s var(--ease-pop) backwards; }
   .stage[data-visible="true"] .reply { transform-origin: bottom left; animation: unfold .33s .6s var(--ease-pop) backwards; }
+  .postcard-title svg { animation: draw-line .36s ease-out backwards; }
+  .postcard-shots button:hover img { scale: 1.06; }
+  .postcard-shots img { transition: scale .24s var(--ease-pop); }
   .shuffle svg { transition: rotate .42s var(--ease-pop); }
   .shuffle:hover svg { rotate: 180deg; }
   .pencils button span { transition: scale .2s var(--ease-pop); }

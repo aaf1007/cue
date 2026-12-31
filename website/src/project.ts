@@ -5,7 +5,7 @@ export const installer = `${github}/releases/download/v${version}/Cue-${version}
 export const requirements = 'Public beta · macOS 26 or later · Apple silicon';
 
 export type EditorView = 'storyboard' | 'timeline';
-export type Feature = 'direct' | 'trim' | 'draw';
+export type Feature = 'direct' | 'trim' | 'draw' | 'skills';
 
 export const shots = [
   {name: 'Arrival', src: 'media/arrival.webp', storyboard: 'media/arrival-storyboard.webp', frames: 105, description: 'A surfer carrying a board across the beach at sunset.'},

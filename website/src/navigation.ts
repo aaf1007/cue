@@ -4,15 +4,16 @@ export function selection(): {view: EditorView; feature: Feature; shot: ShotName
   const url = new URL(location.href);
   const view = url.searchParams.get('view');
   const feature = url.searchParams.get('feature');
+  const example = feature === 'trim' || feature === 'draw' || feature === 'skills' ? feature : 'direct';
   const name = url.searchParams.get('shot');
   const shot = shots.find(item => item.name.toLowerCase() === name);
   if (name !== null && !shot) url.searchParams.delete('shot');
   if (view !== null && view !== 'timeline') url.searchParams.delete('view');
-  if (feature !== null && feature !== 'trim' && feature !== 'draw') url.searchParams.delete('feature');
+  if (feature !== null && example === 'direct') url.searchParams.delete('feature');
   if (url.href !== location.href) history.replaceState(history.state, '', url);
   return {
     view: view === 'timeline' ? view : 'storyboard',
-    feature: feature === 'trim' || feature === 'draw' ? feature : 'direct',
+    feature: example,
     shot: shot?.name ?? 'Swell',
   };
 }

@@ -55,6 +55,35 @@ async function selectExample(number, scene) {
   await page.waitFor(query('.stage') + '.dataset.scene === "' + scene + '"');
 }
 
+async function checkSkills() {
+  await selectExample(4, 'skills');
+  const preview = query('.postcard-photo img');
+  const caption = query('.postcard-title');
+  const toggle = '[role="switch"][aria-label="Postcard Skill"]';
+  assert.equal(await page.evaluate('new URL(location).searchParams.get("feature")'), 'skills');
+  for (const [shot, title] of [['Arrival', 'Pacific Coast'], ['Paddle', 'Paddle out'], ['Swell', 'One more wave']]) {
+    const target = '.postcard-shots button[aria-label="' + shot + '"]';
+    await click(target);
+    await page.waitFor(`${preview}.src.endsWith('/${shot.toLowerCase()}.webp') && ${preview}.naturalWidth > 0`);
+    assert.ok(await page.evaluate(query(target) + '.ariaPressed === "true"'));
+    assert.equal(await page.evaluate(caption + '.textContent'), title);
+    assert.ok(await page.evaluate(`${caption}.offsetWidth < ${preview}.offsetWidth * .95`), 'Title runs to photo edges on mobile');
+  }
+  await click(toggle);
+  assert.equal(await page.evaluate(query(toggle) + '.ariaChecked'), 'false');
+  assert.equal(await page.evaluate('!!' + caption), false);
+  await click('.postcard-shots button[aria-label="Paddle"]');
+  await selectExample(1, 'direct');
+  await selectExample(4, 'skills');
+  assert.equal(await page.evaluate(query(toggle) + '.ariaChecked'), 'false');
+  assert.ok(await page.evaluate(preview + '.src.endsWith("/paddle.webp")'));
+  await click(toggle);
+  assert.equal(await page.evaluate(caption + '.textContent'), 'Paddle out');
+  assert.equal(await page.evaluate('document.getAnimations().length'), 0, 'Skill animated with reduced motion enabled');
+  await page.key('Enter');
+  assert.equal(await page.evaluate('!!' + caption), false);
+}
+
 async function checkFilm(selector) {
   await click(selector);
   const video = query('#viewer video');
@@ -241,6 +270,7 @@ try {
   assert.ok(await snapshot() === painted, 'replay changed the drawing');
   await click('.undo');
   assert.ok(await snapshot() === initial, 'undo did not restore the previous drawing');
+  await checkSkills();
   await click('details summary');
   assert.equal(await page.evaluate(query('details') + '.open'), true);
   await click('.plane');
@@ -254,6 +284,13 @@ try {
   assert.equal(await page.evaluate('location.pathname'), index.pathname);
   await page.evaluate('history.back()');
   await page.waitFor(query('.stage') + '.dataset.scene === "draw"');
+  await page.goto(index.href + '?feature=skills&utm_source=launch#features');
+  await page.waitFor(query('.stage') + '.dataset.scene === "skills"');
+  assert.equal(await page.evaluate(query('.postcard-title') + '.textContent'), 'Pacific Coast');
+  await selectExample(3, 'draw');
+  assert.equal(await page.evaluate('location.search'), '?feature=draw&utm_source=launch');
+  await page.evaluate('history.back()');
+  await page.waitFor(query('.stage') + '.dataset.scene === "skills"');
   const window = await center('.arrival .small-window');
   await page.mouse('mouseMoved', window.cx + 20, window.cy + 15);
   await page.waitFor(query('.arrival .small-window') + '.style.transform.includes("rotateX")', {what: 'card tilt'});
@@ -269,11 +306,11 @@ try {
   assert.equal(await page.evaluate('document.querySelectorAll("a[download]").length'), 3);
   assert.ok(await page.evaluate(query('.film') + '.href.endsWith("Cue-Desktop.mp4")'));
   assert.ok(await page.evaluate(query('.recording') + '.href.endsWith("Cue-edit.mp4")'));
-  assert.equal(await page.evaluate('[...document.querySelectorAll(".choice .answer")].filter(el => el.offsetHeight > 0).length'), 3);
+  assert.equal(await page.evaluate('[...document.querySelectorAll(".choice .answer")].filter(el => el.offsetHeight > 0).length'), 4);
   await click('details summary');
   assert.ok(await page.evaluate(query('details') + '.open'));
   assert.deepEqual(page.errors, []);
-  console.log('Checked Astro, the deferred React demo, layout, links, draggable desktop, shot previews, movies, keyboard, swipes, history, timeline, drawing, FAQ, motion and no-script fallback.');
+  console.log('Checked Astro, the deferred React demo, layout, links, draggable desktop, shot previews, movies, keyboard, swipes, history, timeline, drawing, Skills, FAQ, motion and no-script fallback.');
 } finally {
   await page.close();
 }

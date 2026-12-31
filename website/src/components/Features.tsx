@@ -4,12 +4,14 @@ import {select, selection} from '../navigation.ts';
 import {PixelCamera, PixelIcon} from './PixelArt.tsx';
 import {Icon} from './art.tsx';
 import {Drawing} from './Drawing.tsx';
+import {Postcard} from './Postcard.tsx';
 import {shots, type Feature} from '../project.ts';
 
 const features = [
   {id: 'direct', title: 'Direct in your own words', icon: 'captions', description: 'Describe the story you want. Cue can make a rough cut or work through the choices with you, one shot at a time.'},
   {id: 'trim', title: 'Trim on the timeline', icon: 'video', description: 'Switch from storyboard to tracks without losing your place. Trim a shot by a frame, move a cut or adjust the sound.'},
   {id: 'draw', title: 'Draw on a frame', icon: 'looks', description: 'Pause anywhere to circle a detail or sketch a title. Replay the strokes as animation and adjust their timing on the timeline.'},
+  {id: 'skills', title: 'Try a Skill', icon: 'skills', description: 'One Skill, three handwritten titles. Pick a shot, then switch Postcard off to see the original.'},
 ] as const;
 
 const directions = [
@@ -164,6 +166,7 @@ export function Features(): React.ReactElement {
       <div data-example="direct" hidden={feature !== 'direct'}><Conversation /></div>
       <div data-example="trim" hidden={feature !== 'trim'}><Timeline active={feature === 'trim'} /></div>
       <div data-example="draw" className="drawing" hidden={feature !== 'draw'}><Drawing active={feature === 'draw'} /></div>
+      <div data-example="skills" hidden={feature !== 'skills'}><Postcard /></div>
     </div>
   </section>;
 }

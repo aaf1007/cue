@@ -325,7 +325,9 @@ The first build needs access to the public GitHub release assets. It verifies th
 
 Astro renders the landing page at build time. Tailwind CSS handles the layout, TypeScript and Motion handle the desktop and viewer, and React hydrates the editing demo as it approaches the viewport. Update the Mac download version in `website/src/project.ts` after a release.
 
-Drag a sample photo onto the editor or choose one from **Footage**. Move a focused desktop item with the arrow keys. **Home** or **Tidy up** restores the layout. To share an example, use `?shot=paddle#editor`, `?view=timeline#editor` or `?feature=draw#features`.
+Drag a sample photo onto the editor or choose one from **Footage**. Move a focused desktop item with the arrow keys. **Home** or **Tidy up** restores the layout. Share a shot with `?shot=paddle#editor` or the timeline with `?view=timeline#editor`.
+
+Under **You call the shots**, choose **Try a Skill**. Pick a shot and switch **Postcard** on and off to compare the handwritten title with the original. The sample runs in the browser without an account. Link directly to it with `?feature=skills#features` or open the drawing demo with `?feature=draw#features`.
 
 From the repository root, `npm run check:website` runs Astro's type checks, builds the site and exercises the result in headless Chrome. Set `STUDIO_CHROME` to your Chrome executable outside macOS. Use `npm run preview:website` to inspect the built site locally.
 

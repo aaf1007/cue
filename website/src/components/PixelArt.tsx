@@ -2,6 +2,7 @@ import React from 'react';
 import {cameraPaths} from '../pixelCamera.ts';
 
 const symbols = {
+  skills: <path fill="light-dark(#07864e, #26ce82)" d="M8 0h3v1h1v2h-1v1h4v4h-1V7h-2v1h-1v2h1v1h2v-1h1v5H4v-4H3v1H1v-1H0V8h1V7h2v1h1V4h4V3H7V1h1Z" />,
   video: <>
     <path fill="light-dark(#226bea, #3888ff)" d="M0 1h4v3h2V1h4v3h2V1h3v4H0zM0 6h14v8h-1v1H1v-1H0z" />
     <path fill="white" d="M6 8h2v1h2v1h1v1H9v1H7v1H6z" />
