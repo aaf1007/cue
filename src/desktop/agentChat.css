@@ -417,6 +417,10 @@
   .cue-desktop .cue-chat :is(.cue-chat-select, .cue-context-button) { padding: 0 3px; font-size: 11.5px; gap: 2px; }
 }
 @container cue-chat (width < 340px) {
+  .cue-desktop .cue-chat > .cue-direction-bar {
+    margin-inline: 7px; padding-inline: 0; gap: 2px;
+    & .direction-trigger { padding-inline: 3px; gap: 2px; }
+  }
   .cue-desktop .cue-chat .cue-chat-top .cue-icon { width: 27px; }
   .cue-desktop .cue-chat .cue-chat-top .cue-pill:not(.cue-chat-find) { padding: 0 8px; }
   .cue-desktop .cue-chat .cue-chat-top .cue-pill:not(.cue-chat-find) > svg { display: none; }

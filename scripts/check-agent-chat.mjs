@@ -319,6 +319,15 @@ try {
   await evaluate('document.documentElement.dataset.theme="dark";render({revision:20})');
   await page.viewport(306,550);
   await wait(label('Find a moment')+'.querySelector("svg").checkVisibility()');
+  // Checking only the bar's width misses ellipses on the built-in Skills and mode labels.
+  for (const mode of ['Quick draft', 'Direct with me']) {
+    await wait('!!'+label('Editing mode · '+mode));
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.cue-direction-bar .direction-trigger > span')]
+      .filter(el=>el.clientWidth && el.scrollWidth<=el.clientWidth).map(el=>el.textContent)`),[mode,'Skills · Auto']);
+    await click('Editing mode · '+mode);
+    await evaluate('document.querySelector(".direction-menu:popover-open button[aria-pressed=false]").click()');
+  }
+  await wait('!!'+label('Editing mode · Quick draft'));
   await shot('dark');
   await fits();
   const thread = 'document.querySelector(".cue-chat-scroll")';
