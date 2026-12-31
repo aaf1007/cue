@@ -1,4 +1,4 @@
-import {checkReport, ReportError} from '../../shared/creatorInsights.ts';
+import {checkReport, metricKeys, ReportError, validMetric, type Metric} from '../../shared/creatorInsights.ts';
 import {sources, type SavedReport} from './creatorReports.ts';
 
 // Keep reports out of project exports, chat context and the editor's localStorage quota.
@@ -14,6 +14,15 @@ function openReports(): Promise<IDBDatabase> {
 
 function validate(report: SavedReport): void {
   checkReport(report);
+  const comparison = report.comparison;
+  if (comparison) {
+    const current = new Map(report.videos.map(video => [video.id,video]));
+    if (!Number.isFinite(new Date(comparison.importedAt).getTime()) || !(comparison.values instanceof Map)
+      || [...comparison.values].some(([id,values]) => !current.has(id) || !values || Object.keys(values).some(name => {
+        const key = name as Metric;
+        return !metricKeys.includes(key) || current.get(id)?.[key] === undefined || !validMetric(key, values[key]);
+      }))) throw new ReportError('Couldn’t read the previous numbers for this report.');
+  }
   if (!(report.links instanceof Map) || !Object.hasOwn(sources,report.source)
     || typeof report.revision !== 'string' || !report.revision || !Number.isFinite(new Date(report.importedAt).getTime())
     || [...report.links].some(([id, edit]) => typeof id !== 'string' || typeof edit !== 'string')) {

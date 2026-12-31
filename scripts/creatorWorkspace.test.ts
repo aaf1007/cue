@@ -351,3 +351,30 @@ test('pasted cells stay local and a Shorts ID matches the same post on a file re
   await wait('Explore sample');
   assert.deepEqual(page.errors, []);
 });
+
+test('comparison needs consent and can be removed without forgetting the current report', {skip}, async () => {
+  await openInsights();
+  await click('Import report');
+  await importCsv('Post ID,Description,Views,Saves\n1,One,100,10\n2,Two,50,0');
+  await click('Save report');
+  await wait('150');
+  await click('Import report');
+  await importCsv('Post ID,Description,Views,Saves\n1,One,125,5\n2,Two,60,11');
+  await wait('Compare with my last report');
+  assert.equal(await page.evaluate('document.querySelector(".cue-report-import input[type=checkbox]").checked'),false);
+  await page.press('.cue-report-import input[type=checkbox]');
+  await click('Replace report');
+  await wait('Changes since');
+  await wait('+25');
+  assert.match(await page.evaluate('document.querySelector(".cue-post").innerText'),/was 10/);
+  await openInsights();
+  await wait('+25');
+  await click('Forget report…');
+  await click('Remove comparison only');
+  await page.waitFor('!document.querySelector("dialog")');
+  assert.equal(await page.evaluate('document.body.innerText.includes("Changes since")'),false);
+  assert.equal(await page.evaluate('reports.readReports().then(([r])=>r.videos[0].views)'),125);
+  await click('Forget report…');
+  await click('Forget report');
+  await wait('Explore sample');
+});

@@ -40,6 +40,8 @@
 }
 .insights-rank li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .insights-rank li strong { font-weight: 550; }
+.insights-rank li strong small { margin-right: 14px; }
+.insights-period { color: var(--muted); font-size: 13px; margin: 0 0 18px; }
 .insights-rank li i { grid-column: 1 / -1; height: 7px; border-radius: 2px; background: light-dark(#8ab8f7,#4879bb); }
 .insights-rank li button:hover { background: var(--hover); }
 .insights-rank li button[aria-pressed="true"] { background: var(--accent-soft); }
@@ -52,8 +54,9 @@
 .cue-post dl { margin: 14px 0 0; }
 .cue-post dl div { display: flex; gap: 10px; justify-content: space-between; align-items: baseline; padding: 7px 0; }
 .cue-post dt { color: var(--muted); }
-.cue-post dd { font-size: 15px; margin: 0; font-weight: 550; }
-.cue-post [data-current="true"] :is(dt,dd) { color: var(--accent); font-weight: 600; }
+.cue-post dd { font-size: 15px; margin: 0; font-weight: 550; text-align: right; }
+.cue-post dd small { display: block; text-align: right; }
+.cue-post [data-current="true"] :is(dt,dd) { color: color-mix(in srgb, var(--accent) 80%, var(--text)); font-weight: 600; }
 @container (max-width: 670px) {
   .insights-columns { grid-template-columns: minmax(0,1fr); }
   .insights-rank ol { max-height: 230px; overflow: auto; }

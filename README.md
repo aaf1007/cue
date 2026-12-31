@@ -205,7 +205,9 @@ Creators with developer access can choose **Use an access token** for a one-time
 
 Select a video and choose its **Cue edit** to reopen it later. Link the same edit on another platform to see its results alongside the first. Links point to the current edit. They don’t freeze a version. Saving replaces that platform’s report, keeping links only for matching post IDs. A Reel permalink and a numeric media ID are different keys, so stick to one format when refreshing.
 
-Reports and links stay in the app profile on this Mac, outside projects, exports and AI requests. **Forget report** removes that platform’s local data without changing published posts or Cue edits.
+To compare two imports, select **Compare with my last report** before replacing one. Cue keeps just the previous numbers for matching posts and measurements. A change is the difference between the two reported values. Check that the reporting windows and metric definitions make sense together. The import dates only tell you when you brought the data into Cue.
+
+Reports and links stay in the app profile on this Mac, outside projects, exports and AI requests. **Forget report** removes that platform’s local data without changing published posts or Cue edits. **Remove comparison only** keeps the current report and links.
 
 ### Library, recovery and migration
 

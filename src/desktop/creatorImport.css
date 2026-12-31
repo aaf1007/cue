@@ -28,3 +28,6 @@
 .cue-report-import li span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cue-report-import li span + span { flex: none; font-variant-numeric: tabular-nums; }
 .cue-report-import p strong { color: var(--text); }
+.report-compare { display: flex; gap: 9px; align-items: start; background: var(--fill); border-radius: 10px; padding: 12px; }
+.report-compare input { margin: 2px 0 0; width: 16px; height: 16px; flex: none; }
+.report-compare small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; }

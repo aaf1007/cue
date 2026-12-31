@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {parseReport} from '../src/desktop/creatorCsv.ts';
 import {ReportError} from '../shared/creatorInsights.ts';
-import {rankVideos, saveSnapshot, setEditLink} from '../src/desktop/creatorReports.ts';
+import {compareSnapshot, rankVideos, saveSnapshot, setEditLink} from '../src/desktop/creatorReports.ts';
 
 test('TikTok Studio keeps long IDs exact, including quoted captions and a CSV line break', () => {
   const {videos, skipped} = parseReport('tiktok', '\uFEFFVideo title,Video link,Post time,Total views,Total likes,Comments,Shares,Average watch time,Watched full video\r\n' +
@@ -108,4 +108,24 @@ test('a blank primary ID can use the link on that row without hiding a conflicti
   assert.throws(() => parseReport('tiktok', header + '456,' + link + ',Sun,10'), ReportError);
   const reel = parseReport('instagram', 'Post ID,Permalink,Views\n,https://www.instagram.com/reel/abc_2/,8');
   assert.equal(reel.videos[0].id, 'abc_2');
+});
+
+test('an optional comparison retains one earlier value per matching post and measurement only', () => {
+  const original = saveSnapshot({platform:'tiktok', skipped:0, videos:[
+    {id:'01', title:'Old name', views:0,likes:10}, {id:'02',title:'Gone',views:10},
+    {id:'03',title:'Private',shares:7},
+  ]}, 'csv');
+  const current = saveSnapshot({platform:'tiktok',skipped:0,videos:[
+    {id:'01',title:'New name',views:52}, {id:'03',title:'Another',likes:2}, {id:'04',title:'New',views:15},
+  ]}, 'api', original);
+  assert.equal(current.comparison, undefined);
+  const saved = compareSnapshot(original, current);
+  assert.ok(saved);
+  assert.equal(saved.importedAt,original.importedAt);
+  assert.deepEqual([...saved.values], [['01',{views:0}]]);
+  assert.equal(compareSnapshot(original, {...current,platform:'instagram'}),undefined);
+  const second = {...current,comparison:saved};
+  const refreshed = saveSnapshot(current,'csv',second);
+  assert.equal(refreshed.comparison, undefined);
+  assert.equal(compareSnapshot(second,refreshed)?.values.get('01')?.views,52);
 });

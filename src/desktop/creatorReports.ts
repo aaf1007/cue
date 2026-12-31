@@ -3,12 +3,33 @@ import {
 } from '../../shared/creatorInsights.ts';
 
 export const sources = {csv:'CSV', api:'API', paste:'Pasted table'} as const;
+type Counts = Partial<Record<Metric,number>>;
+export type PreviousNumbers = {importedAt:number; values:Map<string,Counts>};
+const importTime = new Intl.DateTimeFormat(undefined,{month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
+export const reportDate = (timestamp:number): string => importTime.format(timestamp);
 export type SavedReport = VideoReport & {
   source: keyof typeof sources;
   revision: string;
   importedAt: number;
   links: Map<string, string>;
+  comparison?: PreviousNumbers;
 };
+
+export function compareSnapshot(previous: SavedReport, next: VideoReport): PreviousNumbers | undefined {
+  if (previous.platform !== next.platform) return;
+  const prior = new Map(previous.videos.map(video => [video.id, video]));
+  const values = new Map<string,Counts>();
+  for (const video of next.videos) {
+    const before = prior.get(video.id);
+    if (!before) continue;
+    const numbers: Counts = {};
+    for (const key of metricKeys) {
+      if (before[key] !== undefined && video[key] !== undefined) numbers[key] = before[key];
+    }
+    if (Object.keys(numbers).length) values.set(video.id,numbers);
+  }
+  if (values.size) return {importedAt:previous.importedAt,values};
+}
 
 export function saveSnapshot(report: VideoReport, source: SavedReport['source'], previous?: SavedReport): SavedReport {
   checkReport(report);

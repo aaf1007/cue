@@ -4,7 +4,7 @@ import {IconImport} from '../components/icons.tsx';
 import {CreatorImport, PlatformPicker} from './CreatorImport.tsx';
 import {PixelCamera, PixelIcon} from './PixelArt.tsx';
 import {readReports, writeReport} from './creatorStore.ts';
-import {setEditLink, sources, type SavedReport} from './creatorReports.ts';
+import {reportDate, setEditLink, sources, type SavedReport} from './creatorReports.ts';
 import type {VideoLink} from './navigation.ts';
 import {LinkedEdit} from './LinkedEdit.tsx';
 import {useDesktopDialog} from './useDesktopDialog.ts';
@@ -24,16 +24,17 @@ const sample: VideoReport = {
 };
 
 function ForgetReport({report, onClose, onForget}: {
-  report:SavedReport; onClose:()=>void; onForget:()=>void;
+  report:SavedReport; onClose:()=>void; onForget:(next?:SavedReport)=>void;
 }): React.ReactElement {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const dialog = useDesktopDialog({busy, onClose});
-  async function forget(): Promise<void> {
+  async function forget(scope:'report'|'comparison'): Promise<void> {
     setBusy(true);
     try {
-      await writeReport(report, undefined);
-      onForget();
+      const next = scope === 'comparison' ? {...report,comparison:undefined,revision:crypto.randomUUID()} : undefined;
+      await writeReport(report, next);
+      onForget(next);
     } catch (cause) {
       setError(cause instanceof ReportError ? cause.message : 'Couldn’t remove the report.');
       setBusy(false);
@@ -41,11 +42,13 @@ function ForgetReport({report, onClose, onForget}: {
   }
   return <dialog {...dialog} className="cue-modal" aria-label="Forget report">
     <h2>Forget {platforms[report.platform]} data?</h2>
-    <p>This removes the report and its links from this Mac. Your Cue edits and published videos stay as they are.</p>
+    <p>Forgetting this report removes its numbers and links from this Mac. Your Cue edits and published videos stay as they are.</p>
+    {report.comparison && <p>You can also remove just the previous numbers and keep the current report.</p>}
     {error && <p role="alert">{error}</p>}
+    {report.comparison && <button className="cue-pill" disabled={busy} onClick={() => void forget('comparison')}>Remove comparison only</button>}
     <footer>
       <button className="cue-pill" disabled={busy} onClick={onClose}>Cancel</button>
-      <button className="cue-pill cue-danger" disabled={busy} onClick={() => void forget()}>Forget report</button>
+      <button className="cue-pill cue-danger" disabled={busy} onClick={() => void forget('report')}>Forget report</button>
     </footer>
   </dialog>;
 }
@@ -108,13 +111,12 @@ export function CreatorInsights({edits, onOpen}: {
             {demo ? <strong>Sample data · TikTok</strong> : saved && <>
               <PlatformPicker options={reports.map(item => item.platform)} current={saved.platform} disabled={linking}
                 onChange={value => {setPlatform(value); setLinkError('');}}/>
-              <span>{sources[saved.source]} · Imported {new Date(saved.importedAt).toLocaleString(undefined,
-                {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'})}</span>
+              <span>{sources[saved.source]} · Imported {reportDate(saved.importedAt)}</span>
               <button className="cue-pill" disabled={linking} onClick={() => setModal('forget')}>Forget report…</button>
             </>}
           </div>
           {linkError && <p role="alert">{linkError}</p>}
-          <VideoRanking key={saved ? saved.platform + saved.importedAt : 'sample'} videos={report.videos}
+          <VideoRanking key={saved ? saved.platform + saved.importedAt : 'sample'} videos={report.videos} comparison={saved?.comparison}
             edit={(video,metric) => saved && <LinkedEdit {...{edits, reports, onOpen, metric}} current={saved}
               linked={saved.links.get(video.id)} busy={linking} onChange={id => void linkEdit(video.id, id)}/>}/>
         </div>}
@@ -127,7 +129,11 @@ export function CreatorInsights({edits, onOpen}: {
           setModal(undefined);
         }}/>}
       {modal === 'forget' && saved && reports && <ForgetReport report={saved} onClose={() => setModal(undefined)}
-        onForget={() => {setReports(reports.filter(item => item !== saved)); setLinkError(''); setModal(undefined);}}/>}
+        onForget={next => {
+          setReports(next ? reports.map(item => item === saved ? next : item) : reports.filter(item => item !== saved));
+          setLinkError('');
+          setModal(undefined);
+        }}/>}
     </main>
   </>;
 }

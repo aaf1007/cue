@@ -6,7 +6,7 @@ import {metrics, metricKeys, platforms, ReportError, type Platform, type VideoRe
 import {HttpError, req} from '../api.ts';
 import {IconAddMedia} from '../components/icons.tsx';
 import {csvByteLimit, parseReport} from './creatorCsv.ts';
-import {saveSnapshot, type SavedReport} from './creatorReports.ts';
+import {compareSnapshot, saveSnapshot, type SavedReport} from './creatorReports.ts';
 import {writeReport} from './creatorStore.ts';
 import {useDesktopDialog} from './useDesktopDialog.ts';
 import './creatorImport.css';
@@ -33,6 +33,7 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
   const [platform, setPlatform] = useState(initial);
   const [method, setMethod] = useState<SavedReport['source']>('csv');
   const [preview, setPreview] = useState<SavedReport>();
+  const [compare, setCompare] = useState(false);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -41,6 +42,7 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
   const file = useRef<HTMLInputElement>(null);
   const pasted = useRef<HTMLTextAreaElement>(null);
   const previous = reports.find(saved => saved.platform === platform);
+  const comparison = preview && previous && compareSnapshot(previous,preview);
   const dialog = useDesktopDialog({busy:saving, onClose});
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -72,8 +74,9 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
   async function save(report: SavedReport): Promise<void> {
     setSaving(true);
     try {
-      await writeReport(previous, report);
-      onSaved(report);
+      const next = comparison && compare ? {...report,comparison} : report;
+      await writeReport(previous, next);
+      onSaved(next);
     } catch (cause) {
       setError(cause instanceof ReportError ? cause.message : 'Couldn’t save this report.');
       setSaving(false);
@@ -92,6 +95,13 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
       {preview.videos.length > 3 && <p>And {preview.videos.length - 3} more</p>}
       {previous && <p>This replaces your saved {platforms[platform]} report. Only links with matching post IDs carry over.
         {' '}{previous.links.size - preview.links.size > 0 && <strong>Links removed · {previous.links.size - preview.links.size}</strong>}</p>}
+      {comparison && <label className="report-compare">
+        <input type="checkbox" checked={compare} disabled={saving} onChange={event => setCompare(event.target.checked)}/>
+        <span>Compare with my last report
+          <small>Keep the previous numbers for {comparison.values.size} matching {comparison.values.size === 1 ? 'video' : 'videos'}.
+            {' '}Use reports with comparable dates and metrics.</small>
+        </span>
+      </label>}
       <p>Only the video details, metrics and links to your edits are saved on this Mac.</p>
     </section> : <>
       <PlatformPicker current={platform} disabled={reading}
