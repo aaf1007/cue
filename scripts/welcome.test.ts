@@ -5,7 +5,9 @@ import {after, before, beforeEach, test} from 'node:test';
 import {MODELS} from '../shared/assistant.ts';
 import {desktopEditorBundle} from './desktopEditorBundle.ts';
 
-const {launch, CHROME} = createRequire(import.meta.url)('./cdp.mjs');
+const require = createRequire(import.meta.url);
+const {launch, CHROME} = require('./cdp.mjs');
+const {desktopControls} = require('./desktop-test.mjs');
 const skip = !existsSync(CHROME) && 'Set STUDIO_CHROME to check the welcome tour';
 const origin = 'https://welcome.invalid/';
 const fixture = `
@@ -404,4 +406,23 @@ test('existing projects and a fresh install after Skip both open directly into C
   assert.equal(await page.evaluate(preferences), null);
   assert.equal(await page.evaluate('requests.includes("/api/agents")'), false);
   assert.deepEqual(page.errors, []);
+});
+
+test('the first click after skipping and resizing opens the correct file chooser', {skip}, async () => {
+  const controls = desktopControls(page);
+  await controls.viewport(976, 636);
+  await page.evaluate('desktop()');
+  await controls.press('.welcome-skip');
+  await page.waitFor(home);
+  await controls.viewport(1270, 800);
+  const modes: string[] = [];
+  const stop = controls.on('Page.fileChooserOpened', ({mode}: {mode: string}) => modes.push(mode));
+  try {
+    await controls.choose('.nv-add', []);
+    await controls.choose('.nv-reference', []);
+    assert.deepEqual(modes, ['selectMultiple', 'selectSingle']);
+    assert.deepEqual(page.errors, []);
+  } finally {
+    stop();
+  }
 });

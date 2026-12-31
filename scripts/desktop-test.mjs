@@ -98,6 +98,12 @@ export async function stageCue(root) {
 export const defaultApp = 'dist/Cue-darwin-arm64/Cue.app';
 
 export function desktopControls(page) {
+  const viewport = async (width, height) => {
+    await page.viewport(width, height);
+    // Chromium acknowledges the resize before React updates the sidebar width.
+    // Wait through that layout and paint before measuring the next click.
+    await page.evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+  };
   const point = async selector => {
     const el = 'document.querySelector(' + JSON.stringify(selector) + ')';
     await page.waitFor(el + '?.offsetWidth > 0 && !' + el + '.disabled');
@@ -125,7 +131,7 @@ export function desktopControls(page) {
       await page.send('Page.setInterceptFileChooserDialog',{enabled:false});
     }
   };
-  return {...page, point, press, choose};
+  return {...page, viewport, point, press, choose};
 }
 
 export async function startCue({root, staged = false, offline = false, app = defaultApp, welcome = false}) {
