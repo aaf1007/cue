@@ -2,8 +2,9 @@ import {
   checkReport, metricKeys, ReportError, type Metric, type VideoReport, type VideoStats,
 } from '../../shared/creatorInsights.ts';
 
+export const sources = {csv:'CSV', api:'API', paste:'Pasted table'} as const;
 export type SavedReport = VideoReport & {
-  source: 'csv' | 'api';
+  source: keyof typeof sources;
   revision: string;
   importedAt: number;
   links: Map<string, string>;

@@ -4,7 +4,7 @@ import {IconImport} from '../components/icons.tsx';
 import {CreatorImport, PlatformPicker} from './CreatorImport.tsx';
 import {PixelCamera, PixelIcon} from './PixelArt.tsx';
 import {readReports, writeReport} from './creatorStore.ts';
-import {setEditLink, type SavedReport} from './creatorReports.ts';
+import {setEditLink, sources, type SavedReport} from './creatorReports.ts';
 import type {VideoLink} from './navigation.ts';
 import {LinkedEdit} from './LinkedEdit.tsx';
 import {useDesktopDialog} from './useDesktopDialog.ts';
@@ -108,7 +108,7 @@ export function CreatorInsights({edits, onOpen}: {
             {demo ? <strong>Sample data · TikTok</strong> : saved && <>
               <PlatformPicker options={reports.map(item => item.platform)} current={saved.platform} disabled={linking}
                 onChange={value => {setPlatform(value); setLinkError('');}}/>
-              <span>{saved.source === 'api' ? 'API' : 'CSV'} · Imported {new Date(saved.importedAt).toLocaleString(undefined,
+              <span>{sources[saved.source]} · Imported {new Date(saved.importedAt).toLocaleString(undefined,
                 {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'})}</span>
               <button className="cue-pill" disabled={linking} onClick={() => setModal('forget')}>Forget report…</button>
             </>}

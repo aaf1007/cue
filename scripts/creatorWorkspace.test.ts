@@ -12,6 +12,7 @@ const skip = !existsSync(CHROME) && 'Set STUDIO_CHROME to run desktop UI tests';
 const origin = 'https://creator.invalid/';
 const fixture = `
   import {createRoot} from 'react-dom/client';
+  import {flushSync} from 'react-dom';
   import './src/theme.css';
   import './src/styles.css';
   import {DesktopApp} from './src/desktop/DesktopApp.tsx';
@@ -36,7 +37,7 @@ const fixture = `
   let mount = 0;
   window.start = () => {
     completeWelcome();
-    root.render(<DesktopApp key={++mount}/>);
+    flushSync(() => root.render(<DesktopApp key={++mount}/>));
   };
 `;
 let page: ReturnType<typeof desktopControls>;
@@ -325,5 +326,28 @@ test('explore guidance and try an editable chapter locally before reviewing an i
   await page.key('Escape');
   await page.key('Escape');
   await page.key('Escape');
+  assert.deepEqual(page.errors, []);
+});
+
+test('pasted cells stay local and a Shorts ID matches the same post on a file refresh', {skip}, async () => {
+  await openInsights();
+  await click('Import report');
+  await click('YouTube');
+  await click('Paste table');
+  await page.press('dialog textarea');
+  await page.type('Video link\tTitle\tViews\nhttps://youtube.com/shorts/aBcdeFGHI12?si=test-code\tHill climb\t12');
+  await click('Review table');
+  await wait('Hill climb');
+  assert.equal(await page.evaluate('document.body.innerText.includes("test-code")'),false);
+  await click('Save report');
+  await wait('Pasted table');
+  assert.deepEqual(await page.evaluate('reports.readReports().then(items => items.map(r => r.videos[0].id))'), ['aBcdeFGHI12']);
+  await click('Import report');
+  await importCsv('Content,Video title,Views\naBcdeFGHI12,Hill climb,300');
+  await click('Replace report');
+  await page.waitFor('document.querySelector(".cue-post dd")?.textContent === "300"');
+  await click('Forget report…');
+  await click('Forget report');
+  await wait('Explore sample');
   assert.deepEqual(page.errors, []);
 });

@@ -1,5 +1,5 @@
 import {checkReport, ReportError} from '../../shared/creatorInsights.ts';
-import type {SavedReport} from './creatorReports.ts';
+import {sources, type SavedReport} from './creatorReports.ts';
 
 // Keep reports out of project exports, chat context and the editor's localStorage quota.
 const collection = 'reports';
@@ -14,7 +14,7 @@ function openReports(): Promise<IDBDatabase> {
 
 function validate(report: SavedReport): void {
   checkReport(report);
-  if (!(report.links instanceof Map) || !['api','csv'].includes(report.source)
+  if (!(report.links instanceof Map) || !Object.hasOwn(sources,report.source)
     || typeof report.revision !== 'string' || !report.revision || !Number.isFinite(new Date(report.importedAt).getTime())
     || [...report.links].some(([id, edit]) => typeof id !== 'string' || typeof edit !== 'string')) {
     throw new ReportError('Couldn’t read a saved report. Cue left the original data untouched.');

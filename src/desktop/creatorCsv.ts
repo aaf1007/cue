@@ -35,7 +35,17 @@ function postId(platform: Platform, value: string): string {
     /^https:\/\/(?:www\.)?tiktok\.com\/@[^/?#]+\/video\/(\d+)(?:[/?#]|$)/i.exec(id)?.[1] ?? '';
   if (platform === 'instagram') return /^[\w-]+$/.test(id) ? id :
     /^https:\/\/(?:www\.)?instagram\.com\/reels?\/([\w-]+)(?:[/?#]|$)/i.exec(id)?.[1] ?? '';
-  return /^[\w-]{11}$/.test(id) ? id : '';
+  if (/^[\w-]{11}$/.test(id)) return id;
+  if (!URL.canParse(id)) return '';
+  const url = new URL(id);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return '';
+  if (url.hostname === 'youtu.be') return /^\/([\w-]{11})\/?$/.exec(url.pathname)?.[1] ?? '';
+  if (!/^(?:www\.|m\.)?youtube\.com$/.test(url.hostname)) return '';
+  if (url.pathname === '/watch') {
+    const values = url.searchParams.getAll('v');
+    return values.length === 1 && /^[\w-]{11}$/.test(values[0]) ? values[0] : '';
+  }
+  return /^\/shorts\/([\w-]{11})\/?$/.exec(url.pathname)?.[1] ?? '';
 }
 
 function measurement(key: Metric, raw: string): number {
@@ -53,8 +63,8 @@ export function parseReport(platform: Platform, input: string): VideoReport {
   const [header = [], ...rows] = readTable(input);
   const names = header.map(cell => cell.trim().toLowerCase());
   const index = (...keys: string[]): number => keys.map(key => names.indexOf(key)).find(i => i >= 0) ?? -1;
-  const id = {instagram:index('post id','media id','permalink'), tiktok:index('video id','video link'),
-    youtube:index('content','video id')}[platform];
+  const id = {instagram:index('post id','media id'), tiktok:index('video id'), youtube:index('content','video id')}[platform];
+  const link = platform === 'instagram' ? index('permalink') : index('video link','video url');
   const title = index('video title','video name','description','caption','title');
   const date = index('publish time','post time','video publish time','date posted','published');
   const type = index('post type','media product type');
@@ -63,14 +73,22 @@ export function parseReport(platform: Platform, input: string): VideoReport {
     if (indices.length > 1) throw new ReportError('Keep just one column for ' + metrics[key] + '.');
     return indices.map(i => ({key,i}));
   });
-  if (id < 0 || !fields.length) throw new ReportError('Choose a ' + platforms[platform] + ' video report with a post ID or link and view counts.');
+  if ((id < 0 && link < 0) || !fields.length) {
+    throw new ReportError('Include the ' + platforms[platform] + ' post ID or link and at least one metric like Views.');
+  }
   if (rows.length > maxVideos + 1) throw new ReportError('Choose a smaller report with up to 1,500 videos.');
   const videos: VideoStats[] = [];
   for (const [i,row] of rows.entries()) {
     if (platform === 'instagram' && type >= 0 && !/^(?:ig |instagram )?reels?$/i.test(row[type].trim())) continue;
-    if (platform === 'youtube' && row[id].trim().toLowerCase() === 'total') continue;
-    const key = postId(platform, row[id].trim());
+    const primary = row[id]?.trim();
+    const url = row[link]?.trim();
+    if (platform === 'youtube' && primary?.toLowerCase() === 'total') continue;
+    const key = postId(platform, primary || url || '');
     if (!key) throw new ReportError('Check the ' + platforms[platform] + ' ID or link in row ' + (i+2) + '.');
+    // Instagram media IDs and permalink shortcodes use different identifiers.
+    if (platform !== 'instagram' && primary && url && postId(platform,url) !== key) {
+      throw new ReportError('The ID and link in row ' + (i+2) + ' don’t match. Keep one or correct the row.');
+    }
     const video: VideoStats = {id:key, title:postTitle(row[title] ?? '', key)};
     if (row[date]?.trim()) video.published = row[date].trim();
     for (const {key,i:column} of fields) {

@@ -90,3 +90,22 @@ test('refresh carries links for matching IDs only, without retaining raw API fie
   assert.throws(() => setEditLink(next,'111','video-2'),ReportError);
   assert.equal(saveSnapshot({...raw,platform:'instagram'},'csv',two).links.size,0);
 });
+
+test('accepts a pasted Shorts table and forgets query parameters on video links', () => {
+  const {videos} = parseReport('youtube', 'Video link\tTitle\tViews\n' +
+    'https://www.youtube.com/shorts/fLM1y2-2_kk?si=private\tBerries\t5\n' +
+    'https://youtu.be/xy123456789?t=2\tPause\t7\n' +
+    'https://youtube.com/watch?v=let3tesT_01&t=11\tShort\t15');
+  assert.deepEqual(videos.map(row => row.id), ['fLM1y2-2_kk','xy123456789','let3tesT_01']);
+  assert.doesNotMatch(JSON.stringify(videos), /private|youtu/);
+  assert.throws(() => parseReport('youtube', 'Video link,Views\nhttps://youtube.com.other.test/shorts/fLM1y2-2_kk,10'), ReportError);
+});
+
+test('a blank primary ID can use the link on that row without hiding a conflicting TikTok ID', () => {
+  const header = 'Video ID,Video link,Title,Views\n';
+  const link = 'https://www.tiktok.com/@example/video/123';
+  assert.equal(parseReport('tiktok', header + ',' + link + ',Sun,10').videos[0].id, '123');
+  assert.throws(() => parseReport('tiktok', header + '456,' + link + ',Sun,10'), ReportError);
+  const reel = parseReport('instagram', 'Post ID,Permalink,Views\n,https://www.instagram.com/reel/abc_2/,8');
+  assert.equal(reel.videos[0].id, 'abc_2');
+});

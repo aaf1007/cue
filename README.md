@@ -191,7 +191,7 @@ The [product requirements](#reference-matching-and-motion-graphics-prd) describe
 
 In the desktop app, open **Insights → Explore sample** to try a report without an account. Choose **Import report** for your own videos. Review the titles, available measurements and skipped rows before saving.
 
-Use a UTF-8 CSV or tab-separated export with English headers, up to 2 MB and 1,500 videos. Each video needs an ID and at least one measurement. Keep IDs as text so spreadsheet rounding cannot change them.
+Use a UTF-8 CSV or tab-separated export with English headers, up to 2 MB and 1,500 videos. You can also choose **Paste table** and paste spreadsheet cells with their headings. Each video needs an ID or link and at least one measurement. Keep IDs as text so spreadsheet rounding cannot change them. Cue reads IDs locally from links and discards tracking parameters without visiting the posts.
 
 | Platform | What to export |
 | --- | --- |

@@ -31,7 +31,7 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
   initial:Platform; reports:SavedReport[]; onSaved:(report:SavedReport) => void; onClose:()=>void;
 }): React.ReactElement {
   const [platform, setPlatform] = useState(initial);
-  const [api, setApi] = useState(false);
+  const [method, setMethod] = useState<SavedReport['source']>('csv');
   const [preview, setPreview] = useState<SavedReport>();
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -39,12 +39,13 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
   const pending = useRef<AbortController | null>(null);
   const token = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  const pasted = useRef<HTMLTextAreaElement>(null);
   const previous = reports.find(saved => saved.platform === platform);
   const dialog = useDesktopDialog({busy:saving, onClose});
   useEffect(() => () => pending.current?.abort(), []);
 
   async function review(selected?: File): Promise<void> {
-    if (pending.current || (!selected && !api)) return;
+    if (pending.current || (method === 'csv' && !selected)) return;
     const controller = pending.current = new AbortController();
     const {signal} = controller;
     setReading(true);
@@ -53,11 +54,12 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
       if (selected && selected.size > csvByteLimit) throw new ReportError('Choose a CSV under 2 MB.');
       const accessToken = token.current?.value.trim();
       if (token.current) token.current.value = '';
-      const result = selected ? parseReport(platform, await selected.text()) :
-        await req<VideoReport>('POST', '/api/desktop/insights', {platform, accessToken}, {}, {signal});
+      const result = method === 'api'
+        ? await req<VideoReport>('POST', '/api/desktop/insights', {platform, accessToken}, {}, {signal})
+        : parseReport(platform, selected ? await selected.text() : pasted.current?.value ?? '');
       if (signal.aborted) return;
       if (result.platform !== platform) throw new ReportError('Check the platform and try again.');
-      setPreview(saveSnapshot(result, selected ? 'csv' : 'api', previous));
+      setPreview(saveSnapshot(result, method, previous));
     } catch (cause) {
       if (!signal.aborted) setError(cause instanceof ReportError || cause instanceof HttpError
         ? cause.message : 'Couldn’t read these videos. Try again.');
@@ -93,15 +95,22 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
       <p>Only the video details, metrics and links to your edits are saved on this Mac.</p>
     </section> : <>
       <PlatformPicker current={platform} disabled={reading}
-        onChange={value => {setPlatform(value); setApi(false); setError('');}}/>
-      {api ? <form id="cue-token" onSubmit={event => {event.preventDefault(); void review();}}>
+        onChange={value => {setPlatform(value); if (method === 'api') setMethod('csv'); setError('');}}/>
+      {method === 'api' ? <form id="cue-token" autoComplete="off" onSubmit={event => {event.preventDefault(); void review();}}>
         <p>Read up to 20 recent public videos with {platform === 'instagram'
           ? 'an Instagram professional account token with instagram_business_basic and instagram_business_manage_insights'
           : 'a TikTok token with video.list permission'}.</p>
         <label>Access token<input ref={token} type="password" required autoComplete="off" spellCheck={false}
           maxLength={4096} disabled={reading} placeholder="Paste an access token"/></label>
         <p>Cue sends this token to {platform === 'instagram' ? 'Instagram' : 'TikTok'} for this import only. Cue never saves it. Keep your password private.</p>
-      </form> : <>
+      </form> : method === 'paste' ? <>
+        <p>Paste cells from a spreadsheet, including the header row. You can also type one video per line. This stays on your Mac.</p>
+        <label>Video data
+          <textarea ref={pasted} autoFocus autoComplete="off" spellCheck={false} wrap="off" rows={5}
+            placeholder={(platform === 'instagram' ? 'Permalink' : 'Video link') + ',Title,Views,Likes,Shares'}/>
+        </label>
+        <p>For IDs instead of links, name the first column <strong>{platform === 'instagram' ? 'Post ID' : 'Video ID'}</strong>.</p>
+      </> : <>
         <p>{help[platform]}</p>
         <input ref={file} type="file" hidden accept=".csv,.tsv" onChange={event => {
           void review(event.target.files?.[0]); event.target.value = '';
@@ -117,12 +126,18 @@ export function CreatorImport({initial, reports, onSaved, onClose}: {
     </>}
     {error && <p role="alert">{error}</p>}
     <footer>
-      {!preview && platform !== 'youtube' && <button className="report-switch" disabled={reading}
-        onClick={() => {setApi(!api); setError('');}}>{api ? 'Use a CSV' : 'Use an access token'}</button>}
+      {!preview && <div className="report-methods">
+        {method === 'csv' ? <>
+          <button disabled={reading} onClick={() => {setMethod('paste'); setError('');}}>Paste table</button>
+          {platform !== 'youtube' && <button disabled={reading}
+            onClick={() => {setMethod('api'); setError('');}}>Use an access token</button>}
+        </> : <button disabled={reading} onClick={() => {setMethod('csv'); setError('');}}>Use a CSV</button>}
+      </div>}
       <button className="cue-pill" disabled={saving} onClick={onClose}>Cancel</button>
       {preview ? <button className="cue-pill cue-primary" disabled={saving} onClick={() => void save(preview)}>
         {saving ? 'Saving…' : previous ? 'Replace report' : 'Save report'}
-      </button> : api && <button className="cue-pill cue-primary" disabled={reading} form="cue-token">
+      </button> : method === 'paste' ? <button className="cue-pill cue-primary" disabled={reading}
+        onClick={() => void review()}>Review table</button> : method === 'api' && <button className="cue-pill cue-primary" disabled={reading} form="cue-token">
         {reading ? 'Reading…' : 'Read videos'}
       </button>}
     </footer>
