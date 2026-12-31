@@ -16,6 +16,9 @@ const fixture = `
   import './src/styles.css';
   import {DesktopApp} from './src/desktop/DesktopApp.tsx';
   import {completeWelcome} from './src/desktop/welcomeState.ts';
+  import {readReports, writeReport} from './src/desktop/creatorStore.ts';
+  import {saveSnapshot} from './src/desktop/creatorReports.ts';
+  window.reports = {readReports, writeReport, saveSnapshot};
   window.EventSource = class { close() {} };
   window.fetch = async (url, init) => {
     if (url === '/api/desktop/library') return Response.json({videos:[], projects:[]});
@@ -76,4 +79,21 @@ test('removing only the renderer requires confirmation and keeps a disabled guid
   await page.key('Escape');
   await page.key('Escape');
   assert.deepEqual(page.errors, []);
+});
+
+test('a stale import, link or delete cannot overwrite another report in this profile', {skip}, async () => {
+  const result = await page.evaluate(`(async () => {
+    const {readReports, writeReport, saveSnapshot} = reports;
+    const first = saveSnapshot({platform:'tiktok', videos:[{id:'89', title:'Surf', views:1}], skipped:0},'csv');
+    const second = saveSnapshot({...first, videos:[{id:'89', title:'Surf', views:99}]},'api');
+    await writeReport(undefined, first);
+    await writeReport(first, second);
+    const attempts = await Promise.allSettled([
+      writeReport(undefined, first), writeReport(first, first), writeReport(first, undefined),
+    ]);
+    const [saved] = await readReports();
+    await writeReport(saved, undefined);
+    return [attempts.map(r => r.status), saved.videos[0].views, saved.links instanceof Map, await readReports()];
+  })()`);
+  assert.deepEqual(result, [['rejected','rejected','rejected'], 99, true, []]);
 });

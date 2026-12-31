@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {parseReport} from '../src/desktop/creatorCsv.ts';
 import {ReportError} from '../shared/creatorInsights.ts';
+import {rankVideos, saveSnapshot, setEditLink} from '../src/desktop/creatorReports.ts';
 
 test('TikTok Studio keeps long IDs exact, including quoted captions and a CSV line break', () => {
   const {videos, skipped} = parseReport('tiktok', '\uFEFFVideo title,Video link,Post time,Total views,Total likes,Comments,Shares,Average watch time,Watched full video\r\n' +
@@ -48,4 +49,44 @@ for (const [reason, csv] of [
   ['invalid UTF-8','Video ID,Video views,Video title\n145,1,\uFFFD'],
 ]) test('refuse an unusable report before preview · ' + reason, () => {
   assert.throws(() => parseReport('tiktok', csv), ReportError);
+});
+
+
+const report = parseReport('tiktok', 'Video ID,Title,Views,Comments,Shares\n110,Spring,100,1,\n111,Winter,0,,0\n112,Sun,40,8,22\n113,Autumn,10,4,21');
+
+test('ranking is stable, leaves missing values last and computes medians on reported videos', () => {
+  const views = rankVideos(report.videos, 'views');
+  assert.deepEqual(views.records.map(v => v.title), ['Spring','Sun','Autumn','Winter']);
+  assert.equal(views.median, 25);
+  assert.equal(views.total, 150);
+  const shares = rankVideos(report.videos, 'shares');
+  assert.deepEqual(shares.records.map(v => v.title), ['Sun','Autumn','Winter','Spring']);
+  assert.equal(shares.measured, 3);
+  assert.equal(shares.median, 21);
+  assert.equal(shares.total, undefined);
+  assert.equal(rankVideos(report.videos, 'likes').median, undefined);
+  assert.deepEqual(report.videos.map(v => v.title), ['Spring','Winter','Sun','Autumn']);
+});
+
+test('a person may see two Reels, so Cue never adds up reach or averages', () => {
+  const values = [{id:'01', title:'May', reach:80, watchSeconds:8, completion:60}];
+  for (const metric of ['reach','watchSeconds','completion'] as const) assert.equal(rankVideos(values, metric).total, undefined);
+});
+
+test('refresh carries links for matching IDs only, without retaining raw API fields or changing an edit', () => {
+  const initial = saveSnapshot(report,'csv');
+  const one = setEditLink(initial,'110','video-1');
+  const two = setEditLink(one,'111','video-2');
+  assert.equal(initial.links.size,0);
+  assert.notEqual(one.revision,two.revision);
+  assert.equal(initial.importedAt,two.importedAt);
+  const raw = {...report, token:'discard', videos:[{...report.videos[0], views:500, extra:'discard'}]};
+  const next = saveSnapshot(raw,'api',two);
+  assert.equal(next.videos.length,1);
+  assert.equal(next.videos[0].views,500);
+  assert.doesNotMatch(JSON.stringify(next),/discard/);
+  assert.deepEqual([...next.links],[['110','video-1']]);
+  assert.equal(setEditLink(next,'110','').links.size,0);
+  assert.throws(() => setEditLink(next,'111','video-2'),ReportError);
+  assert.equal(saveSnapshot({...raw,platform:'instagram'},'csv',two).links.size,0);
 });
