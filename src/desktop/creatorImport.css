@@ -1,0 +1,24 @@
+.cue-modal.cue-report-import { width: min(500px,92vw); overflow-wrap: anywhere; }
+.cue-networks { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.cue-networks button, .cue-report-import .report-switch {
+  border: none; background: none; font: 500 13px var(--ui-font); color: var(--muted);
+  padding: 9px 12px; border-radius: 10px; display: flex; gap: 6px; align-items: center;
+}
+.cue-networks button:hover { background: var(--hover); color: var(--text); }
+.cue-networks button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.cue-report-import p { font-size: 13px; margin: 14px 0; line-height: 1.55; }
+.cue-report-import .report-drop {
+  width: 100%; padding: 26px 8px; display: grid; justify-items: center; gap: 7px;
+  border-radius: 14px; font-weight: 550; background: var(--field); color: var(--text);
+  border: 1px dashed var(--accent-line);
+}
+.cue-report-import .report-drop:hover { background: var(--accent-soft); }
+.cue-report-import .report-drop svg { color: var(--accent); }
+.cue-report-import .report-drop span { color: var(--muted); font-size: 12px; font-weight: 400; }
+.cue-report-import .report-switch { color: var(--accent); margin-right: auto; padding-inline: 0; }
+.cue-report-import .report-switch:hover { text-decoration: underline; }
+.cue-report-import ul { padding: 0; margin: 0; list-style: none; font-size: 13px; }
+.cue-report-import li { display: flex; gap: 8px; justify-content: space-between; padding: 10px 0; border-block-start: 1px solid var(--line); }
+.cue-report-import li span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cue-report-import li span + span { flex: none; font-variant-numeric: tabular-nums; }
+.cue-report-import p strong { color: var(--text); }

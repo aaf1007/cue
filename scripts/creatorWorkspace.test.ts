@@ -18,15 +18,21 @@ const fixture = `
   import {completeWelcome} from './src/desktop/welcomeState.ts';
   import {readReports, writeReport} from './src/desktop/creatorStore.ts';
   import {saveSnapshot} from './src/desktop/creatorReports.ts';
+  import {CreatorImport} from './src/desktop/CreatorImport.tsx';
   window.reports = {readReports, writeReport, saveSnapshot};
   window.EventSource = class { close() {} };
   window.fetch = async (url, init) => {
     if (url === '/api/desktop/library') return Response.json({videos:[], projects:[]});
     if (url === '/api/projects') return Response.json([]);
     if (url === '/api/desktop/sharing') return Response.json({ok:true});
-    return window.respond(url, init?.body && JSON.parse(init.body));
+    return window.respond(url, init?.body && JSON.parse(init.body), init?.signal);
   };
   const root = createRoot(document.body.appendChild(document.createElement('div')));
+  window.importReport = async () => {
+    const close = () => root.render(null);
+    root.render(<div className="cue-desktop"><CreatorImport initial="instagram" reports={await readReports()}
+      onSaved={close} onClose={close}/></div>);
+  };
   let mount = 0;
   window.start = () => {
     completeWelcome();
@@ -96,4 +102,60 @@ test('a stale import, link or delete cannot overwrite another report in this pro
     return [attempts.map(r => r.status), saved.videos[0].views, saved.links instanceof Map, await readReports()];
   })()`);
   assert.deepEqual(result, [['rejected','rejected','rejected'], 99, true, []]);
+});
+
+async function importCsv(csv: string): Promise<void> {
+  await page.waitFor('!!document.querySelector("dialog input[type=file]")');
+  await page.evaluate(`(() => {
+    const files = new DataTransfer();
+    files.items.add(new File([${JSON.stringify(csv)}],'Videos.csv',{type:'text/csv'}));
+    const input = document.querySelector('dialog input[type=file]');
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+}
+
+test('a report is read locally and requires review before saving', {skip}, async () => {
+  await page.evaluate('window.respond = () => {throw Error("unexpected upload")}; importReport()');
+  await importCsv('Post ID,Views\n11,not a number');
+  await wait('Check Views in row 2');
+  await importCsv('Post ID,Description,Views\n11,First surf,642');
+  await wait('First surf');
+  assert.equal(await page.evaluate('reports.readReports().then(list => list.length)'), 0);
+  await click('Save report');
+  await page.waitFor('!document.querySelector("dialog")');
+  await page.evaluate('importReport()');
+  await importCsv('Post ID,Views\n11,9999');
+  await wait('Replace report');
+  await page.key('Escape');
+  await page.waitFor('!document.querySelector("dialog")');
+  assert.equal(await page.evaluate('reports.readReports().then(([r]) => r.videos[0].views)'), 642);
+  await page.evaluate('reports.readReports().then(([r]) => reports.writeReport(r))');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a token is used once, cleared immediately and a canceled request cannot save data', {skip}, async () => {
+  await page.evaluate(`
+    window.respond = (url, body, signal) => {
+      if (url !== '/api/desktop/insights' || body.platform !== 'tiktok' || body.accessToken !== 'demo-key') throw Error(url);
+      window.pending = signal;
+      return new Promise(resolve => { window.finish = () => resolve(Response.json({
+        platform:'tiktok', videos:[{id:'21', title:'Night swim', views:15}], skipped:0,
+      })); });
+    };
+    importReport();
+  `);
+  await click('TikTok');
+  await click('Use an access token');
+  await page.press('input[type=password]');
+  await page.type('demo-key');
+  await click('Read videos');
+  await page.waitFor('!!window.pending');
+  assert.equal(await page.evaluate('document.querySelector("input[type=password]").value'), '');
+  await page.key('Escape');
+  await page.waitFor('pending.aborted');
+  await page.evaluate('finish()');
+  assert.deepEqual(await page.evaluate('reports.readReports()'), []);
+  assert.equal(await page.evaluate('JSON.stringify(localStorage).includes("demo-key")'), false);
+  assert.deepEqual(page.errors, []);
 });
