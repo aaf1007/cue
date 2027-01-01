@@ -13,6 +13,7 @@ type Props = {
   label?: string;
   agents?: ProviderAvailability;
   compact?: boolean;
+  effortChoice?: {value?:Effort; change:(value?:Effort)=>void};
   onEffortChange?: () => void;
 };
 
@@ -27,7 +28,7 @@ export function modelEffort(id: ModelId): Effort | undefined {
   return EFFORTS.find(option => option.id === saved)?.id;
 }
 
-export function ModelPicker({value, onChange, disabled, label = 'Model', agents, compact, onEffortChange}: Props): React.ReactElement {
+export function ModelPicker({value, onChange, disabled, label = 'Model', agents, compact, onEffortChange, effortChoice}: Props): React.ReactElement {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -35,7 +36,7 @@ export function ModelPicker({value, onChange, disabled, label = 'Model', agents,
   const [page, setPage] = useState<'models' | 'effort' | 'back'>('models');
   const [availability, setAvailability] = useState<ProviderAvailability | null>();
   const model = MODELS.find(option => option.id === value)!;
-  const effort = modelEffort(value);
+  const effort = effortChoice ? effortChoice.value : modelEffort(value);
   const effortLabel = efforts.find(option => option.id === effort)!.label;
   const showEffort = page === 'effort';
   const title = model.provider + ' ' + model.label + (effort ? ' · ' + effortLabel : '');
@@ -109,7 +110,8 @@ export function ModelPicker({value, onChange, disabled, label = 'Model', agents,
         </button>
         {efforts.map(option => <button key={option.label} type="button" role="menuitemradio" tabIndex={-1}
           aria-checked={option.id === effort} onClick={() => {
-            write('studio.effort.' + value, option.id ?? null);
+            if (effortChoice) effortChoice.change(option.id);
+            else write('studio.effort.' + value, option.id ?? null);
             onEffortChange?.();
             close();
           }}>
