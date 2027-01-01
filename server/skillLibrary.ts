@@ -6,7 +6,7 @@ import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
 import {rankSkills} from '../shared/skillRouting.ts';
 import {STATE} from './paths.ts';
 import {SceneError} from '../shared/scene.ts';
-import {describeEngine, engineInput, readEngine, readPlugin, renderEngineShot, sampleShot, UnsupportedShot} from './graphicsPlugin.ts';
+import {describeEngine, engineInput, readEngine, readPlugin, renderEngineShot, sampleShot, supportsOperation, UnsupportedShot} from './graphicsPlugin.ts';
 import {timingSample, type TimingInput} from '../shared/timingAnalysis.ts';
 import {analyzeTiming,timingInput} from './timingAnalysis.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
@@ -23,12 +23,16 @@ const storageLimit = 8 * 1024 * 1024;
 // A library from a newer Cue can contain engine fields this build cannot
 // interpret. Keep those bytes opaque and allow recovery of the other entries.
 function incompatible(skill:SkillBundle):boolean {
-  const api = skill.runtime?.api;
-  return typeof api === 'number' && Number.isSafeInteger(api) && api > 1;
+  const engine=skill.runtime;
+  if (!engine) return false;
+  if (Number.isSafeInteger(engine.api) && engine.api>1) return true;
+  // New operations and permissions can be added within the same API.
+  return engine.api===1 && typeof engine.operation==='string' && Array.isArray(engine.permissions)
+    && !supportsOperation(engine);
 }
 
 function blockReason(skill:SkillBundle):string|undefined {
-  if (incompatible(skill)) return 'This engine uses an incompatible API. Check for a newer Cue release.';
+  if (incompatible(skill)) return 'This tool is incompatible with this version of Cue. Check for a newer release.';
   return catalogProblem(skill);
 }
 

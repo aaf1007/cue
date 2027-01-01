@@ -13,7 +13,7 @@ export type GraphicsEngine = EngineManifest & {source: string};
 export type TimingEngine = TimingManifest & {source: string};
 export type SkillPlugin = GraphicsEngine | TimingEngine;
 
-function supported(engine:SkillPlugin):boolean {
+export function supportsOperation(engine:SkillPlugin):boolean {
   if (!Array.isArray(engine.permissions)) return false;
   if (engine.operation==='analyze-timing') return engine.permissions.length===1 && engine.permissions[0]==='shot-lengths';
   return engine.operation==='render-shot' && engine.permissions.length<=2 &&
@@ -24,7 +24,7 @@ export function readPlugin(value: unknown): SkillPlugin {
   const engine = value as SkillPlugin;
   if (!engine || typeof engine !== 'object' || Object.keys(engine).some(key =>
     !['api','id','version','operation','permissions','source'].includes(key)) ||
-    engine.api !== 1 || !supported(engine) ||
+    engine.api !== 1 || !supportsOperation(engine) ||
     typeof engine.id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(engine.id) ||
     typeof engine.version !== 'string' || !/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(engine.version) ||
     typeof engine.source !== 'string' || !engine.source.trim() || Buffer.byteLength(engine.source) > 128 * 1024) {

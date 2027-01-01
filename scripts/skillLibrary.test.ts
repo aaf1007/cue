@@ -631,7 +631,9 @@ test('a withdrawn active version can roll back to reviewed local guidance, initi
   assert.ok(restored.source.startsWith('Local folder'));
 });
 
-test('a newer engine API on disk disables that skill alone and preserves its last good rollback', async ()=>{
+for (const [feature,change] of Object.entries({
+  api:{api:2},operation:{operation:'measure-color'},permission:{permissions:['brand','swatches']},
+})) test('an unsupported engine '+feature+' on disk disables that skill alone and preserves its last good rollback', async ()=>{
   const {token,skill}=await catalog('chapter-labels');
   const {id}=skill;
   await install({token,skill});
@@ -640,7 +642,7 @@ test('a newer engine API on disk disables that skill alone and preserves its las
   await install(await preview('Other'));
   const file=path.join(state,'skills.json');
   const entries=JSON.parse(await fs.readFile(file,'utf8'));
-  entries[0].current.runtime.api=2;
+  Object.assign(entries[0].current.runtime,change);
   const original=JSON.stringify(entries);
   await fs.writeFile(file,original);
 
