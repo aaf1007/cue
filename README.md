@@ -106,6 +106,10 @@ A skill can guide the edit, draw editable shots with a local engine, or do both.
 
 **Skills → Browse starter skills** opens three free examples bundled with Cue. Search for **Day in the life** or **One-take tutorial** to walk through an example edit. For **Chapter labels**, select a chapter and choose **Run local sample** to try its engine on Cue’s artwork. Type a new label to change the result. The exercise uses no project files or AI account. Closing it discards your changes.
 
+Each starter includes its release history. **Report a problem** shows the public skill details you can copy into a blank GitHub issue. Nothing is sent automatically. Keep project details, footage and account information out of public reports.
+
+The catalog ships with Cue. Maintainers can mark a release as withdrawn with a reason in `shared/skillCatalog.ts`. Changes take effect when you install that Cue update. Unlisted, withdrawn or altered copies stay off. Check the bundled version, restore an available earlier version or remove the skill. A replacement stays off until you enable it. Existing edits still play and export.
+
 Choose **Review installation** to see the exact version, instructions and access. You can install Chapter labels as **Guides only** or **Include engine**. The optional engine makes separate text, number and shape layers on a transparent canvas. Enter one short label per shot in the approved copy, for example `Capture | Arrange | Share`. Keep each label to 22 characters or fewer. Use **Check bundled version** to review changes after an app update. Installing an update keeps a disabled skill off.
 
 For any compatible engine, open **Exact sample inputs** in the installation review. Choose **Run on sample** to try the reviewed version in the local graphics worker. Play the two-second shot or drag through individual frames. The sample uses Cue’s own data and needs no project or AI account. To stop a run, choose **Stop sample** or leave the review. Reopen the review to run again. Installation is a separate choice.

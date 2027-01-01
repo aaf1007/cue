@@ -3,7 +3,7 @@ import type {InstalledSkill, SkillPackage} from '../../shared/skillLibrary.ts';
 import type {EngineInput} from '../../shared/engineReview.ts';
 import {EngineSample} from './EngineSample.tsx';
 import {catalogSource, findStarter, releases, type Starter} from '../../shared/skillCatalog.ts';
-import {StarterDetail, StarterList} from './StarterSkills.tsx';
+import {StarterDetail, StarterList, StarterReport} from './StarterSkills.tsx';
 import {HttpError, req} from '../api.ts';
 import {IconBack, IconChevron, IconClose} from '../components/icons.tsx';
 import {collapse, diffLines, engineAccess, sameInstallation, fromGithub, NO_LICENCE, packageChanges, shortSource, shortVersion} from './skillLibrary.ts';
@@ -281,7 +281,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
         <Facts skill={open}/>{!open.blocked && open.engine && open.instructions &&
         <button type="button" className="cue-pill" data-focus="guides-only"
           onClick={() => show({name:'skill',id:open.id,confirm:'guides-only'})}>Keep guides only…</button>}
-        <Instructions text={open.instructions}/></>;
+        <Instructions text={open.instructions}/>
+        {starter && <StarterReport starter={starter} pin={open.version}/>}</>;
       actions = <>
         <button type="button" className="cue-pill cue-skills-danger" data-focus="remove"
           onClick={() => show({name: 'skill', id: open.id, confirm: 'remove'})}>Remove…</button>

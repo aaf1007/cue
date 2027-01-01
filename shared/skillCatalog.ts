@@ -1,3 +1,4 @@
+export const feedbackURL = 'https://github.com/aaf1007/cue/issues/new';
 export const starters = [
   {
     id:'day-in-the-life', name:'Day in the life',

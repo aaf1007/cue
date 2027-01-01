@@ -20,6 +20,8 @@ async function check() {
   await writeFile(file, 'Video link,Title,Views,Likes\nhttps://www.tiktok.com/@sample/video/7456201827401361678,Cloud study,753,81');
   try {
     await page.send('Page.addScriptToEvaluateOnNewDocument',{source:'localStorage.setItem("cue.welcome.done","true")'});
+    await page.send('Page.addScriptToEvaluateOnNewDocument',{source:
+      'Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.reportCopy=text}}})'});
     await page.send('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
     page.on('Fetch.requestPaused', async ({requestId,request}) => {
       try {
@@ -65,6 +67,12 @@ async function check() {
     await click('Skills');
     await click('Browse starter skills');
     await page.press('[data-focus="starter/chapter-labels"]');
+    await page.press('.cue-skill-report summary');
+    assert.equal(await page.evaluate('document.querySelector(".cue-skill-report a").href'),'https://github.com/aaf1007/cue/issues/new');
+    await click('Copy skill details');
+    await wait('Details copied');
+    assert.match(await page.evaluate('window.reportCopy'),/^Cue starter · Chapter labels\nRelease 1\.0\.0\nPin [a-f0-9]{64}$/);
+    await page.press('.cue-skill-report summary');
     await click('Run local sample');
     await wait('Edit sample label');
     await page.waitFor('document.querySelector("[data-motion-scene=sample]")?.textContent.includes("Capture")');

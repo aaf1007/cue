@@ -35,3 +35,10 @@
 .cue-sample-controls { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .cue-sample-controls input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .cue-sample-controls span { min-width: 7ch; text-align: right; }
+
+.cue-skills .starter-detail > details, .cue-skills .cue-skill-report { margin: 10px 0; }
+.cue-skills .starter-detail > details > summary, .cue-skills .cue-skill-report summary { font-weight: 550; cursor: pointer; }
+.cue-skills .starter-detail > details[open] > summary, .cue-skills .cue-skill-report[open] summary { margin-bottom: 10px; }
+.cue-skill-report > div { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.cue-skill-report a { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); }
+.cue-skills .cue-skill-report [role="status"]:not(:empty) { margin-top: 8px; }

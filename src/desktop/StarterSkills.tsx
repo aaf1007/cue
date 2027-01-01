@@ -1,10 +1,10 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {starters, catalogSource, releases, type Starter} from '../../shared/skillCatalog.ts';
+import {starters, catalogSource, feedbackURL, releases, type Starter} from '../../shared/skillCatalog.ts';
 import type {InstalledSkill} from '../../shared/skillLibrary.ts';
 import {validateScene, type MotionScene} from '../../shared/scene.ts';
 import {SceneFrame} from '../../remotion/Scene.tsx';
 import {req} from '../api.ts';
-import {IconChevron, IconSearch} from '../components/icons.tsx';
+import {IconChevron, IconCopy, IconExternal, IconSearch} from '../components/icons.tsx';
 import {PixelGarden, PixelIcon} from './PixelArt.tsx';
 import './starterSkills.css';
 
@@ -89,6 +89,33 @@ function ChapterSample({starter, index}: {starter:Starter; index:number}): React
   </>;
 }
 
+export function StarterReport({starter,pin}: {starter:Starter;pin:string}):React.ReactElement {
+  const [status,setStatus]=useState('');
+  // Only copy a known catalog record. Never interpolate imported labels,
+  // project names, local paths or conversation text in a public report.
+  const release = releases[starter.id].find(item=>item.pin===pin);
+  const details = 'Cue starter · '+starter.name+'\n'+(release
+    ? 'Release '+release.version+'\nPin '+release.pin : 'Release no longer listed');
+  async function copy():Promise<void> {
+    try {
+      await navigator.clipboard.writeText(details);
+      setStatus('Details copied');
+    } catch {
+      setStatus('Select the details above and press ⌘C.');
+    }
+  }
+  return <details className="cue-skill-report">
+    <summary>Report a problem</summary>
+    <p>GitHub issues are public. Paste these details and describe what happened. Leave out private footage, prompts and account details.</p>
+    <pre tabIndex={0}>{details}</pre>
+    <div>
+      <button type="button" className="cue-pill" onClick={copy}><IconCopy size={15}/> Copy skill details</button>
+      <a href={feedbackURL} target="_blank" rel="noreferrer">Open blank issue <IconExternal size={15}/></a>
+    </div>
+    <p role="status">{status}</p>
+  </details>;
+}
+
 export function StarterDetail({starter}: {starter:Starter}): React.ReactElement {
   const [index, setIndex] = useState(0);
   const engine = 'engine' in starter;
@@ -118,5 +145,6 @@ export function StarterDetail({starter}: {starter:Starter}): React.ReactElement 
         {entry.withdrawn && ' Withdrawn. '+entry.withdrawn}<br/><code>{entry.pin}</code></p>)}
     </details>
     <p>The sample stays on this Mac. Using the guide in chat shares its instructions and your approved context with your model. Time and account costs depend on the model and project.</p>
+    <StarterReport starter={starter} pin={latest.pin}/>
   </article>;
 }

@@ -7,7 +7,7 @@ import type {AddressInfo} from 'node:net';
 import {tmpdir, userInfo} from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {allowPermission, desktopStorage, serverEnvironment, setupGuide} from '../desktop/host.ts';
+import {allowPermission, desktopStorage, serverEnvironment, approvedLink} from '../desktop/host.ts';
 import {editorURL, isExportURL, proxyRequest, type Backend} from '../desktop/proxy.ts';
 import {bindMotion} from '../shared/originalMotion.ts';
 import {coralBurst} from '../shared/motionExamples.ts';
@@ -89,18 +89,19 @@ test('a marker cannot opt a live profile, library or symlinked alias into tests'
   assert.throws(() => desktopStorage({...defaults, testRoot: loop}), {code: 'ELOOP'});
 });
 
-test('the editor can open exactly the two provider installation guides', () => {
+test('the editor opens only fixed guides or a blank Cue issue without project data', () => {
   const codex = 'https://developers.openai.com/codex/cli/';
   const claude = 'https://code.claude.com/docs/en/quickstart';
-  for (const guide of [codex, claude]) {
-    assert.equal(setupGuide(guide), guide);
+  for (const guide of [codex, claude, 'https://github.com/aaf1007/cue/issues/new']) {
+    assert.equal(approvedLink(guide), guide);
     for (const suffix of ['#token', '?q=project', 'more', '/../', '%2f', ' ']) {
-      assert.equal(setupGuide(guide + suffix), undefined);
+      assert.equal(approvedLink(guide + suffix), undefined);
     }
   }
   for (const url of ['file:///tmp/setup', 'javascript:alert(1)', 'http://developers.openai.com/codex/cli/',
+    'https://github.com/other/project/issues/new','https://github.com/aaf1007/cue/issues/new?body=private',
     'https://developers.openai.com.evil.test/codex/cli/', 'https://code.claude.com@evil.test/docs/en/quickstart']) {
-    assert.equal(setupGuide(url), undefined);
+    assert.equal(approvedLink(url), undefined);
   }
 });
 
