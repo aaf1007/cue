@@ -11,7 +11,7 @@ import {SkillImportError} from './skillImportSource.ts';
 import {catalogSkill, sampleChapter} from './skillCatalog.ts';
 
 type Entry = {current: SkillBundle; previous?: SkillBundle; enabled: boolean};
-type Review = {skill: SkillBundle; base?: string; expires: number};
+type Review = {skill: SkillBundle; base?: string; reviewed:number; expires: number};
 class SkillConflict extends Error {}
 
 const file = path.join(STATE, 'skills.json');
@@ -77,6 +77,13 @@ export async function installedSkills(): Promise<InstalledSkill[]> {
 // Even disabling and immediately re-enabling an identical version revokes
 // previous permissions. A restart also discards all unspent reviews.
 let generation = 0;
+// Keep request reviews separate from the durable version pin. A rollback
+// can restore the same bytes without restoring permission to send them.
+let lastChange = new Map<string,number>();
+export function skillChangedSince(id:string, reviewed:number):boolean {
+  // A missing entry may have been removed after the last disk read.
+  return (lastChange.get(id) ?? generation) > reviewed;
+}
 export async function graphicsEngineFor(message: string, lead?: string) {
   const reviewed = generation;
   const entries = await load();
@@ -94,7 +101,7 @@ export function currentSkillGeneration(): number {
 // The desktop server is the only writer. Serialize read/modify/rename so two
 // confirmations cannot overwrite each other. One file includes rollback state.
 let writes = Promise.resolve();
-function change(update: (entries: Entry[]) => void): Promise<InstalledSkill[]> {
+function change(id:string, update: (entries: Entry[]) => void): Promise<InstalledSkill[]> {
   const result = writes.then(async () => {
     const entries = await load();
     update(entries);
@@ -108,6 +115,8 @@ function change(update: (entries: Entry[]) => void): Promise<InstalledSkill[]> {
       await fs.writeFile(temp, text, {flag: 'wx', mode: 0o600, flush: true});
       await fs.rename(temp, file);
       generation++;
+      lastChange = new Map(entries.map(({current})=>
+        [current.id, current.id===id ? generation : lastChange.get(current.id) ?? 0]));
     } finally {
       await fs.rm(temp, {force: true});
     }
@@ -117,9 +126,9 @@ function change(update: (entries: Entry[]) => void): Promise<InstalledSkill[]> {
   return result;
 }
 
-function install(entries: Entry[], {skill, base}: Review, replace: unknown): void {
+function install(entries: Entry[], {skill, base, reviewed}: Review, replace: unknown): void {
   const entry = entries.find(item => item.current.id === skill.id);
-  if (base !== (entry && revision(entry.current)) || replace !== entry?.current.id) {
+  if (entry && skillChangedSince(skill.id,reviewed) || base !== (entry && revision(entry.current)) || replace !== entry?.current.id) {
     throw new SkillConflict('The skill library changed or a skill with this name already exists. Review the update again.');
   }
   if (!entry) {
@@ -196,6 +205,7 @@ export function registerSkillLibrary(app: Express) {
     const controller = new AbortController();
     res.once('close', () => controller.abort());
     const {signal} = controller;
+    const reviewed = generation;
     const versions = new Map((await load()).map(({current}) => [current.id, revision(current)]));
     signal.throwIfAborted();
     const skill = await read(signal);
@@ -206,7 +216,7 @@ export function registerSkillLibrary(app: Express) {
       if (review.expires <= now || reviews.size >= 16) reviews.delete(token);
     }
     const token = randomUUID();
-    reviews.set(token, {skill, base: versions.get(skill.id), expires: now + 5 * 60_000});
+    reviews.set(token, {skill, base: versions.get(skill.id), reviewed, expires: now + 5 * 60_000});
     return {token, skill:publicSkill(skill)};
   }
   app.post(endpoint + '/preview', route((req,res) => preview(res,signal => importSkill(req.body,signal))));
@@ -239,10 +249,10 @@ export function registerSkillLibrary(app: Express) {
         if (!runtime || req.body.engineDigest !== describeEngine(runtime).digest) {
           throw new SkillConflict('Review this engine and its permissions before installing.');
         }
-        return change(entries => install(entries, review, replace));
+        return change(review.skill.id, entries => install(entries, review, replace));
       }
       const guides = guidesOnly(review.skill);
-      return change(entries => install(entries, {...review,skill:guides}, replace));
+      return change(guides.id, entries => install(entries, {...review,skill:guides}, replace));
     }
     const {previous,previousEngineDigest} = req.body ?? {};
     if (typeof id !== 'string' || typeof action !== 'string' ||
@@ -250,7 +260,7 @@ export function registerSkillLibrary(app: Express) {
         (previous!==undefined || previousEngineDigest!==undefined) && action!=='rollback') {
       throw new SkillImportError('Choose an installed skill and action.');
     }
-    return change(entries => manage(entries, action, id, req.body));
+    return change(id, entries => manage(entries, action, id, req.body));
   }));
   return preview;
 }

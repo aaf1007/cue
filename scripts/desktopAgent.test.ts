@@ -2064,6 +2064,35 @@ test('removing the active lead during generation disqualifies the proposed edit 
   await assertStale(req,reply);
 });
 
+test('turning a specialist back on requires a new review, even with identical instructions', async () => {
+  const {body} = await footage();
+  const library = await addSkill('Rhythm','Cut to the beat.');
+  const req = {...body,skills:selectSkills(library,body.message,{lead:null,include:['rhythm']})};
+  await install();
+  const reviewed = await preview(req);
+  assert.equal(reviewed.skills?.[0].role,'specialist');
+  await api('skills',{action:'disable',id:'rhythm'});
+  await api('skills',{action:'enable',id:'rhythm'});
+  assert.equal((await post(dispatch(reviewed.id))).status,409);
+  assert.deepEqual(await calls(),[]);
+  const fresh = await preview(req);
+  await addSkill('Unrelated','End on black.');
+  await api(dispatch(fresh.id));
+  assert.deepEqual((await calls()).map(call=>call.input),['',fresh.prompt]);
+});
+
+test('reinstalling a removed lead cannot revive a proposal already in flight', async () => {
+  const {body} = await footage();
+  const add = () => addSkill('Portrait','Start on a face.');
+  const library = await add();
+  const req = {...body,skills:selectSkills(library,body.message,{lead:'portrait'})};
+  const reply = await whileWaiting(req, async () => {
+    await api('skills',{action:'remove',id:'portrait'});
+    await add();
+  });
+  await assertStale(req,reply);
+});
+
 for (const [provider,model] of [['codex','gpt-6.3-astra'],['claude','claude-opus-5-6']] as const)
 test('desktop effort is bound to the '+provider+' request and cannot override provider flags', async () => {
   const body = await draft((await video((await project()).id)).id);

@@ -1,14 +1,22 @@
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
 import {resolveSkills, type SkillUse} from '../shared/skillRouting.ts';
-import {installedSkills} from './skillLibrary.ts';
+import {currentSkillGeneration, installedSkills, skillChangedSince} from './skillLibrary.ts';
 
-export type SkillContext = {roles: SkillUse[]; instructions: string};
+export type SkillContext = {roles: SkillUse[]; instructions: string; reviewed:number};
 export class SkillSelectionError extends Error {}
+
+export function checkSkillReview(previous?:SkillContext, current?:SkillContext):void {
+  if (previous && (previous.instructions!==current?.instructions ||
+      previous.roles.some(({id})=>skillChangedSince(id,previous.reviewed)))) {
+    throw new SkillSelectionError('Your skills changed. Check the selected skills and try again.');
+  }
+}
 
 // Re-resolve against the current library for each snapshot, including the last
 // check after CLI login. No path, tool access, or client-supplied skill text.
 export async function skillContext({skills, message}: DesktopRequest): Promise<SkillContext | undefined> {
   if (!skills) return;
+  const reviewed = currentSkillGeneration();
   const library = await installedSkills();
   const roles = resolveSkills(library, message, skills);
   if (!roles) throw new SkillSelectionError('Your skills changed. Check the selected skills and try again.');
@@ -23,5 +31,5 @@ export async function skillContext({skills, message}: DesktopRequest): Promise<S
     JSON.stringify(guidance), '',
   ].join('\n');
   if (Buffer.byteLength(instructions) > 64 * 1024) throw new SkillSelectionError('The combined guidance is too long. Remove a specialist and try again.');
-  return {roles, instructions};
+  return {roles, instructions, reviewed};
 }

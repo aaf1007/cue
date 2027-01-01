@@ -106,6 +106,15 @@ test('reject stale confirmations, unreviewed instructions, wrong targets, replay
   assert.deepEqual(await installedSkills(), [second]);
 });
 
+test('rolling back to an identical pin does not restore a pending review of an update', async () => {
+  const [first] = await install(await preview('Duration'));
+  const pending = await preview('Duration','Hold for ten seconds.');
+  await install(await preview('Duration','Hold for five seconds.'),first.id);
+  await call({action:'rollback',id:first.id});
+  await install(pending,first.id,409);
+  assert.deepEqual(await call(),[first]);
+});
+
 test('concurrent installs preserve both skills and a token can win only once', async () => {
   const [one, two] = await Promise.all([preview('Quiet'), preview('Fast')]);
   await Promise.all([install(one), install(two)]);
