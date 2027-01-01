@@ -92,6 +92,16 @@ Open **What Cue sees** next to Send to change what goes with your message or see
 
 **Still frames** and **Transcript** start off for each message. Choosing one also enables the corresponding switch under **Settings → Agent → Footage sharing**. The command-line tool may supply additional instructions. Stopping a request cannot recall information already sent.
 
+#### Review an opening
+
+Open a saved cut with footage and choose **Review opening** in an empty chat, or **Skills → Review opening…** above the message box. Drag the end of the opening to review up to ten seconds. The starting length is three seconds or the length of the cut, whichever is shorter.
+
+- **On this Mac** checks shot timing without an AI account. **Add note to chat** keeps the timestamp and an idea to try. Use **Jump to** to see the moment. Your unfinished message stays in the box.
+- **Ask** uses the model and effort selected in chat. Enter a question and choose **What Cue sees**. The request includes shot timing. You can add up to four source stills and saved words within the opening. Stills can show more than the final crop. Both choices start off each time and enable the corresponding sharing permission in Settings. In projects with protected footage, Cue withholds the words.
+- Check the prompt and images before choosing **Send**. This uses one request on your account. When Codex reports usage, the note shows the combined input and output token count. Cue keeps review notes out of subsequent AI requests.
+
+The **Editor** can preview a closer start or a silent glimpse of shot two on eligible cuts. These are local edits with fixed bounds. Use **Current** and **Proposed** to compare, then **Discard** or **Keep opening**. The original sound, captions and later shots stay in place. Press **⌘Z** to undo. A locked first shot, a conflicting layer or too little footage can make a preview unavailable.
+
 #### Refine the playable cut
 
 1. Try “Make a quiet travel diary. Keep my narration in order.” In **Direct with me**, play the proposed cut. When two openings are available, switch between **Opening A** and **Opening B**. A silent glimpse of a later shot or a closer crop can change the opening while keeping the sound.
@@ -191,6 +201,8 @@ The [product requirements](#reference-matching-and-motion-graphics-prd) describe
 
 In the desktop app, open **Insights → Explore sample** to try a report without an account. Choose **Import report** for your own videos. Review the titles, available measurements and skipped rows before saving.
 
+Select a post and open **Analytics coach**. Pick a metric to compare with the median of at least three other posts in that platform’s current report. Search only filters the list. Likes, comments, shares and saves are shown per 1,000 views. Cue skips missing measurements and rates with no positive view count. The comparison and experiment idea run locally. Compare posts of similar ages before drawing conclusions. These reports don’t show where viewers stopped watching.
+
 Use a UTF-8 CSV or tab-separated export with English headers, up to 2 MB and 1,500 videos. You can also choose **Paste table** and paste spreadsheet cells with their headings. Each video needs an ID or link and at least one measurement. Keep IDs as text so spreadsheet rounding cannot change them. Cue reads IDs locally from links and discards tracking parameters without visiting the posts.
 
 | Platform | What to export |
@@ -248,6 +260,8 @@ npm run dev
 The creator workspace check imports a CSV, reloads Insights, tries a starter Skill, installs its reviewed engine and switches to guidance alone. It uses the built UI and utility process with a temporary library. Run `node scripts/check-creator-workspace.mjs` against the packaged app or add `--staged` after a desktop build.
 
 The headless shell reloads pages on Back. Mac CI also runs `npm run verify:editor -- --workspaces` in full Chrome to cover cached pages. Native windows, menus and permission prompts still need the desktop checks.
+
+Run `node scripts/check-hook-review.mjs` after building to exercise local feedback, previewed sharing, cancellation and the editor comparison with numbered footage and a test CLI. Pass `--packaged` to check the app bundle. The creator workspace check covers the coach with a small CSV and the built-in sample.
 
 **For everyday Mac development**, `npm run dev` rebuilds and launches Cue. Import a practice clip, edit, export, then quit with ⌘Q. Run it again after code changes. Use `npm run dev:open` to reopen the last build in seconds. Both commands keep projects and preferences in this checkout’s ignored `.cue-dev/` folder across launches. They skip updates and don’t use your normal agent sign-ins. Keep originals elsewhere. Removing the checkout also removes its practice library.
 
