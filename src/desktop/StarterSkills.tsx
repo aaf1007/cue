@@ -1,5 +1,5 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {starters, catalogSource, type Starter} from '../../shared/skillCatalog.ts';
+import {starters, catalogSource, releases, type Starter} from '../../shared/skillCatalog.ts';
 import type {InstalledSkill} from '../../shared/skillLibrary.ts';
 import {validateScene, type MotionScene} from '../../shared/scene.ts';
 import {SceneFrame} from '../../remotion/Scene.tsx';
@@ -30,7 +30,8 @@ export function StarterList({skills, search, onSearch, onChoose}: {
           <strong>{item.name}</strong>
           <span>{item.description}</span>
           <small>{'engine' in item ? 'Guide + optional local engine' : 'Written guide'}
-            {current && (current.enabled ? ' · Installed' : ' · Installed, off')}</small>
+            {releases[item.id][0].withdrawn ? ' · Withdrawn' : current?.blocked ? ' · Review replacement'
+              : current && (current.enabled ? ' · Installed' : ' · Installed, off')}</small>
         </span>
         <IconChevron size={14}/>
       </button>;
@@ -91,7 +92,10 @@ function ChapterSample({starter, index}: {starter:Starter; index:number}): React
 export function StarterDetail({starter}: {starter:Starter}): React.ReactElement {
   const [index, setIndex] = useState(0);
   const engine = 'engine' in starter;
+  const history = releases[starter.id];
+  const latest = history[0];
   return <article className="starter-detail">
+    {latest.withdrawn && <p className="cue-skills-warning">Cue withdrew this version. {latest.withdrawn}</p>}
     <p>{starter.description}</p>
     <dl>
       <div><dt>What you bring</dt><dd>{starter.asks}</dd></div>
@@ -106,9 +110,13 @@ export function StarterDetail({starter}: {starter:Starter}): React.ReactElement 
           onClick={() => setIndex(i)}>{name}</button>)}
       </div>
       <p aria-live="polite">{starter.steps[index][1]}</p>
-      {engine && <ChapterSample key={index} {...{starter,index}}/>}
+      {engine && !latest.withdrawn && <ChapterSample key={index} {...{starter,index}}/>}
     </div>
     <small>Cue Desktop · Bundled · Free · No separate license declared</small>
+    <details><summary>Version {latest.version} · Release history</summary>
+      {history.map(entry=><p key={entry.pin}>{entry.version} · {entry.notes}
+        {entry.withdrawn && ' Withdrawn. '+entry.withdrawn}<br/><code>{entry.pin}</code></p>)}
+    </details>
     <p>The sample stays on this Mac. Using the guide in chat shares its instructions and your approved context with your model. Time and account costs depend on the model and project.</p>
   </article>;
 }

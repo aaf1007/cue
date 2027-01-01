@@ -2,7 +2,7 @@ import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react'
 import type {InstalledSkill, SkillPackage} from '../../shared/skillLibrary.ts';
 import type {EngineInput} from '../../shared/engineReview.ts';
 import {EngineSample} from './EngineSample.tsx';
-import {catalogSource, findStarter, type Starter} from '../../shared/skillCatalog.ts';
+import {catalogSource, findStarter, releases, type Starter} from '../../shared/skillCatalog.ts';
 import {StarterDetail, StarterList} from './StarterSkills.tsx';
 import {HttpError, req} from '../api.ts';
 import {IconBack, IconChevron, IconClose} from '../components/icons.tsx';
@@ -154,7 +154,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     const {token, skill, base} = shown;
     const expected=engineDigest ? skill : {...skill,engine:undefined};
     const saved = await save({action: 'install', token, replace: base?.id, engineDigest},
-      list => list.some(item=>sameInstallation(item,expected)));
+      list => list.some(item=>!item.blocked && sameInstallation(item,expected)));
     if (!saved) return setView({...shown, token: undefined});
     if (!shown.origin.updating && shown.origin.github) setLink('');
     show({name: 'list'}, skill.id);
@@ -208,13 +208,13 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
       onSearch={setSearch} onChoose={item => show({name:'catalog',starter:item})}/>;
     if (starter) actions = <>
       <button className="cue-pill" onClick={back}>Back</button>
-      <button className="cue-pill cue-primary" data-focus="review-starter"
-        onClick={() => void review({starter})}>Review installation</button>
+      {!releases[starter.id][0].withdrawn && <button className="cue-pill cue-primary" data-focus="review-starter"
+        onClick={() => void review({starter})}>Review installation</button>}
     </>;
   } else if (view.name === 'review') {
     const {skill, base, origin, token} = view;
-    const current = sameInstallation(base,skill);
-    const offerGuides=!!skill.instructions && !!skill.engine && base?.version!==skill.version;
+    const current = !base?.blocked && sameInstallation(base,skill);
+    const offerGuides=!!skill.instructions && !!skill.engine && (!!base?.blocked || base?.version!==skill.version);
     title = (current ? 'Already installed: ' : base ? 'Update ' : 'Review ') + skill.name;
     content = <ReviewSkill key={token ?? 'spent'} review={view} current={current}>
       {token && skill.engine && view.sample && <EngineSample token={token} engineDigest={skill.engine.digest}
@@ -276,7 +276,9 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           onClick={() => void manage(remove ? 'remove' : 'rollback', open)}>{saving ? 'Saving…' : remove ? 'Remove skill' : 'Roll back'}</button>
       </>;
     } else {
-      content = <><Facts skill={open}/>{open.engine && open.instructions &&
+      content = <>{open.blocked && <p className="cue-skills-warning">{open.blocked} This skill is off.
+        Your existing edits stay playable and exportable. Review a replacement or remove the skill.</p>}
+        <Facts skill={open}/>{!open.blocked && open.engine && open.instructions &&
         <button type="button" className="cue-pill" data-focus="guides-only"
           onClick={() => show({name:'skill',id:open.id,confirm:'guides-only'})}>Keep guides only…</button>}
         <Instructions text={open.instructions}/></>;
@@ -302,10 +304,10 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           <button type="button" data-focus={skill.id} onClick={() => show({name: 'skill', id: skill.id})}>
             <span><strong>{skill.name}</strong><span>{skill.description}</span>
               <small>{shortSource(skill.source)} · {shortVersion(skill.version)}
-                {skill.engine ? ' · Engine '+skill.engine.version : skill.engineUnavailable ? ' · Guides only' : ''}</small></span>
+                {skill.blocked ? ' · Unavailable' : skill.engine ? ' · Engine '+skill.engine.version : skill.engineUnavailable ? ' · Guides only' : ''}</small></span>
             <IconChevron size={14}/>
           </button>
-          <input type="checkbox" role="switch" className="switch" aria-label={'Use ' + skill.name} checked={skill.enabled}
+          <input type="checkbox" role="switch" className="switch" aria-label={'Use ' + skill.name} checked={skill.enabled} disabled={!!skill.blocked}
             onChange={() => void manage(skill.enabled ? 'disable' : 'enable', skill)}/>
         </li>)}
       </ul> : null}
@@ -357,8 +359,10 @@ function ReviewSkill({review: {skill, base, origin, token}, current, children}: 
       <p className="cue-skills-warning">The contents changed without a new package version.</p>}
     {current && <p>You already have this exact version, so there’s nothing to update.</p>}
     {base && token && !current && <>
-      <p>Replaces version {shortVersion(base.version)}, which Cue keeps so you can roll back
-        {base.canRollback && ', in place of the one it keeps now'}. {!base.enabled && 'The skill stays off. '}Your existing edits don’t change.</p>
+      {base.blocked ? <p>This replaces the unavailable copy. The skill stays off until you turn it on.
+        {base.canRollback && ' You keep the last usable rollback.'}</p>
+        : <p>Replaces version {shortVersion(base.version)}, which Cue keeps so you can roll back
+          {base.canRollback && ', in place of the one it keeps now'}. {!base.enabled && 'The skill stays off. '}Your existing edits don’t change.</p>}
       <Changes before={base} after={skill}/>
     </>}
     {skill.instructions && <p>Cue includes these instructions in requests to the selected model when this skill is active. Check for private details before installing.</p>}

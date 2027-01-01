@@ -27,4 +27,4 @@ export type SkillPackage = {
   instructions: string;
 };
 
-export type InstalledSkill = SkillPackage & {enabled: boolean; canRollback: boolean};
+export type InstalledSkill = SkillPackage & {enabled: boolean; canRollback: boolean; blocked?:string};

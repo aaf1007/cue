@@ -1,8 +1,8 @@
 import {defaultMotion} from '../shared/motionBrief.ts';
-import {catalogSource, findStarter, type Starter, type StarterId} from '../shared/skillCatalog.ts';
+import {catalogSource, findStarter, releases, type Starter, type StarterId} from '../shared/skillCatalog.ts';
 import {emptyEdit} from '../shared/types.ts';
 import {renderEngineShot, type GraphicsEngine} from './graphicsPlugin.ts';
-import {readGuidance, type SkillBundle} from './skillImport.ts';
+import {contentPin, readGuidance, type SkillBundle} from './skillImport.ts';
 import {manifest, SkillImportError} from './skillImportSource.ts';
 
 const instructions: Record<StarterId,string> = {
@@ -51,6 +51,20 @@ function resolve(body: unknown, fields: string[]): Starter {
   return starter;
 }
 
+export function catalogProblem(skill:SkillBundle):string|undefined {
+  if (!skill.source.startsWith('Cue catalog · ')) return;
+  const starter = findStarter(skill.id);
+  const release = starter && skill.source === catalogSource(starter.id)
+    && releases[starter.id].find(entry=>entry.pin===skill.version);
+  if (!release) return 'This version is no longer in Cue’s catalog.';
+  if (release.withdrawn) return 'Cue withdrew this version. '+release.withdrawn;
+  // Keeping only guidance removes the runtime, but preserves the package
+  // pin for later reinstalls. Verify those bytes separately.
+  const {version,engineUnavailable,...contents}=skill;
+  const expected = !skill.runtime && release.guidesOnly || version;
+  if (contentPin(contents)!==expected) return 'This catalog copy changed after review.';
+}
+
 export async function catalogSkill(body: unknown): Promise<SkillBundle> {
   const starter = resolve(body,['id']);
   const {id,name,description} = starter;
@@ -58,7 +72,10 @@ export async function catalogSkill(body: unknown): Promise<SkillBundle> {
   source.add('SKILL.md',async () => ['---','name: ' + name,'description: ' + description,'---',instructions[id]].join('\n'));
   if ('engine' in starter) source.add('cue-engine.json',async () => JSON.stringify(stamp(starter.engine)));
   const skill = await readGuidance(source);
-  if (skill.id !== id || !!skill.runtime !== ('engine' in starter) || skill.omitted.length > (skill.runtime ? 1 : 0)) {
+  const problem = catalogProblem(skill);
+  if (problem) throw new SkillImportError(problem);
+  if (skill.id !== id || skill.version!==releases[id][0].pin ||
+      !!skill.runtime !== ('engine' in starter) || skill.omitted.length > (skill.runtime ? 1 : 0)) {
     throw new SkillImportError('This starter is incompatible with this version of Cue.');
   }
   return skill;

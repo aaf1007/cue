@@ -118,6 +118,10 @@ function needsCode(text: string): boolean {
 
 export type SkillBundle = SkillPackage & {runtime?: GraphicsEngine};
 
+export function contentPin(contents:Omit<SkillBundle,'version'>):string {
+  return createHash('sha256').update(JSON.stringify(contents)).digest('hex');
+}
+
 export async function importSkill(input: SkillImport, signal?: AbortSignal): Promise<SkillBundle> {
   return readGuidance(await skillSource(input,signal));
 }
@@ -189,5 +193,5 @@ async function parseGuidance({files, source, commit}: Source, packaged:boolean):
   }
   if (!runtime && guidesOnly && !engineUnavailable) engineUnavailable = 'This workflow needs a compatible engine. Only its written guides are available.';
   const skill = {...main, source, instructions, ...(runtime && {runtime}), ...(engineUnavailable && {engineUnavailable}), files: [...included], omitted: paths.filter(path => !included.has(path))};
-  return {...skill, version: commit ?? createHash('sha256').update(JSON.stringify(skill)).digest('hex')};
+  return {...skill, version: commit ?? contentPin(skill)};
 }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import {after, beforeEach, test} from 'node:test';
 import express from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
+import {releases} from '../shared/skillCatalog.ts';
 import type {EngineInput} from '../shared/engineReview.ts';
 import {validateScene, type MotionScene} from '../shared/scene.ts';
 import {defaultMotion} from '../shared/motionBrief.ts';
@@ -514,4 +515,84 @@ test('Chapter labels can be selected by name and saved layers survive removal', 
   await call({action:'remove',id:skill.id});
   assert.equal(await graphicsEngineFor('$chapter-labels'),undefined);
   assert.deepEqual(validateScene(JSON.parse(JSON.stringify(scene))).layers,scene.layers);
+});
+
+async function simulateCatalogChange(field:'version'|'source'|'instructions'|'engine') {
+  const file=path.join(state,'skills.json');
+  const entries=JSON.parse(await fs.readFile(file,'utf8'));
+  const bundle=entries[0].current;
+  if (field==='engine') bundle.runtime.source+=' ';
+  else if (field==='source') bundle.source='Cue catalog · no-longer-listed';
+  else bundle[field]=field==='version' ? '9'.repeat(64) : 'A different set of instructions.';
+  const saved=JSON.stringify(entries);
+  await fs.writeFile(file,saved);
+  return {file,saved};
+}
+
+test('withdrawal blocks the starter demo, open trials, pending installs and both installed variants', async t=>{
+  const id='chapter-labels';
+  const first=await catalog(id);
+  await install(first);
+  const {token,skill}=await catalog(id);
+  const engineDigest=skill.engine!.digest;
+  await call({action:'install',token,replace:id,engineDigest});
+  const pending=await catalog(id);
+  const release=releases[id][0];
+  release.withdrawn='Example moderation decision.';
+  t.after(()=>{delete release.withdrawn;});
+  const [current]=await call();
+  assert.match(current.blocked!,/Example moderation decision/);
+  assert.equal(current.enabled,false);
+  assert.equal(current.canRollback,false);
+  await call({id},400,'/catalog');
+  await call({id,index:0},400,'/catalog/sample');
+  await call({token:pending.token,engineDigest,approve:true},409,'/sample');
+  await call({action:'install',token:pending.token,replace:id},409);
+  await call({action:'rollback',id},409);
+  await install(await preview(skill.name),id);
+  assert.equal((await call())[0].blocked,undefined);
+});
+
+test('an unlisted or changed starter cannot run or block recovery', async ()=>{
+  for (const field of ['version','source','engine','instructions'] as const) {
+    const {token,skill}=await catalog('chapter-labels');
+    const {id}=skill;
+    await call({action:'install',token,engineDigest:skill.engine!.digest});
+    const {file,saved}=await simulateCatalogChange(field);
+    const [blocked]=await installedSkills();
+    assert.equal(blocked.enabled,false);
+    assert.match(blocked.blocked!,/catalog|changed|withdrawn/i);
+    assert.equal(await graphicsEngineFor('label chapters',id),undefined);
+    await call({action:'enable',id},409);
+    await call({action:'guides-only',id,version:blocked.version,engineDigest:blocked.engine?.digest},409);
+    assert.equal(await fs.readFile(file,'utf8'),saved);
+    assert.deepEqual(await call({action:'remove',id}),[]);
+  }
+});
+
+test('replacing a withdrawn skill stays off and rollback cannot reactivate it', async ()=>{
+  const starter=await catalog('day-in-the-life');
+  await install(starter);
+  const {id}=starter.skill;
+  await simulateCatalogChange('version');
+  const [safe]=await install(await catalog(id),id);
+  assert.equal(safe.enabled,false);
+  assert.equal(safe.canRollback,false);
+  assert.equal(safe.blocked,undefined);
+  await call({action:'rollback',id},409);
+  await call({id,version:safe.version},409,'/previous');
+  assert.equal((await call({action:'enable',id}))[0].enabled,true);
+});
+
+test('a withdrawn active version can roll back to reviewed local guidance, initially off', async ()=>{
+  const {skill}=await catalog('day-in-the-life');
+  await install(await preview(skill.name));
+  await install(await catalog(skill.id),skill.id);
+  await simulateCatalogChange('version');
+  const [replacement]=await install(await catalog(skill.id),skill.id);
+  assert.equal(replacement.canRollback,true);
+  const [restored]=await call({action:'rollback',id:skill.id});
+  assert.equal(restored.enabled,false);
+  assert.equal(restored.blocked,undefined);
+  assert.ok(restored.source.startsWith('Local folder'));
 });

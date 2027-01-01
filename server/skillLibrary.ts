@@ -9,7 +9,7 @@ import {SceneError} from '../shared/scene.ts';
 import {describeEngine, engineInput, readEngine, renderEngineShot, sampleShot, UnsupportedShot} from './graphicsPlugin.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
 import {SkillImportError} from './skillImportSource.ts';
-import {catalogSkill, sampleChapter} from './skillCatalog.ts';
+import {catalogProblem, catalogSkill, sampleChapter} from './skillCatalog.ts';
 
 type Entry = {current: SkillBundle; previous?: SkillBundle; enabled: boolean};
 type Review = {skill: SkillBundle; base?: string; reviewed:number; expires: number; sampled?:true};
@@ -71,7 +71,16 @@ async function load(): Promise<Entry[]> {
 }
 
 function installed(entries: Entry[]): InstalledSkill[] {
-  return entries.map(({current, enabled, previous}) => ({...publicSkill(current), enabled, canRollback: !!previous}));
+  return entries.map(({current, enabled, previous}) => {
+    const blocked = catalogProblem(current);
+    return {...publicSkill(current),enabled:enabled && !blocked,canRollback:!!previous && !catalogProblem(previous),
+      ...(blocked && {blocked})};
+  });
+}
+
+function available(skill:SkillBundle):void {
+  const problem = catalogProblem(skill);
+  if (problem) throw new SkillConflict(problem);
 }
 
 export async function installedSkills(): Promise<InstalledSkill[]> {
@@ -131,6 +140,7 @@ function change(id:string, update: (entries: Entry[]) => void): Promise<Installe
 }
 
 function install(entries: Entry[], {skill, base, reviewed}: Review, replace: unknown): void {
+  available(skill);
   const entry = entries.find(item => item.current.id === skill.id);
   if (entry && skillChangedSince(skill.id,reviewed) || base !== (entry && revision(entry.current)) || replace !== entry?.current.id) {
     throw new SkillConflict('The skill library changed or a skill with this name already exists. Review the update again.');
@@ -139,8 +149,14 @@ function install(entries: Entry[], {skill, base, reviewed}: Review, replace: unk
     entries.push({current: skill, enabled: true});
     return;
   }
-  if (entry.current.version === skill.version && (!skill.runtime || entry.current.runtime)) throw new SkillConflict('This version is already installed.');
-  entry.previous = entry.current;
+  if (catalogProblem(entry.current)) {
+    entry.enabled=false;
+    // Keep the last usable rollback instead of replacing it with a blocked copy.
+    if (entry.previous && catalogProblem(entry.previous)) delete entry.previous;
+  } else {
+    if (entry.current.version === skill.version && (!skill.runtime || entry.current.runtime)) throw new SkillConflict('This version is already installed.');
+    entry.previous = entry.current;
+  }
   entry.current = skill;
 }
 
@@ -168,10 +184,11 @@ function manage(entries: Entry[], action: string, id: string, expected: Confirma
   checkRevision(entry.current, expected.version, expected.engineDigest);
   checkRevision(entry.previous, expected.previous, expected.previousEngineDigest);
   switch (action) {
-    case 'enable': entry.enabled = true; return;
+    case 'enable': available(entry.current); entry.enabled = true; return;
     case 'disable': entry.enabled = false; return;
     case 'remove': entries.splice(index, 1); return;
     case 'guides-only':
+      available(entry.current);
       if (!expected.version || !expected.engineDigest || !entry.current.runtime || !entry.current.instructions) {
         throw new SkillConflict('Choose a skill that includes both guides and an engine.');
       }
@@ -180,6 +197,8 @@ function manage(entries: Entry[], action: string, id: string, expected: Confirma
       return;
     case 'rollback':
       if (!entry.previous) throw new SkillConflict('No previous version is available.');
+      available(entry.previous);
+      if (catalogProblem(entry.current)) entry.enabled=false;
       entry.current = entry.previous;
       delete entry.previous;
       return;
@@ -238,6 +257,7 @@ export function registerSkillLibrary(app: Express) {
     }
     // Spend only the sample approval, before any await. Even a failed
     // trial leaves the separate choice to install the written guides.
+    available(review.skill);
     review.sampled = true;
     const controller = new AbortController();
     res.once('close',()=>controller.abort());
@@ -261,6 +281,7 @@ export function registerSkillLibrary(app: Express) {
     const entry = (await load()).find(e=>e.current.id===id);
     if (!entry?.previous || typeof version !== 'string') throw new SkillConflict('This skill changed. Review it again.');
     checkRevision(entry.current, version, engineDigest);
+    available(entry.previous);
     return publicSkill(entry.previous);
   }));
   app.post(endpoint, route(async req => {

@@ -47,3 +47,28 @@ export function catalogSource(id: StarterId): string {
 export function findStarter(id: unknown): Starter | undefined {
   return starters.find(item => item.id === id);
 }
+
+// Newest first. Retain older reviewed pins for offline use, or set
+// withdrawn to a short public reason when a release must stop running.
+type CatalogRelease = {
+  version:string;
+  pin:string;
+  guidesOnly?:string;
+  notes:string;
+  withdrawn?:string;
+};
+export const releases:Record<StarterId,readonly CatalogRelease[]> = {
+  'day-in-the-life': [{
+    version:'1.0.0',notes:'Opening, chronology and payoff for a vertical diary.',
+    pin:'73390c5ff333ee1c3d2e091c47e091d2cc595f62eafb0f94a7e81dac8045c4ba',
+  }],
+  'one-take-tutorial': [{
+    version:'1.0.0',notes:'Result-first walkthrough and a muted playback check.',
+    pin:'bb882238caea1f3d58c8f50fb6f9d3a57baff3ea57e1505d36b00b9f9695bd5e',
+  }],
+  'chapter-labels': [{
+    version:'1.0.0',notes:'Chapter guide with optional Chapter Stamp 1.0.0.',
+    pin:'a2c8ade17c86b51ecea4b1e6854f29189f3393ec8ff4d7a1f6456aca9aad59ef',
+    guidesOnly:'c8e2e09784140ec6d4c9c79bdc97f2d8943647309c3609a2433c608917fc87b4',
+  }],
+};
