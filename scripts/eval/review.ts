@@ -14,13 +14,23 @@ export const rubric = [
   ['fidelity',10,'Brand or reference fidelity','Did the chosen style and brand details survive?'],
   ['editability',10,'Editability','Did the requested change work without disturbing other elements?'],
 ] as const;
-export type Rating = Record<typeof rubric[number][0], number>;
+// Keep the established six weights. Ask for brand fit and preference
+// independently so neither is counted a second time in the weighted score.
+const directionRubric = [
+  ...rubric.map(row=>row[0]==='fidelity'
+    ? ['fidelity',10,'Reference match','How closely do framing, action and timing follow the approved reference or style?'] as const
+    : row[0]==='originality' ? ['originality',20,'Originality','How fresh are the visual ideas and transitions?'] as const : row),
+  ['brand',0,'Brand specificity','Does this feel made for the named product or creator?'],
+  ['preference',0,'Preference','How strongly would you choose this edit for the brief?'],
+] as const;
+export type Rating = Record<typeof rubric[number][0], number> & {brand?:number; preference?:number};
 export type Sheet = {ticket:string; ratings: Record<string,Rating>};
-type Panel = {tickets:string[]; ids:string[]};
+type Panel = {tickets:string[]; ids:string[]; direction?:boolean};
 type Pair = {id:string; prompt:string; revision:string};
 
-function reviewPage(ticket: string, pairs: Pair[], demo: boolean): string {
-  const data = JSON.stringify({ticket,pairs,rubric}).replaceAll('<','\\u003c');
+function reviewPage(ticket: string, pairs: Pair[], mode: Manifest['mode']): string {
+  const demo=mode==='demo';
+  const data = JSON.stringify({ticket,pairs,rubric:mode==='direction' ? directionRubric : rubric}).replaceAll('<','\\u003c');
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:">
@@ -166,11 +176,11 @@ export function makeReview(dir: string): string[] {
     });
     const tickets = Array.from({length:manifest.study.reviewers},() => randomUUID());
     tickets.forEach((ticket,i) => {
-      const page = reviewPage(ticket,shuffled(pairs,manifest.study.seed,'review-' + i),manifest.mode === 'demo');
+      const page = reviewPage(ticket,shuffled(pairs,manifest.study.seed,'review-' + i),manifest.mode);
       writeFileSync(path.join(staging,'reviewer-' + (i+1) + '.html'),page);
     });
     mkdirSync(path.join(dir,'scores'),{recursive:true});
-    writeJson(path.join(staging,'panel.json'),{tickets,ids:pairs.map(p => p.id)});
+    writeJson(path.join(staging,'panel.json'),{tickets,ids:pairs.map(p => p.id),direction:manifest.mode==='direction'});
     renameSync(staging,target);
     return tickets.map((_,i) => path.join(target,'reviewer-' + (i+1) + '.html'));
   } finally {
@@ -179,12 +189,13 @@ export function makeReview(dir: string): string[] {
 }
 
 export function validateSheet(sheet: Sheet, panel: Panel): void {
+  const criteria = panel.direction ? directionRubric : rubric;
   if (!sheet || !panel.tickets.includes(sheet.ticket)) throw new StudyError('Unknown reviewer ticket.');
   if (!sheet.ratings || Object.keys(sheet.ratings).length !== panel.ids.length) throw new StudyError('Rate every completed pair exactly once.');
   for (const id of panel.ids) {
     const rating = sheet.ratings[id];
-    if (!rating || Object.keys(rating).length !== rubric.length ||
-        rubric.some(([key]) => ![1,2,3,4,5].includes(rating[key]))) {
+    if (!rating || Object.keys(rating).length !== criteria.length ||
+        criteria.some(([key]) => ![1,2,3,4,5].includes(rating[key] ?? 0))) {
       throw new StudyError('Every score must be an integer from 1 to 5.');
     }
   }

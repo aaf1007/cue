@@ -1,6 +1,6 @@
 import {renameSync} from 'node:fs';
 import path from 'node:path';
-import {attempts,rubric,submittedScores,type Rating} from './review.ts';
+import {attempts,rubric,submittedScores,type Rating,type Sheet} from './review.ts';
 import {cueRevision,digest,manifestFor,type Attempt} from './run.ts';
 import {StudyError} from './protocol.ts';
 import {writeJson} from './study.ts';
@@ -28,6 +28,27 @@ function resources(group: Attempt[]) {
   return {phases:phases.length, elapsedMs:total('elapsedMs'), exportMs:total('exportMs'),
     meanFirstPreviewMs:mean(group.flatMap(a => a.initial?.firstPreviewMs ?? [])),
     tokens:total('tokens'),costUsd:total('costUsd'),corrections:total('corrections')};
+}
+
+function blindScores(complete:Attempt[],runs:Attempt[],reviews:Sheet[]) {
+  const ratings:Rating[]=[];
+  const ballots:number[]=[];
+  for (const attempt of complete) {
+    const peers=runs.filter(other=>other.brief===attempt.brief && other.run===attempt.run && other.status==='complete');
+    for (const sheet of reviews) {
+      const own=sheet.ratings[attempt.id];
+      ratings.push(own);
+      // Count the top preference per reviewer and repeat, splitting ties.
+      // Never declare a winner against missing or failed alternatives.
+      if (peers.length!==4) continue;
+      const scores=peers.map(peer=>sheet.ratings[peer.id].preference!);
+      const high=Math.max(...scores);
+      ballots.push(own.preference===high ? 1/scores.filter(s=>s===high).length : 0);
+    }
+  }
+  return {referenceMatch:mean(ratings.map(r=>r.fidelity)),originality:mean(ratings.map(r=>r.originality)),
+    brand:mean(ratings.map(r=>r.brand!)),preference:mean(ratings.map(r=>r.preference!)),
+    firstChoiceShare:mean(ballots),ballots:ballots.length};
 }
 
 export function reportFor(dir: string) {
@@ -61,7 +82,8 @@ export function reportFor(dir: string) {
       return {brief:id,heldOut,arm,completed:complete.length,failed:failures,pending:study.repeats - finished,
         completion:finished ? complete.length / finished : null,
         score:mean(complete.flatMap(a => a.rating?.score ?? [])), blockers:group.filter(a => a.blockers.length).length,
-        direction,resources:resources(group)};
+        direction,resources:resources(group),blind:manifest.mode==='direction' && reviews.length===study.reviewers
+          ? blindScores(complete,runs,reviews) : undefined};
     });
   });
   const versions = {...manifest.versions, cue:cueRevision(dir)};
@@ -73,7 +95,7 @@ export function report(dir: string): void {
   const output = reportFor(dir);
   console.log(output.mode === 'demo' ? 'Synthetic practice data' : output.mode === 'direction' ? 'Recorded direction study' : 'Live study',
     '·',output.reviewers,'of',output.requiredReviewers,'reviewers');
-  console.table(output.summary.map(({resources,direction,...row}) => direction ? {...row,...direction} :
+  console.table(output.summary.map(({resources,direction,blind,...row}) => direction ? {...row,...direction,...blind} :
     {...row,elapsedSeconds:Math.round((resources.elapsedMs.total ?? 0)/1000),tokens:resources.tokens.total,USD:resources.costUsd.total}));
   const file = path.join(dir,'report.json');
   writeJson(file + '.tmp',output);

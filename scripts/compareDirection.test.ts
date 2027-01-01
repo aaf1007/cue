@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {copyFileSync,existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {test,type TestContext} from 'node:test';
 import {collectDirection,directionTemplate,planDirection} from './eval/direction.ts';
 import {makeClip,practiceStudy} from './eval/demo.ts';
 import {reportFor} from './eval/report.ts';
+import {importScores,makeReview} from './eval/review.ts';
 import {readJson,writeJson} from './eval/study.ts';
 
 function fixture(t:TestContext) {
@@ -102,4 +103,52 @@ test('collector freezes measured copies, retains failed sessions and keeps unkno
   assert.equal(observed.failed,2);
   assert.deepEqual(observed.direction,{creatorSeconds:90,calls:1,corrections:2,interruptions:1,control:4,costUsd:null});
   await assert.rejects(collectDirection(dir),/already/);
+});
+
+test('blind direction results separate preference, brand, reference and originality and split ties',async t=>{
+  const {dir,study,brief}=fixture(t);
+  Object.assign(brief,practiceStudy().briefs[0]);
+  writeJson(path.join(dir,'direction.json'),study);
+  const {trials}=await planDirection(dir);
+  makeClip(path.join(dir,'initial.mp4'),{});
+  makeClip(path.join(dir,'revision.mp4'),{revision:true});
+  for (const [i,trial] of trials.entries()) {
+    const folder=path.join(dir,'sessions',String(i+1));
+    if (trial.run===1) {
+      for (const file of ['initial.mp4','revision.mp4']) copyFileSync(path.join(dir,file),path.join(folder,file));
+    }
+    const entry=trial.run===1 ? record : {...record,failure:'Private failure detail'};
+    writeFileSync(path.join(folder,'record.json'),JSON.stringify(entry));
+  }
+  const comparison=await collectDirection(dir);
+  const pages=makeReview(comparison);
+  const results=reportFor(comparison).runs.filter(r=>r.status==='complete');
+  for (const page of pages) {
+    const html=readFileSync(page,'utf8');
+    assert.doesNotMatch(html,/Private failure|creatorSeconds|blue outline|Hold on the shape|last movement|guided|storyboard|ongoing|quick|sessions|heldOut/i);
+    assert.match(html,/Reference match/);
+    assert.match(html,/Brand specificity/);
+    assert.match(html,/Preference/);
+  }
+  const {tickets}=readJson<{tickets:string[]}>(path.join(comparison,'review/panel.json'));
+  const files=tickets.map((ticket,i)=>{
+    const file=path.join(dir,i+'.json');
+    const ratings=Object.fromEntries(results.map(r=>[r.id,{quality:3,adherence:3,originality:2,motion:4,fidelity:5,editability:3,
+      brand:4,preference:r.arm==='ongoing' || (i===0 && r.arm==='guided') ? 5 : 1}]));
+    writeJson(file,{ticket,ratings});
+    return file;
+  });
+  const bad=path.join(dir,'missing.json');
+  const incomplete=JSON.parse(readFileSync(files[0],'utf8'));
+  delete incomplete.ratings[results[0].id].preference;
+  writeJson(bad,incomplete);
+  assert.throws(()=>importScores(comparison,[bad]),/score/);
+  importScores(comparison,files.slice(0,2));
+  assert.equal(reportFor(comparison).summary[0].blind,undefined);
+  importScores(comparison,files.slice(2));
+  const rows=reportFor(comparison).summary;
+  assert.deepEqual(rows.find(r=>r.arm==='ongoing')!.blind,
+    {referenceMatch:5,originality:2,brand:4,preference:5,firstChoiceShare:2.5/3,ballots:3});
+  assert.equal(rows.find(r=>r.arm==='guided')!.blind?.firstChoiceShare,.5/3);
+  assert.equal(rows.find(r=>r.arm==='quick')!.blind?.firstChoiceShare,0);
 });
