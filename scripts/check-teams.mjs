@@ -102,6 +102,8 @@ try {
   await page.evaluate('__studio.player.seekTo(26)');
   await page.waitFor('__studio.frame===26 && document.querySelector(".player-wrap [data-motion-scene]")?.getAttribute("viewBox")==="0 0 1080 1920"');
   await snap('editor');
+  assert.equal(await page.evaluate('document.querySelector(".cue-desktop").dataset.view'),'timeline');
+  assert.ok(await page.evaluate('!!document.querySelector(".cue-timeline.side-video .tl-motion")'));
   if (process.argv.includes('--export')) {
     const movie=await exportDesktopCut(page,'/api/project/'+video.id,path.join(root,'videos',video.id));
     const size=108*192*3;
@@ -122,17 +124,42 @@ try {
     }
     console.log('Verified all 210 exported card frames and centered text on each shot.');
   }
+  await page.press('.tl-motion button[aria-label="Shot 1 · Who left these tracks?"]');
+  await page.waitFor('!!document.querySelector(".cue-motion-inspector select")');
+  await page.evaluate(`(()=>{
+    const layer=document.querySelector('.cue-motion-inspector select');
+    layer.value='line-0';
+    layer.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await page.waitFor('!!document.querySelector(".cue-motion-inspector .mi-full input")');
+  const textBox='.cue-motion-inspector .mi-full input';
+  await page.press(textBox);
+  await page.key('a',4,['selectAll']);
+  await page.type('Whose');
+  await page.key('Enter');
+  await pressText(page,'.motion-summary button','Check changes');
+  await wait('Apply changes');
+  await snap('editing');
+  await pressText(page,'.motion-summary button','Apply changes');
+  const edited='window.__studio?.edit?.scenes?.[0].layers[0].text==="Whose" && !__studio.dirty && !__studio.saving';
+  await page.waitFor(edited,{timeout:15000});
+  const stored=JSON.parse(await readFile(path.join(root,'videos',video.id,'edit.json'),'utf8'));
+  assert.equal(stored.scenes[0].layers[0].text,'Whose');
   assert.deepEqual(page.errors,[]);
   await page.close();
   page=undefined;
   await launch();
+  await wait('Open video');
+  await click('Open video');
+  await page.waitFor(edited,{timeout:15000});
+  await page.press('button[aria-label="Back to Field notes"]');
   await wait('Open video');
   assert.equal(await page.evaluate(state+'.settings.bots.length'),3);
   assert.equal((await videos()).length,1);
   assert.equal((await calls()).length,2);
   await page.viewport(1024,680);
   await snap('narrow');
-  console.log('Saved the group and native three-shot timeline through a full relaunch.');
+  console.log('Changed a title with the motion inspector and reopened the saved edit after a full relaunch.');
   const gate=path.join(root,'hold');
   await writeFile(gate,'');
   await saveScript({reply:{text:'Must not appear.'},gate:'hold'});

@@ -2,7 +2,7 @@ import type {DesktopLibrary, DesktopMedia, DesktopVideo} from '../../shared/desk
 import type {Preferences} from './preferences.ts';
 
 export type Screen = 'new' | 'agent' | 'timeline' | 'library' | 'styles' | 'teams' | 'insights' | 'settings';
-export type Location = {view: Screen; videoId: string};
+export type Location = {view: Screen; videoId: string; fromTeam?:string};
 export type FrameRange = {from: number; to: number};
 export type VideoRange = FrameRange & {videoId: string};
 

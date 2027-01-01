@@ -193,6 +193,7 @@ export function DesktopApp(): React.ReactElement {
   const {styles} = book;
   const video = available.videos.find(item => item.id === videoId);
   const project = library.projects.find(item => item.id === video?.projectId);
+  const sourceTeam = location.fromTeam ? teams.teams.find(team=>team.id===location.fromTeam) : undefined;
   const active = editing(view);
   const snapshot = preview?.project === videoId ? preview : undefined;
 
@@ -219,7 +220,10 @@ export function DesktopApp(): React.ReactElement {
       if (next === 'settings' && view !== 'settings') setBack(view);
       if (next !== 'styles' && next !== 'settings') setPreview(undefined);
       prepare?.();
-      setLocation({view: !id && editing(next) ? 'library' : next, videoId: id});
+      const fromTeam=view==='teams' && next==='timeline'
+        ? teams.teams.find(team=>team.rounds.some(round=>'v-'+round.id===id))?.id
+        : undefined;
+      setLocation({view: !id && editing(next) ? 'library' : next, videoId:id, fromTeam});
     }
     if (motionNavigation.current && (next!==view || id!==videoId)) motionNavigation.current(go);
     else if (styleNavigation.current) styleNavigation.current.leave(go);
@@ -345,6 +349,7 @@ export function DesktopApp(): React.ReactElement {
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening video…</div>}>
       {video && project && <div className="cue-surface" hidden={!active}>
         <VideoWorkspace {...{video, project, editor, prefs, active, configure, references,motionNavigation}}
+          sourceTeam={sourceTeam && {name:sourceTeam.settings.name,open:()=>navigate('teams',video.id,()=>teams.select(sourceTeam.id))}}
           startBrief={briefVideo?.id === video.id && briefVideo.model === prefs.model} onBriefOpened={() => setBriefVideo(undefined)}
           setup={pendingMatch?.video === video.id ? pendingMatch.setup : undefined} onSetup={() => setPendingMatch(undefined)}
           onSaveStyle={style => setBook({styles:saveStyle(style)})} agent={active ? view === 'agent' : lastEdit === 'agent'}
@@ -354,7 +359,7 @@ export function DesktopApp(): React.ReactElement {
     </Suspense>
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
       {view === 'insights' && <CreatorInsights edits={navigationItems(available, summaries, videoId).videos} onOpen={open}/>}
-      {view === 'teams' && <Teams state={teams} videos={library.videos} model={prefs.model} onOpen={open}/>}
+      {view === 'teams' && <Teams state={teams} videos={library.videos} model={prefs.model} onOpen={id=>open(id,'timeline')}/>}
       {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
         onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision} previewRevision={previewRevision}
         onManage={(project, recording) => setManagement({project, recording})}/>}

@@ -46,6 +46,7 @@ type Props = {
   video: DesktopVideo; project: DesktopProject; prefs: Preferences; active: boolean; agent: boolean;
   setup?:MatchSetup; onSetup:()=>void; onSaveStyle:(style:DesktopStyle)=>void;
   startBrief: boolean; onBriefOpened: () => void;
+  sourceTeam?: {name:string; open:()=>void};
   motionNavigation?:MotionThread['navigation'];
   references?: Pick<DesktopVideo, 'id' | 'title'>[];
   editor: React.RefObject<EditorHandle | null>;
@@ -58,7 +59,7 @@ type FootageAction = {motion?:MotionSelection; kind: 'find' | 'media' | StudioTa
 const ignoreContext = (): void => {}; // The desktop composer builds an explicit, consented request.
 
 export function VideoWorkspace({video, project, editor, motionNavigation, active, agent, prefs, configure, onMode, references, setup, onSetup, onSaveStyle, startBrief, onBriefOpened,
-  onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
+  sourceTeam, onLibrary, onRename, onStyles, onIssue, onRefresh}: Props): React.ReactElement {
   const {book:director} = useEditing();
   const ws = useWorkspaceState();
   const chat = useRef<AgentChatHandle>(null);
@@ -90,7 +91,11 @@ export function VideoWorkspace({video, project, editor, motionNavigation, active
   useLayoutEffect(() => {
     mark(undefined);
     if (agent) ws.showChat();
-  }, [video.id]);
+    else if (sourceTeam) {
+      ws.showVideo();
+      ws.setTimelineOpen(true);
+    }
+  }, [video.id, !!sourceTeam]);
   useEffect(() => onEvent(event => {
     if (event.type === 'resync' || (event.type === 'protection' && event.project === project.id)) closed();
   }), [closed, project.id]);
@@ -167,6 +172,8 @@ export function VideoWorkspace({video, project, editor, motionNavigation, active
           }}/>;
   return <WorkspaceContext.Provider value={ws}>
     <header className="cue-bar cue-video-bar">
+      {sourceTeam && <button className="cue-icon" aria-label={'Back to '+sourceTeam.name}
+        title={'Back to '+sourceTeam.name} onClick={sourceTeam.open}><IconBack/></button>}
       <div className="cue-path">
         <button onClick={onLibrary} title={project.title}><IconFolder />{project.title}</button>
         <span>/</span>
