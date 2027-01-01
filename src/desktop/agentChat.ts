@@ -437,7 +437,7 @@ export function checkWatch(live: CurrentCut & {request: Turn}): AgentTarget {
   return request.target;
 }
 
-function checkComparison(review: Review): EditDoc {
+export function checkComparison(review: Review): EditDoc {
   const {request, base, before, after, edit} = review;
   checkSaved(review);
   if (request.base !== base || canon(before) !== canon(edit)) {

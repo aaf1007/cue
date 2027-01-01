@@ -27,7 +27,7 @@ import {
   IconPlay, IconPlus, IconSearch, IconSend, IconStop, IconStyle,
 } from '../components/icons.tsx';
 import {
-  ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkPreview, checkRestore, checkReview, checkWatch,
+  ChatBook, ChatError, MaskConflict, appliedTarget, canFocus, chatRequest, checkComparison, checkPreview, checkRestore, checkReview, checkWatch,
   matchVideoMessage, mayApply, previewEdit, noSharing, opensMotionStudio, recentTurns, sameCut, selectionAvailable, type Turn,
 } from './agentChat.ts';
 import {MessageContext, type MessageInput, type Outgoing} from './MessageContext.tsx';
@@ -36,6 +36,7 @@ import {desktopApi} from './api.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {Decisions} from './Decisions.tsx';
 import {HookReview} from './HookReview.tsx';
+import {openingInsert,openingPreview} from './openingPreview.ts';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
 import {checkDirection, delegateMessage} from '../../shared/direction.ts';
 import {activeDirection, answerPrompt, awaiting} from './directionBook.ts';
@@ -109,9 +110,10 @@ function UserMessage({message}:{message:string}) {
   </> : message}</div>;
 }
 
-function Answer({item, text, localCue, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo}: {
+function Answer({item, text, localCue, disabled, stale, viewing, earlier, edit, onRestore, onFocus, onReview, onDismiss, onRepeat, onUndo, onOpening}: {
   item: Turn; text:string; localCue?:string; disabled: boolean; stale: boolean; viewing:boolean; earlier:boolean; edit?: EditDoc; onRestore?: () => void; onFocus: () => void;
   onReview: () => void; onDismiss: () => void; onRepeat: () => void; onUndo: () => void;
+  onOpening?:()=>void;
 }): React.ReactElement {
   const model = MODELS.find(m => m.id === item.model)!;
   const proposed = !earlier && !viewing && !!item.plan && item.status === 'proposed';
@@ -123,6 +125,7 @@ function Answer({item, text, localCue, disabled, stale, viewing, earlier, edit, 
   const watch = useMemo(() => applied && !!edit && !!item.target && canFocus(edit, item.target), [applied, edit, item]);
   const available = useMemo(() => proposed && stale && !!edit && selectionAvailable(edit, item), [proposed, stale, edit, item]);
   const restore = available && onRestore;
+  const insert=useMemo(()=>item.hook && item.range && edit && !stale ? openingInsert(edit,item.range.to) : undefined,[item,edit,stale]);
   const outdated = (stale && (proposed || advice)) || (applied && !watch);
   const retry = item.regenerate !== undefined || outdated;
   return <>
@@ -146,6 +149,10 @@ function Answer({item, text, localCue, disabled, stale, viewing, earlier, edit, 
         <div className="cue-chat-actions">
           {stale || !edit ? <span>Earlier cut</span> : <button disabled={disabled} className="cue-watch" onClick={onFocus}>
             <IconPlay size={13}/>Jump to {time(item.hook.frame,edit.fps)}
+          </button>}
+          {insert && onOpening && <button disabled={disabled} onClick={onOpening}
+            title="Try a local edit with the original audio. Nothing changes until you keep it.">
+            {insert.kind==='punch' ? 'Preview closer start' : 'Preview shot 2 first'}
           </button>}
           {item.hook.tokens!==undefined && <span>{item.hook.tokens.toLocaleString()} tokens</span>}
         </div>
@@ -288,7 +295,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   // The example may live outside the selected recordings, so a new mask on
   // that file need not change the current editor's own rules.
   useEffect(() => {
-    if (!comparison?.example && !opening) return;
+    if (!comparison?.example && !comparison?.openingChanges && !opening) return;
     return onEvent(event => {
       if (event.type === 'resync' || (event.type === 'protection' && event.project === video.projectId)) {
         setComparison(undefined);
@@ -678,6 +685,52 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         else throw new ChatError('The cut changed. Review the opening again.');
       } catch (error) {if (!signal.aborted) report(messageOf(error));}
     } : undefined;
+  // This local action never promotes a read-only reply to an editable plan.
+  const tryOpening = async (item:Turn, viewed?:Comparison) => {
+    if (!item.hook || !item.range || busy || hidden || blocked || request || handoff || draft) return;
+    const signal=scope.current.signal;
+    setWorking(viewed ? 'Applying opening…' : 'Building preview…');
+    report('');
+    try {
+      const origin=requireEditor();
+      origin.assistant.pause();
+      const disk=await api.project(video.id);
+      signal.throwIfAborted();
+      const live=requireEditor(), shot=live.snapshot?.();
+      const {edit,base}=live.current()!;
+      if (!shot || live.assistant!==origin.assistant || shot.edit!==edit ||
+          viewed && (viewed.item!==item || canon(viewed.media)!==canon(disk.media))) {
+        throw new ChatError('The preview changed. Review the opening again.');
+      }
+      const latest=book.forVideo(video).chats[0];
+      const otherShot=[director.next(video.id)?.only,latest.pinClip].some(id=>id && id!==edit.clips[0]?.id);
+      if (range && (range.from!==0 || range.to<item.range.to) || otherShot) {
+        throw new ChatError('Clear your selection to preview the opening.');
+      }
+      const localRules=live.assistant.sourceRules();
+      const before=viewed?.before ?? edit;
+      const {after,changes}=openingPreview(shot,item.range.to);
+      checkComparison({request:item,project:live.project,conversation:latest.id,base,selection:live.assistant.selection(),
+        before,after,edit,disk:disk.edit,hash:disk.hash,sources:disk.media.filter(m=>!m.missing).map(m=>m.src),
+        localRules,savedRules:disk.sourceRules});
+      const verified=openingPreview({project:live.project,edit:disk.edit,media:disk.media,savedRules:disk.sourceRules},item.range.to);
+      if (canon(after)!==canon(verified.after) || viewed && canon(viewed.after)!==canon(after)) {
+        throw new ChatError('The cut changed. Review the opening again.');
+      }
+      director.check(video.id,before,after,edit.clips[0].id);
+      if (!viewed) {
+        setComparison({item,before,after,media:disk.media,openingChanges:changes,protections:JSON.stringify(localRules)});
+        return;
+      }
+      await live.assistant.apply(before,after,live.assistant.selection(),signal);
+      setComparison(undefined);
+    } catch (error) {
+      if (!signal.aborted) {
+        setComparison(undefined);
+        report(messageOf(error),{repair:error instanceof MaskConflict});
+      }
+    } finally {if (!signal.aborted) setWorking('');}
+  };
   const fresh = (item:Turn) => !!current && (item.hook ? item.base===current.base :
     sameCut(item, {project:video.id, conversation:chat.id, base:current.base, selection, range}));
   const dismiss = (item:Turn) => {
@@ -711,6 +764,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       localCue={cue?.turn===item.turn && draft?.item.turn===item.turn && !protectionsChanged ? cue.text : undefined}
       viewing={draft?.item.turn===item.turn} earlier={item.status==='proposed' && revised.has(item.turn) && draft?.item.turn!==item.turn}
       onRestore={current?.base === item.base ? () => void review(item, 'restore') : undefined}
+      onOpening={blocked || direction.locks.includes(current?.edit.clips[0]?.id ?? '') ? undefined : ()=>void tryOpening(item)}
       onFocus={() => item.hook ? void reviewOpening?.(item) : void review(item, 'focus')} onReview={() => void review(item, 'compare')} onDismiss={()=>dismiss(item)}
       onUndo={() => void review(item, 'undo')} onRepeat={() => append(item.message)}/>;
   });
@@ -926,6 +980,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         setPin({video:video.id,chat:next.id,message});
       }}/>,props.stage)}
     {!protectionsChanged && !draft && comparison && <ComparisonDialog comparison={comparison} busy={busy} onClose={() => setComparison(undefined)}
-      onApply={() => void review(comparison.item, 'apply', {viewed:comparison})}/>}
+      onApply={() => comparison.openingChanges ? void tryOpening(comparison.item,comparison) :
+        void review(comparison.item, 'apply', {viewed:comparison})}/>}
   </aside>;
 });

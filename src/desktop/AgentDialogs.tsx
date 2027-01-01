@@ -31,13 +31,20 @@ export function ChatDialog({title, onClose, children, className = '', busy}: Dia
   </dialog>;
 }
 
-export type Comparison = {item: Turn; example?:DesktopMedia; before: EditDoc; after: EditDoc; media: MediaInfo[]};
+export type Comparison = {item: Turn; example?:DesktopMedia; before: EditDoc; after: EditDoc; media: MediaInfo[]; openingChanges?:string[]};
 
 type ComparisonProps = {comparison: Comparison; busy: boolean; onClose: () => void; onApply: () => void};
 
 export function ComparisonDialog({comparison, busy, onClose, onApply}: ComparisonProps): React.ReactElement {
-  const {item, before, after, media, example} = comparison;
-  const moments = useMemo(() => reviewMoments(before, after), [before, after]);
+  const {item, before, after, media, example, openingChanges} = comparison;
+  const moments = useMemo(() => {
+    const insert=openingChanges && after.clips[0]?.visuals?.[0];
+    if (!insert) return reviewMoments(before,after);
+    return [
+      {frame:0,label:insert.kind==='punch' ? 'Closer framing' : 'Glimpse of shot 2'},
+      {frame:insert.frames,label:insert.kind==='punch' ? 'Original framing' : 'Return to shot 1'},
+    ];
+  }, [before, after, openingChanges]);
   const player = useRef<PlayerRef>(null);
   const [current, setCurrent] = useState(false);
   const [selected, setSelected] = useState(() => initialReviewMoment(moments, item.target));
@@ -45,7 +52,7 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
   const [looping, setLooping] = useState(true);
   const edit = current ? before : after;
   const duration = timelineFrames(edit);
-  const bounds = reviewLoop(selected?.range, duration);
+  const bounds = reviewLoop(openingChanges && item.range ? {from:0,len:item.range.to} : selected?.range, duration);
   const show = (original: boolean): void => {
     if (current === original) return;
     player.current?.pause();
@@ -53,7 +60,8 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
     setCurrent(original);
   };
   const paired = example && item.example && Array.isArray(item.example.lengths) && item.example.lengths.every(v => Number.isSafeInteger(v) && v>0) && frame < duration;
-  return <ChatDialog className={'cut-review' + (paired ? ' reference-pair' : '')} title={item.plan!.title} onClose={onClose} busy={busy}>
+  return <ChatDialog className={'cut-review' + (paired ? ' reference-pair' : '')}
+    title={openingChanges ? 'Editor · Try this opening' : item.plan!.title} onClose={onClose} busy={busy}>
     <div className="review-body">
       <div className="review-player">
         {paired ? <ReferenceReview key={String(current)} player={player} project={item.project} edit={edit} media={media}
@@ -70,7 +78,7 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
         {bounds && <label><input type="checkbox" checked={looping} onChange={event => {
           player.current?.pause();
           setLooping(event.target.checked);
-        }}/> Loop drawing range</label>}
+        }}/> {openingChanges ? 'Loop opening' : 'Loop drawing range'}</label>}
         {!!moments.length && <div className="review-moments">
           <b>Jump to a change</b>
           {moments.map((moment, index) => <button key={index} title={moment.label} onClick={() => {
@@ -82,10 +90,10 @@ export function ComparisonDialog({comparison, busy, onClose, onApply}: Compariso
             <time>{(moment.frame / edit.fps).toFixed(2)}s</time><span>{moment.label}</span>
           </button>)}
         </div>}
-        <ul>{item.plan!.changes.map((change, index) => <li key={index}>{change}</li>)}</ul>
+        <ul>{(openingChanges ?? item.plan!.changes).map((change, index) => <li key={index}>{change}</li>)}</ul>
         <div className="row">
-          <button className="cue-pill" disabled={busy} onClick={onClose}>Back</button>
-          <button className="cue-pill cue-primary" disabled={busy} onClick={onApply}>{busy ? 'Applying…' : 'Apply'}</button>
+          <button className="cue-pill" disabled={busy} onClick={onClose}>{openingChanges ? 'Discard' : 'Back'}</button>
+          <button className="cue-pill cue-primary" disabled={busy} onClick={onApply}>{busy ? 'Applying…' : openingChanges ? 'Keep opening' : 'Apply'}</button>
         </div>
       </div>
     </div>
