@@ -950,6 +950,7 @@ try {
   await versions();
   await click('.version-list button');
   const depth = await evaluate('__studio.undoDepth');
+  await seen('.remove-cut:enabled');
   await evaluate('document.querySelector(".remove-cut").focus();true');
   await page.key('Enter');
   await wait('![...document.querySelectorAll(".version-list b")].some(b => b.textContent === "Kept review")', 'named cut removed');
