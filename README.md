@@ -104,12 +104,18 @@ Open **What Cue sees** next to Send to change what goes with your message or see
 
 A skill can guide the edit, draw editable shots with a local engine, or do both. Either editing mode works without a skill.
 
+**Skills → Browse starter skills** opens three free examples bundled with Cue. Search for **Day in the life** or **One-take tutorial** to walk through an example edit. For **Chapter labels**, select a chapter and choose **Run local sample** to try its engine on Cue’s artwork. Type a new label to change the result. The exercise uses no project files or AI account. Closing it discards your changes.
+
+Choose **Review installation** to see the exact version, instructions and access. You can install Chapter labels as **Guides only** or **Include engine**. The optional engine makes separate text, number and shape layers on a transparent canvas. Enter one short label per shot in the approved copy, for example `Capture | Arrange | Share`. Keep each label to 22 characters or fewer. Use **Check bundled version** to review changes after an app update. Installing an update keeps a disabled skill off.
+
 For the optional local graphics engine API, see [Editable graphics engines](#editable-graphics-engines).
 
 1. Open **Skills**. Paste a public GitHub repository link if it contains one skill folder. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder outside global agent skill directories. Cue looks for `SKILL.md`, `cue-engine.json` or both.
 2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. For a package with both options, choose **Guides only** or **Include engine**. Inspection and installation run no package scripts. A local render requires a separate review.
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
 4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.
+
+To keep the instructions and remove the current renderer, open the installed skill and choose **Keep guides only**. A disabled skill stays off. Restoring the engine from its source requires a new review, even if the package version is unchanged.
 
 For example, save the following as `SKILL.md` in a folder named `quiet-story`.
 
@@ -181,6 +187,28 @@ For a color change, try “Keep the motion, change the background to blue” and
 
 The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows. The [recreation handoff](#recreate-a-launch-film-with-a-new-brand) explains what it would take to preserve every shot and animation when changing brands.
 
+### Compare published videos
+
+In the desktop app, open **Insights → Explore sample** to try a report without an account. Choose **Import report** for your own videos. Review the titles, available measurements and skipped rows before saving.
+
+Use a UTF-8 CSV or tab-separated export with English headers, up to 2 MB and 1,500 videos. You can also choose **Paste table** and paste spreadsheet cells with their headings. Each video needs an ID or link and at least one measurement. Keep IDs as text so spreadsheet rounding cannot change them. Cue reads IDs locally from links and discards tracking parameters without visiting the posts.
+
+| Platform | What to export |
+| --- | --- |
+| Instagram Reels | In Meta Business Suite, select Reels and include Post ID or Permalink, Description and metrics such as Views, Reach and Saves. If the export contains both Plays and Views, keep one. |
+| TikTok | In TikTok Studio, use one row per video with Video ID or Video link, Video title and metrics such as Video views, Likes and Shares. |
+| YouTube | In [Studio’s Advanced mode](https://support.google.com/youtube/answer/9717005), filter to Shorts if desired. Export by video and pick `Table data.csv` with Content, Video title and Views. |
+
+Creators with developer access can choose **Use an access token** for a one-time read. [Instagram professional accounts](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media/insights) require an Instagram Login token with `instagram_business_basic` and `instagram_business_manage_insights`. [TikTok](https://developers.tiktok.com/docs/en/tiktok-api-v2-video-list) requires `video.list`. Cue requests up to 20 recent public videos, looking through at most 60 recent Instagram posts for Reels. Cue sends the token to the selected platform through the local desktop service, discards it after the request and never refreshes in the background. Use the CSV option if you don't have a token. Never paste a password.
+
+**Rank by** changes the comparison across the report. Searching narrows the list and leaves the summary alone. A dash means the measurement was missing. Cue omits totals for incomplete columns, averages, percentages and reach. The platforms count views differently.
+
+Select a video and choose its **Cue edit** to reopen it later. Link the same edit on another platform to see its results alongside the first. Links point to the current edit. They don’t freeze a version. Saving replaces that platform’s report and keeps links for matching post IDs. When switching between Reel permalinks and media IDs, include both in one of the two reports so Cue can match them. Conflicting IDs stay separate.
+
+To compare two imports, select **Compare with my last report** before replacing one. Cue keeps just the previous numbers for matching posts and measurements. A change is the difference between the two reported values. Check that the reporting windows and metric definitions make sense together. The import dates only tell you when you brought the data into Cue.
+
+Reports and links stay in the app profile on this Mac, outside projects, exports and AI requests. **Forget report** removes that platform’s local data without changing published posts or Cue edits. **Remove comparison only** keeps the current report and links.
+
 ### Library, recovery and migration
 
 The default Mac library is `~/Movies/Cue Desktop/videos`. **Settings → Storage** shows the location and lets you clear generated previews. The app profile also holds local conversations, drafts, preferences and personal styles.
@@ -216,6 +244,8 @@ npm run dev
 ```
 
 **To work without opening windows**, run `npm run verify:background` after `npm ci`. It type-checks and builds Cue, exercises the editor in a muted, temporary browser profile, then restarts the staged server and checks an offline image and video export. It uses generated footage, simulated chat and a temporary home folder. It stops if the bundled headless browser is unavailable. To repeat the checks on the same build, run `node scripts/verify-background.mjs`.
+
+The creator workspace check imports a CSV, reloads Insights, tries a starter Skill, installs its reviewed engine and switches to guidance alone. It uses the built UI and utility process with a temporary library. Run `node scripts/check-creator-workspace.mjs` against the packaged app or add `--staged` after a desktop build.
 
 The headless shell reloads pages on Back. Mac CI also runs `npm run verify:editor -- --workspaces` in full Chrome to cover cached pages. Native windows, menus and permission prompts still need the desktop checks.
 

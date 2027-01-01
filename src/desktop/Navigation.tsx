@@ -11,10 +11,11 @@ import {read, write} from '../workspace.ts';
 import {navigationItems, searchNavigation, type VideoLink} from './navigation.ts';
 import {IconFolder} from '../components/homeIcons.tsx';
 import {PixelIcon} from './PixelArt.tsx';
+import type {Screen} from './session.ts';
 import './shell.css';
 
 type Props = {
-  view: 'agent' | 'timeline' | 'new' | 'library' | 'styles' | 'settings';
+  view: Screen;
   library: DesktopLibrary;
   summaries: ProjectSummary[];
   activeId: string;
@@ -25,6 +26,7 @@ type Props = {
   onOpen: (videoId: string) => void;
   onLibrary: (projectId?: string) => void;
   onStyles: () => void;
+  onInsights: () => void;
   onSettings: () => void;
   onCreateProject: () => void;
   onRename: (kind: 'project' | 'video', id: string) => void;
@@ -215,7 +217,7 @@ export function Navigation(props: Props): React.ReactElement | null {
 }
 
 function Sidebar({view, library, summaries, activeId, collapsed, showRecents, onToggle, onNew, onOpen,
-  onLibrary, onSettings, onStyles, onCreateProject, onRename}: Props): React.ReactElement {
+  onLibrary, onSettings, onStyles, onInsights, onCreateProject, onRename}: Props): React.ReactElement {
   const items = useMemo(() => navigationItems(library, summaries, activeId), [library, summaries, activeId]);
   const [expanded, setExpanded] = useState<string>();
   const firstAction = useRef<HTMLButtonElement>(null);
@@ -281,6 +283,8 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
         onClick={() => { setDrawer(false); onStyles(); }}><PixelIcon name="looks" />Saved looks</button>
       <button type="button" className="cue-nav-link" title="Import editing instructions and choose which skills Cue can use"
         aria-haspopup="dialog" onClick={() => {setDrawer(false);editing.manage();}}><PixelIcon name="skills" />Skills</button>
+      <button type="button" className="cue-nav-link" aria-current={view === 'insights' ? 'page' : undefined}
+        onClick={() => {setDrawer(false); onInsights();}}><PixelIcon name="insights" />Insights</button>
       {showRecents && items.recent.length > 0 && <section aria-label="Recent">
         <h2>Recent</h2>
         {items.recent.map(video => row(video, true))}

@@ -51,6 +51,7 @@
     "@remotion/cli": "4.0.548",
     "@remotion/player": "4.0.548",
     "@remotion/renderer": "4.0.548",
+    "csv-parse": "7.0.3",
     "express": "^5.1.0",
     "quickjs-emscripten-core": "0.32.0",
     "react": "19.3.1",

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import {mkdtemp, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {build} from 'esbuild';
+import {desktopEditorBundle} from './desktopEditorBundle.ts';
 import {launch} from './cdp.mjs';
 
 const fixture = `
@@ -111,9 +111,9 @@ const player = `
     return <button id="player" onClick={()=>setFrame(37)}>{edit.clips[0].in ? 'Proposed' : 'Current'} {frame}</button>;
   }
 `;
-const {outputFiles} = await build({
-  stdin:{contents:fixture,loader:'tsx',resolveDir:process.cwd()}, bundle:true, write:false, outdir:'test',
-  loader:{'.woff2':'dataurl'}, define:{'process.env.NODE_ENV':'"production"'},
+const origin = 'https://synthetic.invalid/';
+const outputFiles = await desktopEditorBundle(fixture,origin,{
+  chat:true,
   plugins:[{name:'fake-player',setup(build) {
     build.onLoad({filter:/\/DraftStage\.tsx$/},()=>({contents:'export function DraftStage(){ throw Error("This fixture has no playback stage"); }'}));
     build.onLoad({filter:/\/ShotStrip\.tsx$/},()=>({contents:'export function SelectedShot(){ throw Error("This fixture has no editor snapshot"); }'}));
@@ -157,11 +157,11 @@ try {
   const external = [];
   await page.send('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
   page.on('Fetch.requestPaused',({requestId,request})=>{
-    if (!['https://synthetic.invalid/','https://synthetic.invalid/favicon.ico'].includes(request.url)) external.push(request.url);
+    if (![origin,origin + 'favicon.ico'].includes(request.url)) external.push(request.url);
     void page.send('Fetch.fulfillRequest',{requestId,responseCode:200,body:Buffer.from('<!doctype html><div id="root"></div>').toString('base64'),
       responseHeaders:[{name:'Content-Type',value:'text/html'}]});
   });
-  await page.goto('https://synthetic.invalid/');
+  await page.goto(origin);
   for(const file of outputFiles) {
     if(file.path.endsWith('.css')) await evaluate('document.head.appendChild(document.createElement("style")).textContent='+JSON.stringify(file.text)+'; void 0');
     else await evaluate(file.text);

@@ -25,6 +25,7 @@ const source = `
   const props = {
     library:{projects,videos}, summaries, activeId:'v0', view:'agent', collapsed:false, showRecents:true,
     onToggle:() => render({collapsed: !props.collapsed}), onStyles:() => render({view:'styles'}),
+    onInsights:() => render({view:'insights'}),
     onLibrary:id => actions.push(['library',id]), onOpen:id => actions.push(['video',id]),
     onRename:(kind,id) => actions.push(['rename',kind,id]), onSettings:() => actions.push(['settings']),
     onNew:id => actions.push(['new',id]), onCreateProject:() => actions.push(['create'])

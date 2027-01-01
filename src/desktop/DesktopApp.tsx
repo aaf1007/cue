@@ -30,6 +30,7 @@ import './settings.css';
 import './desktop.css';
 
 const Library = lazy(async () => ({default: (await import('./Library.tsx')).Library}));
+const CreatorInsights = lazy(async () => ({default: (await import('./CreatorInsights.tsx')).CreatorInsights}));
 const Settings = lazy(async () => ({default: (await import('./Settings.tsx')).Settings}));
 const Styles = lazy(async () => ({default: (await import('./Styles.tsx')).Styles}));
 const ImportProject = lazy(async () => ({default: (await import('./ImportProject.tsx')).ImportProject}));
@@ -331,6 +332,7 @@ export function DesktopApp(): React.ReactElement {
     <EditingProvider direction={direction}>
     <Navigation {...{library, summaries, view, collapsed}} activeId={active ? videoId : ''} showRecents={prefs.showRecents}
       onToggle={toggle} onNew={newVideo} onOpen={open} onLibrary={showLibrary} onStyles={showStyles}
+      onInsights={() => navigate('insights')}
       onSettings={() => navigate('settings')} onCreateProject={() => setNameTarget({kind:'project'})} onRename={rename}/>
     {draft && <div className="cue-surface" hidden={view !== 'new'}>
       <NewVideo key={draftVersion} library={available} entry={draft} styles={styles} defaultStyleId={prefs.defaultStyleId} defaultFormat={prefs.defaultFormat}
@@ -347,6 +349,7 @@ export function DesktopApp(): React.ReactElement {
       </div>}
     </Suspense>
     <Suspense fallback={<div role="status" className="cue-page cue-panel cue-loading">Opening…</div>}>
+      {view === 'insights' && <CreatorInsights edits={navigationItems(available, summaries, videoId).videos} onOpen={open}/>}
       {view === 'library' && <Library key={libraryFilter ?? ''} library={library} initialProjectId={libraryFilter}
         onNew={newVideo} onRefresh={refresh} onRecover={setRecovery} revision={revision} previewRevision={previewRevision}
         onManage={(project, recording) => setManagement({project, recording})}/>}
