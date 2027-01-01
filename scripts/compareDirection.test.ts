@@ -5,7 +5,7 @@ import path from 'node:path';
 import {test,type TestContext} from 'node:test';
 import {collectDirection,directionTemplate,planDirection} from './eval/direction.ts';
 import {makeClip,practiceStudy} from './eval/demo.ts';
-import {reportFor} from './eval/report.ts';
+import {remeasure,reportFor} from './eval/report.ts';
 import {importScores,makeReview} from './eval/review.ts';
 import {readJson,writeJson} from './eval/study.ts';
 
@@ -103,6 +103,23 @@ test('collector freezes measured copies, retains failed sessions and keeps unkno
   assert.equal(observed.failed,2);
   assert.deepEqual(observed.direction,{creatorSeconds:90,calls:1,corrections:2,interruptions:1,control:4,costUsd:null});
   await assert.rejects(collectDirection(dir),/already/);
+
+  const folder=path.join(comparison,'runs',complete.id);
+  const original=path.join(folder,'initial.mp4');
+  const revision=path.join(folder,'revision.mp4');
+  const saved=readFileSync(revision);
+  copyFileSync(original,revision);
+  await assert.rejects(remeasure(comparison),/changed.*revision.mp4/);
+  await assert.rejects(makeReview(comparison),/changed.*revision.mp4/);
+  assert.equal(existsSync(path.join(comparison,'review')),false);
+  assert.deepEqual(reportFor(comparison),output);
+  writeFileSync(revision,saved);
+  await remeasure(comparison);
+  assert.equal((await makeReview(comparison)).length,study.reviewers);
+
+  const result=path.join(folder,'result.json');
+  writeFileSync(result,JSON.stringify({...complete,run:99}));
+  assert.throws(()=>reportFor(comparison),/assignment/);
 });
 
 test('blind direction results separate preference, brand, reference and originality and split ties',async t=>{
@@ -121,7 +138,7 @@ test('blind direction results separate preference, brand, reference and original
     writeFileSync(path.join(folder,'record.json'),JSON.stringify(entry));
   }
   const comparison=await collectDirection(dir);
-  const pages=makeReview(comparison);
+  const pages=await makeReview(comparison);
   const results=reportFor(comparison).runs.filter(r=>r.status==='complete');
   for (const page of pages) {
     const html=readFileSync(page,'utf8');
@@ -170,7 +187,7 @@ test('identical prompts route reviewers to the right approved material without e
     writeFileSync(path.join(folder,'record.json'),JSON.stringify(complete ? record : {...record,failure:'Stopped'}));
   }
   const comparison=await collectDirection(dir);
-  const pages=makeReview(comparison);
+  const pages=await makeReview(comparison);
   const {materialSets}=readJson<{materialSets:Record<string,number>}>(path.join(comparison,'review/panel.json'));
   assert.deepEqual(Object.values(materialSets).sort(),[1,2]);
   const results=reportFor(comparison).runs.filter(r=>r.status==='complete');

@@ -5,6 +5,7 @@ import {cueRevision,digest,manifestFor,type Attempt} from './run.ts';
 import {StudyError} from './protocol.ts';
 import {writeJson} from './study.ts';
 import {compareEdits,measureExport,referenceTone} from './metrics.ts';
+import {verifyCollectedExports} from './direction.ts';
 import type {EvalTelemetry} from './protocol.ts';
 
 export function averageRatings(reviews: Rating[]) {
@@ -107,7 +108,9 @@ export function report(dir: string): void {
 export async function remeasure(dir: string): Promise<void> {
   const manifest = manifestFor(dir);
   const inputs = manifest.mode==='direction' ? path.dirname(dir) : dir;
-  for (const run of attempts(dir,manifest)) {
+  const runs = attempts(dir,manifest);
+  if (manifest.mode==='direction') await verifyCollectedExports(dir,runs);
+  for (const run of runs) {
     if (run.status !== 'complete') continue;
     const brief = manifest.study.briefs.find(b => b.id === run.brief)!;
     const folder = path.join(dir,'runs',run.id);

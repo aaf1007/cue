@@ -5,6 +5,7 @@ import path from 'node:path';
 import {StudyError} from './protocol.ts';
 import {attemptFor, manifestFor, type Attempt, type Manifest} from './run.ts';
 import {readJson, shuffled, writeJson} from './study.ts';
+import {verifyCollectedExports} from './direction.ts';
 
 export const rubric = [
   ['quality',25,'Visual quality','Is the composition clear, legible and free of artifacts?'],
@@ -154,7 +155,7 @@ export function writeReviewMovie(file: string, output: string): void {
   }
 }
 
-export function makeReview(dir: string): string[] {
+export async function makeReview(dir: string): Promise<string[]> {
   const manifest = manifestFor(dir);
   const all = attempts(dir,manifest);
   if (all.length !== manifest.trials.length || all.some(a => a.status === 'running')) {
@@ -164,6 +165,7 @@ export function makeReview(dir: string): string[] {
   if (!ready.length) throw new StudyError('No completed pairs. Use report to inspect failures.');
   const target = path.join(dir,'review');
   if (existsSync(target)) throw new StudyError('Review links already exist. Keep the original tickets.');
+  if (manifest.mode==='direction') await verifyCollectedExports(dir,ready);
   const staging = mkdtempSync(path.join(dir,'.review-'));
   try {
     const media = path.join(staging,'media');

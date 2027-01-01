@@ -60,7 +60,7 @@ async function main(): Promise<void> {
   if (command === 'report') return report(dir);
   if (command === 'measure') return remeasure(dir);
   if (command === 'review' || command === 'demo') {
-    const pages = command === 'demo' ? await demo(dir) : makeReview(dir);
+    const pages = command === 'demo' ? await demo(dir) : await makeReview(dir);
     console.log('Give each reviewer only their HTML file and the media/ folder.',...pages);
     return;
   }

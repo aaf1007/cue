@@ -11,7 +11,7 @@ import type {Condition,Participation} from './direction.ts';
 
 type Trial = Omit<Assignment,'arm'> & {id:string; arm:Arm|Condition};
 type Phase = EvalRequest['phase'];
-type Observation = EvalTelemetry & {elapsedMs?:number; metrics?:Measurement['metrics']};
+type Observation = EvalTelemetry & {elapsedMs?:number; metrics?:Measurement['metrics']; sha256?:string};
 export type Attempt = Trial & {
   pid: number;
   status:'running' | 'failed' | 'complete';
@@ -49,6 +49,9 @@ export function attemptFor(dir: string, trial: Trial): Attempt | undefined {
   const file = path.join(dir,'runs',trial.id,'result.json');
   if (!existsSync(file)) return;
   const saved = readJson<Attempt>(file);
+  if (saved.id!==trial.id || saved.brief!==trial.brief || saved.arm!==trial.arm || saved.run!==trial.run) {
+    throw new StudyError('A saved result no longer matches its assignment.');
+  }
   if (saved.status !== 'running') return saved;
   // An unclean process exit must still count as an attempt. Never bill for a retry.
   try { process.kill(saved.pid,0); }

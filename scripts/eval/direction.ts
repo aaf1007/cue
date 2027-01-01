@@ -95,6 +95,20 @@ function recorded(session:string,limit:number) {
   return {direction:{calls,creatorSeconds,interruptions,corrections,control,costUsd},failure};
 }
 
+// Check the entire set before writing any new measurements or reviewer files.
+export async function verifyCollectedExports(dir:string, runs:Attempt[]):Promise<void> {
+  for (const run of runs) {
+    if (run.status!=='complete') continue;
+    const folder=path.join(dir,'runs',run.id);
+    for (const phase of ['initial','revision'] as const) {
+      const file=inputFile(folder,phase+'.mp4');
+      if (await digest(file)!==run[phase]?.sha256) {
+        throw new StudyError('Collected export changed. Restore the original file at '+file);
+      }
+    }
+  }
+}
+
 export async function collectDirection(dir:string) {
   const sessions=path.join(dir,'sessions');
   const target=path.join(dir,'comparison');
@@ -137,15 +151,16 @@ export async function collectDirection(dir:string) {
       if (failure) result.failure=failure;
       else {
         const tone=brief.reference ? await referenceTone(inputFile(dir,brief.reference),brief.duration) : undefined;
-        const measure=async (name:string)=>{
+        const measure=async (phase:'initial'|'revision')=>{
+          const name=phase+'.mp4';
           const copy=path.join(run,name);
           copyFileSync(inputFile(session,name),copy);
-          return measureExport(copy,brief,tone);
+          const measured=await measureExport(copy,brief,tone);
+          result[phase]={metrics:measured.metrics,sha256:await digest(copy)};
+          return measured;
         };
-        const before=await measure('initial.mp4');
-        const after=await measure('revision.mp4');
-        result.initial={metrics:before.metrics};
-        result.revision={metrics:after.metrics};
+        const before=await measure('initial');
+        const after=await measure('revision');
         result.changes=compareEdits(before,after,brief.expected);
       }
       writeJson(path.join(run,'result.json'),result);
