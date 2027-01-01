@@ -2218,6 +2218,26 @@ async function engineExample(id:string, source='({seed,brand}) => ({name:brand,l
 const reviewEngine = (body:unknown) => api<EngineReview>('motion/engine-review',body);
 const runEngine = (token:string) => api<MotionProposal>('motion/engine-run',{token,approve:true});
 
+test('an engine-only lead cannot silently turn into a different planner for a limited footage edit',async()=>{
+  await engineExample('mosaic');
+  const library=await addSkill('Beatmap','Time the last beat.');
+  const {body}=await footage();
+  const message='Preview a mosaic over this shot.';
+  const request={...body,message,direction:{mode:'quick' as const,locks:[],only:'ClipSecret'},
+    selection:{kind:'clip' as const,id:'ClipSecret'},sharing:{...none,details:true}};
+  for (const lead of ['mosaic',undefined]) {
+    const skills=selectSkills(library,message,{lead,include:['beatmap']});
+    const result=await post('requests',{...request,skills});
+    assert.equal(result.status,409);
+    assert.match(await result.text(),/motion.*Cue/i);
+  }
+  assert.deepEqual(await calls(),[]);
+  const local=await preview({...request,skills:selectSkills(library,message,{lead:null,include:['beatmap']})});
+  assert.equal(local.skills?.[0].id,'beatmap');
+  assert.match(local.prompt,/Time the last beat/);
+  assert.doesNotMatch(local.prompt,/cue-engine|ClipSecret/);
+});
+
 test('automatic and manual engines use the reviewed inputs, work in chat and leave the saved edit untouched',async()=>{
   const {seed,...body}=await engineExample('confetti');
   const file=projectPath(body.project,'edit.json');
