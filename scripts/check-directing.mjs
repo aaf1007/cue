@@ -288,6 +288,46 @@ try {
     assert.equal(await page.evaluate('__studio.undoDepth'),1);
   }
   assert.deepEqual(results[0],results[1]);
+  if (!aerial) {
+    // Hold the cut, message, model reply and permissions fixed. A built-in
+    // preview should be as playable and reversible as a specialist's.
+    const message = 'Preview a slower middle beat for review.';
+    const question = 'Leave room for the footstep?';
+    await model({text:'I held the middle shot longer.',question,assumptions:['Keep source sound.'],
+      operations:[{op:'clip',id:'clip2',set:{out:1.7}}]});
+    const contexts = [];
+    for (const direct of [true,false]) {
+      await page.press('.cue-direction-bar button[aria-label^="Editing mode"]');
+      await page.press('.direction-menu:popover-open button:nth-of-type('+(direct?2:1)+')');
+      for (const specialist of [true,false]) {
+        await page.press('[aria-label="New chat"]');
+        await page.press('.cue-direction-bar button[aria-label^="Skills"]');
+        await page.press('.direction-menu:popover-open button:nth-of-type(2)');
+        if (specialist) await page.press('.direction-menu:popover-open [role="checkbox"][title="Quiet cinematic storytelling."]');
+        await page.key('Escape');
+        await page.press('[aria-label="Message Cue"]');
+        await page.type(message);
+        await page.key('Enter');
+        await wait('I held the middle shot longer.');
+        const input = (await calls()).at(-1).input;
+        assert.equal(input.includes('Preserve pauses'),specialist);
+        assert.equal(input.includes('"role":"specialist"'),specialist);
+        assert.equal(input.includes('Direct with me.'),direct);
+        assert.match(input,/Preserve these shots exactly.*clip1/);
+        contexts.push(JSON.parse(input.trim().split('\n').at(-1)));
+        await page.waitFor(q(preview+' .shot-card:nth-child(2) .shot-meta')+'?.innerText.includes("1.7s")',
+          {what:(direct?'Direct':'Quick')+' playable preview '+(specialist?'with a specialist':'using Cue alone')});
+        assert.equal(await page.evaluate('document.body.innerText.includes('+JSON.stringify(question)+')'),direct);
+        assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+        await click(preview,'Discard');
+        await page.waitFor('!'+q(preview));
+        assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+        assert.equal(await page.evaluate('__studio.undoDepth'),1);
+      }
+    }
+    for (const context of contexts) assert.deepEqual(context,contexts[0]);
+    console.log('ok    Quick and Direct, Cue alone and the same specialist, identical context and four reversible previews');
+  }
   for (const [workflow] of workflows) await post('',{action:'remove',id:workflow.id,version:workflow.version});
   const {videos:[video]} = await cueRequest(page,'/api/desktop/library');
   const count = (await calls()).length;

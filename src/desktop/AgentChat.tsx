@@ -71,11 +71,11 @@ type Props = {
 type Dispatch = {id?: string; coverage?:string; committing?:boolean; dispatched?: boolean; nextDraft?: string; request: DesktopRequest; controller: AbortController};
 type Problem = {message: string; repair?: boolean};
 const messageLimit = 16000;
-// An explicit skill preview in Quick draft gets the same player and revision
-// controls as Direct with me. The mode for the next request stays unchanged.
-function playableTurn(item:Turn):boolean {
+// Previewing changes to an existing cut uses the same player with or
+// without a specialist. Keep the separate first-cut and reference reviews.
+function playableTurn(item:Turn, before:EditDoc):boolean {
   return !!item.revise || item.direction?.mode==='direct' ||
-    !!item.roles?.length && requestPolicy(item.message,'Edit')==='Review';
+    (!!item.roles?.length || !item.referenced && hasContent(before)) && requestPolicy(item.message,'Edit')==='Review';
 }
 const time = (frames: number, fps: number): string => {
   const seconds = frames / fps;
@@ -201,7 +201,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const [comparison, setComparison] = useState<Comparison & {protections: string; previous?:EditDoc}>();
   const [shot,setShot] = useState<string>();
   const draft = props.stage && comparison && !comparison.item.range && !comparison.item.referenced &&
-    playableTurn(comparison.item) && hasContent(comparison.after) ? comparison : undefined;
+    playableTurn(comparison.item,comparison.before) && hasContent(comparison.after) ? comparison : undefined;
   const selectDraft = (id?:string) => {resetContext();setShot(id);};
   const [working, setWorking] = useState('');
   const [problems, setProblems] = useState<Record<string, Problem>>({});
@@ -491,7 +491,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         director.record(request,reply,preview);
       }
       if (!lifetime.aborted && mayApply(request, reply)) await review(item, 'apply', {automatic:job});
-      else if (!lifetime.aborted && props.stage && item.plan && !range && playableTurn(item)) await review(item,'compare',{automatic:job});
+      else if (!lifetime.aborted && props.stage && item.plan && !range && playableTurn(item,edit)) await review(item,'compare',{automatic:job});
     } catch (error) {
       if (job.controller.signal.aborted) {
         if (job.id && !job.dispatched) revoke(job.id);
