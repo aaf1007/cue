@@ -1,8 +1,8 @@
 import React, {useId, useState, type RefObject} from 'react';
 import {maxBrief} from '../../shared/team.ts';
 import {IconChevron, IconSend} from '../components/icons.tsx';
-import {BotIcon, OutputChoice, Recipients, botModel} from './TeamControls.tsx';
-import {speakers, type Assignment, type TeamSettings} from './teamPlan.ts';
+import {BotIcon, OutputChoice, Recipients, botModel, recipients} from './TeamControls.tsx';
+import type {Assignment, TeamSettings} from './teamPlan.ts';
 import './teamComposer.css';
 
 type Props={
@@ -18,9 +18,9 @@ export function TeamComposer({settings,value,onChange,input,onSend,disabled}:Pro
   const query=brief.slice(0,cursor).match(/(?<![\p{L}\p{N}\p{M}_])@([\w-]*)$/u)?.[1]?.toLowerCase();
   const matches=query===undefined ? [] : settings.bots.filter(bot=>bot.name.toLowerCase().startsWith(query));
   const index=Math.min(pick,matches.length-1);
-  let problem='', count=0;
-  try {count=speakers(settings,brief.trim()||'Team').length;} catch(error) {problem=(error as Error).message;}
-  const blocked=disabled || !brief.trim() || !!problem;
+  const bots=recipients(settings,brief);
+  const count=typeof bots==='string' ? 0 : bots.length;
+  const blocked=disabled || !brief.trim() || !count;
   function mention(name:string) {
     const before=brief.slice(0,cursor-(query?.length??0))+name+' ';
     const next=before+brief.slice(cursor);
@@ -33,7 +33,7 @@ export function TeamComposer({settings,value,onChange,input,onSend,disabled}:Pro
     });
   }
   return <section className="team-compose" aria-label="Group message">
-    {show && <Recipients settings={settings} brief={brief}/>}
+    {show && typeof bots!=='string' && <Recipients bots={bots} budget={settings.budget}/>}
     <div className="team-input">
       {!!matches.length && <div id={list} className="team-mentions" role="listbox" aria-label="Mention a bot">
         {matches.map((bot,i)=><button key={bot.name} id={list+i} role="option" aria-selected={index===i}
@@ -59,13 +59,13 @@ export function TeamComposer({settings,value,onChange,input,onSend,disabled}:Pro
         }}/>
       <div className="team-send">
         <OutputChoice value={output} onChange={next=>onChange({...value,output:next})}/>
-        <button className="cue-pill" aria-expanded={show} title="What the team receives" onClick={()=>setShow(!show)}>
+        <button className="cue-pill" disabled={!count} aria-expanded={show && !!count} title="What the team receives" onClick={()=>setShow(!show)}>
           {count} {count===1?'call':'calls'}<IconChevron size={12}/>
         </button>
         <button className="cue-pill cue-primary" disabled={blocked} onClick={onSend}>Send<IconSend size={15}/></button>
       </div>
     </div>
-    {problem ? <small role="alert">{problem}</small> :
+    {typeof bots==='string' ? <small role="alert">{bots}</small> :
       <small>{output==='create'?'Saves a new editable video. ':output==='review'?'You choose whether to save the storyboard. ':''}Text only · Uses the selected accounts</small>}
   </section>;
 }

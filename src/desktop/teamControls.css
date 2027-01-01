@@ -33,3 +33,11 @@
   padding-block: 12px 18px; background: var(--raised); border-top: 1px solid var(--line);
 }
 .cue-teams .cue-primary:disabled:hover { background: var(--accent); }
+
+.team-form footer :is([role=alert],.team-consent) { flex: 0 0 100%; margin: 0 0 4px; }
+.team-form footer .team-consent { color: var(--text); line-height: 1.38; }
+.cue-modal.team-schedule { scroll-padding-bottom: 175px; }
+@media (max-height: 520px) {
+  .cue-modal.team-form footer { position: static; }
+  .cue-modal.team-form { scroll-padding: 8px; }
+}

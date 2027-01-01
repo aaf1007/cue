@@ -110,3 +110,43 @@ test('a keyboard mention limits the call list and a typo blocks sending',{skip},
   assert.equal(await page.evaluate('document.querySelector(".team-compose .cue-primary").disabled'),true);
   assert.deepEqual(page.errors,[]);
 });
+
+test('a short window shows the authority to run before enabling a schedule',{skip},async()=>{
+  await page.viewport(920,610);
+  await page.evaluate(`window.team=book.create({name:'Wildlife',notes:'',budget:800,bots:[
+    {name:'Editor',model:'gpt-6-luna',instructions:'Make short videos'}
+  ]});openPlan()`);
+  await wait('Enable schedule');
+  const field='[aria-label="Recurring brief"]';
+  const selector='dialog footer .cue-primary';
+  await page.press(field);
+  await page.type('[@Unknown] propose a video');
+  await wait('Choose a teammate');
+  assert.equal(await page.evaluate('document.querySelector("'+selector+'").disabled'),true);
+  await page.evaluate(`(()=>{
+    document.querySelector('textarea[aria-label="Recurring brief"]').select();
+  })()`);
+  await page.type('[@Editor] write a video');
+  await page.evaluate(`(()=>{
+    const choice=document.querySelector('dialog [aria-label="Team output"]');
+    choice.value='create';
+    choice.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await wait('1 call per round');
+  await wait('Each run saves a new video');
+  await wait('800 token threshold between calls');
+  assert.equal(await page.evaluate('document.querySelector("'+selector+'").disabled'),false);
+  const prompt=await page.evaluate(`(()=>{
+    const footer=document.querySelector('dialog footer');
+    const rect=footer.getBoundingClientRect();
+    return {visible:rect.top>=0 && rect.bottom<=innerHeight,text:footer.innerText};
+  })()`);
+  assert.equal(prompt.visible,true);
+  assert.match(prompt.text,/one missed round/);
+  assert.match(prompt.text,/automatically/);
+  assert.match(prompt.text,/saves a new video/);
+  await click('Cancel');
+  await page.waitFor('!document.querySelector("dialog")');
+  assert.equal(await page.evaluate('!!book.room(team).routine'),false);
+  assert.deepEqual(page.errors,[]);
+});

@@ -4,7 +4,7 @@ import {maxBots, maxBrief, maxInstructions, type Bot, type Invitation} from '../
 import {IconClose, IconPlus} from '../components/icons.tsx';
 import {ModelPicker, modelEffort} from './ModelPicker.tsx';
 import {PixelCamera} from './PixelArt.tsx';
-import {speakers, validTeam, type Assignment, type Routine, type TeamSettings} from './teamPlan.ts';
+import {speakers, validBudget, validTeam, type Assignment, type Routine, type TeamSettings} from './teamPlan.ts';
 import type {Team, TeamStore} from './teamStore.ts';
 import {useDesktopDialog} from './useDesktopDialog.ts';
 import './teamControls.css';
@@ -52,6 +52,9 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
       if (removing && room) book.remove(room.id);
       else {
         const settings={name:name.trim(),notes:notes.trim(),bots,...(budget && {budget:Number(budget)})};
+        if (!validBudget(settings.budget)) {
+          throw new Error('Choose a whole token threshold from 1 to 1,000,000 or leave it blank.');
+        }
         if (!validTeam(settings)) throw new Error('Use a team name and distinct bot names. Start each handle with a letter and skip spaces. Give each bot instructions.');
         if (room) book.edit(room.id,settings);
         else onSelect(book.create(settings));
@@ -78,8 +81,8 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
       <p>Each bot gets one call. With a threshold, Cue stops before the next call if reported usage reaches it or is missing. One call can exceed it.</p>
       {room?.routine && <p>Saving changes turns off this team’s schedule. Review it again to restart it.</p>}
     </>}
-    {error && <p role="alert">{error}</p>}
     <footer>
+      {error && <p role="alert">{error}</p>}
       {room && !removing && <button className="cue-pill team-delete" onClick={()=>setRemoving(true)}>Delete team…</button>}
       <button className="cue-pill" onClick={onClose}>Cancel</button>
       <button className="cue-pill cue-primary" onClick={save}>{removing?'Delete team':room?'Save team':'Create team'}</button>
@@ -104,8 +107,9 @@ export function InvitationForm({room,book,onClose,proposal}:Common & {room:Team;
     <BotFields bot={bot} index={room.settings.bots.length} onChange={setBot}/>
     <p>Joining sends nothing. In future rounds this bot can receive the brief, shared instructions and earlier replies from that round. No access to your library.</p>
     {room.routine && <p>Adding a member turns off this team’s schedule.</p>}
-    {error && <p role="alert">{error}</p>}
-    <footer><button className="cue-pill" onClick={onClose}>Cancel</button>
+    <footer>
+      {error && <p role="alert">{error}</p>}
+      <button className="cue-pill" onClick={onClose}>Cancel</button>
       <button className="cue-pill cue-primary" onClick={approve}>Approve and add</button></footer>
   </dialog>;
 }
@@ -119,14 +123,17 @@ export function OutputChoice({value,onChange}:{value:Assignment['output']; onCha
   </select>;
 }
 
-export function Recipients({settings,brief}:{settings:TeamSettings; brief:string}) {
-  let bots:Bot[];
-  try {bots=speakers(settings,brief||'Team');}
-  catch(error) {return <p role="alert">{(error as Error).message}</p>;}
+export function recipients(settings:TeamSettings,brief:string):Bot[]|string {
+  try {return speakers(settings,brief.trim()||'Team');}
+  catch(error) {return (error as Error).message;}
+}
+
+export function Recipients({bots,budget}:{bots:Bot[]; budget?:number}) {
   return <div className="team-access">
     <strong>{bots.length} {bots.length===1?'call':'calls'} per round</strong>
     {bots.map(bot=><span key={bot.name}>{bot.name} · {botModel(bot.model)}{bot.effort && ' · '+effortName(bot.effort)}</span>)}
     <p>Each provider gets the brief, team notes, that bot’s instructions, participant names and earlier replies in this round. Your media and previous rounds stay here.</p>
+    {budget && <p>Cue checks the {budget.toLocaleString()} token threshold between calls. One call can exceed it.</p>}
   </div>;
 }
 
@@ -134,6 +141,8 @@ export function ScheduleForm({book,room,onClose}:Common & {room:Team}) {
   const dialog=useDesktopDialog({onClose});
   const [plan,set]=useState<Routine>(room.routine?.plan??{day:1,time:'09:00',brief:'',output:'chat'});
   const [error,setError]=useState('');
+  const bots=recipients(room.settings,plan.brief);
+  const problem=typeof bots==='string'?bots:error;
   function apply(value?:Routine) {
     try {
       if (book.room(room.id).settings!==room.settings) throw new Error('The team changed. Review its schedule again.');
@@ -141,7 +150,7 @@ export function ScheduleForm({book,room,onClose}:Common & {room:Team}) {
       onClose();
     } catch(error) {setError((error as Error).message);}
   }
-  return <dialog {...dialog} className="cue-modal team-form" aria-label="Team schedule">
+  return <dialog {...dialog} className="cue-modal team-form team-schedule" aria-label="Team schedule">
     <h2>Schedule {room.settings.name}</h2>
     <div className="team-form-row">
       <select aria-label="Repeat" value={plan.day} onChange={event=>set({...plan,day:event.target.value==='daily'?'daily':Number(event.target.value)})}>
@@ -153,13 +162,14 @@ export function ScheduleForm({book,room,onClose}:Common & {room:Team}) {
     <label>Recurring brief<textarea aria-label="Recurring brief" rows={3} value={plan.brief} maxLength={maxBrief}
       placeholder="Pitch three Reel ideas for this week." onChange={event=>set({...plan,brief:event.target.value})}/></label>
     <label>Output<OutputChoice value={plan.output} onChange={output=>set({...plan,output})}/></label>
-    {plan.output==='create' && <p>Each run saves a new video with editable title cards to your library.</p>}
-    <Recipients settings={room.settings} brief={plan.brief}/>
-    <p>This uses your connected accounts without another prompt. Cue uses this Mac’s clock. If it’s asleep or Cue is closed, one missed round runs when Cue is available again.</p>
-    {error && <p role="alert">{error}</p>}
-    <footer>{room.routine && <button className="cue-pill team-delete" onClick={()=>apply()}>Turn off</button>}
+    {typeof bots!=='string' && <Recipients bots={bots} budget={room.settings.budget}/>}
+    <footer>
+      <p className="team-consent">Runs automatically on this Mac using your connected accounts. Cue runs one missed round after waking or reopening.
+        {plan.output==='create' && ' Each run saves a new video with editable title cards.'}</p>
+      {problem && <p role="alert">{problem}</p>}
+      {room.routine && <button className="cue-pill team-delete" onClick={()=>apply()}>Turn off</button>}
       <button className="cue-pill" onClick={onClose}>Cancel</button>
-      <button className="cue-pill cue-primary" disabled={!plan.time || !plan.brief.trim()}
+      <button className="cue-pill cue-primary" disabled={!plan.time || !plan.brief.trim() || typeof bots==='string'}
         onClick={()=>apply({...plan,brief:plan.brief.trim()})}>{room.routine?'Save schedule':'Enable schedule'}</button>
     </footer>
   </dialog>;

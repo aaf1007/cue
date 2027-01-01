@@ -5,13 +5,17 @@ export type Assignment = {brief:string; output:'chat'|'review'|'create'};
 export type Recurrence = {day:'daily'|number; time:string};
 export type Routine = Recurrence & Assignment;
 
+export function validBudget(value:unknown):boolean {
+  return value===undefined || typeof value==='number' && Number.isSafeInteger(value) && value>0 && value<=1_000_000;
+}
+
 export function validTeam(value:unknown):value is TeamSettings {
   if (!onlyKeys(value,['name','bots','notes','budget'])) return false;
   const {name,bots,notes,budget}=value;
   return teamText(name,48) && !/\p{Cc}/u.test(name) && (notes==='' || teamText(notes,maxInstructions)) &&
     Array.isArray(bots) && bots.length>0 && bots.length<=maxBots && bots.every(validBot) &&
     new Set(bots.map(bot=>bot.name.toLowerCase())).size===bots.length &&
-    (budget===undefined || typeof budget==='number' && Number.isSafeInteger(budget) && budget>0 && budget<=1_000_000);
+    validBudget(budget);
 }
 
 // Route only the creator's brief. No mention in an instruction or model reply
