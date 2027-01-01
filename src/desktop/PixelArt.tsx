@@ -4,6 +4,11 @@ import type {LibraryTab} from '../workspace.ts';
 
 // A 16-unit grid keeps the same silhouettes in the sidebar and the miniature theme previews.
 const symbols = {
+  teams: <>
+    <path fill="light-dark(#e07129, #ff994f)" d="M5 7h10v1h1v5h-1v1h-2v2h-1v-1h-1v-1H5z"/>
+    <path fill="light-dark(#4657cf, #8398ff)" d="M1 1h10v1h1v7h-1v1H5v1H4v1H3v-2H1V9H0V2h1Z"/>
+    <path fill="white" d="M2 4h2v2H2zm3 0h2v2H5zm3 0h2v2H8z"/>
+  </>,
   insights: <>
     <path fill="light-dark(#eb8221, #ffab51)" d="M1 9h4v6H1z" />
     <path fill="light-dark(#008c84, #31d6bb)" d="M6 5h4v10H6z" />

@@ -2385,3 +2385,109 @@ test('Auto keeps a planned launch opening and closing title and sends only unpla
   assert.deepEqual(await api('motion/draft',{...input,check:mixed.scope}),{ok:true});
   assert.equal((await calls()).filter(call=>call.input).length,1);
 });
+
+const openingRequest = (body:DesktopRequest):DesktopRequest => ({
+  ...body, reviewOpening:true, message:'Does the opening make sense?', policy:'Ask',
+  range:{from:0,to:15}, sharing:{...none,details:true}, history:[], selection:null, guidance:undefined,
+});
+const hookReply = {frame:8,observation:'The opening holds.',alternative:'Try a tighter opening.'};
+
+test('hook review shares just opening evidence once, with the selected model and no editing power',async()=>{
+  const {body,file,edit}=await footage();
+  await install({reply:hookReply});
+  const raw=JSON.stringify({...edit,clips:[...edit.clips,{...edit.clips[0],id:'later',in:1.34,out:1.74}]});
+  await fs.writeFile(file,raw);
+  const input=openingRequest({...body,base:editHash(raw)});
+  const plain=await preview(input);
+  assert.deepEqual(plain.frames,[]);
+  assert.doesNotMatch(plain.prompt,/Secret|1\.34|1\.74|1\.8|history|source1|"duration"/);
+  assert.match(plain.prompt,/"frames":15/);
+  const reviewed=await preview({...input,sharing:{...input.sharing,frames:true,transcript:true}});
+  assert.match(reviewed.prompt,/CachedSecret/);
+  assert.doesNotMatch(reviewed.prompt,/LaterSecret|FileSecret|NoteSecret|SpokenSecret|ClipSecret|1\.74|1\.8/);
+  assert.ok(reviewed.frames.length>0 && reviewed.frames.length<=4);
+  assert.ok(reviewed.frames.every(frame=>!frame.description.includes('source')));
+  assert.deepEqual(await calls(),[]);
+  assert.equal((await post(dispatch(plain.id))).status,410);
+  const result=await api<DesktopReply>(dispatch(reviewed.id));
+  assert.equal(result.hook?.frame,8);
+  assert.equal(result.hook?.alternative,hookReply.alternative);
+  assert.equal(result.hook?.tokens,undefined);
+  assert.equal(result.text,hookReply.observation);
+  assert.equal(result.suggestion,undefined);
+  assert.equal((await post(dispatch(reviewed.id))).status,410);
+  const sent=(await calls()).filter(c=>c.input);
+  assert.equal(sent.length,1);
+  assert.ok(sent[0].args.includes(input.model));
+  assert.ok(sent[0].input.includes(reviewed.prompt));
+  assert.deepEqual(sent[0].images,reviewed.frames.map(f=>f.url.split(',')[1]));
+  assert.equal(await fs.readFile(file,'utf8'),raw);
+  await assert.rejects(fs.access(turnFile(input.project,input.turn,true)));
+});
+
+test('hook review prompt ignores later shots and counts cached input only once',async t=>{
+  const {body,edit,file}=await footage();
+  const input=openingRequest(body);
+  const first=await preview(input);
+  const later=Array.from({length:50},(_,i)=>({...edit.clips[0],id:'later'+i,note:'Private note '+i}));
+  const raw=JSON.stringify({...edit,clips:[...edit.clips,...later]});
+  await fs.writeFile(file,raw);
+  const longer={...input,base:editHash(raw)};
+  const ordinary=await preview({...longer,reviewOpening:undefined});
+  const focused=await preview(longer);
+  assert.equal(focused.prompt,first.prompt);
+  assert.ok(Buffer.byteLength(focused.prompt)<Buffer.byteLength(ordinary.prompt));
+  assert.deepEqual(focused.frames,[]);
+  assert.deepEqual(await calls(),[]);
+  t.diagnostic('Prompt bytes with 51 shots · ordinary '+Buffer.byteLength(ordinary.prompt)+' · opening '+Buffer.byteLength(focused.prompt));
+  const answer={type:'item.completed',item:{type:'agent_message',text:JSON.stringify(hookReply)}};
+  const usage={type:'turn.completed',usage:{input_tokens:120,cached_input_tokens:80,output_tokens:23}};
+  await install({send:'console.log('+JSON.stringify(JSON.stringify(answer)+'\n'+JSON.stringify(usage))+')'});
+  const result=await api<DesktopReply>(dispatch(focused.id));
+  assert.equal(result.hook?.tokens,143);
+  assert.equal((await calls()).filter(call=>call.input).length,1);
+});
+
+test('hook review refuses expanded authority and rechecks protected footage and revocation',async()=>{
+  const {body,protect}=await footage();
+  const input=openingRequest(body);
+  for(const patch of [{reviewOpening:'yes'},{policy:'Edit'},{selection:body.selection},{guidance:'private'},
+    {history:body.history},{range:undefined},{range:{from:1,to:5}},{sharing:all},{direction:{mode:'direct',locks:[]}}]){
+    assert.equal((await post('requests',{...input,...patch})).status,400);
+  }
+  const images=await preview({...input,sharing:{...input.sharing,frames:true}});
+  await api('sharing',{...enabled,allowFrames:false});
+  assert.equal((await post(dispatch(images.id))).status,410);
+  const pending=await preview(input);
+  await protect();
+  assert.equal((await post(dispatch(pending.id))).status,409);
+  assert.equal((await post('requests',input)).status,409);
+  assert.deepEqual(await calls(),[]);
+});
+
+test('hook review rejects edit operations, invalid observations and timestamps outside the window',async()=>{
+  const {body}=await footage();
+  const input=openingRequest(body);
+  for (const patch of [{frame:-1},{frame:1.5},{frame:15},{observation:'  '},{alternative:3},{operations:[]}]){
+    await install({reply:{...hookReply,...patch}});
+    const review=await preview(input);
+    assert.equal((await post(dispatch(review.id))).status,422);
+  }
+  await assert.rejects(fs.access(turnFile(input.project,input.turn,true)));
+});
+
+test('hook review withholds copied words when another recording has a privacy mask',async()=>{
+  const {owner,source,protect,edit}=await footage();
+  const other=await importDesktopMedia(owner.id,'Other.mp4',Readable.from([otherSample]));
+  const cut=await video(owner.id,[other.mediaId,source.mediaId]);
+  const file=projectPath(cut.id,'edit.json');
+  await fs.writeFile(file,JSON.stringify({...edit,clips:[{...edit.clips[0],src:other.src}]}));
+  const input=openingRequest(await draft(cut.id));
+  input.sharing.transcript=true;
+  input.range!.to=54;
+  assert.match((await preview(input)).prompt,/SpokenSecret/);
+  await protect();
+  const after=await preview(input);
+  assert.doesNotMatch(after.prompt,/SpokenSecret/);
+  checkOmission(after,/Words/i,/protected/i);
+});

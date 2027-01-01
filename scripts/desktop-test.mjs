@@ -134,7 +134,11 @@ export function desktopControls(page) {
   return {...page, viewport, point, press, choose};
 }
 
-export async function startCue({root, staged = false, offline = false, app = defaultApp, welcome = false}) {
+export async function startCue({root, staged = false, offline = false, app = defaultApp, welcome = false, headless = false}) {
+  if (headless || process.env.CUE_HEADLESS_ONLY==='1') {
+    assert.ok(!offline && !welcome);
+    return (await import('./headlessDesktop.mjs')).startHeadless({root,staged,app});
+  }
   if (offline) await (await import('./desktopMetrics.ts')).assertDisconnected();
   const program = path.resolve(staged ? 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron' :
     path.join(app,'Contents/MacOS/Cue'));

@@ -38,9 +38,10 @@ type SkillProps = Control & {
   message:string; choice:SkillChoice; onChange:(value:SkillChoice)=>void;
   pinned?:string; onPin?:(lead?:string)=>void;
   onPreview?:(scope:'shot'|'unlocked')=>void; shot?:boolean;
+  onOpening?:()=>void;
 };
 
-export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot,disabled,compact}:SkillProps):React.ReactElement {
+export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,onOpening,shot,disabled,compact}:SkillProps):React.ReactElement {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const {library,loading,manage} = useEditing();
@@ -108,6 +109,7 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
         {shot && <button type="button" onClick={()=>{close();onPreview('shot');}}>Preview on shot</button>}
         <button type="button" onClick={()=>{close();onPreview('unlocked');}}>Preview unlocked shots</button>
       </div>}
+      {onOpening && <button type="button" className="direction-link" onClick={()=>{close();onOpening();}}>Review opening…</button>}
       <button type="button" className="direction-link" onClick={()=>{close();manage();}}>{library.length?'Manage skills…':'Add a skill…'}</button>
     </div>
   </>;

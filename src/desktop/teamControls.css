@@ -1,0 +1,43 @@
+.team-avatar { display: inline-flex; flex: none; width: 30px; }
+.team-avatar[data-color="1"] { --camera-body: #e54878; --camera-shadow: #9e2048; --camera-glass: #ffc1da; }
+.team-avatar[data-color="2"] { --camera-body: #079571; --camera-shadow: #085a45; --camera-glass: #98f5de; }
+.team-avatar[data-color="3"] { --camera-body: #8660e8; --camera-shadow: #5825ae; --camera-glass: #ddd2fc; }
+.team-avatar[data-color="4"] { --camera-body: #e67d25; --camera-shadow: #8c3902; --camera-glass: #ffe59f; }
+.team-avatar[data-color="5"] { --camera-body: #0896c3; --camera-shadow: #105281; --camera-glass: #b3f6ff; }
+.cue-modal.team-form { width: min(526px,94vw); max-height: 94dvh; overflow: auto; overflow-wrap: anywhere; }
+.team-form > label { display: block; margin: 14px 0 0; font-weight: 550; }
+.team-form small { color: var(--muted); font-weight: 420; margin-left: 5px; }
+.team-form :is(input,select,textarea) {
+  display: block; min-width: 0; border: 1px solid var(--line); background: var(--field); color: var(--text);
+  border-radius: 10px; padding: 8px 10px; font: 14px/1.4 var(--ui-font);
+}
+.team-form :is(input,select) { height: 38px; }
+.team-form textarea { resize: vertical; min-height: 58px; width: 100%; }
+.team-form > label :is(input,select,textarea) { width: 100%; margin-top: 6px; }
+.team-form :is(input,select,textarea):focus { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+.team-form p { margin: 9px 0; font-size: 13px; line-height: 1.5; }
+.team-form-row, .team-bot-fields > div { display: flex; gap: 8px; align-items: center; }
+.team-form-row { justify-content: space-between; margin: 18px 0 6px; }
+.team-form-row > :is(select,input) { flex: 1; }
+.team-bot-fields { padding: 12px 0; border-top: 1px solid var(--line); }
+.team-bot-fields > div { margin-bottom: 8px; }
+.team-bot-fields input { font-weight: 570; flex: 1; }
+.team-bot-fields .cue-model-trigger { height: 35px; max-width: 53%; }
+.team-form .team-delete { color: var(--danger); margin-right: auto; }
+.team-access { background: var(--cue-ground); padding: 14px; border-radius: 14px; margin-top: 14px; font-size: 13px; }
+.team-access > span { display: block; margin-top: 5px; }
+.team-access p { margin-bottom: 0; color: var(--muted); }
+.cue-modal.team-form { padding-bottom: 0; scroll-padding: 10px 0 80px; }
+.cue-modal.team-form footer {
+  position: sticky; bottom: 0; z-index: 1; margin-top: 12px; flex-wrap: wrap;
+  padding-block: 12px 18px; background: var(--raised); border-top: 1px solid var(--line);
+}
+.cue-teams .cue-primary:disabled:hover { background: var(--accent); }
+
+.team-form footer :is([role=alert],.team-consent) { flex: 0 0 100%; margin: 0 0 4px; }
+.team-form footer .team-consent { color: var(--text); line-height: 1.38; }
+.cue-modal.team-schedule { scroll-padding-bottom: 175px; }
+@media (max-height: 520px) {
+  .cue-modal.team-form footer { position: static; }
+  .cue-modal.team-form { scroll-padding: 8px; }
+}

@@ -510,3 +510,26 @@ test('an unaccepted opening and its pins follow the draft without being sent as 
   assert.equal(result.opening,undefined);
   assert.equal(previewEdit({...edit,clips:[]},result).comments,undefined);
 });
+
+test('hook notes keep the unsent draft and pin, survive reopening, and never join outgoing chat history',()=>{
+  const store=memory();
+  const book=new ChatBook(store);
+  const chat=book.forVideo(video).chats[0];
+  book.change(video.id,chat.id,{draft:'Unsent note',pinClip:'same'});
+  const request:DesktopRequest={...input,project:video.id,conversation:chat.id,turn:'check1',policy:'Ask',history:[],
+    reviewOpening:true,selection:null,range:{from:0,to:45},message:'Review opening'};
+  const hook={frame:23,alternative:'Try the end first.',tokens:185};
+  book.recordHook(request,{type:'studio_reply',role:'Director',text:'Private feedback',hook},'provider');
+  const [saved]=new ChatBook(store).forVideo(video).chats;
+  assert.equal(saved.draft,'Unsent note');
+  assert.equal(saved.pinClip,'same');
+  assert.deepEqual(saved.turns[0].hook,{...hook,origin:'provider'});
+  const full={...noSharing,frames:true,transcript:true,details:true,notes:true,history:true};
+  const next=chatRequest({...input,range:undefined,video,chat:saved,sharing:full});
+  assert.deepEqual(next.history,[]);
+  assert.equal(next.sharing.history,false);
+  for(const result of [{...hook,frame:45},{...hook,frame:-1},undefined]){
+    assert.throws(()=>book.recordHook({...request,turn:'new'},{type:'studio_reply',role:'Director',text:'Review',hook:result},'provider'));
+  }
+  assert.equal(book.forVideo(video).chats[0].turns.length,1);
+});

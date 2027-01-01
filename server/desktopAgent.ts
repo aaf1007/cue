@@ -1,4 +1,5 @@
 import {alternateOpening} from '../shared/opening.ts';
+import {openingEvidence, readFinding, HookError} from './hookReview.ts';
 import {canon} from '../shared/comparison.ts';
 import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
 import {currentSkillGeneration, graphicsEngineFor} from './skillLibrary.ts';
@@ -80,7 +81,8 @@ function fields(input: unknown, keys: readonly string[]): Record<string, unknown
 }
 
 function readRequest(input: unknown): DesktopRequest {
-  const value = fields(input, ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'guidance', 'range', 'reference', 'match', 'motion', 'motionPreview', 'motionSuggestion', 'referenceShot', 'direction', 'sceneLabels', 'skills', 'effort', 'revise']);
+  const common = ['project', 'conversation', 'turn', 'message', 'base', 'selection', 'model', 'policy', 'history', 'sharing', 'range', 'effort'];
+  const value = fields(input, [...common, 'guidance', 'reference', 'match', 'motion', 'motionPreview', 'motionSuggestion', 'referenceShot', 'direction', 'sceneLabels', 'skills', 'revise', 'reviewOpening']);
   requireInput(value.skills === undefined || validSkills(value.skills));
   requireInput(value.effort === undefined || EFFORTS.some(({id}) => id === value.effort));
   requireInput(value.direction === undefined || validDirection(value.direction));
@@ -108,6 +110,11 @@ function readRequest(input: unknown): DesktopRequest {
   const flags = fields(value.sharing === undefined ? {} : value.sharing, sharingKeys);
   requireInput(Object.values(flags).every(flag => typeof flag === 'boolean'));
   const sharing = Object.fromEntries(sharingKeys.map(key => [key, flags[key] === true])) as Sharing;
+  if (value.reviewOpening !== undefined) {
+    fields(input,[...common,'reviewOpening']);
+    requireInput(value.reviewOpening===true && policy==='Ask' && selection===null && !history.length &&
+      sharing.details && !sharing.history && !sharing.notes && (range as DesktopRequest['range'])?.from===0);
+  }
   requireInput(value.sceneLabels === undefined || typeof value.sceneLabels === 'boolean' &&
     (!value.sceneLabels || sharing.details && !!value.direction && !value.motion && !range));
   if (value.revise !== undefined) {
@@ -537,6 +544,10 @@ async function prepare(req: DesktopRequest, snapshot: Snapshot, conversation: Co
   const {sharing, range} = req;
   const {edit, rules, selection} = snapshot;
   const eligible = snapshot.media.filter(m => !snapshot.protected(m.src) && (!m.proxy || !snapshot.protected(m.proxy)));
+  if (req.reviewOpening) {
+    const result=await openingEvidence(req,{edit,eligible,protectedProject:!!rules.length || eligible.length!==snapshot.media.length},signal);
+    return {...result,canOrder:false,aliases:{source:new Map(),clip:new Map(),text:new Map(),sound:new Map(),comment:new Map()}};
+  }
   const inspected = req.direction && sharing.details && !hasContent(edit)
     ? await inspectFootage(req.project, eligible, signal, snapshot.sampled) : undefined;
   const media = inspected ? eligible.filter(m => inspected.get(m.src)?.status !== 'unavailable') : eligible;
@@ -901,8 +912,10 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
   await revalidate(req, snapshot);
   signal.throwIfAborted();
   const conversation = await conversationFor(req, true);
+  let tokens:number|undefined;
   const output = await runProvider({
     model, effort:req.effort, prompt, samples, signal,
+    onUsage: req.reviewOpening ? usage => {tokens=usage.inputTokens+usage.outputTokens;} : undefined,
     // Reading a full storyboard can take longer than a quick sample.
     timeoutMs:samples.some(sample => sample.cells) ? 20*60_000 : undefined,
     beforeDispatch: async () => {
@@ -915,6 +928,13 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
     },
   });
   signal.throwIfAborted();
+  if (req.reviewOpening) {
+    // A critique owns no edit, target or history receipt, even if a model supplies one.
+    await revalidate(req,snapshot);
+    signal.throwIfAborted();
+    requireSharing(req);
+    return readFinding(output,req.range!.to,tokens);
+  }
   const answer = parseReply(output, {requireJson: true});
   if (request.film) {
     await revalidate(req,snapshot);
@@ -973,6 +993,7 @@ async function send(request: Pending, requireSharing: (req: DesktopRequest) => v
 function failure(res: Response, error: unknown): void {
   if (res.destroyed) return;
   if (error instanceof RequestError) res.status(error.status).json({error: error.message});
+  else if (error instanceof HookError) res.status(error.status).json({error:error.message});
   else if (error instanceof SkillSelectionError) res.status(409).json({error:error.message});
   else if (error instanceof DirectionConflict || error instanceof SceneError || error instanceof InvalidStoryboard || error instanceof ShotRhythmError) {
     res.status(422).json({error:error.message});

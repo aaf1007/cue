@@ -641,3 +641,44 @@ test('a personal look is frozen into the first edit and malformed or unrelated p
   }
   assert.equal((await desktopLibrary()).videos.filter(v => v.projectId === projectId).length,1);
 });
+
+test('saving a team storyboard twice creates one editable video and never replaces later work',async()=>{
+  const id=crypto.randomUUID();
+  const shots=[{text:'Whose tracks?',seconds:2},{text:'A river otter',seconds:3}];
+  const input={id,draft:{title:'The river bank',shots}};
+  const url='team-drafts';
+  const [first,again]=await Promise.all([api<DesktopVideo>(url,input),api<DesktopVideo>(url,input)]);
+  assert.deepEqual(first,again);
+  assert.equal(first.id,'v-'+id);
+  assert.deepEqual(first.mediaIds,[]);
+  const file=projectPath(first.id,'edit.json');
+  const edit:EditDoc=JSON.parse(await fs.readFile(file,'utf8'));
+  assert.deepEqual(edit.clips,[]);
+  assert.deepEqual(edit.scenes?.map(scene=>[scene.from,scene.frames]),[[0,60],[60,90]]);
+  assert.deepEqual(edit.scenes?.map(scene=>scene.name),shots.map(shot=>shot.text));
+  assert.equal(edit.scenes?.every(scene=>scene.layers.some(layer=>layer.type==='text')),true);
+  const revised={...edit,notes:'Leave my version alone'};
+  await fs.writeFile(file,JSON.stringify(revised));
+  await initializeDesktopLibrary();
+  assert.equal((await api<DesktopVideo>(url,input)).id,first.id);
+  assert.equal((await desktopLibrary()).videos.filter(v=>v.projectId===first.projectId).length,1);
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')),revised);
+});
+
+test('a malformed team draft or collision with another video leaves no project behind',async()=>{
+  const id=crypto.randomUUID();
+  const shots=[{text:'Title',seconds:1},{text:'Closing line',seconds:10}];
+  const draft={title:'Simple',shots};
+  const before=await desktopLibrary();
+  for (const body of [{id,draft,mediaIds:['one']},{id:'outside',draft},{id,draft:{...draft,shots:[shots[0]]}},
+    {id,draft:{...draft,shots:[...shots,{text:'x',seconds:1,src:'private'}]}}]) {
+    assert.equal((await request('team-drafts',body)).status,400);
+  }
+  const other=path.join(VIDEOS,'v-'+id);
+  await fs.mkdir(other);
+  await fs.writeFile(path.join(other,'keep'),'mine');
+  assert.equal((await request('team-drafts',{id,draft})).status,500);
+  assert.equal(await fs.readFile(path.join(other,'keep'),'utf8'),'mine');
+  assert.ok(!(await fs.readdir(VIDEOS)).includes('p-'+id));
+  assert.deepEqual(await desktopLibrary(),before);
+});

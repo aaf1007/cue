@@ -116,7 +116,7 @@ export function CreatorInsights({edits, onOpen}: {
             </>}
           </div>
           {linkError && <p role="alert">{linkError}</p>}
-          <VideoRanking key={saved ? saved.platform + saved.importedAt : 'sample'} videos={report.videos} comparison={saved?.comparison}
+          <VideoRanking key={saved ? saved.platform + saved.importedAt : 'sample'} report={report} comparison={saved?.comparison}
             edit={(video,metric) => saved && <LinkedEdit {...{edits, reports, onOpen, metric}} current={saved}
               linked={saved.links.get(video.id)} busy={linking} onChange={id => void linkEdit(video.id, id)}/>}/>
         </div>}

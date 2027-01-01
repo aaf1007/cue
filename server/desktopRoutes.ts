@@ -5,6 +5,7 @@ import type {DesktopMedia} from '../shared/desktopLibrary.ts';
 import {protectedSource, sourceRulesForMedia, type SourceRule} from '../shared/sourcePrivacy.ts';
 import type {EditDoc, MediaInfo} from '../shared/types.ts';
 import {registerDesktopAgent} from './desktopAgent.ts';
+import {registerTeamReplies} from './teamReply.ts';
 import {registerCreatorSync} from './creatorSync.ts';
 import {
   DesktopDamageError, desktopLibrary, isProjectRecording, mediaById, recordingState, registerDesktopLibrary, relinkDesktopMedia,
@@ -130,6 +131,7 @@ export async function registerDesktopRoutes(app: Express, {onRelink}: {
   registerMaskCorrections(app);
   registerDesktopStorage(app);
   registerDesktopAgent(app);
+  registerTeamReplies(app);
   registerCreatorSync(app);
   app.use('/api/project/:name', (req, res, next) => {
     try {

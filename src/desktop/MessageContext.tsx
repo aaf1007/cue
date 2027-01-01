@@ -6,7 +6,7 @@ import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import {MOVE_NAMES} from '../../shared/effects.ts';
 import {defaultMatch, validMatch, type MatchChoices} from '../../shared/referenceMatch.ts';
 import {transitionName} from '../../shared/transitions.ts';
-import {allowedSharing, chatRequest, checkPreview, matchVideoMessage, recentTurns, referenceStillCount, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
+import {allowedSharing, canShareTurn, chatRequest, checkPreview, matchVideoMessage, recentTurns, referenceStillCount, type Chat, type ChatInput, type Sharing} from './agentChat.ts';
 import {desktopApi} from './api.ts';
 import {messageOf, providerName, revoke} from './AgentDialogs.tsx';
 import {MatchControls} from './MatchControls.tsx';
@@ -111,7 +111,7 @@ export function MessageContext({input, chat, ready, setReady, references = [], m
     ['frames', 'Still frames'],
     ['transcript', 'Transcript'],
     ['notes', 'Notes & style guidance', !!input.range || !sharing.details || !sharing.transcript],
-    ['history', 'Previous messages', !!input.range || !input.chat.turns.some(turn => !turn.motion) || !sharing.notes || !sharing.frames],
+    ['history', 'Previous messages', !!input.range || !input.chat.turns.some(canShareTurn) || !sharing.notes || !sharing.frames],
   ];
   const change = (key: keyof Sharing, checked: boolean): void => {
     if (key === 'details' && !checked) {
