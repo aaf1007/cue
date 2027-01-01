@@ -33,6 +33,7 @@ function run(...args) {
 try {
   run('--test', '--test-concurrency=3', ...suites.map(name => 'scripts/' + name + '.test.ts'));
   run('scripts/check-creator-workspace.mjs', '--staged');
+  run('scripts/check-hook-review.mjs');
   run('scripts/verify-editor.mjs', '--workspaces', '--uncached-history');
   run('scripts/check-offline-render.mjs', '--staged');
 } finally {

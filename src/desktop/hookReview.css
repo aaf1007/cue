@@ -1,0 +1,12 @@
+.cue-hook {
+  & .hook-length { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 7px; }
+  & .hook-length strong { justify-self: end; font-variant-numeric: tabular-nums; }
+  & .hook-length input { grid-column: 1/-1; accent-color: var(--accent); width: 100%; padding: 0; margin: 0; }
+  & .hook-strip { display: flex; margin-block: 12px 20px; border-radius: 8px; overflow: hidden; gap: 2px; }
+  & .hook-strip i { flex-basis: 0; overflow: hidden; display: grid; place-items: center; white-space: nowrap;
+    height: 34px; color: var(--accent); font-size: 12px; font-style: normal; font-weight: 550; background: var(--accent-soft); }
+  & .hook-strip i:nth-child(even) { background: var(--fill); color: var(--text); }
+  & .hook-read { display: flex; align-items: flex-start; gap: 12px; color: var(--text); }
+  & .hook-read > svg { width: 36px; flex: none; }
+  & .hook-read p { margin: 4px 0 0; color: var(--muted); }
+}
