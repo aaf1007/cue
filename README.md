@@ -108,6 +108,8 @@ A skill can guide the edit, draw editable shots with a local engine, or do both.
 
 Choose **Review installation** to see the exact version, instructions and access. You can install Chapter labels as **Guides only** or **Include engine**. The optional engine makes separate text, number and shape layers on a transparent canvas. Enter one short label per shot in the approved copy, for example `Capture | Arrange | Share`. Keep each label to 22 characters or fewer. Use **Check bundled version** to review changes after an app update. Installing an update keeps a disabled skill off.
 
+For any compatible engine, open **Exact sample inputs** in the installation review. Choose **Run on sample** to try the reviewed version in the local graphics worker. Play the two-second shot or drag through individual frames. The sample uses Cue’s own data and needs no project or AI account. To stop a run, choose **Stop sample** or leave the review. Reopen the review to run again. Installation is a separate choice.
+
 For the optional local graphics engine API, see [Editable graphics engines](#editable-graphics-engines).
 
 1. Open **Skills**. Paste a public GitHub repository link if it contains one skill folder. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder outside global agent skill directories. Cue looks for `SKILL.md`, `cue-engine.json` or both.
@@ -670,6 +672,7 @@ The source is a synchronous expression returning a function. The manifest must f
 All routes below are desktop POSTs under `/api/desktop/`.
 
 1. Send the standard folder or GitHub input to `skills/preview`. Inspect `skill.engine` for the operation, API, permissions, version and digest. If `engineUnavailable` is set, offer only the usable guides. An engine-only package with no compatible operation fails import.
+   If the response includes `sample`, show those exact inputs before offering a trial. Send only `{token,engineDigest,approve:true}` to `skills/sample` to get a validated scene. The engine gets one trial per review, even if it fails. A library change or the five-minute expiry invalidates the review.
 2. Send `{action:"install",token}` to `skills` for written guides alone. Installing a reviewed engine also requires `engineDigest` from that preview. Updates require `replace` and another review. Chat sends only selected written guidance to the planner.
 3. Send a motion request with `project`, `base`, `conversation`, `brief` and a 32-bit unsigned `seed` to `motion/engine-review`. Include `reference` or `motionPreview` when applicable. Omit `skill` for an automatic match or pass the installed skill ID. A missing choice fails without switching to another renderer.
 4. Show the returned skill pin, engine version, permissions, complete per-shot `inputs` and output kind. Send only `{token,approve:true}` or `{token,approve:false}` to `motion/engine-run`. Each review lasts five minutes and can be spent once. Another library write revokes it. A changed project or input needs a new review. Disconnecting cancels a run.

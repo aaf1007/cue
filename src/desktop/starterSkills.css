@@ -29,3 +29,9 @@
 .starter-frame > svg:first-child { width: 129%; left: -14.5%; }
 .starter-rename { display: flex; gap: 12px; align-items: center; font-size: 13px; margin: 12px 0 5px; }
 .starter-rename input { min-width: 0; flex: 1; border-radius: 9px; background: var(--raised); }
+
+.cue-engine-sample details { margin-bottom: 12px; }
+.cue-engine-sample summary { cursor: pointer; font-weight: 550; }
+.cue-sample-controls { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+.cue-sample-controls input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.cue-sample-controls span { min-width: 7ch; text-align: right; }

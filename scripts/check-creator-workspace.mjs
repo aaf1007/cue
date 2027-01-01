@@ -13,6 +13,7 @@ async function check() {
   const page = desktopControls(await launch({width:1190, height:760}));
   const origin = 'https://editor.invalid/';
   const errors = [];
+  const trials = [];
   const click = text => pressText(page,'button',text);
   const wait = text => page.waitFor('document.body.innerText.includes(' + JSON.stringify(text) + ')');
   const file = path.resolve('report.csv');
@@ -29,6 +30,11 @@ async function check() {
           return;
         }
         assert.notEqual(url,'api/desktop/insights');
+        if (url === 'api/desktop/skills/sample') {
+          trials.push(JSON.parse(request.postData));
+          // Hold the first request in transit so Stop works even on a fast Mac.
+          if (trials.length === 1) return;
+        }
         assert.doesNotMatch(request.postData ?? '',/Cloud study|7456201827401361678/);
         const headers = new Headers(request.headers);
         if (headers.has('origin')) headers.set('origin','cue://app');
@@ -64,6 +70,31 @@ async function check() {
     await page.waitFor('document.querySelector("[data-motion-scene=sample]")?.textContent.includes("Capture")');
     await click('Review installation');
     await wait('Include engine');
+    assert.deepEqual(trials,[]);
+    const sample = 'document.querySelector(".cue-engine-sample")';
+    assert.equal(await page.evaluate(sample+'?.querySelector("pre")?.textContent.includes("First take")'),true);
+    await click('Run on sample');
+    await wait('Stop sample');
+    assert.equal(await page.evaluate('document.querySelector("dialog footer input[type=checkbox]").disabled'),true);
+    await click('Stop sample');
+    await wait('Sample stopped.');
+    await click('Cancel');
+    await click('Review installation');
+    await click('Run on sample');
+    await page.waitFor(sample+'?.querySelector("[data-motion-scene=sample]")?.textContent.includes("First take")');
+    assert.equal(trials.length,2);
+    assert.notEqual(trials[0].token,trials[1].token);
+    assert.deepEqual(Object.keys(trials[1]).sort(),['approve','engineDigest','token']);
+    assert.equal(trials[1].approve,true);
+    const range = sample+'.querySelector("input[type=range]")';
+    await page.press('.cue-engine-sample [aria-label="Play sample"]');
+    await page.waitFor(range+'.valueAsNumber > 0');
+    await page.press('.cue-engine-sample [aria-label="Pause sample"]');
+    await page.evaluate(range+'.focus()');
+    await page.key('Home');
+    await page.key('ArrowRight');
+    await page.waitFor(range+'.value === "1"');
+    assert.equal(await page.evaluate('document.querySelector("dialog footer input[type=checkbox]").checked'),false);
     await page.press('dialog footer input[type=checkbox]');
     await click('Include engine');
     await wait('is installed and on');
