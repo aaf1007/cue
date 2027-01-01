@@ -15,7 +15,7 @@ try {
 
 const suites = [
   'cutPlayback', 'desktopSaveFailure', 'desktopRecoveryUi', 'start-over', 'secondaryPreview',
-  'motionInspector', 'motionReview', 'motionStage', 'render-motion', 'sceneGradient', 'skillLibraryUi',
+  'motionInspector', 'motionReview', 'motionStage', 'render-motion', 'sceneGradient', 'skillLibraryUi', 'requestImages',
   'offline-exports', 'welcome', 'welcomeState', 'creatorWorkspace',
 ];
 
