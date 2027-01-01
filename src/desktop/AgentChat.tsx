@@ -35,6 +35,8 @@ import {ChatDialog, ComparisonDialog, messageOf, providerName, revoke, type Comp
 import {desktopApi} from './api.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {Decisions} from './Decisions.tsx';
+import {TimingCheck} from './TimingCheck.tsx';
+import type {EditorSnapshot} from './VideoWorkspace.tsx';
 import {checkDirection, delegateMessage} from '../../shared/direction.ts';
 import {activeDirection, answerPrompt, awaiting} from './directionBook.ts';
 import {useEditing} from './EditingContext.tsx';
@@ -181,6 +183,8 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const [agents, setAgents] = useState<ProviderAvailability>();
   const [check, checkAgain] = useReducer(count => count + 1, 0);
   const [decisions,setDecisions] = useState(false);
+  const [timing,setTiming] = useState<EditorSnapshot>();
+  const analyzers = library.filter(skill=>skill.enabled && skill.engine?.operation==='analyze-timing');
   const question = direction.mode==='direct' ? awaiting(direction) : undefined;
   const replyPrompt = question && answerPrompt(question.question);
   const [history, setHistory] = useState(false);
@@ -264,6 +268,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     resetContext();
     setHistory(false);
     setDecisions(false);
+    setTiming(undefined);
     return () => lifetime.abort();
   }, [context, protectionsChanged, permissionChanged]);
   useLayoutEffect(()=>{
@@ -275,13 +280,14 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   // The example may live outside the selected recordings, so a new mask on
   // that file need not change the current editor's own rules.
   useEffect(() => {
-    if (!comparison?.example) return;
+    if (!comparison?.example && !timing) return;
     return onEvent(event => {
       if (event.type === 'resync' || (event.type === 'protection' && event.project === video.projectId)) {
         setComparison(undefined);
+        setTiming(undefined);
       }
     });
-  },[comparison,video.projectId]);
+  },[comparison,timing,video.projectId]);
 
   const cancel = (job: Dispatch): void => {
     job.controller.abort();
@@ -784,6 +790,10 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         director.update(video.id,{mode});
       }}/>
       <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
+        onTiming={analyzers.length && !draft && current && hasContent(current.edit) && editor?.snapshot ? ()=>{
+          editor.assistant?.pause();
+          setTiming(editor.snapshot?.());
+        } : undefined}
         onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
           resetContext();
           director.choose(video.id,{choice});
@@ -864,6 +874,8 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
             title={motion ? 'Review motion brief' : 'Send to ' + providerName(selected) + ' (Enter)'} disabled={!motion && !canSend}><IconSend size={18}/></button>}
       </div>
     </form>
+    {timing && analyzers.length>0 && <TimingCheck snapshot={timing} tools={analyzers} getEditor={getEditor}
+      onClose={()=>setTiming(undefined)}/>}
     {decisions && <Decisions video={video.id} edit={current?.edit} busy={busy} onClose={()=>{
       setDecisions(false);
       resetContext();

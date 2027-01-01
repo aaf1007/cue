@@ -64,6 +64,12 @@ try {
   const brisk = await post('/preview',{folder:'Quick',files:[{path:'SKILL.md',
     text:'---\nname: punchy\ndescription: Fast energetic pacing.\n---\nTrim dead air.'}]});
   await post('',{action:'install',token:brisk.token});
+  if (!aerial) {
+    const engine={api:1,id:'timing-test',version:'1.0.0',operation:'analyze-timing',permissions:['shot-lengths'],
+      source:'({fps,frames})=>fps===30 && frames.join()==="45,30"?[{shot:2,flag:"faster"}]:[]'};
+    const timing=await post('/preview',{folder:'Timing',files:[{path:'cue-engine.json',text:JSON.stringify(engine)}]});
+    await post('',{action:'install',token:timing.token,engineDigest:timing.skill.engine.digest});
+  }
   await page.close();
   await start();
   const gate = path.join(root,'pause');
@@ -201,6 +207,28 @@ try {
   await page.waitFor(q('.cue-work-state')+'?.innerText.includes("Applied") && !!'+q('.cue-export-button')+'?.offsetWidth');
   await page.waitFor('[...document.querySelectorAll(".shot-picture")].filter(el=>el.checkVisibility() && el.querySelector("video")?.readyState>=2).length>=3');
   await capture('kept');
+  if (!aerial) {
+    const count=(await calls()).length;
+    await page.press('.cue-direction-bar button[aria-label^="Skills"]');
+    assert.equal(await page.evaluate('!!'+q('[data-lead="timing-test"]')),false);
+    await click('.direction-menu:popover-open','Check pacing…');
+    const dialog='.cue-timing-dialog';
+    await page.press(dialog+' summary');
+    await wait('60, 45, 30');
+    await page.evaluate(q(dialog+' input')+'.focus()');
+    await page.key('ArrowUp');
+    await page.waitFor(q(dialog+' code')+'.innerText==="45, 30"');
+    await click(dialog,'Run check');
+    await wait('Pace picks up');
+    await capture('timing');
+    await page.press(dialog+' [title="Jump to shot 3"]');
+    await page.waitFor('!'+q(dialog)+' && __studio.frame===105');
+    assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+    assert.equal(await page.evaluate('__studio.undoDepth'),1);
+    assert.equal((await calls()).length,count);
+    await post('',{action:'remove',id:'timing-test'});
+    console.log('ok    Checked shots 2–3 in isolation, jumped to frame 105 with no edit, undo or provider request');
+  }
   const tracks = '.cue-video-bar [aria-label="Show tracks"]';
   await page.key('Tab');
   await page.evaluate(q(tracks)+'.focus()');
