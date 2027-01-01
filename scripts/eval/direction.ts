@@ -1,10 +1,11 @@
 // Manual Cue sessions, separate from the live comparison across tools.
 // Nothing in this module starts an editor, contacts a model or shares a file.
 import {randomUUID} from 'node:crypto';
-import {existsSync,mkdirSync,mkdtempSync,renameSync,rmSync} from 'node:fs';
+import {copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,renameSync,rmSync} from 'node:fs';
 import path from 'node:path';
 import {StudyError,type Brief,type Study} from './protocol.ts';
-import {cueRevision,digest,pinCueRevision} from './run.ts';
+import {cueRevision,digest,pinCueRevision,type Attempt,type Manifest} from './run.ts';
+import {compareEdits,measureExport,referenceTone} from './metrics.ts';
 import {inputFile,pathsFor,readJson,shuffled,template,validateStudy,writeJson} from './study.ts';
 
 const conditions = ['quick','guided','storyboard','ongoing'] as const;
@@ -43,14 +44,18 @@ async function fingerprint(dir:string,study:Comparison) {
   return inputs;
 }
 
+function schedule(study:Comparison) {
+  const tasks=study.briefs.flatMap(({id:brief})=>conditions.flatMap(arm=>
+    Array.from({length:study.repeats},(_,i)=>({id:randomUUID(),brief,arm,run:i+1}))));
+  return shuffled(tasks,study.seed,'direction');
+}
+
 export async function planDirection(dir:string) {
   const target=path.join(dir,'sessions');
   if (existsSync(target)) throw new StudyError('A direction schedule already exists. Start a new folder for another comparison.');
   const study=readJson<Comparison>(inputFile(dir,'direction.json'));
   const inputs=await fingerprint(dir,study);
-  const tasks=study.briefs.flatMap(({id:brief})=>conditions.flatMap(arm=>
-    Array.from({length:study.repeats},(_,i)=>({id:randomUUID(),brief,arm,run:i+1}))));
-  const trials=shuffled(tasks,study.seed,'direction');
+  const trials=schedule(study);
   const staging=mkdtempSync(path.join(dir,'.sessions-'));
   try {
     pinCueRevision(staging);
@@ -67,6 +72,86 @@ export async function planDirection(dir:string) {
     writeJson(path.join(staging,'plan.json'),plan);
     renameSync(staging,target);
     return plan;
+  } finally {
+    rmSync(staging,{recursive:true,force:true});
+  }
+}
+
+export type Participation = {
+  calls:number; creatorSeconds:number; interruptions:number; corrections:number; control:number|null; costUsd:number|null;
+};
+
+function recorded(session:string,limit:number) {
+  const record=readJson<Participation & {matchedSetup:boolean;failure:string|null}>(inputFile(session,'record.json'));
+  const {calls,creatorSeconds,interruptions,corrections,control,costUsd,failure}=record;
+  if (failure!==null && (typeof failure!=='string' || !failure.trim())) throw new StudyError('Supply a reason for a failed session.');
+  if (!failure && (record.matchedSetup!==true || calls>limit)) throw new StudyError('Confirm the setup and call budget, or record a failed session.');
+  if (![calls,interruptions,corrections].every(n=>Number.isSafeInteger(n) && n>=0) ||
+    !Number.isFinite(creatorSeconds) || creatorSeconds<0 ||
+    (control===null ? !failure : ![1,2,3,4,5].includes(control)) ||
+    costUsd!==null && (!Number.isFinite(costUsd) || costUsd<0)) {
+    throw new StudyError('Check the session counts, time, cost and control rating.');
+  }
+  return {direction:{calls,creatorSeconds,interruptions,corrections,control,costUsd},failure};
+}
+
+export async function collectDirection(dir:string) {
+  const sessions=path.join(dir,'sessions');
+  const target=path.join(dir,'comparison');
+  if (existsSync(target)) throw new StudyError('This comparison is already collected.');
+  if (!lstatSync(sessions).isDirectory()) throw new StudyError('Use the original sessions folder.');
+  const plan=readJson<Awaited<ReturnType<typeof planDirection>>>(inputFile(sessions,'plan.json'));
+  const study=readJson<Comparison>(inputFile(dir,'direction.json'));
+  const inputs=await fingerprint(dir,study);
+  const equal=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+  if (!equal(study,plan.study) || !equal(inputs,plan.inputs) || cueRevision(sessions)!==plan.revision) {
+    throw new StudyError('The study, build or input files changed after planning.');
+  }
+
+  // Regenerate the schedule from the pinned seed. Fresh random IDs keep
+  // filenames and private session numbers out of the reviewer materials.
+  const trials=schedule(study);
+  const records=trials.map((trial,i)=>{
+    const session=path.join(sessions,String(i+1));
+    const brief=study.briefs.find(b=>b.id===trial.brief)!;
+    if (!lstatSync(session).isDirectory() ||
+      !equal(card(study,brief,trial.arm,plan.revision),readJson(inputFile(session,'task.json')))) {
+      throw new StudyError('Session '+(i+1)+' no longer matches its assigned conditions.');
+    }
+    try {
+      return {trial,session,brief,...recorded(session,study.maxCalls)};
+    } catch (error) {
+      throw new StudyError('Session '+(i+1)+' · '+(error as Error).message);
+    }
+  });
+
+  const staging=mkdtempSync(path.join(dir,'.comparison-'));
+  try {
+    const manifest:Manifest={mode:'direction',study,versions:{maxCalls:study.maxCalls},inputs,trials};
+    writeJson(path.join(staging,'manifest.json'),manifest);
+    writeJson(path.join(staging,'cue-version.json'),{revision:plan.revision});
+    for (const {trial,session,brief,direction,failure} of records) {
+      const run=path.join(staging,'runs',trial.id);
+      mkdirSync(run,{mode:0o700,recursive:true});
+      const result:Attempt={...trial,direction,pid:process.pid,status:failure ? 'failed':'complete'};
+      if (failure) result.failure=failure;
+      else {
+        const tone=brief.reference ? await referenceTone(inputFile(dir,brief.reference),brief.duration) : undefined;
+        const measure=async (name:string)=>{
+          const copy=path.join(run,name);
+          copyFileSync(inputFile(session,name),copy);
+          return measureExport(copy,brief,tone);
+        };
+        const before=await measure('initial.mp4');
+        const after=await measure('revision.mp4');
+        result.initial={metrics:before.metrics};
+        result.revision={metrics:after.metrics};
+        result.changes=compareEdits(before,after,brief.expected);
+      }
+      writeJson(path.join(run,'result.json'),result);
+    }
+    renameSync(staging,target);
+    return target;
   } finally {
     rmSync(staging,{recursive:true,force:true});
   }

@@ -50,10 +50,18 @@ export function reportFor(dir: string) {
       const complete = group.filter(a => a.status === 'complete');
       const failures = group.filter(a => a.status === 'failed').length;
       const finished = failures + complete.length;
+      const records = group.flatMap(a => a.direction ?? []);
+      const costs = records.flatMap(r=>r.costUsd ?? []);
+      const direction = records.length ? {
+        creatorSeconds:mean(records.map(r=>r.creatorSeconds)), calls:mean(records.map(r=>r.calls)),
+        interruptions:mean(records.map(r=>r.interruptions)), corrections:mean(records.map(r=>r.corrections)),
+        control:mean(records.flatMap(r=>r.control ?? [])),
+        costUsd:costs.length===records.length ? costs.reduce((total,cost)=>total+cost,0) : null,
+      } : undefined;
       return {brief:id,heldOut,arm,completed:complete.length,failed:failures,pending:study.repeats - finished,
         completion:finished ? complete.length / finished : null,
         score:mean(complete.flatMap(a => a.rating?.score ?? [])), blockers:group.filter(a => a.blockers.length).length,
-        resources:resources(group)};
+        direction,resources:resources(group)};
     });
   });
   const versions = {...manifest.versions, cue:cueRevision(dir)};
@@ -63,10 +71,10 @@ export function reportFor(dir: string) {
 
 export function report(dir: string): void {
   const output = reportFor(dir);
-  console.log(output.mode === 'demo' ? 'Synthetic practice data' : 'Live study',
+  console.log(output.mode === 'demo' ? 'Synthetic practice data' : output.mode === 'direction' ? 'Recorded direction study' : 'Live study',
     '·',output.reviewers,'of',output.requiredReviewers,'reviewers');
-  console.table(output.summary.map(({resources,...row}) =>
-    ({...row,elapsedSeconds:Math.round((resources.elapsedMs.total ?? 0)/1000),tokens:resources.tokens.total,USD:resources.costUsd.total})));
+  console.table(output.summary.map(({resources,direction,...row}) => direction ? {...row,...direction} :
+    {...row,elapsedSeconds:Math.round((resources.elapsedMs.total ?? 0)/1000),tokens:resources.tokens.total,USD:resources.costUsd.total}));
   const file = path.join(dir,'report.json');
   writeJson(file + '.tmp',output);
   renameSync(file + '.tmp',file);
@@ -76,14 +84,15 @@ export function report(dir: string): void {
 // Re-run local measurements on the saved exports without invoking any provider.
 export async function remeasure(dir: string): Promise<void> {
   const manifest = manifestFor(dir);
+  const inputs = manifest.mode==='direction' ? path.dirname(dir) : dir;
   for (const run of attempts(dir,manifest)) {
     if (run.status !== 'complete') continue;
     const brief = manifest.study.briefs.find(b => b.id === run.brief)!;
     const folder = path.join(dir,'runs',run.id);
-    if (brief.reference && await digest(path.resolve(dir,brief.reference)) !== manifest.inputs[brief.reference]) {
+    if (brief.reference && await digest(path.resolve(inputs,brief.reference)) !== manifest.inputs[brief.reference]) {
       throw new StudyError('The study reference changed. Restore it before recomputing measurements.');
     }
-    const tone = brief.reference ? await referenceTone(path.resolve(dir,brief.reference),brief.duration) : undefined;
+    const tone = brief.reference ? await referenceTone(path.resolve(inputs,brief.reference),brief.duration) : undefined;
     const before = await measureExport(path.join(folder,'initial.mp4'),brief,tone);
     const after = await measureExport(path.join(folder,'revision.mp4'),brief,tone);
     run.initial!.metrics = before.metrics;

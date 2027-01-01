@@ -3,7 +3,7 @@ import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {prepare} from './eval/live.ts';
 import {demo} from './eval/demo.ts';
-import {directionTemplate,planDirection} from './eval/direction.ts';
+import {collectDirection,directionTemplate,planDirection} from './eval/direction.ts';
 import {importScores,makeReview} from './eval/review.ts';
 import {report,remeasure} from './eval/report.ts';
 import {StudyError, type Study} from './eval/protocol.ts';
@@ -14,6 +14,7 @@ const help = `Cue motion evaluation
   node scripts/eval.ts init DIR
   node scripts/eval.ts direction-init DIR
   node scripts/eval.ts direction-plan DIR
+  node scripts/eval.ts direction-collect DIR
   node scripts/eval.ts prepare DIR [LOCAL_CLONES]
   node scripts/eval.ts run DIR --live [--arm cue|launch|remotion] [--brief ID] [--run N]
   node scripts/eval.ts review DIR
@@ -73,6 +74,7 @@ async function main(): Promise<void> {
     const plan=await planDirection(dir);
     return console.log(plan.trials.length,'private session cards in',path.join(dir,'sessions'));
   }
+  if (command === 'direction-collect') return console.log('Private comparison ready in',await collectDirection(dir));
   if (command === 'init') {
     mkdirSync(dir,{mode:0o700});
     writeJson(file,template());
