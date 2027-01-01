@@ -130,6 +130,20 @@ Find a moment that establishes the place. Keep narration in order.
 Let gestures finish before cutting. Check that the last shot feels settled.
 ```
 
+#### Prepare a skill for sharing
+
+Use a clean folder with `SKILL.md`, a compatible `cue-engine.json` or both. Include a licence file or set `license` alongside `name` and `description` in the guide. Put linked text guides directly in `references/` with short names like `beats.md` or `opening-shot.txt`. Leave out project files, personal settings, media, hidden folders, extra tools and scripts. Review each line for sensitive material, including anything inside the engine source.
+
+From a Cue checkout, run the first command to inspect the complete local package. For an update, add `--against ./previous-export` to both commands to check the same publisher and skill, require a newer version and see the changes. Supply the printed review ID only if you have the rights to distribute every file.
+
+```sh
+node scripts/review-skill.ts ./draft --publisher "Your studio" --version 1.0.0
+node scripts/review-skill.ts ./draft --publisher "Your studio" --version 1.0.0 \
+  --confirm-rights REVIEW_ID --export ./new-export
+```
+
+The second command creates a new folder. It never submits, publishes or installs a skill. Changing the reviewed text, publisher or version requires a new review ID. Cue checks the exported `cue-package.json` against the exact file list, normalized UTF-8 text and engine requirements when importing. Compare the digest with one you trust. The publisher name is self-declared and the package carries no identity verification.
+
 ### Borrow from a reference
 
 In **New video**, add the main take first. Add any screen recordings and B-roll as extra footage. Choose **+ Reference** for the example. It stays off the timeline. On an existing video, open **Studio → Match**. Cue can build a preview on this Mac without signing in to a provider.
