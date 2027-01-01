@@ -1,4 +1,11 @@
-.cue-hook {
+.cue-desktop .cue-chat dialog.cue-hook {
+  & textarea { display: block; margin-top: 5px; width: 100%; padding: 8px 10px; resize: vertical; background: var(--fill);
+    color: inherit; font: inherit; border: 1px solid var(--line); border-radius: 10px; }
+  & .cue-reference-detail { margin-block: 0 16px; }
+  & .cue-reference-detail button { text-align: center; }
+  & .cue-outgoing pre { overflow-wrap: anywhere; }
+  & .cue-request-frames { grid-template-columns: repeat(auto-fit,minmax(min(108px,100%),1fr)); }
+  & [role=alert] { color: var(--danger); }
   & .hook-length { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 7px; }
   & .hook-length strong { justify-self: end; font-variant-numeric: tabular-nums; }
   & .hook-length input { grid-column: 1/-1; accent-color: var(--accent); width: 100%; padding: 0; margin: 0; }

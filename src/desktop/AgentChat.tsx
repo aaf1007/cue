@@ -895,7 +895,8 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
             title={motion ? 'Review motion brief' : 'Send to ' + providerName(selected) + ' (Enter)'} disabled={!motion && !canSend}><IconSend size={18}/></button>}
       </div>
     </form>
-    {opening && <HookReview snapshot={opening} conversation={chat.id} model={model} onClose={()=>setOpening(undefined)}
+    {opening && <HookReview snapshot={opening} conversation={chat.id} model={selected} ready={ready} getEditor={getEditor}
+      allowFrames={allowFrames} allowTranscript={allowTranscript} onEnableSharing={props.onEnableSharing} onClose={()=>setOpening(undefined)}
       onNote={(request,reply,origin)=>{book.recordHook(request,reply,origin);setOpening(undefined);}}/>}
     {decisions && <Decisions video={video.id} edit={current?.edit} busy={busy} onClose={()=>{
       setDecisions(false);
