@@ -62,3 +62,39 @@ test('stale windows, corrupt preferences and storage failures cannot silently ar
     assert.equal(disk.getItem(),invalid);
   }
 });
+
+test('teams that would look identical in the switcher cannot be created or renamed',()=>{
+  const book=new TeamStore(memory());
+  book.create(profile);
+  assert.throws(()=>book.create({...profile,name:' REELS '}),/already/);
+  const id=book.create({...profile,name:'Highlights'});
+  book.schedule(id,plan);
+  assert.throws(()=>book.edit(id,{...profile,name:'Ｒｅｅｌｓ'}),/already/);
+  assert.equal(book.room(id).settings.name,'Highlights');
+  assert.ok(book.room(id).routine);
+});
+
+test('extra stored actions, duplicate project identities or malformed schedules never activate on reload',()=>{
+  const disk=memory();
+  const book=new TeamStore(disk);
+  const id=book.create(profile);
+  book.schedule(id,plan);
+  const room=book.room(id);
+  const old={id:crypto.randomUUID(),assignment:{brief:'Hi',output:'chat'},started:1,lines:[]};
+  const other={...room,id:crypto.randomUUID(),settings:{...profile,name:'Other'},rounds:[old]};
+  for (const teams of [
+    [{...room,tools:['post']}],
+    [{...room,routine:{...room.routine,next:Number.MAX_SAFE_INTEGER}}],
+    [{...room,routine:{...room.routine,autoInvite:true}}],
+    [{...room,routine:false}],
+    [{...room,rounds:[{...old,send:true}]}],
+    [{...room,rounds:[old]},other],
+  ]) {
+    const raw=JSON.stringify({teams,paused:false});
+    disk.setItem('test',raw);
+    const fresh=new TeamStore(disk);
+    assert.ok(fresh.warning);
+    assert.deepEqual(fresh.snapshot().teams,[]);
+    assert.equal(disk.getItem(),raw);
+  }
+});

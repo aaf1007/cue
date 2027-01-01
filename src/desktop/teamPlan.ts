@@ -18,7 +18,9 @@ export function validTeam(value:unknown):value is TeamSettings {
 // can summon another bot, change the order, or repeat a call.
 export function speakers({bots}:TeamSettings,brief:string):Bot[] {
   if (!teamText(brief,maxBrief)) throw new Error('Write a short brief for your team.');
-  const names=new Set(Array.from(brief.matchAll(/(?:^|[\s,(])@([^\s,!?;:.)]*)/gu),m=>m[1].toLowerCase()));
+  // Punctuation around a handle must never turn a direct request into a
+  // broadcast. Ignore email addresses and reject non-Latin lookalikes.
+  const names=new Set(Array.from(brief.matchAll(/(?<![\p{L}\p{N}\p{M}_])@([\p{L}\p{N}\p{M}_-]*)/gu),m=>m[1].toLowerCase()));
   if (!names.size || names.size===1 && names.has('everyone')) return bots;
   return [...names].map(name=>{
     const bot=bots.find(item=>item.name.toLowerCase()===name);

@@ -15,7 +15,7 @@ export function TeamComposer({settings,value,onChange,input,onSend,disabled}:Pro
   const [cursor,setCursor]=useState(0);
   const [pick,choose]=useState(0);
   const list=useId();
-  const query=brief.slice(0,cursor).match(/(?:^|\s)@([\w-]*)$/)?.[1]?.toLowerCase();
+  const query=brief.slice(0,cursor).match(/(?<![\p{L}\p{N}\p{M}_])@([\w-]*)$/u)?.[1]?.toLowerCase();
   const matches=query===undefined ? [] : settings.bots.filter(bot=>bot.name.toLowerCase().startsWith(query));
   const index=Math.min(pick,matches.length-1);
   let problem='', count=0;

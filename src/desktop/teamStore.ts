@@ -24,13 +24,15 @@ function validLine(line:Line):boolean {
     (decision===undefined || !!answer.invite && (decision==='joined' || decision==='declined'));
 }
 
+const timestamp=(ms:number)=>Number.isSafeInteger(ms) && ms>0 && Number.isFinite(new Date(ms).getTime());
 function validRoom(room:Team):boolean {
   const {routine,rounds}=room;
-  return uuid(room.id) && validTeam(room.settings) && (!routine ||
-    validRoutine(routine.plan) && Number.isSafeInteger(routine.next) && routine.next>0 &&
+  return onlyKeys(room,['id','settings','routine','rounds']) && uuid(room.id) && validTeam(room.settings) &&
+    (routine===undefined || onlyKeys(routine,['plan','next']) && validRoutine(routine.plan) && timestamp(routine.next) &&
     speakers(room.settings,routine.plan.brief).length>0) &&
-    Array.isArray(rounds) && unique(rounds) && rounds.every(round=>
-      uuid(round.id) && validAssignment(round.assignment) && Number.isSafeInteger(round.started) &&
+    Array.isArray(rounds) && rounds.every(round=>
+      onlyKeys(round,['id','started','assignment','lines','done','scheduled','issue']) &&
+      uuid(round.id) && validAssignment(round.assignment) && timestamp(round.started) &&
       (round.done===undefined || round.done===true) && (round.scheduled===undefined || round.scheduled===true) &&
       (round.issue===undefined || teamText(round.issue,600)) &&
       Array.isArray(round.lines) && round.lines.length<=maxBots && round.lines.every(validLine));
@@ -38,9 +40,12 @@ function validRoom(room:Team):boolean {
 
 function check(data:Archive):void {
   if (!onlyKeys(data,['teams','paused']) || typeof data.paused!=='boolean' ||
-    !Array.isArray(data.teams) || !unique(data.teams) || !data.teams.every(validRoom)) {
+    !Array.isArray(data.teams) || !unique(data.teams) || !data.teams.every(validRoom) ||
+    !unique(data.teams.flatMap(team=>team.rounds))) {
     throw new Error('Check the team name, distinct handles, instructions and model choices.');
   }
+  const names=data.teams.map(team=>team.settings.name.normalize('NFKC').trim().toLowerCase());
+  if (new Set(names).size!==names.length) throw new Error('You already have a team with this name. Choose another.');
 }
 
 export class TeamStore {

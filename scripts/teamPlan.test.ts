@@ -11,8 +11,11 @@ test('mentions pick a finite ordered group once and an unknown bot never broadca
   assert.deepEqual(names('Write an opening'),['Kit','Rex','Luna']);
   assert.deepEqual(names('Ask @rex, then @Kit and @Rex!'),['Rex','Kit']);
   assert.deepEqual(names('@Kit and hello@example.com'),['Kit']);
+  assert.deepEqual(names('For “@Kit” only'),['Kit']);
+  assert.deepEqual(names('An opening—@Rex/@Kit'),['Rex','Kit']);
+  assert.deepEqual(names('Send to [@luna] and a.b+work@example.com'),['Luna']);
   assert.deepEqual(names('@everyone'),names('New brief'));
-  for (const text of ['@nobody','@','@Kit @Kitty','@Kit @everyone','@ö','@Kit-too-long']) {
+  for (const text of ['@nobody','@','@Kit @Kitty','@Kit @everyone','@ö','@Kit-too-long','[@nobody]','@Kitø']) {
     assert.throws(()=>names(text));
   }
 });
@@ -33,4 +36,21 @@ test('daily and weekly local schedules skip old slots without replaying a backlo
   assert.equal(nextRun({day:1,time:'09:00'},at(4,9)),at(11,9));
   assert.equal(nextRun({day:1,time:'09:00'},at(8,16)),at(11,9));
   assert.throws(()=>nextRun({day:8,time:'24:00'},at(3,1)));
+});
+
+test('daily wall times survive both clock changes without running the repeated hour twice',()=>{
+  const tz=process.env.TZ;
+  process.env.TZ='America/New_York';
+  try {
+    const at=(month:number,day:number,hour:number)=>new Date(2027,month-1,day,hour,30).getTime();
+    const spring={day:'daily',time:'02:30'} as const;
+    const autumn={day:'daily',time:'01:30'} as const;
+    assert.equal(nextRun(spring,at(3,13,2)),at(3,14,3));
+    assert.equal(nextRun(spring,at(3,14,3)),at(3,15,2));
+    assert.equal(nextRun(autumn,at(11,6,1)),at(11,7,1));
+    assert.equal(nextRun(autumn,at(11,7,1)),at(11,8,1));
+  } finally {
+    if (tz===undefined) delete process.env.TZ;
+    else process.env.TZ=tz;
+  }
 });
