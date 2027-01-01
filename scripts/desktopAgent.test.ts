@@ -2412,6 +2412,7 @@ test('hook review shares just opening evidence once, with the selected model and
   const result=await api<DesktopReply>(dispatch(reviewed.id));
   assert.equal(result.hook?.frame,8);
   assert.equal(result.hook?.alternative,hookReply.alternative);
+  assert.equal(result.hook?.tokens,undefined);
   assert.equal(result.text,hookReply.observation);
   assert.equal(result.suggestion,undefined);
   assert.equal((await post(dispatch(reviewed.id))).status,410);
@@ -2422,6 +2423,29 @@ test('hook review shares just opening evidence once, with the selected model and
   assert.deepEqual(sent[0].images,reviewed.frames.map(f=>f.url.split(',')[1]));
   assert.equal(await fs.readFile(file,'utf8'),raw);
   await assert.rejects(fs.access(turnFile(input.project,input.turn,true)));
+});
+
+test('hook review prompt ignores later shots and counts cached input only once',async t=>{
+  const {body,edit,file}=await footage();
+  const input=openingRequest(body);
+  const first=await preview(input);
+  const later=Array.from({length:50},(_,i)=>({...edit.clips[0],id:'later'+i,note:'Private note '+i}));
+  const raw=JSON.stringify({...edit,clips:[...edit.clips,...later]});
+  await fs.writeFile(file,raw);
+  const longer={...input,base:editHash(raw)};
+  const ordinary=await preview({...longer,reviewOpening:undefined});
+  const focused=await preview(longer);
+  assert.equal(focused.prompt,first.prompt);
+  assert.ok(Buffer.byteLength(focused.prompt)<Buffer.byteLength(ordinary.prompt));
+  assert.deepEqual(focused.frames,[]);
+  assert.deepEqual(await calls(),[]);
+  t.diagnostic('Prompt bytes with 51 shots · ordinary '+Buffer.byteLength(ordinary.prompt)+' · opening '+Buffer.byteLength(focused.prompt));
+  const answer={type:'item.completed',item:{type:'agent_message',text:JSON.stringify(hookReply)}};
+  const usage={type:'turn.completed',usage:{input_tokens:120,cached_input_tokens:80,output_tokens:23}};
+  await install({send:'console.log('+JSON.stringify(JSON.stringify(answer)+'\n'+JSON.stringify(usage))+')'});
+  const result=await api<DesktopReply>(dispatch(focused.id));
+  assert.equal(result.hook?.tokens,143);
+  assert.equal((await calls()).filter(call=>call.input).length,1);
 });
 
 test('hook review refuses expanded authority and rechecks protected footage and revocation',async()=>{
