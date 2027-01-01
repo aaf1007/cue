@@ -30,7 +30,7 @@ export class TeamRunner {
   }
   async tick(now:number):Promise<void> {
     const {paused,teams}=this.book.snapshot();
-    if (paused || this.active) return;
+    if (paused || this.active || this.book.full) return;
     const room=teams.find(item=>item.routine && item.routine.next<=now);
     if (!room?.routine) return;
     const {brief,output}=room.routine.plan;
@@ -56,6 +56,7 @@ export class TeamRunner {
 
   private async run(room:Team,assignment:Assignment,now:number,scheduled:boolean):Promise<void> {
     this.ready();
+    if (this.book.full) throw new Error('Team history is full. Clear a chat in Edit team before starting a round.');
     if (!validAssignment(assignment)) throw new Error('Check the brief and output.');
     const {id,settings}=room;
     const bots=speakers(settings,assignment.brief);

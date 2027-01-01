@@ -44,12 +44,13 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
   const [notes,setNotes]=useState(room?.settings.notes??'');
   const [budget,setBudget]=useState(room?.settings.budget?.toString()??'');
   const [bots,setBots]=useState<Bot[]>(()=>room?.settings.bots??starters.map(bot=>({...bot,model,effort:modelEffort(model)})));
-  const [removing,setRemoving]=useState(false);
+  const [action,confirmAction]=useState<'clear'|'delete'>();
   const [error,setError]=useState('');
-  const title=removing?'Delete this team?':room?'Edit team':'New team';
+  const title=action==='clear'?'Clear this chat?':action==='delete'?'Delete this team?':room?'Edit team':'New team';
   function save() {
     try {
-      if (removing && room) book.remove(room.id);
+      if (action==='delete' && room) book.remove(room.id);
+      else if (action==='clear' && room) book.clear(room.id);
       else {
         const settings={name:name.trim(),notes:notes.trim(),bots,...(budget && {budget:Number(budget)})};
         if (!validBudget(settings.budget)) {
@@ -64,7 +65,9 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
   }
   return <dialog {...dialog} aria-label={title} className="cue-modal team-form">
     <h2>{title}</h2>
-    {removing ? <p>This removes the team, its chat and its schedule. Videos in your library stay in place.</p> : <>
+    {action==='clear' ? <p>This removes every message, invitation and unsaved storyboard in {room?.settings.name}.
+      Your members, shared instructions and saved videos stay.{room?.routine && ' This team’s schedule will turn off.'}</p>
+      : action==='delete' ? <p>This removes the team, its chat and its schedule. Videos in your library stay in place.</p> : <>
       <label>Team name<input aria-label="Team name" autoFocus value={name} maxLength={48} placeholder="My Shorts team"
         onChange={event=>setName(event.target.value)}/></label>
       <label>Shared instructions <small>Optional</small>
@@ -83,9 +86,12 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
     </>}
     <footer>
       {error && <p role="alert">{error}</p>}
-      {room && !removing && <button className="cue-pill team-delete" onClick={()=>setRemoving(true)}>Delete team…</button>}
+      {room && !action && <>
+        <button className="cue-pill team-delete" onClick={()=>confirmAction('delete')}>Delete team…</button>
+        {!!room.rounds.length && <button className="cue-pill" onClick={()=>confirmAction('clear')}>Clear chat…</button>}
+      </>}
       <button className="cue-pill" onClick={onClose}>Cancel</button>
-      <button className="cue-pill cue-primary" onClick={save}>{removing?'Delete team':room?'Save team':'Create team'}</button>
+      <button className="cue-pill cue-primary" onClick={save}>{action==='clear'?'Clear chat':action==='delete'?'Delete team':room?'Save team':'Create team'}</button>
     </footer>
   </dialog>;
 }
@@ -142,7 +148,8 @@ export function ScheduleForm({book,room,onClose}:Common & {room:Team}) {
   const [plan,set]=useState<Routine>(room.routine?.plan??{day:1,time:'09:00',brief:'',output:'chat'});
   const [error,setError]=useState('');
   const bots=recipients(room.settings,plan.brief);
-  const problem=typeof bots==='string'?bots:error;
+  const problem=book.full ? 'Team history is full. Clear a chat before scheduling more rounds.' :
+    typeof bots==='string'?bots:error;
   function apply(value?:Routine) {
     try {
       if (book.room(room.id).settings!==room.settings) throw new Error('The team changed. Review its schedule again.');
@@ -169,7 +176,7 @@ export function ScheduleForm({book,room,onClose}:Common & {room:Team}) {
       {problem && <p role="alert">{problem}</p>}
       {room.routine && <button className="cue-pill team-delete" onClick={()=>apply()}>Turn off</button>}
       <button className="cue-pill" onClick={onClose}>Cancel</button>
-      <button className="cue-pill cue-primary" disabled={!plan.time || !plan.brief.trim() || typeof bots==='string'}
+      <button className="cue-pill cue-primary" disabled={book.full || !plan.time || !plan.brief.trim() || typeof bots==='string'}
         onClick={()=>apply({...plan,brief:plan.brief.trim()})}>{room.routine?'Save schedule':'Enable schedule'}</button>
     </footer>
   </dialog>;

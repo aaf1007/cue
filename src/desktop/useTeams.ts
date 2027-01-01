@@ -18,7 +18,10 @@ export function useTeams(ready:boolean,refresh:()=>Promise<void>,onError:(messag
   const [selected,select]=useState('');
   const {teams,paused}=useSyncExternalStore(book.subscribe,book.snapshot);
   const activity=useSyncExternalStore(runner.subscribe,runner.snapshot);
-  const enabled=ready && !paused && teams.some(team=>team.routine);
+  const enabled=ready && !paused && !book.full && teams.some(team=>team.routine);
+  useEffect(()=>{
+    for (const id of drafts.keys()) if (!teams.some(room=>room.id===id)) drafts.delete(id);
+  },[teams,drafts]);
   useEffect(()=>{
     const stop=()=>runner.stop();
     const stale=(event:StorageEvent)=>{

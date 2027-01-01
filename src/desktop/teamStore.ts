@@ -14,6 +14,15 @@ export type Team = {
 type Archive = {teams:Team[]; paused:boolean};
 type Disk = Pick<Storage,'getItem'|'setItem'>;
 export const teamKey='cue.teams.v1';
+// Leave space for the last replies, pause controls and other editor preferences.
+const historyLimit=1_500_000;
+function skipMissed(teams:Team[],now:number):Team[] {
+  return teams.map(room=>{
+    if (!room.routine || room.routine.next>now) return room;
+    const {plan}=room.routine;
+    return {...room,routine:{plan,next:nextRun(plan,now)}};
+  });
+}
 const uuid=(id:string)=>typeof id==='string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id);
 const unique=(items:{id:string}[])=>new Set(items.map(item=>item.id)).size===items.length;
 
@@ -80,10 +89,18 @@ export class TeamStore {
     if (this.warning) throw new Error(this.warning);
     if (this.disk.getItem(teamKey)!==this.raw) throw new Error('Teams changed in another window. Reopen Cue.');
   }
-  private save(next:Archive):void {
+  get full():boolean {
+    return (this.raw?.length??0)>=historyLimit;
+  }
+  private save(next:Archive,now=Date.now()):void {
     this.checkCurrent();
     check(next);
-    const raw=JSON.stringify(next);
+    let raw=JSON.stringify(next);
+    if (this.full && raw.length<historyLimit) {
+      // Making room for new messages should never trigger a paid catch-up.
+      next={...next,teams:skipMissed(next.teams,now)};
+      raw=JSON.stringify(next);
+    }
     try {this.disk.setItem(teamKey,raw);}
     catch {throw new Error('Couldn’t save team history on this Mac. Free up space before continuing.');}
     this.raw=raw;
@@ -101,6 +118,10 @@ export class TeamStore {
   }
   edit(id:string,settings:TeamSettings):void {
     this.change(id,room=>({...room,settings,routine:undefined}));
+  }
+  clear(id:string,now=Date.now()):void {
+    const empty={id,settings:this.room(id).settings,rounds:[]};
+    this.save({...this.archive,teams:this.archive.teams.map(room=>room.id===id ? empty : room)},now);
   }
   remove(id:string):void {
     this.save({...this.archive,teams:this.archive.teams.filter(room=>room.id!==id)});
@@ -122,11 +143,7 @@ export class TeamStore {
     this.change(id,room=>({...room,routine:plan && {plan,next:nextRun(plan,now)}}));
   }
   pause(paused:boolean,now=Date.now()):void {
-    const teams=this.archive.teams.map(room=>{
-      if (paused || !this.archive.paused || !room.routine) return room;
-      const {plan}=room.routine;
-      return {...room,routine:{plan,next:nextRun(plan,now)}};
-    });
-    this.save({teams,paused});
+    const teams=this.archive.teams;
+    this.save({teams:!paused && this.archive.paused ? skipMissed(teams,now) : teams,paused},now);
   }
 }

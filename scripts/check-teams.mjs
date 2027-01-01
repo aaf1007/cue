@@ -63,7 +63,7 @@ try {
     {text:'Look at the tail marks',seconds:3},{text:'A river otter',seconds:2}]};
   const invite={name:'Hook',instructions:'Test the first line for clarity and curiosity.'};
   await saveScript({byGuidance:[
-    {contains:'"name":"Director","instructions":',reply:{text:'Start on the tracks. Save the answer for the end.',invite}},
+    {contains:'"name":"Director","instructions":',reply:{text:'Start on the tracks. @Editor, save the answer for the end.',invite}},
     {contains:'"name":"Editor","instructions":',reply:{text:'Three short beats. Keep the reveal for the final two seconds.',draft}},
   ]});
   await output('review');
@@ -230,6 +230,58 @@ try {
   await page.waitFor('!'+state+'.routine');
   assert.equal((await calls()).length,4);
   console.log('Pause persisted through relaunch. Resuming skipped the backlog. Turning off removed the schedule.');
+  const switchTo=async name=>{
+    await page.evaluate(`(()=>{
+      const select=document.querySelector('[aria-label="Current team"]');
+      select.value=[...select.options].find(option=>option.text===${JSON.stringify(name)}).value;
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+  };
+  const unsent=()=>page.evaluate('document.querySelector('+JSON.stringify(field)+').value');
+  await page.press(field);
+  await page.type('@Hook rework this');
+  await page.press('.team-reply .team-quote');
+  const quoted=await unsent();
+  assert.match(quoted,/＠Editor/);
+  assert.equal(await page.evaluate('document.querySelector(".team-send [aria-expanded]").innerText.trim()'),'1 call');
+  await page.press('[aria-label="New team"]');
+  await page.press('[aria-label="Team name"]');
+  await page.type('Trail reports');
+  await click('Create team');
+  await wait('What should we make?');
+  assert.equal(await unsent(),'');
+  await page.press(field);
+  await page.type('A separate brief');
+  assert.equal(await page.evaluate('document.querySelector(".team-start button").disabled'),true);
+  const containsFirstChat='document.querySelector(".team-history").innerText.includes("Weekly wildlife")';
+  assert.equal(await page.evaluate(containsFirstChat),false);
+  await switchTo('Field notes');
+  await page.waitFor(containsFirstChat);
+  assert.equal(await unsent(),quoted);
+  await page.press('[aria-label="Edit team"]');
+  await click('Clear chat…');
+  await click('Cancel');
+  await page.waitFor('!document.querySelector("dialog[open]") && '+containsFirstChat);
+  await page.press('[aria-label="Edit team"]');
+  await click('Clear chat…');
+  await click('Clear chat');
+  await wait('What should we make?');
+  assert.equal(await page.evaluate('document.querySelectorAll(".team-member").length'),3);
+  assert.equal((await videos()).length,2);
+  await switchTo('Trail reports');
+  assert.equal(await unsent(),'A separate brief');
+  assert.equal((await calls()).length,4);
+  await page.press('[aria-label="Edit team"]');
+  await model('Director','gpt-6-luna');
+  await click('Save team');
+  await saveScript({reply:{text:'Start with a trail map.'}});
+  await say(' @Director only.');
+  await wait('Start with a trail map.');
+  const final=await calls();
+  assert.equal(final.length,5);
+  assert.match(final.at(-1).input,/A separate brief/);
+  assert.doesNotMatch(final.at(-1).input,/tracks|otter|wildlife|@Hook|Field notes/i);
+  console.log('Drafts and provider prompts stayed with their group. Quotes added no callers. Cleared one chat, kept both videos.');
   assert.deepEqual(page.errors,[]);
 } catch(error) {
   if (page) {

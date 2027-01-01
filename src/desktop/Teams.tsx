@@ -39,6 +39,7 @@ export function Teams(props:Props) {
     </header>
     <main className="cue-page cue-panel cue-teams">
       {(book.warning || error) && <p role="alert">{book.warning || error}</p>}
+      {book.full && <p role="alert">Team history is full. Rounds are on hold. Save any storyboards you want, then choose Edit team → Clear chat.</p>}
       {paused && <div className="team-status">Teams are paused. Missed rounds will be skipped when you resume.</div>}
       {activity && working && <div className="team-status" role="status">
         {working.settings.name} · {activity.speaker?activity.speaker+' is working…':'Saving video…'}
@@ -66,6 +67,7 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
   const input=useRef<HTMLTextAreaElement>(null);
   const end=useRef<HTMLDivElement>(null);
   const last=rounds.at(-1);
+  const [showCount,showMore]=useState(24);
   const busy=activity?.id===id;
   const locked=!!activity || paused;
   useEffect(()=>{end.current?.scrollIntoView({block:'nearest'});},[last]);
@@ -93,10 +95,11 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
           <div className="team-portraits">{settings.bots.map((bot,i)=><BotIcon key={bot.name} index={i}/>)}</div>
           <h2>What should we make?</h2>
           <p>Give {settings.name} a brief. Each bot gets one turn and can build on the replies above it.</p>
-          <button className="cue-pill" onClick={()=>{change({brief:'Pitch three hooks for a video about ',output:'chat'});input.current?.focus();}}>Pitch three hooks</button>
-          <button className="cue-pill" onClick={()=>{change({brief:'Storyboard a 15-second Reel about ',output:'review'});input.current?.focus();}}>Storyboard a Reel</button>
+          <button className="cue-pill" disabled={!!task.brief} onClick={()=>{change({brief:'Pitch three hooks for a video about ',output:'chat'});input.current?.focus();}}>Pitch three hooks</button>
+          <button className="cue-pill" disabled={!!task.brief} onClick={()=>{change({brief:'Storyboard a 15-second Reel about ',output:'review'});input.current?.focus();}}>Storyboard a Reel</button>
         </section>}
-        {rounds.map(round=>{
+        {rounds.length>showCount && <button className="cue-pill team-earlier" onClick={()=>showMore(showCount+24)}>Show earlier rounds</button>}
+        {rounds.slice(-showCount).map(round=>{
           const active=activity?.round===round.id;
           const video=videos.find(item=>item.id==='v-'+round.id);
           return <article key={round.id}>
@@ -138,7 +141,7 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
         <div ref={end}/>
       </div>
       {error && <p role="alert">{error}</p>}
-      <TeamComposer settings={settings} input={input} value={task} onChange={change} onSend={()=>void send()} disabled={locked}/>
+      <TeamComposer settings={settings} input={input} value={task} onChange={change} onSend={()=>void send()} disabled={locked || book.full}/>
     </div>
     <aside className="team-side">
       <header><strong>Members</strong><button className="cue-icon" aria-label="Edit team" title="Edit team" disabled={busy}

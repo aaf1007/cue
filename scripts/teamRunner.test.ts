@@ -134,3 +134,36 @@ test('changing a roster mid-call drops a late answer instead of paying another s
   assert.equal(book.room(id).rounds[0].lines.length,0);
   assert.match(book.room(id).rounds[0].issue!,/changed/);
 });
+
+test('long local histories suspend new calls but keep reviewed stories available until explicitly cleared',async()=>{
+  const {id,book,runner,disk,calls,saved}=setup();
+  const other=book.create({...settings,name:'New desk'});
+  book.schedule(id,plan,start);
+  book.schedule(other,plan,start);
+  await runner.send(id,idea);
+  const reviewed=book.room(id).rounds[0];
+  const longHistory=Array.from({length:700},()=>({
+    ...reviewed,id:crypto.randomUUID(),lines:[{name:'Kit',model:settings.bots[0].model,text:'X'.repeat(2350)}],
+  }));
+  book.change(id,room=>({...room,rounds:[...longHistory,reviewed]}));
+  assert.ok(book.full);
+  assert.equal(new TeamStore(disk).full,true);
+  await runner.tick(wake);
+  await assert.rejects(runner.send(other,idea),/full/);
+  assert.equal(calls.length,2);
+  assert.equal(book.room(other).rounds.length,0);
+  await runner.save(id,reviewed.id);
+  assert.deepEqual(saved,[reviewed.id]);
+  book.clear(id,wake);
+  const restored=new TeamStore(disk);
+  assert.equal(restored.full,false);
+  assert.deepEqual(restored.room(id).settings,settings);
+  assert.deepEqual(restored.room(id).rounds,[]);
+  assert.equal(restored.room(id).routine,undefined);
+  assert.ok(restored.room(other).routine!.next>wake);
+  await runner.tick(wake);
+  assert.equal(calls.length,2);
+  await runner.send(id,{brief:'@Kit welcome back',output:'chat'});
+  assert.equal(calls.length,3);
+  assert.deepEqual(calls.at(-1)!.replies,[]);
+});
