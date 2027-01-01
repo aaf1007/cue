@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import type {ChildProcess} from 'node:child_process';
+import {channel} from 'node:diagnostics_channel';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
 import type {AddressInfo} from 'node:net';
@@ -7,6 +9,7 @@ import path from 'node:path';
 import {after, beforeEach, test} from 'node:test';
 import express from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
+import type {EngineInput} from '../shared/engineReview.ts';
 import {validateScene, type MotionScene} from '../shared/scene.ts';
 import {defaultMotion} from '../shared/motionBrief.ts';
 import {emptyEdit} from '../shared/types.ts';
@@ -40,7 +43,7 @@ async function call<T = InstalledSkill[]>(body?: unknown, status = 200, route = 
   return result;
 }
 
-type Review = {token: string; skill: SkillPackage};
+type Review = {token: string; skill: SkillPackage; sample?:EngineInput};
 const text = (name: string, instruction: string) => '---\nname: ' + name + '\ndescription: Edit for pacing\n---\n' + instruction;
 function preview(name: string, instruction = 'Hold a beat.'): Promise<Review> {
   return call({folder: name, files: [{path: 'SKILL.md', text: text(name, instruction)}]}, 200, '/preview');
@@ -193,6 +196,99 @@ const reviewEngine = (hybrid = false, engine:unknown = plugin) => call<Review>({
   ...(hybrid ? [{path:'SKILL.md',text:text('poster','Use bold type.')}]:[]),
   {path:'cue-engine.json',text:JSON.stringify(engine)},
 ]},200,'/preview');
+
+const sampleApproval = ({token,skill}:Review)=>({token,engineDigest:skill.engine?.digest,approve:true});
+const trial = (body:unknown,status=200)=>call<MotionScene>(body,status,'/sample');
+
+test('a package trial runs only the displayed sample and cannot install the engine',async()=>{
+  for (const permissions of [[],['brand'],['pictures'],['brand','pictures']]) {
+    const review=await reviewEngine(true,{...plugin,permissions,
+      source:'input=>({layers:[{type:"text",id:"echo",text:JSON.stringify(input),size:12}]})'});
+    assert.deepEqual(review.sample,{
+      width:640,height:360,frames:60,fps:30,shot:1,count:1,seed:1,
+      ...(permissions.includes('brand') && {brand:'Cue',copy:'First take',accent:'#286df8'}),
+      ...(permissions.includes('pictures') && {pictures:['logo','image1']}),
+    });
+    const approval=sampleApproval(review);
+    const scene=validateScene(await trial(approval));
+    const echo=scene.layers[0];
+    assert.ok(echo.type==='text');
+    assert.deepEqual(JSON.parse(echo.text),review.sample);
+    assert.doesNotMatch(JSON.stringify(scene),/input=>|Use bold type|SKILL\.md|kit\//);
+    assert.deepEqual(await call(),[]);
+    await trial(approval,409);
+    const [installed]=await install(review);
+    assert.equal(installed.engine,undefined);
+    await call({action:'remove',id:installed.id});
+  }
+});
+
+test('a package trial rejects extra data, unapproved code, a spent review and changed access',async()=>{
+  const previewOnly=await preview('No engine');
+  assert.equal(previewOnly.sample,undefined);
+  await trial(sampleApproval(previewOnly),409);
+  const good={...plugin,source:'()=>({layers:[{type:"circle",id:"stamp",r:10}]})'};
+  const review=await reviewEngine(false,good);
+  const approval=sampleApproval(review);
+  for (const patch of [{approve:false},{approve:1},{input:{brand:'Private'}},{project:'my-film'},{source:good.source}]) {
+    await trial({...approval,...patch},400);
+  }
+  await trial({...approval,engineDigest:'changed'},409);
+  const run=()=>request(endpoint+'/sample',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(approval)});
+  const winners=await Promise.all([run(),run()]);
+  assert.deepEqual(winners.map(result=>result.status).sort(),[200,409]);
+  await Promise.all(winners.map(result=>result.json()));
+  const old=sampleApproval(await reviewEngine(false,good));
+  await call({action:'install',token:review.token,engineDigest:approval.engineDigest});
+  await trial(approval,409);
+  await trial(old,409);
+  const update=sampleApproval(await reviewEngine(false,good));
+  await call({action:'disable',id:'mosaic'});
+  await call({action:'enable',id:'mosaic'});
+  await trial(update,409);
+});
+
+test('stopping a package trial kills the worker without installing or blocking a fresh review',{timeout:8000},async()=>{
+  const review=await reviewEngine(false,{...plugin,source:'()=>{while(true){}}'});
+  const controller=new AbortController();
+  const workers=channel('child_process');
+  let stopped:Promise<NodeJS.Signals|null>|undefined;
+  function watch(event:unknown) {
+    const child=(event as {process:ChildProcess}).process;
+    child.once('spawn',()=>{
+      if (!child.spawnargs.some(arg=>arg.endsWith('/engineWorker.ts'))) return;
+      stopped=new Promise(resolve=>child.once('exit',(_,signal)=>resolve(signal)));
+      controller.abort();
+    });
+  }
+  workers.subscribe(watch);
+  try {
+    await assert.rejects(request(endpoint+'/sample',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify(sampleApproval(review)),signal:controller.signal}),{name:'AbortError'});
+    const signal=await stopped;
+    assert.ok(signal==='SIGTERM' || signal==='SIGKILL','The cancelled worker should exit by signal');
+  } finally {
+    workers.unsubscribe(watch);
+  }
+  assert.deepEqual(await call(),[]);
+  const other=await reviewEngine(false,{...plugin,permissions:['pictures'],
+    source:'({pictures})=>({layers:[{type:"image",id:"one",src:pictures[1],width:40,height:40}]})'});
+  const scene=await trial(sampleApproval(other));
+  assert.deepEqual(scene.layers[0],{type:'image',id:'one',src:'pictures/camera-00000002.png',width:40,height:40});
+});
+
+test('an expired, unsupported or invalid package trial leaves the library untouched',async t=>{
+  for (const source of ['()=>({unsupported:true})','()=>({layers:[]})',plugin.source]) {
+    const review=await reviewEngine(false,{...plugin,source});
+    await trial(sampleApproval(review),400);
+    await trial(sampleApproval(review),409);
+  }
+  const expired=await reviewEngine();
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now+6*60_000);
+  await trial(sampleApproval(expired),409);
+  assert.deepEqual(await call(),[]);
+});
 
 test('standalone engines require their own confirmation and never return code to the editor',async()=>{
   for (const engineDigest of [undefined,'bogus']) {

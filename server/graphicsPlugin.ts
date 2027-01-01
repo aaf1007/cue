@@ -1,4 +1,6 @@
-import type {EngineInput} from '../shared/engineReview.ts';
+import {sampleArtwork, type EngineInput} from '../shared/engineReview.ts';
+import {defaultMotion} from '../shared/motionBrief.ts';
+import {emptyEdit} from '../shared/types.ts';
 import type {EngineManifest} from '../shared/skillLibrary.ts';
 import {createHash} from 'node:crypto';
 import {SceneError, type MotionScene} from '../shared/scene.ts';
@@ -33,6 +35,15 @@ export function describeEngine(engine: GraphicsEngine): EngineManifest & {digest
 type RenderOptions = {
   engine: GraphicsEngine; film: FilmInput; shot: FilmShot; count: number; seed: number; signal: AbortSignal;
 };
+
+// Review and execution derive exactly the same scene. This path has no
+// project ID, library path, provider request or client-supplied assets.
+export function sampleShot(engine:GraphicsEngine):Omit<RenderOptions,'signal'> {
+  const brief = {...defaultMotion('Sample'),brand:'Cue',copy:'First take',accent:'#286df8',
+    logo:sampleArtwork.logo,pictures:[sampleArtwork.image1]};
+  const shot = {id:'sample',index:0,start:0,from:0,frames:60,width:640,height:360};
+  return {engine,film:{brief,edit:emptyEdit()},shot,count:1,seed:1};
+}
 
 export function engineInput({engine, film, shot, count, seed}: Omit<RenderOptions,'signal'>): EngineInput {
   const {permissions} = readEngine(engine);

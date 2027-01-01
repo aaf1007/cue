@@ -5,13 +5,14 @@ import type {Express, Request, Response} from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
 import {rankSkills} from '../shared/skillRouting.ts';
 import {STATE} from './paths.ts';
-import {describeEngine, readEngine} from './graphicsPlugin.ts';
+import {SceneError} from '../shared/scene.ts';
+import {describeEngine, engineInput, readEngine, renderEngineShot, sampleShot, UnsupportedShot} from './graphicsPlugin.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
 import {SkillImportError} from './skillImportSource.ts';
 import {catalogSkill, sampleChapter} from './skillCatalog.ts';
 
 type Entry = {current: SkillBundle; previous?: SkillBundle; enabled: boolean};
-type Review = {skill: SkillBundle; base?: string; reviewed:number; expires: number};
+type Review = {skill: SkillBundle; base?: string; reviewed:number; expires: number; sampled?:true};
 class SkillConflict extends Error {}
 
 const file = path.join(STATE, 'skills.json');
@@ -217,10 +218,36 @@ export function registerSkillLibrary(app: Express) {
     }
     const token = randomUUID();
     reviews.set(token, {skill, base: versions.get(skill.id), reviewed, expires: now + 5 * 60_000});
-    return {token, skill:publicSkill(skill)};
+    return {token, skill:publicSkill(skill), sample:skill.runtime && engineInput(sampleShot(skill.runtime))};
   }
   app.post(endpoint + '/preview', route((req,res) => preview(res,signal => importSkill(req.body,signal))));
   app.post(endpoint + '/catalog', route((req,res) => preview(res,() => catalogSkill(req.body))));
+  app.post(endpoint + '/sample',route(async (req,res)=>{
+    const {token,approve,engineDigest} = req.body ?? {};
+    if (approve!==true || Object.keys(req.body).some(key=>!['token','approve','engineDigest'].includes(key))) {
+      throw new SkillImportError('Approve only the sample shown in this review.');
+    }
+    const review = reviews.get(token);
+    const engine = review?.skill.runtime;
+    const current = () => review && reviews.get(token)===review && review.expires>Date.now() && review.reviewed===generation;
+    if (!review || !current() || review.sampled || !engine || describeEngine(engine).digest!==engineDigest) {
+      throw new SkillConflict('Review the skill again to try a new sample.');
+    }
+    // Spend only the sample approval, before any await. Even a failed
+    // trial leaves the separate choice to install the written guides.
+    review.sampled = true;
+    const controller = new AbortController();
+    res.once('close',()=>controller.abort());
+    try {
+      const scene = await renderEngineShot({...sampleShot(engine),signal:controller.signal});
+      if (!current()) throw new SkillConflict('The review changed. Try the sample again.');
+      return scene;
+    } catch (error) {
+      if (error instanceof UnsupportedShot) throw new SkillImportError('This engine declined the sample shot.');
+      if (error instanceof SceneError) throw new SkillImportError('The engine couldn’t draw a valid sample. Nothing was installed.');
+      throw error;
+    }
+  }));
   app.post(endpoint + '/catalog/sample', route(async (req,res) => {
     const controller = new AbortController();
     res.once('close', () => controller.abort());

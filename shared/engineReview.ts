@@ -7,6 +7,9 @@ export type EngineInput = {
   width:number; height:number; frames:number; fps:number; shot:number; count:number; seed:number;
   brand?:string; copy?:string; accent?:string; pictures?:string[];
 };
+// Virtual picture names resolved only by the trial player. The engine
+// receives the handles, never these names or any project media.
+export const sampleArtwork = {logo:'pictures/cue-00000001.png',image1:'pictures/camera-00000002.png'};
 export type RenderChoice = {mode?:ShotRendering['mode']; override?:true; guided?:string};
 export type EngineRequest = MotionRequest & RenderChoice & {skill:string; seed:number; conversation:string};
 export type EngineReview = RenderChoice & {
