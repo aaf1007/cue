@@ -95,12 +95,15 @@ async function check() {
     await wait('Include engine');
     assert.deepEqual(trials,[]);
     const sample = 'document.querySelector(".cue-engine-sample")';
+    const checkDuration = async () => assert.match(await page.evaluate(sample+'.innerText'),
+      /Sample took [\d,]+ ms on this Mac/);
     assert.equal(await page.evaluate(sample+'?.querySelector("pre")?.textContent.includes("First take")'),true);
     await click('Run on sample');
     await wait('Stop sample');
     assert.equal(await page.evaluate('document.querySelector("dialog footer input[type=checkbox]").disabled'),true);
     await click('Stop sample');
     await wait('Sample stopped.');
+    assert.doesNotMatch(await page.evaluate(sample+'.innerText'),/Sample took/);
     await click('Cancel');
     await click('Review installation');
     // Stop can also land after a successful response spent the approval
@@ -127,6 +130,7 @@ async function check() {
     await click('Run on sample');
     await page.waitFor(sample+'?.querySelector("[data-motion-scene=sample]")?.textContent.includes("First take")');
     assert.equal(trials.length,3);
+    await checkDuration();
     assert.equal(new Set(trials.map(t=>t.token)).size,3);
     for (const trial of trials) {
       assert.deepEqual(Object.keys(trial).sort(),['approve','engineDigest','token']);
@@ -196,6 +200,7 @@ async function check() {
     await click('Run on sample');
     await wait('Quick flash');
     await wait('Long hold');
+    await checkDuration();
     assert.equal(await page.evaluate(sample+'.querySelectorAll(".cue-timing-notes li").length'),2);
     assert.equal(await page.evaluate('document.querySelector("dialog footer input[type=checkbox]").checked'),false);
     await page.press('dialog footer input[type=checkbox]');

@@ -158,7 +158,7 @@ export function StarterDetail({starter}: {starter:Starter}): React.ReactElement 
       {history.map(entry=><p key={entry.pin}>{entry.version} · {entry.notes}
         {entry.withdrawn && ' Withdrawn. '+entry.withdrawn}<br/><code>{entry.pin}</code></p>)}
     </details>
-    <p>The sample stays on this Mac. Using the guide in chat shares its instructions and your approved context with your model. Time and account costs depend on the model and project.</p>
+    <p>The sample runs free on this Mac.{(engine || analyzer) && ' The local worker stops after six seconds.'} Using the guide in chat shares its instructions and your approved context with your model. Time and account costs depend on the model and project.</p>
     <StarterReport starter={starter} pin={latest.pin}/>
   </article>;
 }

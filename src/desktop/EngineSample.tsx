@@ -63,8 +63,9 @@ function Player({scene,fps}: {scene:MotionScene;fps:number}): React.ReactElement
 }
 
 type Props = {token:string; engineDigest:string; input:EngineInput|TimingInput; saving:boolean; running:boolean; onBusy:(busy:boolean)=>void};
+type SampleResult = {ms:number} & ({scene:MotionScene}|{notes:TimingNote[];input:TimingInput});
 export function EngineSample({token,engineDigest,input,saving,running,onBusy}: Props): React.ReactElement {
-  const [result,setResult] = useState<{scene:MotionScene}|{notes:TimingNote[];input:TimingInput}>();
+  const [result,setResult] = useState<SampleResult>();
   const [problem,setProblem] = useState('');
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => {
@@ -78,12 +79,14 @@ export function EngineSample({token,engineDigest,input,saving,running,onBusy}: P
     if (request.current) return;
     const controller = request.current = new AbortController();
     onBusy(true);
+    const started=performance.now();
     try {
       const response = await req<MotionScene|TimingNote[]>('POST','/api/desktop/skills/sample',
         {token,engineDigest,approve:true},{},{signal:controller.signal});
       controller.signal.throwIfAborted();
-      if ('width' in input) setResult({scene:validateScene(response)});
-      else if (Array.isArray(response)) setResult({notes:response,input});
+      const ms=Math.round(performance.now()-started);
+      if ('width' in input) setResult({scene:validateScene(response),ms});
+      else if (Array.isArray(response)) setResult({notes:response,input,ms});
       else throw new Error('Invalid timing response');
     } catch (error) {
       setProblem(controller.signal.aborted ? 'Sample stopped.' :
@@ -97,9 +100,12 @@ export function EngineSample({token,engineDigest,input,saving,running,onBusy}: P
   }
 
   return <div className="starter-exercise cue-engine-sample">
-    <p>{'width' in input ? 'Try a two-second shot' : 'Check five sample shots'} on this Mac. It uses only sample data and leaves your library unchanged.</p>
+    <p>{'width' in input ? 'Try a two-second shot' : 'Check five sample shots'} on this Mac. This uses only sample data, makes no model requests and leaves your library unchanged.</p>
     <details><summary>Exact sample inputs</summary><pre tabIndex={0}>{JSON.stringify(input,null,2)}</pre></details>
-    {result ? ('scene' in result ? <Player scene={result.scene} fps={input.fps}/> : <TimingNotes {...result}/>) :
+    {result ? <>
+      {'scene' in result ? <Player scene={result.scene} fps={input.fps}/> : <TimingNotes input={result.input} notes={result.notes}/>}
+      <small>Sample took {result.ms} ms on this Mac</small>
+    </> :
       problem ? <p role="alert">{problem} Reopen the review to try again.</p>
       : <button type="button" className="cue-pill" disabled={saving}
         onClick={() => running ? request.current?.abort() : void run()}>
