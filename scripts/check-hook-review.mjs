@@ -46,6 +46,10 @@ try {
   await writeFile(file,JSON.stringify(edit));
   await launch();
   await page.waitFor(ready);
+  await pressText(page,'.cue-chat-start button','Review opening');
+  await page.waitFor('!!'+q(dialog));
+  await action('Cancel');
+  assert.equal((await calls()).length,0);
   await page.press(message);
   await page.type('Save this thought');
   const depth=await page.evaluate('__studio.undoDepth');
@@ -164,6 +168,8 @@ try {
   assert.deepEqual(visuals,[{kind:'broll',src,in:5,from:0,frames:18}]);
   assert.deepEqual([one,two],edit.clips);
   await page.waitFor('!'+q('.cue-hook-note .cue-watch'));
+  assert.doesNotMatch(await page.evaluate(q('.cue-work-state')+'?.innerText ?? ""'),/No changes/);
+  await capture('kept');
   await page.key('z',4);
   await page.waitFor(ready+' && __studio.undoDepth==='+depth);
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),edit.clips);
@@ -171,8 +177,23 @@ try {
   assert.equal((await calls()).length,2);
   console.log('Discard preserved the original. Keep added one silent insert. Undo restored the original with no extra request.');
   await open();
+  await page.evaluate(`{
+    const length=document.querySelector('.cue-hook input[type=range]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(length,'27');
+    length.dispatchEvent(new Event('input',{bubbles:true}));
+  }`);
+  await page.waitFor(q(dialog)+'.innerText.includes("0.90s")');
   await action('Add note to chat');
   await page.waitFor(answers+'.length===3');
+  await pressText(page,'.cue-chat-answer:last-of-type .cue-hook-note button','Preview closer start');
+  await page.waitFor('!!'+q(compare));
+  assert.match(await page.evaluate(q(compare)+'.innerText'),/Start 12% closer for 0.63s/);
+  await reviewAction('Discard');
+  assert.deepEqual(await page.evaluate('__studio.edit.clips'),edit.clips);
+  console.log('A shorter range offered only a closer crop inside shot 1.');
+  await open();
+  await action('Add note to chat');
+  await page.waitFor(answers+'.length===4');
   await preview('.cue-chat-answer:last-of-type');
   const changed=JSON.parse(await readFile(file,'utf8'));
   changed.clips[0].note='Keep my newer direction';

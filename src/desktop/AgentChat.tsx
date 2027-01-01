@@ -250,7 +250,10 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const selectedShot = draft ? shot : selection?.kind==='clip' ? selection.id : undefined;
   const pinMoved = chat.pinClip && (range || selectedShot !== chat.pinClip);
   const shotMoved = pending?.only && (range || selectedShot !== pending.only);
-  const previous = chat.turns.at(-1);
+  // A review note neither describes the editor's save state nor authorizes
+  // reusing its question as a first-cut request.
+  const lastTurn = chat.turns.at(-1);
+  const previous = lastTurn?.hook ? undefined : lastTurn;
   const continuing = recentTurns({chat, model, range}) > 0;
   const missedCut = previous?.policy === 'Ask' && !previous.plan && !previous.regenerate && !chat.draft &&
     current && !current.edit.clips.length && plainFirstCut(previous.message);
