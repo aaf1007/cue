@@ -31,6 +31,7 @@ async function check() {
         }
         assert.notEqual(url,'api/desktop/insights');
         assert.ok(!url.startsWith('api/desktop/requests'),'Analytics must not dispatch an AI request');
+        assert.doesNotMatch(request.postData ?? '',/Cloud study|7456201827401361678/);
         const headers = new Headers(request.headers);
         if (headers.has('origin')) headers.set('origin','cue://app');
         const response = await proxyRequest(new Request(editorURL + url, {

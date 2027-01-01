@@ -4,7 +4,8 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {desktopSample,makeCueRoot,pressText,startCue} from './desktop-test.mjs';
+import {exportDesktopCut} from './desktop-motion.mjs';
+import {desktopSample,makeCueRoot,pressText,startCue,verifyNumberedShots} from './desktop-test.mjs';
 
 const root=await makeCueRoot();
 const bin=path.join(root,'.local/bin');
@@ -170,6 +171,16 @@ try {
   await page.waitFor('!'+q('.cue-hook-note .cue-watch'));
   assert.doesNotMatch(await page.evaluate(q('.cue-work-state')+'?.innerText ?? ""'),/No changes/);
   await capture('kept');
+  if (process.argv.includes('--export')) {
+    const output=await exportDesktopCut(page,'/api/project/'+video.id,path.dirname(file));
+    // Shot two supplies the opening picture, but its sound starts at the original cut.
+    verifyNumberedShots(output,[
+      {frames:18,channel:1,hz:420},
+      {frames:12,channel:0,hz:420},
+      {frames:90,channel:1,hz:640},
+    ]);
+    console.log('All 120 exported frames and audio intervals match the opening preview and original sound.');
+  }
   await page.key('z',4);
   await page.waitFor(ready+' && __studio.undoDepth==='+depth);
   assert.deepEqual(await page.evaluate('__studio.edit.clips'),edit.clips);

@@ -261,7 +261,7 @@ The creator workspace check imports a CSV, reloads Insights, tries a starter Ski
 
 The headless shell reloads pages on Back. Mac CI also runs `npm run verify:editor -- --workspaces` in full Chrome to cover cached pages. Native windows, menus and permission prompts still need the desktop checks.
 
-Run `node scripts/check-hook-review.mjs` after building to exercise local feedback, previewed sharing, cancellation and the editor comparison with numbered footage and a test CLI. Pass `--packaged` to check the app bundle. The creator workspace check covers the coach with a small CSV and the built-in sample.
+Run `node scripts/check-hook-review.mjs` after building to exercise local feedback, previewed sharing, cancellation and the editor comparison with numbered footage and a test CLI. Add `--packaged` to check the app bundle and `--export` to verify the picture and original sound on every exported frame. The creator workspace check covers the coach with a small CSV and the built-in sample.
 
 **For everyday Mac development**, `npm run dev` rebuilds and launches Cue. Import a practice clip, edit, export, then quit with ⌘Q. Run it again after code changes. Use `npm run dev:open` to reopen the last build in seconds. Both commands keep projects and preferences in this checkout’s ignored `.cue-dev/` folder across launches. They skip updates and don’t use your normal agent sign-ins. Keep originals elsewhere. Removing the checkout also removes its practice library.
 
