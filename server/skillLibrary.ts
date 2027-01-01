@@ -18,19 +18,32 @@ class SkillConflict extends Error {}
 const file = path.join(STATE, 'skills.json');
 const storageLimit = 8 * 1024 * 1024;
 
-export function publicSkill({runtime, ...skill}: SkillBundle): SkillPackage {
-  if (!runtime) return skill;
+// A library from a newer Cue can contain engine fields this build cannot
+// interpret. Keep those bytes opaque and allow recovery of the other entries.
+function incompatible(skill:SkillBundle):boolean {
+  const api = skill.runtime?.api;
+  return typeof api === 'number' && Number.isSafeInteger(api) && api > 1;
+}
+
+function blockReason(skill:SkillBundle):string|undefined {
+  if (incompatible(skill)) return 'This engine uses an incompatible API. Check for a newer Cue release.';
+  return catalogProblem(skill);
+}
+
+export function publicSkill(bundle: SkillBundle): SkillPackage {
+  const {runtime,...skill}=bundle;
+  if (!runtime || incompatible(bundle)) return skill;
   const manifest = 'cue-engine.json';
   return {...skill,engine:describeEngine(runtime),files:[...skill.files,manifest],
     omitted:skill.omitted.filter(file=>file!==manifest)};
 }
 
 function revision(skill: SkillBundle): string {
-  return JSON.stringify([skill.version,skill.runtime && describeEngine(skill.runtime).digest]);
+  return JSON.stringify([skill.version,incompatible(skill) ? 'incompatible' : skill.runtime && describeEngine(skill.runtime).digest]);
 }
 
 function validSkill(skill: SkillBundle): boolean {
-  if (skill?.runtime !== undefined) readEngine(skill.runtime);
+  if (skill?.runtime !== undefined && !incompatible(skill)) readEngine(skill.runtime);
   return !!skill && [skill.id, skill.version, skill.name, skill.source, skill.description]
     .every(value => typeof value === 'string' && value.length > 0)
     && typeof skill.instructions === 'string' && (!!skill.instructions || !!skill.runtime)
@@ -72,14 +85,14 @@ async function load(): Promise<Entry[]> {
 
 function installed(entries: Entry[]): InstalledSkill[] {
   return entries.map(({current, enabled, previous}) => {
-    const blocked = catalogProblem(current);
-    return {...publicSkill(current),enabled:enabled && !blocked,canRollback:!!previous && !catalogProblem(previous),
+    const blocked = blockReason(current);
+    return {...publicSkill(current),enabled:enabled && !blocked,canRollback:!!previous && !blockReason(previous),
       ...(blocked && {blocked})};
   });
 }
 
 function available(skill:SkillBundle):void {
-  const problem = catalogProblem(skill);
+  const problem = blockReason(skill);
   if (problem) throw new SkillConflict(problem);
 }
 
@@ -104,7 +117,7 @@ export async function graphicsEngineFor(message: string, lead?: string) {
   if (!choice || reviewed !== generation) return;
   const {id,version} = choice;
   const engine = entries.find(entry=>entry.current.id===id)?.current.runtime;
-  if (engine) return {engine,skill:{id,version},generation:reviewed};
+  if (engine) return {engine:readEngine(engine),skill:{id,version},generation:reviewed};
 }
 
 export function currentSkillGeneration(): number {
@@ -149,10 +162,10 @@ function install(entries: Entry[], {skill, base, reviewed}: Review, replace: unk
     entries.push({current: skill, enabled: true});
     return;
   }
-  if (catalogProblem(entry.current)) {
+  if (blockReason(entry.current)) {
     entry.enabled=false;
     // Keep the last usable rollback instead of replacing it with a blocked copy.
-    if (entry.previous && catalogProblem(entry.previous)) delete entry.previous;
+    if (entry.previous && blockReason(entry.previous)) delete entry.previous;
   } else {
     if (entry.current.version === skill.version && (!skill.runtime || entry.current.runtime)) throw new SkillConflict('This version is already installed.');
     entry.previous = entry.current;
@@ -164,7 +177,7 @@ function install(entries: Entry[], {skill, base, reviewed}: Review, replace: unk
 // renderer later without changing the commit or the written instructions.
 function checkRevision(skill: SkillBundle | undefined, version: unknown, engineDigest: unknown): void {
   if ((version !== undefined && version !== skill?.version)
-    || (engineDigest !== undefined && engineDigest !== (skill?.runtime ? describeEngine(skill.runtime).digest : null))) {
+    || (engineDigest !== undefined && engineDigest !== (skill?.runtime && !incompatible(skill) ? describeEngine(skill.runtime).digest : null))) {
     throw new SkillConflict('This skill changed. Review it again.');
   }
 }
@@ -198,7 +211,7 @@ function manage(entries: Entry[], action: string, id: string, expected: Confirma
     case 'rollback':
       if (!entry.previous) throw new SkillConflict('No previous version is available.');
       available(entry.previous);
-      if (catalogProblem(entry.current)) entry.enabled=false;
+      if (blockReason(entry.current)) entry.enabled=false;
       entry.current = entry.previous;
       delete entry.previous;
       return;

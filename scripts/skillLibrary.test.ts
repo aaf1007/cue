@@ -596,3 +596,36 @@ test('a withdrawn active version can roll back to reviewed local guidance, initi
   assert.equal(restored.blocked,undefined);
   assert.ok(restored.source.startsWith('Local folder'));
 });
+
+test('a newer engine API on disk disables that skill alone and preserves its last good rollback', async ()=>{
+  const {token,skill}=await catalog('chapter-labels');
+  const {id}=skill;
+  await install({token,skill});
+  const full=await catalog(id);
+  await call({action:'install',token:full.token,replace:id,engineDigest:skill.engine!.digest});
+  await install(await preview('Other'));
+  const file=path.join(state,'skills.json');
+  const entries=JSON.parse(await fs.readFile(file,'utf8'));
+  entries[0].current.runtime.api=2;
+  const original=JSON.stringify(entries);
+  await fs.writeFile(file,original);
+
+  const [blocked,unrelated]=await call();
+  assert.equal(blocked.enabled,false);
+  assert.equal(blocked.engine,undefined);
+  assert.equal('runtime' in blocked,false);
+  assert.match(blocked.blocked!,/incompatible/i);
+  assert.equal(blocked.canRollback,true);
+  assert.equal(unrelated.enabled,true);
+  assert.equal(await graphicsEngineFor('chapters',id),undefined);
+  await call({action:'enable',id},409);
+  assert.equal(await fs.readFile(file,'utf8'),original);
+  await call({action:'disable',id:unrelated.id});
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8'))[0],entries[0]);
+  const query={id,version:skill.version,engineDigest:null};
+  const safe=await call<SkillPackage>(query,200,'/previous');
+  const [restored]=await call({action:'rollback',...query,previous:safe.version,previousEngineDigest:null});
+  assert.equal(restored.enabled,false);
+  assert.equal(restored.blocked,undefined);
+  assert.equal(restored.instructions,skill.instructions);
+});
