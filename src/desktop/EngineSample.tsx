@@ -79,7 +79,8 @@ export function EngineSample({token,engineDigest,input,saving,running,onBusy}: P
     try {
       const result = await req<MotionScene>('POST','/api/desktop/skills/sample',
         {token,engineDigest,approve:true},{},{signal:controller.signal});
-      if (!controller.signal.aborted) setScene(validateScene(result));
+      controller.signal.throwIfAborted();
+      setScene(validateScene(result));
     } catch (error) {
       setProblem(controller.signal.aborted ? 'Sample stopped.' :
         error instanceof HttpError ? error.message : 'Cue couldn’t show this sample.');

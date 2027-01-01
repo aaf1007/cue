@@ -103,12 +103,35 @@ async function check() {
     await wait('Sample stopped.');
     await click('Cancel');
     await click('Review installation');
+    // Stop can also land after a successful response spent the approval
+    // but before its body has been read. Hold only this one read.
+    await page.evaluate(`{
+      const read = Response.prototype.json;
+      Response.prototype.json = function() {
+        if (!this.url.endsWith('/api/desktop/skills/sample')) return read.call(this);
+        Response.prototype.json = read;
+        return new Promise((_,reject) => {
+          window.abortRead = () => reject(new DOMException('Stopped','AbortError'));
+        });
+      };
+      true;
+    }`);
+    await click('Run on sample');
+    await page.waitFor('typeof window.abortRead === "function"');
+    await click('Stop sample');
+    await page.evaluate('window.abortRead()');
+    await page.waitFor('!document.querySelector("dialog footer input[type=checkbox]").disabled');
+    assert.match(await page.evaluate(sample+'.innerText'),/Sample stopped\./);
+    await click('Cancel');
+    await click('Review installation');
     await click('Run on sample');
     await page.waitFor(sample+'?.querySelector("[data-motion-scene=sample]")?.textContent.includes("First take")');
-    assert.equal(trials.length,2);
-    assert.notEqual(trials[0].token,trials[1].token);
-    assert.deepEqual(Object.keys(trials[1]).sort(),['approve','engineDigest','token']);
-    assert.equal(trials[1].approve,true);
+    assert.equal(trials.length,3);
+    assert.equal(new Set(trials.map(t=>t.token)).size,3);
+    for (const trial of trials) {
+      assert.deepEqual(Object.keys(trial).sort(),['approve','engineDigest','token']);
+      assert.equal(trial.approve,true);
+    }
     const range = sample+'.querySelector("input[type=range]")';
     await page.press('.cue-engine-sample [aria-label="Play sample"]');
     await page.waitFor(range+'.valueAsNumber > 0');
