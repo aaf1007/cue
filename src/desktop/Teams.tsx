@@ -1,4 +1,4 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useLayoutEffect, useRef, useState} from 'react';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {ModelId} from '../../shared/assistant.ts';
 import {maxBots, maxBrief} from '../../shared/team.ts';
@@ -65,12 +65,20 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
   const [task,setTask]=useState(()=>drafts.get(id)??blank);
   const [error,report]=useState('');
   const input=useRef<HTMLTextAreaElement>(null);
-  const end=useRef<HTMLDivElement>(null);
+  const log=useRef<HTMLDivElement>(null);
+  const follow=useRef(true);
   const last=rounds.at(-1);
   const [showCount,showMore]=useState(24);
   const busy=activity?.id===id;
   const locked=!!activity || paused;
-  useEffect(()=>{end.current?.scrollIntoView({block:'nearest'});},[last]);
+  useLayoutEffect(()=>{
+    const node=log.current!;
+    const toLatest=()=>{if (follow.current) node.scrollTop=node.scrollHeight;};
+    toLatest();
+    const observer=new ResizeObserver(toLatest);
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[last]);
   function change(next:Assignment) {
     drafts.set(id,next);
     setTask(next);
@@ -91,13 +99,15 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
   }
   async function send() {
     const before=book.room(id).rounds.length;
+    follow.current=true;
     const sent=runner.send(id,{...task,brief:task.brief.trim()});
     if (book.room(id).rounds.length>before) change(blank);
     try {await sent;} catch(error) {report((error as Error).message);}
   }
   return <div className="team-room">
     <div className="team-chat">
-      <div className="team-history" role="log" aria-label="Team conversation">
+      <div className="team-history" role="log" aria-label="Team conversation" ref={log}
+        onScroll={({currentTarget:node})=>{follow.current=node.scrollHeight-node.scrollTop-node.clientHeight<32;}}>
         {!last && <section className="team-start">
           <div className="team-portraits">{settings.bots.map((bot,i)=><BotIcon key={bot.name} index={i}/>)}</div>
           <h2>What should we make?</h2>
@@ -145,7 +155,6 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
             {!round.done && !round.issue && !active && <p className="team-problem">Round interrupted. No automatic retry.</p>}
           </article>;
         })}
-        <div ref={end}/>
       </div>
       {error && <p role="alert">{error}</p>}
       <TeamComposer settings={settings} input={input} value={task} onChange={change} onSend={()=>void send()} disabled={locked || book.full}/>

@@ -4,7 +4,7 @@
 .team-avatar[data-color="3"] { --camera-body: #8660e8; --camera-shadow: #5825ae; --camera-glass: #ddd2fc; }
 .team-avatar[data-color="4"] { --camera-body: #e67d25; --camera-shadow: #8c3902; --camera-glass: #ffe59f; }
 .team-avatar[data-color="5"] { --camera-body: #0896c3; --camera-shadow: #105281; --camera-glass: #b3f6ff; }
-.cue-modal.team-form { width: min(526px,94vw); overflow: auto; overflow-wrap: anywhere; }
+.cue-modal.team-form { width: min(526px,94vw); max-height: 94dvh; overflow: auto; overflow-wrap: anywhere; }
 .team-form > label { display: block; margin: 14px 0 0; font-weight: 550; }
 .team-form small { color: var(--muted); font-weight: 420; margin-left: 5px; }
 .team-form :is(input,select,textarea) {

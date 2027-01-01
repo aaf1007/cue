@@ -55,6 +55,8 @@ try {
   await model('Editor','gpt-6-luna');
   const visible=await page.evaluate('document.querySelector("dialog footer").getBoundingClientRect().bottom<=document.querySelector("dialog").getBoundingClientRect().bottom');
   assert.ok(visible,'The team form must keep its actions on screen.');
+  assert.ok(await page.evaluate(`document.querySelector('dialog input[type=number]').closest('label').nextElementSibling
+    .getBoundingClientRect().bottom<=document.querySelector('dialog footer').getBoundingClientRect().top`),'Threshold text should fit above the controls.');
   await snap('setup');
   await click('Create team');
   await wait('Field notes');
@@ -214,8 +216,18 @@ try {
   assert.doesNotMatch(resumed.at(-1).input,/Start on the tracks/);
   assert.deepEqual((await videos()).map(item=>item.title).sort(),[draft.title,'Weekly wildlife']);
   await page.evaluate('document.documentElement.dataset.theme="dark"');
+  const atEnd='(()=>{const log=document.querySelector(".team-history");return log.scrollHeight-log.clientHeight-log.scrollTop<3;})()';
   await page.viewport(870,700);
+  await page.waitFor(atEnd,{timeout:3000,what:'latest scheduled output after resizing'});
   await snap('scheduled');
+  await page.viewport(630,610);
+  await page.waitFor(atEnd,{timeout:3000,what:'latest message in compact layout'});
+  assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth && document.querySelector(".team-send").scrollWidth<=document.querySelector(".team-send").clientWidth'));
+  await snap('compact');
+  await page.evaluate('document.querySelector(".team-history").scrollTop=0');
+  await page.waitFor('!'+atEnd);
+  await page.viewport(670,630);
+  assert.equal(await page.evaluate(atEnd),false,'Keep the reading position when viewing earlier replies.');
   console.log('One missed round, one chosen model, one new video. No replay of earlier weeks or conversation.');
   await click('Pause all');
   await wait('Resume all');

@@ -81,10 +81,10 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
         onChange={next=>setBots(bots.map((item,i)=>index===i?next:item))}/>)}
       <label>Token threshold per round <small>Optional</small>
         <input type="number" value={budget} min={1} max={1000000} placeholder="No threshold" onChange={event=>setBudget(event.target.value)}/></label>
-      <p>Each bot gets one call. With a threshold, Cue stops before the next call if reported usage reaches it or is missing. One call can exceed it.</p>
-      {room?.routine && <p>Saving changes turns off this team’s schedule. Review it again to restart it.</p>}
+      <p>Cue stops between calls if usage reaches your threshold or goes unreported. One call can exceed the threshold.</p>
     </>}
     <footer>
+      {!action && room?.routine && <p className="team-consent">Saving changes turns off this team’s schedule.</p>}
       {error && <p role="alert">{error}</p>}
       {room && !action && <>
         <button className="cue-pill team-delete" onClick={()=>confirmAction('delete')}>Delete team…</button>
@@ -112,8 +112,8 @@ export function InvitationForm({room,book,onClose,proposal}:Common & {room:Team;
     <p>{proposal.author} suggested this bot. Check its instructions and choose the account it will use.</p>
     <BotFields bot={bot} index={room.settings.bots.length} onChange={setBot}/>
     <p>Joining sends nothing. In future rounds this bot can receive the brief, shared instructions and earlier replies from that round. No access to your library.</p>
-    {room.routine && <p>Adding a member turns off this team’s schedule.</p>}
     <footer>
+      {room.routine && <p className="team-consent">Adding a member turns off this team’s schedule.</p>}
       {error && <p role="alert">{error}</p>}
       <button className="cue-pill" onClick={onClose}>Cancel</button>
       <button className="cue-pill cue-primary" onClick={approve}>Approve and add</button></footer>
