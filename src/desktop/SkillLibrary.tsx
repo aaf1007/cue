@@ -351,6 +351,10 @@ function ReviewSkill({review: {skill, base, origin, token}, current, children}: 
       This isn’t an update to “{updating.name}”. {base ? 'It would update “' + base.name + '”' : 'It would be installed as a separate skill'}, and “{updating.name}” stays as it is.</p>}
     {base && !current && base.source !== skill.source && <p className="cue-skills-warning">
       This comes from a different source than the “{base.name}” you have, and would replace it.</p>}
+    {base?.release && base.release.publisher !== skill.release?.publisher && <p className="cue-skills-warning">
+      The publisher changed or is missing. Check the source before replacing this skill.</p>}
+    {base?.release && base.release.version === skill.release?.version && base.release.digest !== skill.release.digest &&
+      <p className="cue-skills-warning">The contents changed without a new package version.</p>}
     {current && <p>You already have this exact version, so there’s nothing to update.</p>}
     {base && token && !current && <>
       <p>Replaces version {shortVersion(base.version)}, which Cue keeps so you can roll back
@@ -382,6 +386,11 @@ function Facts({skill,children}: React.PropsWithChildren<{skill: SkillPackage}>)
     <p>{skill.description}</p>
     <dl>
       <div><dt>Source</dt><dd>{skill.source}</dd></div>
+      {skill.release && <>
+        <div><dt>Publisher</dt><dd>{skill.release.publisher} · Identity unverified</dd></div>
+        <div><dt>Package release</dt><dd>{skill.release.version}</dd></div>
+        {skill.release.digest !== skill.version && <div><dt>Package digest</dt><dd><code>{skill.release.digest}</code></dd></div>}
+      </>}
       <div><dt>Version</dt><dd><code>{skill.version}</code></dd></div>
       <div><dt>Licence</dt><dd>{skill.license ?? NO_LICENCE}</dd></div>
       <div><dt>Included files <Help about="included files">Files available in this package. The engine is optional when guides can work on their own.</Help></dt>

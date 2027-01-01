@@ -64,6 +64,15 @@ test('an update names every declaration that changed, and only those', () => {
 const hybrid:SkillPackage={...skill,engine:{id:'pace',version:'1.0.0',api:1,operation:'render-shot',
   permissions:['brand','pictures'],digest:'f'.repeat(64)}};
 
+test('publisher claims and same-version package changes remain visible on update or rollback',()=>{
+  const release={publisher:'Old',version:'1.2.3',digest:'a'.repeat(64)};
+  const previous={...skill,release};
+  const current={...skill,release:{...release,publisher:'New',digest:'b'.repeat(64)}};
+  assert.deepEqual(packageChanges(previous,current).map(field=>field.label),['Publisher (unverified)','Package release']);
+  assert.deepEqual(packageChanges(current,previous)[0].added,['Old']);
+  assert.equal(packageChanges(current,skill)[0].added.length,0);
+});
+
 test('the same release can add a reviewed renderer to an installation with only guides',()=>{
   assert.equal(sameInstallation(skill,hybrid),false);
   assert.equal(sameInstallation(hybrid,skill),false);

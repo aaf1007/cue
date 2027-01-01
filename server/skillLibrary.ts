@@ -35,6 +35,9 @@ function validSkill(skill: SkillBundle): boolean {
     .every(value => typeof value === 'string' && value.length > 0)
     && typeof skill.instructions === 'string' && (!!skill.instructions || !!skill.runtime)
     && skill.engine === undefined
+    && (skill.release === undefined || (!!skill.release && typeof skill.release.publisher === 'string'
+      && typeof skill.release.version === 'string' && typeof skill.release.digest === 'string'
+      && /^[a-f0-9]{64}$/.test(skill.release.digest)))
     && (skill.engineUnavailable === undefined || typeof skill.engineUnavailable === 'string')
     && (skill.license === undefined || typeof skill.license === 'string')
     && [skill.files, skill.omitted, skill.tools, skill.access].every(list =>

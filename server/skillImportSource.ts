@@ -12,7 +12,8 @@ export type Source = {
 
 const fileLimit = 256;
 export const textLimit = 128 * 1024;
-const packageLimit = 512 * 1024;
+export const packageLimit = 512 * 1024;
+export const packageFile = 'cue-package.json';
 const invalidPath = /[\\:%\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/;
 export const licenseFile = /^(?:license|licence|copying)(?:\.(?:md|txt))?$/i;
 
@@ -44,7 +45,8 @@ export function manifest(source: string, commit?: string) {
     if (names.has(name)) throw new SkillImportError('Two skill files have the same path.');
     if (files.size >= fileLimit) throw new SkillImportError('Choose a skill folder with at most 256 files.');
     names.add(name);
-    files.set(path, !read || (!guidance(path) && path !== 'cue-engine.json') ? undefined : async () => {
+    if (name === packageFile && path !== packageFile) throw new SkillImportError('Use cue-package.json for the package declaration.');
+    files.set(path, !read || (!guidance(path) && path !== 'cue-engine.json' && path !== packageFile) ? undefined : async () => {
       const text = checkText(await read());
       bytes += Buffer.byteLength(text);
       if (bytes > packageLimit) throw new SkillImportError('Keep the skill text under 512 KB.');

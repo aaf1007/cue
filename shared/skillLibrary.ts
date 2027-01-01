@@ -11,6 +11,7 @@ export type EngineManifest = {
 };
 
 export type SkillPackage = {
+  release?: {publisher: string; version: string; digest: string};
   engine?: EngineManifest & {digest: string};
   engineUnavailable?: string;
   id: string;
