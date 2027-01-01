@@ -11,6 +11,8 @@ import type {DesktopDamage, DesktopLibrary, DesktopMedia, DesktopProject, Deskto
 import {STYLE_NAMES, type EditDoc, type MediaInfo} from '../shared/types.ts';
 import {foldSourceName} from '../shared/sourcePrivacy.ts';
 import {normalizeEdit} from '../shared/texts.ts';
+import {validStory} from '../shared/team.ts';
+import {teamStoryboard} from './teamStoryboard.ts';
 import {pinDesktopStyle, validateDesktopStyle} from '../shared/desktopStyle.ts';
 import type {ImportedProject} from '../shared/desktopMigration.ts';
 import {initializeSourcePrivacy, onProtectionChange, registerSourceAlias} from './sourcePrivacy.ts';
@@ -841,12 +843,37 @@ async function createVideo(input: unknown): Promise<DesktopVideo> {
     requireValid(input.preset.id === chosen && input.preset.style === style, 'The selected style changed.');
     edit = pinDesktopStyle(edit, input.preset);
   }
+  return saveNewVideo(manifest,video,edit);
+}
+
+function saveNewVideo(manifest:Manifest,video:DesktopVideo,edit:EditDoc):Promise<DesktopVideo> {
   return newFolder(video.id, async folder => {
     await fs.mkdir(path.join(folder, '.studio'));
     await fs.writeFile(desktopPath(video.id, MEMBERSHIP), JSON.stringify({id: video.id, projectId: video.projectId}), {flag: 'wx', flush: true});
     await fs.writeFile(desktopPath(video.id, 'edit.json'), JSON.stringify(edit, null, 2) + '\n', {flag: 'wx', flush: true});
     await publish({...manifest, videos: [...manifest.videos, video]});
     return video;
+  });
+}
+
+// A lost response can be retried with the same round ID, even after a restart.
+// Publish only after both new folders and the first timeline have been written.
+async function createTeamDraft(input:unknown):Promise<DesktopVideo> {
+  fields(input,['id','draft']);
+  const {id,draft}=input;
+  requireValid(typeof id==='string' && UUID.test(id) && validStory(draft),'Review the storyboard before creating a video.');
+  const project={id:'p-'+id,title:title(draft.title),createdAt:Date.now()};
+  const video:DesktopVideo={id:'v-'+id,projectId:project.id,title:project.title,createdAt:project.createdAt,
+    mediaIds:[],brief:draft.shots.map(shot=>shot.seconds+'s · '+shot.text).join('\n')};
+  if (projects.has(project.id)) {
+    const existing=storedProject(project.id).manifest.videos.find(item=>item.id===video.id);
+    requireValid(existing && existing.brief===video.brief,'This project is already in the library.');
+    return existing;
+  }
+  const edit=teamStoryboard(draft);
+  return newFolder(project.id,async folder=>{
+    await fs.mkdir(path.join(folder,'raw'));
+    return saveNewVideo({version:1,project,videos:[],media:[]},video,edit);
   });
 }
 
@@ -1097,6 +1124,7 @@ export async function registerDesktopLibrary(app: Express, options: Options = {}
   app.get('/api/desktop/library', route(desktopLibrary));
   app.post('/api/desktop/projects', route(req => serialized(() => createProject(req.body))));
   app.post('/api/desktop/videos', route(req => serialized(() => createVideo(req.body))));
+  app.post('/api/desktop/team-drafts', route(req => serialized(() => createTeamDraft(req.body))));
   app.patch('/api/desktop/projects/:id', route(req => serialized(() => changeProject(String(req.params.id), req.body))));
   app.patch('/api/desktop/videos/:id', route(req => serialized(() => changeVideo(String(req.params.id), req.body))));
   app.get('/api/desktop/projects/:id/media', route(async req => {

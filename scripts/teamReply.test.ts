@@ -64,3 +64,17 @@ test('cancellation suppresses an answer even if the CLI finishes',async()=>{
     return JSON.stringify(answer);
   }),{name:'AbortError'});
 });
+
+test('long copy, emoji and narrow columns fit above the beat markers in editable shots',async()=>{
+  const {teamStoryboard}=await import('../server/teamStoryboard.ts');
+  const {normalizeEdit}=await import('../shared/texts.ts');
+  const text=['Brights '.repeat(8),'田'.repeat(64),'👩‍🎨'.repeat(12),'Hello!'];
+  const edit=teamStoryboard({title:'Layout',shots:text.map(line=>({text:line,seconds:2}))});
+  assert.deepEqual(normalizeEdit(edit).warnings,[]);
+  assert.equal(edit.scenes?.length,text.length);
+  for(const scene of edit.scenes!) {
+    const words=scene.layers.filter(layer=>layer.type==='text');
+    assert.equal(words.map(layer=>layer.text).join('').replaceAll(' ',''),scene.name.replaceAll(' ',''));
+    for(const word of words) assert.ok(word.y!+word.size+42<1514 && word.y!-word.size>0);
+  }
+});
