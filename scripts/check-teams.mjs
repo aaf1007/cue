@@ -35,7 +35,7 @@ const say=async text=>{
   await click('Send');
 };
 const output=value=>page.evaluate(`(()=>{
-  const select=document.querySelector('select[aria-label="Team output"]');
+  const select=(document.querySelector('dialog[open]')??document).querySelector('select[aria-label="Team output"]');
   select.value=${JSON.stringify(value)};
   select.dispatchEvent(new Event('change',{bubbles:true}));
 })()`);
@@ -145,6 +145,64 @@ try {
   assert.equal(await page.evaluate(state+'.rounds.at(-1).lines.length'),0);
   assert.equal((await calls()).length,3);
   console.log('Stopped a targeted request without saving a reply or calling a second bot.');
+  const restartLate=async()=>{
+    assert.deepEqual(page.errors,[]);
+    await page.close();
+    page=undefined;
+    const file=path.join(root,'browser-storage.json');
+    const storage=JSON.parse(await readFile(file,'utf8'));
+    const data=JSON.parse(storage['cue.teams.v1']);
+    data.teams[0].routine.next=Date.now()-14*86400000;
+    storage['cue.teams.v1']=JSON.stringify(data);
+    await writeFile(file,JSON.stringify(storage));
+    await launch();
+  };
+  await page.evaluate('document.documentElement.dataset.theme="dark"');
+  await click('Schedule');
+  await page.evaluate(`(()=>{
+    const repeat=document.querySelector('select[aria-label="Repeat"]');
+    repeat.value=(new Date().getDay()+1)%7;
+    repeat.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await page.press('textarea[aria-label="Recurring brief"]');
+  await page.type('@Editor Draft a weekly wildlife video.');
+  await output('create');
+  await wait('1 call per round');
+  await wait('Each run saves a new video');
+  await snap('schedule');
+  await click('Enable schedule');
+  await wait('Edit schedule');
+  assert.equal((await calls()).length,3);
+
+  await saveScript({reply:{text:'The next wildlife episode is ready.',draft:{...draft,title:'Weekly wildlife'}}});
+  await restartLate();
+  await page.waitFor(state+'.rounds.at(-1).scheduled && '+state+'.rounds.at(-1).done',{timeout:20000});
+  const next=()=>page.evaluate(state+'.routine.next>Date.now()');
+  assert.equal(await next(),true);
+  await page.evaluate('window.dispatchEvent(new Event("focus"))');
+  const resumed=await calls();
+  assert.equal(resumed.length,4);
+  assert.ok(resumed.at(-1).args.includes('gpt-6-luna'));
+  assert.match(resumed.at(-1).input,/Draft a weekly wildlife video/);
+  assert.doesNotMatch(resumed.at(-1).input,/Start on the tracks/);
+  assert.deepEqual((await videos()).map(item=>item.title).sort(),[draft.title,'Weekly wildlife']);
+  await page.evaluate('document.documentElement.dataset.theme="dark"');
+  await page.viewport(870,700);
+  await snap('scheduled');
+  console.log('One missed round, one chosen model, one new video. No replay of earlier weeks or conversation.');
+  await click('Pause all');
+  await wait('Resume all');
+  await restartLate();
+  await wait('Resume all');
+  assert.equal(await next(),false);
+  await click('Resume all');
+  await wait('Pause all');
+  assert.equal(await next(),true);
+  await click('Edit schedule');
+  await click('Turn off');
+  await page.waitFor('!'+state+'.routine');
+  assert.equal((await calls()).length,4);
+  console.log('Pause persisted through relaunch. Resuming skipped the backlog. Turning off removed the schedule.');
   assert.deepEqual(page.errors,[]);
 } catch(error) {
   if (page) {
