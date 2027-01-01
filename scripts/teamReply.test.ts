@@ -73,6 +73,7 @@ test('long copy, emoji and narrow columns fit above the beat markers in editable
   assert.deepEqual(normalizeEdit(edit).warnings,[]);
   assert.equal(edit.scenes?.length,text.length);
   for(const scene of edit.scenes!) {
+    assert.deepEqual([scene.width,scene.height],[edit.width,edit.height]);
     const words=scene.layers.filter(layer=>layer.type==='text');
     assert.equal(words.map(layer=>layer.text).join('').replaceAll(' ',''),scene.name.replaceAll(' ',''));
     for(const word of words) assert.ok(word.y!+word.size+42<1514 && word.y!-word.size>0);

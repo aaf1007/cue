@@ -33,6 +33,7 @@ const colors=[
 ];
 
 export function teamStoryboard({shots}:Story):EditDoc {
+  const canvas={width:1080,height:1920};
   let from=0;
   const scenes=shots.map(({text,seconds},index):MotionScene=>{
     const [background,ink,accent]=colors[index%colors.length];
@@ -49,11 +50,11 @@ export function teamStoryboard({shots}:Story):EditDoc {
       layers.push({id:'beat-'+i,name:'Beat '+(i+1),type:'rect',x:540+(i-(shots.length-1)/2)*42,
         y:1520,width:30,height:12,rx:4,fill:i===index?accent:ink,opacity:i===index?1:.35});
     }
-    const scene:MotionScene={version:1,id:'card-'+index,name:text.trim(),background,from,frames:seconds*30,layers};
+    const scene:MotionScene={version:1,id:'card-'+index,...canvas,name:text.trim(),background,from,frames:seconds*30,layers};
     from+=scene.frames;
     return scene;
   });
-  const edit:EditDoc={version:2,width:1080,height:1920,clips:[],texts:[],fps:30,scenes};
+  const edit:EditDoc={version:2,...canvas,clips:[],texts:[],fps:30,scenes};
   validateTimeline(edit);
   return edit;
 }
