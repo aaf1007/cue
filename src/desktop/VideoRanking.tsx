@@ -49,7 +49,10 @@ function AnalyticsCoach({report,post,available}:{report:VideoReport;post:VideoSt
   }
   return <details className="cue-coach">
     <summary><PixelCamera/>Analytics coach<IconChevron size={14}/></summary>
-    <select aria-label="Coach metric" value={metric} onChange={event=>choose(event.target.value as Metric)}>
+    <select aria-label="Coach metric" value={metric} onChange={event=>{
+      const next=options.find(key=>key===event.currentTarget.value);
+      if (next) choose(next);
+    }}>
       {options.map(key=><option key={key} value={key}>{metrics[key]}{perThousand(key) && ' per 1,000 views'}</option>)}
     </select>
     {problem || value===undefined || median===undefined ? <p>{problem}</p> : <>

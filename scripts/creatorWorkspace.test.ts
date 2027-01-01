@@ -229,13 +229,13 @@ test('a large report stays searchable and treats HTML as plain text', {skip}, as
 });
 
 async function chooseEdit(id: string): Promise<void> {
-  await page.waitFor('!!document.querySelector(".cue-post select:enabled")');
+  await page.waitFor('!!document.querySelector(".insights-edit select:enabled")');
   await page.evaluate(`(() => {
-    const select = document.querySelector('.cue-post select');
+    const select = document.querySelector('.insights-edit select');
     select.value = ${JSON.stringify(id)};
     select.dispatchEvent(new Event('change', {bubbles:true}));
   })()`);
-  await page.waitFor('document.querySelector(".cue-post select:enabled")?.value === ' + JSON.stringify(id));
+  await page.waitFor('document.querySelector(".insights-edit select:enabled")?.value === ' + JSON.stringify(id));
 }
 
 test('link only available edits, compare across platforms and reopen a cut by ID', {skip}, async () => {
@@ -247,18 +247,35 @@ test('link only available edits, compare across platforms and reopen a cut by ID
   `);
   await openInsights();
   await click('Import report');
-  await importCsv('Post ID,Description,Views\n1,Best take,200\n2,Again,130');
+  await importCsv('Post ID,Description,Views,Likes\n1,Best take,200,12\n2,Again,130,5');
   await click('Save report');
   await page.press('.insights-rank li:nth-child(2) button');
+  await page.press('.cue-coach summary');
+  await page.waitFor('document.querySelector(".cue-coach select")?.value==="likes"');
+  // A stale or unknown option cannot replace the metric or break the report.
+  await page.evaluate(`{
+    const stale = document.querySelector('.cue-coach select');
+    stale.value = 'cut-1';
+    stale.dispatchEvent(new Event('change', {bubbles:true}));
+  }`);
+  assert.equal(await page.evaluate('document.querySelector(".cue-coach select")?.value'),'likes');
   await chooseEdit('cut-1');
+  assert.equal(await page.evaluate('document.querySelector(".cue-coach select").value'),'likes');
+  await page.evaluate(`{
+    const metric = document.querySelector('.cue-coach select');
+    metric.value = 'views';
+    metric.dispatchEvent(new Event('change', {bubbles:true}));
+  }`);
+  await page.waitFor('document.querySelector(".cue-coach select").value==="views"');
+  assert.equal(await page.evaluate('document.querySelector(".insights-edit select").value'),'cut-1');
   assert.equal(await page.evaluate('document.querySelector(".cue-post h2").textContent'), 'Again');
-  assert.equal(await page.evaluate('!!document.querySelector(".cue-post option[value=cut-2]")'), false);
+  assert.equal(await page.evaluate('!!document.querySelector(".insights-edit option[value=cut-2]")'), false);
   await click('Import report');
   await pressText(page, 'dialog button', 'TikTok');
   await importCsv('Video ID,Video title,Views\n2,Version B,100');
   await click('Save report');
   await page.waitFor('document.querySelector(".cue-post h2")?.textContent === "Version B"');
-  assert.equal(await page.evaluate('document.querySelector(".cue-post select").value'), '');
+  assert.equal(await page.evaluate('document.querySelector(".insights-edit select").value'), '');
   await chooseEdit('cut-1');
   await wait('Same edit on Instagram Reels');
   assert.match(await page.evaluate('document.querySelector(".cue-post").innerText'), /130/);
