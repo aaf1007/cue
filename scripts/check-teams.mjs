@@ -286,6 +286,24 @@ try {
   await wait('@Editor needs Claude to be signed in. No brief was sent.');
   assert.equal((await calls()).length,5);
   console.log('A missing second provider stopped the group before sending any part of the brief.');
+  await click('Ask for a bot');
+  await page.waitFor('document.activeElement===document.querySelector('+JSON.stringify(field)+')');
+  assert.equal(await unsent(),'@Director Suggest a new bot to ');
+  assert.equal((await calls()).length,5);
+  await saveScript({reply:{text:'A caption specialist can check readability.',invite:{name:'Captions',instructions:'Keep subtitles short and legible.'}}});
+  await page.type('help me with subtitles.');
+  await snap('request');
+  await click('Send');
+  await wait('Invite @Captions?');
+  const requests=await calls();
+  assert.equal(requests.length,6);
+  assert.match(requests.at(-1).input,/@Director Suggest a new bot to help me with subtitles/);
+  assert.ok(requests.at(-1).args.includes('gpt-6-luna'));
+  await click('Decline');
+  await wait('Invitation declined');
+  assert.equal(await page.evaluate(state+'.settings.bots.length'),2);
+  assert.equal((await calls()).length,6);
+  console.log('Requested a specialist from one bot and declined it. No extra calls or members.');
   assert.deepEqual(page.errors,[]);
 } catch(error) {
   if (page) {

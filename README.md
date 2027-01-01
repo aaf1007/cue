@@ -204,7 +204,7 @@ Open **Teams → Create a team**. Give your director and editor a goal, pick eac
 - **Chat only** gets ideas. Use `@Editor` for one reply or `@Director @Editor` for a handoff in that order. With no mention, everyone takes one turn. Select the call count to see who will receive your brief.
 - **Review storyboard** shows two to eight portrait title cards and their timings. Choose **Create project** to save them. **Create video project** gives Cue permission to save a new project directly after the replies.
 - **Open video** takes you to the timeline. Click a shot on the **Motion** track, choose a text layer, change its text, then **Check changes → Apply changes**. The back arrow returns to your team.
-- If a bot suggests another specialist, choose **Review bot** to edit its name, instructions, model and effort. **Approve and add** lets it join future rounds. You can also decline. Adding a member sends nothing.
+- Choose **Ask for a bot** to draft a request to your first teammate. Describe the job and send it. If a bot proposes a specialist, **Review bot** lets you edit its name, instructions, model and effort. Choose **Approve and add** or **Decline**. Adding a member sends nothing.
 
 **What leaves your Mac.** Cue keeps team settings, conversations and schedules in the app profile. Each selected account gets your brief, shared team notes, that bot’s instructions, participant names and earlier replies from the same round. **Quote** includes a previous reply in your next brief. Teams cannot read footage, change existing projects or publish videos.
 

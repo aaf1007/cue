@@ -76,6 +76,13 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
     setTask(next);
     report('');
   }
+  function start(brief:string,output:Assignment['output']='chat') {
+    change({brief,output});
+    requestAnimationFrame(()=>{
+      input.current?.focus();
+      input.current?.setSelectionRange(brief.length,brief.length);
+    });
+  }
   function quote(text:string) {
     const brief=[task.brief,'“'+text.replaceAll('@','＠')+'”'].filter(Boolean).join('\n')+'\n';
     if (brief.length>maxBrief) return report('This reply won’t fit. Copy the part you want to include.');
@@ -95,8 +102,8 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
           <div className="team-portraits">{settings.bots.map((bot,i)=><BotIcon key={bot.name} index={i}/>)}</div>
           <h2>What should we make?</h2>
           <p>Give {settings.name} a brief. Each bot gets one turn and can build on the replies above it.</p>
-          <button className="cue-pill" disabled={!!task.brief} onClick={()=>{change({brief:'Pitch three hooks for a video about ',output:'chat'});input.current?.focus();}}>Pitch three hooks</button>
-          <button className="cue-pill" disabled={!!task.brief} onClick={()=>{change({brief:'Storyboard a 15-second Reel about ',output:'review'});input.current?.focus();}}>Storyboard a Reel</button>
+          <button className="cue-pill" disabled={!!task.brief} onClick={()=>start('Pitch three hooks for a video about ')}>Pitch three hooks</button>
+          <button className="cue-pill" disabled={!!task.brief} onClick={()=>start('Storyboard a 15-second Reel about ','review')}>Storyboard a Reel</button>
         </section>}
         {rounds.length>showCount && <button className="cue-pill team-earlier" onClick={()=>showMore(showCount+24)}>Show earlier rounds</button>}
         {rounds.slice(-showCount).map(round=>{
@@ -149,6 +156,9 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
       {settings.bots.map((bot,i)=><div key={bot.name} className="team-member">
         <BotIcon index={i}/><div><strong>{bot.name}</strong><small>{botModel(bot.model)}</small></div>
       </div>)}
+      {settings.bots.length<maxBots && <button className="cue-pill" disabled={!!task.brief}
+        title={task.brief?'Finish or clear your brief first':'Draft a request for @'+settings.bots[0].name}
+        onClick={()=>start('@'+settings.bots[0].name+' Suggest a new bot to ')}><IconPlus/>Ask for a bot</button>}
       <section>
         <strong>On this Mac</strong>
         <p>{routine ? 'Next round · '+when(routine.next) : 'Runs only when you send a brief.'}</p>
