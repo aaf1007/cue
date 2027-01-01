@@ -220,6 +220,12 @@ try {
     await wait('60, 45, 30');
     const tool=q(dialog+' select');
     assert.equal(await page.evaluate(tool+'.value'),'pacing-check');
+    const picker=await page.evaluate(`(() => {
+      const field=${tool}, style=getComputedStyle(field);
+      const available=field.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom);
+      return {textFits:available>=parseFloat(style.lineHeight),arrow:style.appearance!=='none' || style.backgroundImage!=='none'};
+    })()`);
+    assert.deepEqual(picker,{textFits:true,arrow:true});
     await click(dialog,'Run check');
     await wait('No pacing flags for these shots.');
     await page.evaluate(tool+'.focus()');
@@ -381,6 +387,39 @@ try {
   await page.waitFor(q('.cue-decisions')+'?.innerText.includes("Opening B")');
   await page.key('Escape');
   console.log('ok    Two distinct workflows on one saved cut, compare, discard and relaunch without skills or a provider');
+  if (!aerial) {
+    await wait('Check again');
+    const beforeCheck=await page.evaluate('__studio.undoDepth');
+    await click('.cue-nav-list','Skills');
+    await click('.cue-skills','Browse starter skills');
+    await page.press('[data-focus="starter/pacing-check"]');
+    await click('.cue-skills','Review installation');
+    await wait('Include analyzer');
+    await click('.cue-skills','Run on sample');
+    await wait('Quick flash');
+    await wait('Long hold');
+    await page.press('dialog footer input[type=checkbox]');
+    await click('.cue-skills','Include analyzer');
+    await wait('is installed and on');
+    await page.key('Escape');
+    await page.press('.cue-direction-bar button[aria-label^="Skills"]');
+    await click('.direction-menu:popover-open','Check pacing…');
+    await click('.cue-timing-dialog','Run check');
+    await wait('No pacing flags for these shots.');
+    await capture('offline-check');
+    await click('.cue-timing-dialog','Done');
+    await click('.cue-nav-list','Skills');
+    await page.press('[data-focus="pacing-check"]');
+    await click('.cue-skills','Remove…');
+    await click('.cue-skills','Remove skill');
+    await wait('is removed');
+    await page.key('Escape');
+    assert.equal((await calls()).length,count);
+    assert.equal(await page.evaluate('__studio.undoDepth'),beforeCheck);
+    assert.deepEqual(await page.evaluate('__studio.edit'),kept);
+    assert.deepEqual(await cueRequest(page,'/api/desktop/skills'),[]);
+    console.log("ok    Installed and removed the local timing tool in the UI without a provider or project change");
+  }
   if (process.argv.includes('--export')) {
     const file = await exportDesktopCut(page,'/api/project/'+video.id,path.join(root,'videos',video.id));
     const timing = [

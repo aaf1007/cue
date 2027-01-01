@@ -2,13 +2,15 @@
   & fieldset, & .timing-range { display: grid; gap: 12px; }
   & .timing-range { grid-template-columns: repeat(2,minmax(0,1fr)); }
   & label { display: grid; min-width: 0; gap: 4px; font-size: 13px; font-weight: 550; }
-  & select, & input {
-    width: 100%; box-sizing: border-box; padding: 7px 10px; font: inherit; color: var(--text);
-    font-variant-numeric: tabular-nums; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--field);
+  & :is(select, input) {
+    width: 100%; height: 34px; box-sizing: border-box; border-radius: 9px;
+    font: inherit; line-height: 1.4; font-variant-numeric: tabular-nums;
   }
+  & :is(select, input):not(:focus) { border-color: var(--line-strong); }
   & .timing-strip { display: flex; margin: 20px 0 10px; height: 31px; overflow: hidden; border-radius: 7px; }
   & .timing-strip:not(:has(> i:nth-child(33))) { gap: 2px; }
   & .timing-strip i { flex-basis: 0; min-width: min(1px, 100% / 256); background: var(--accent-line); }
+  & .timing-strip i:nth-child(even) { background: color-mix(in srgb, var(--accent-line) 78%, var(--raised)); }
   & .timing-strip i[data-flag="true"] { background: var(--amber); }
   & summary { cursor: pointer; font-weight: 550; }
   & p { margin: 10px 0 0; color: var(--muted); }
