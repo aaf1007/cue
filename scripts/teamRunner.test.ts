@@ -24,6 +24,7 @@ function setup(reply:(input:TeamRequest)=>Promise<TeamReply>=async input=>input.
   const id=book.create(settings);
   const calls:TeamRequest[]=[], saved:string[]=[];
   const runner=new TeamRunner(book,{
+    accounts:async()=>({Codex:'ready',Claude:'missing'}),
     ask:async input=>{calls.push(input);return reply(input);},
     create:async (key,story)=>{saved.push(key);assert.deepEqual(story,draft);},
   });
@@ -57,7 +58,7 @@ test('missed days become one claim before dispatch. A reload never repeats the r
   assert.ok(fresh.room(id).routine!.next>wake);
   assert.equal(fresh.room(id).rounds[0].scheduled,true);
   assert.equal(fresh.room(id).rounds[0].done,true);
-  await new TeamRunner(fresh,{ask:async()=>{throw new Error('unexpected');},create:async()=>{}}).tick(wake);
+  await new TeamRunner(fresh,{accounts:async()=>assert.fail(),ask:async()=>assert.fail(),create:async()=>assert.fail()}).tick(wake);
   assert.equal(fresh.room(id).rounds.length,1);
 });
 
@@ -166,4 +167,54 @@ test('long local histories suspend new calls but keep reviewed stories available
   await runner.send(id,{brief:'@Kit welcome back',output:'chat'});
   assert.equal(calls.length,3);
   assert.deepEqual(calls.at(-1)!.replies,[]);
+});
+
+test('a missing second provider stops the whole group before the first paid message',async()=>{
+  const {id,book,runner,calls,saved}=setup();
+  book.edit(id,{...settings,bots:[settings.bots[0],{...settings.bots[1],model:'claude-opus-5-5'}]});
+  book.schedule(id,plan,start);
+  await runner.tick(wake);
+  await runner.tick(wake);
+  assert.equal(calls.length,0);
+  assert.equal(saved.length,0);
+  assert.match(book.room(id).rounds[0].issue!,/Bo.*Claude/);
+  await runner.send(id,{brief:'@Kit just you',output:'chat'});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].bot.name,'Kit');
+});
+
+test('stopping during a mixed group login check prevents dispatch even if both logins succeed',async()=>{
+  const {id,book}=setup();
+  book.edit(id,{...settings,bots:[settings.bots[0],{...settings.bots[1],model:'claude-opus-5-5'}]});
+  let calls=0;
+  const runner=new TeamRunner(book,{
+    accounts:async signal=>{
+      runner.stop();
+      assert.ok(signal.aborted);
+      return {Codex:'ready',Claude:'ready'};
+    },
+    ask:async()=>{calls++;return first;},create:async()=>assert.fail(),
+  });
+  await runner.send(id,idea);
+  assert.equal(calls,0);
+  assert.match(book.room(id).rounds[0].issue!,/Stopped/);
+});
+
+test('a mixed handoff checks both providers once and passes only text to the second',async()=>{
+  const {id,book}=setup();
+  book.edit(id,{...settings,bots:[settings.bots[0],{...settings.bots[1],model:'claude-opus-5-5'}]});
+  const order:string[]=[];
+  const runner=new TeamRunner(book,{
+    accounts:async()=>{order.push('check');return {Codex:'ready',Claude:'ready'};},
+    ask:async input=>{
+      order.push(input.bot.model);
+      if (!input.makeVideo) return first;
+      assert.deepEqual(input.replies,[{name:'Kit',text:first.text}]);
+      return final;
+    },
+    create:async()=>{order.push('save');},
+  });
+  await runner.send(id,{...idea,output:'create'});
+  assert.deepEqual(order,['check','gpt-6-luna','claude-opus-5-5','save']);
+  assert.equal(book.room(id).rounds[0].done,true);
 });

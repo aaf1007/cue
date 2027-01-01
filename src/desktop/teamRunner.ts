@@ -1,12 +1,15 @@
+import {MODELS} from '../../shared/assistant.ts';
+import type {ProviderAvailability} from '../../shared/providers.ts';
 import {validAnswer, type Story, type TeamReply, type TeamRequest} from '../../shared/team.ts';
 import {nextRun, speakers, validAssignment, type Assignment} from './teamPlan.ts';
 import {TeamStore, type Round, type Team} from './teamStore.ts';
 
 type Services = {
+  accounts:(signal:AbortSignal)=>Promise<ProviderAvailability>;
   ask:(request:TeamRequest,signal:AbortSignal)=>Promise<TeamReply>;
   create:(id:string,draft:Story)=>Promise<void>;
 };
-type Activity = {id:string; round:string; speaker?:string};
+type Activity = {id:string; round:string; speaker?:string; checking?:true};
 
 export class TeamRunner {
   private readonly book:TeamStore;
@@ -88,6 +91,18 @@ export class TeamRunner {
     };
     let spent=0;
     try {
+      // The CLI checks its own login again on every call. Check across
+      // providers only when the handoff risks paying for an unusable round.
+      const providers=bots.map(bot=>MODELS.find(model=>model.id===bot.model)!.provider);
+      if (new Set(providers).size>1) {
+        this.status({id,round:round.id,checking:true});
+        check();
+        const available=await this.services.accounts(signal);
+        check();
+        const missing=providers.findIndex(name=>available[name]!=='ready');
+        if (missing>=0) throw new Error('@'+bots[missing].name+' needs '+providers[missing]+
+          ' to be signed in. No brief was sent. Check Settings or choose another model.');
+      }
       for(const bot of bots) {
         this.status({id,round:round.id,speaker:bot.name});
         check();

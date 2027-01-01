@@ -42,8 +42,8 @@ export function Teams(props:Props) {
       {book.full && <p role="alert">Team history is full. Rounds are on hold. Save any storyboards you want, then choose Edit team → Clear chat.</p>}
       {paused && <div className="team-status">Teams are paused. Missed rounds will be skipped when you resume.</div>}
       {activity && working && <div className="team-status" role="status">
-        {working.settings.name} · {activity.speaker?activity.speaker+' is working…':'Saving video…'}
-        {activity.speaker && <button className="cue-pill" onClick={()=>runner.stop()}><IconStop/>Stop</button>}
+        {working.settings.name} · {activity.checking?'Checking accounts…':activity.speaker?activity.speaker+' is working…':'Saving video…'}
+        {(activity.speaker || activity.checking) && <button className="cue-pill" onClick={()=>runner.stop()}><IconStop/>Stop</button>}
       </div>}
       {room ? <Room key={room.id} {...props} room={room} show={setPanel}/> :
         !book.warning && <section className="team-start">

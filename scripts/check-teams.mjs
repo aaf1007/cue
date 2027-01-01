@@ -282,6 +282,10 @@ try {
   assert.match(final.at(-1).input,/A separate brief/);
   assert.doesNotMatch(final.at(-1).input,/tracks|otter|wildlife|@Hook|Field notes/i);
   console.log('Drafts and provider prompts stayed with their group. Quotes added no callers. Cleared one chat, kept both videos.');
+  await say('A brief for both accounts');
+  await wait('@Editor needs Claude to be signed in. No brief was sent.');
+  assert.equal((await calls()).length,5);
+  console.log('A missing second provider stopped the group before sending any part of the brief.');
   assert.deepEqual(page.errors,[]);
 } catch(error) {
   if (page) {

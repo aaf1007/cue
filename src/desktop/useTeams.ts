@@ -1,6 +1,7 @@
 import {useEffect, useState, useSyncExternalStore} from 'react';
 import type {TeamReply} from '../../shared/team.ts';
 import {req} from '../api.ts';
+import {desktopApi} from './api.ts';
 import {TeamRunner} from './teamRunner.ts';
 import {TeamStore,teamKey} from './teamStore.ts';
 import type {Assignment} from './teamPlan.ts';
@@ -8,6 +9,7 @@ import type {Assignment} from './teamPlan.ts';
 export function useTeams(ready:boolean,refresh:()=>Promise<void>,onError:(message:string)=>void) {
   const [book]=useState(()=>new TeamStore());
   const [runner]=useState(()=>new TeamRunner(book,{
+    accounts:desktopApi.agents,
     ask:(input,signal)=>req<TeamReply>('POST','/api/desktop/teams/reply',input,{},{signal}),
     async create(id,draft) {
       await req('POST','/api/desktop/team-drafts',{id,draft});
