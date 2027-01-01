@@ -27,3 +27,9 @@
 .team-access { background: var(--cue-ground); padding: 14px; border-radius: 14px; margin-top: 14px; font-size: 13px; }
 .team-access > span { display: block; margin-top: 5px; }
 .team-access p { margin-bottom: 0; color: var(--muted); }
+.cue-modal.team-form { padding-bottom: 0; scroll-padding: 10px 0 80px; }
+.cue-modal.team-form footer {
+  position: sticky; bottom: 0; z-index: 1; margin-top: 12px; flex-wrap: wrap;
+  padding-block: 12px 18px; background: var(--raised); border-top: 1px solid var(--line);
+}
+.cue-teams .cue-primary:disabled:hover { background: var(--accent); }

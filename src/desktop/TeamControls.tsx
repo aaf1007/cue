@@ -69,7 +69,7 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
           onChange={event=>setNotes(event.target.value)}/></label>
       <div className="team-form-row"><strong>Members</strong>
         <button className="cue-pill" disabled={bots.length>=maxBots}
-          onClick={()=>setBots([...bots,{name:'',instructions:'',model,effort:modelEffort(model)}])}><IconPlus/>Add bot</button></div>
+          onClick={()=>setBots([...bots,{name:'',instructions:'',model:bots[0].model,effort:bots[0].effort}])}><IconPlus/>Add bot</button></div>
       {bots.map((bot,index)=><BotFields key={index} {...{bot,index}}
         remove={bots.length>1?()=>setBots(bots.filter((_,i)=>i!==index)):undefined}
         onChange={next=>setBots(bots.map((item,i)=>index===i?next:item))}/>)}
@@ -87,10 +87,10 @@ export function TeamForm({book,room,model,onSelect,onClose}:TeamProps) {
   </dialog>;
 }
 
-export type Proposal={invite:Invitation; round:string; index:number; author:string};
-export function InvitationForm({room,book,onClose,proposal,model}:Common & {room:Team; proposal:Proposal; model:ModelId}) {
+export type Proposal={invite:Invitation; round:string; index:number; author:string; model:ModelId};
+export function InvitationForm({room,book,onClose,proposal}:Common & {room:Team; proposal:Proposal}) {
   const dialog=useDesktopDialog({onClose});
-  const [bot,setBot]=useState<Bot>({...proposal.invite,model,effort:modelEffort(model)});
+  const [bot,setBot]=useState<Bot>({...proposal.invite,model:proposal.model,effort:modelEffort(proposal.model)});
   const [error,setError]=useState('');
   function approve() {
     try {

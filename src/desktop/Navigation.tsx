@@ -27,6 +27,8 @@ type Props = {
   onLibrary: (projectId?: string) => void;
   onStyles: () => void;
   onInsights: () => void;
+  onTeams: () => void;
+  teamActive: boolean;
   onSettings: () => void;
   onCreateProject: () => void;
   onRename: (kind: 'project' | 'video', id: string) => void;
@@ -217,7 +219,7 @@ export function Navigation(props: Props): React.ReactElement | null {
 }
 
 function Sidebar({view, library, summaries, activeId, collapsed, showRecents, onToggle, onNew, onOpen,
-  onLibrary, onSettings, onStyles, onInsights, onCreateProject, onRename}: Props): React.ReactElement {
+  onLibrary, onSettings, onStyles, onInsights, onTeams, teamActive, onCreateProject, onRename}: Props): React.ReactElement {
   const items = useMemo(() => navigationItems(library, summaries, activeId), [library, summaries, activeId]);
   const [expanded, setExpanded] = useState<string>();
   const firstAction = useRef<HTMLButtonElement>(null);
@@ -283,6 +285,9 @@ function Sidebar({view, library, summaries, activeId, collapsed, showRecents, on
         onClick={() => { setDrawer(false); onStyles(); }}><PixelIcon name="looks" />Saved looks</button>
       <button type="button" className="cue-nav-link" title="Import editing instructions and choose which skills Cue can use"
         aria-haspopup="dialog" onClick={() => {setDrawer(false);editing.manage();}}><PixelIcon name="skills" />Skills</button>
+      <button type="button" className="cue-nav-link" aria-current={view === 'teams' ? 'page' : undefined}
+        onClick={()=>{setDrawer(false); onTeams();}}><PixelIcon name="teams"/>Teams
+        {teamActive && <span className="cue-team-busy" role="status" aria-label="Team working"/>}</button>
       <button type="button" className="cue-nav-link" aria-current={view === 'insights' ? 'page' : undefined}
         onClick={() => {setDrawer(false); onInsights();}}><PixelIcon name="insights" />Insights</button>
       {showRecents && items.recent.length > 0 && <section aria-label="Recent">
