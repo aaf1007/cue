@@ -7,8 +7,8 @@ import {rankSkills} from '../shared/skillRouting.ts';
 import {STATE} from './paths.ts';
 import {SceneError} from '../shared/scene.ts';
 import {describeEngine, engineInput, readEngine, readPlugin, renderEngineShot, sampleShot, UnsupportedShot} from './graphicsPlugin.ts';
-import {timingSample} from '../shared/timingAnalysis.ts';
-import {analyzeTiming} from './timingAnalysis.ts';
+import {timingSample, type TimingInput} from '../shared/timingAnalysis.ts';
+import {analyzeTiming,timingInput} from './timingAnalysis.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
 import {SkillImportError} from './skillImportSource.ts';
 import {catalogProblem, catalogSkill, sampleChapter} from './skillCatalog.ts';
@@ -108,6 +108,7 @@ let generation = 0;
 // Keep request reviews separate from the durable version pin. A rollback
 // can restore the same bytes without restoring permission to send them.
 let lastChange = new Map<string,number>();
+const activeTiming = new Map<AbortController,string>();
 export function skillChangedSince(id:string, reviewed:number):boolean {
   // A missing entry may have been removed after the last disk read.
   return (lastChange.get(id) ?? generation) > reviewed;
@@ -143,6 +144,7 @@ function change(id:string, update: (entries: Entry[]) => void): Promise<Installe
       await fs.writeFile(temp, text, {flag: 'wx', mode: 0o600, flush: true});
       await fs.rename(temp, file);
       generation++;
+      for (const [controller,skill] of activeTiming) if (skill===id) controller.abort();
       lastChange = new Map(entries.map(({current})=>
         [current.id, current.id===id ? generation : lastChange.get(current.id) ?? 0]));
     } finally {
@@ -235,9 +237,69 @@ function route(action: (req: Request, res: Response) => Promise<unknown>) {
   };
 }
 
+type TimingReview = {id:string;version:string;engineDigest:string;reviewed:number;expires:number;input:TimingInput};
+
+async function timingEngine(review:TimingReview) {
+  const {id,version,engineDigest,reviewed,expires}=review;
+  const entry=(await load()).find(e=>e.current.id===id);
+  const engine=entry?.current.runtime;
+  if (!entry?.enabled || engine?.operation!=='analyze-timing' || skillChangedSince(id,reviewed) || expires<=Date.now()) {
+    throw new SkillConflict('Check the enabled analyzer and review the shot lengths again.');
+  }
+  available(entry.current);
+  checkRevision(entry.current,version,engineDigest);
+  return engine;
+}
+
+function registerTimingChecks(app:Express,endpoint:string) {
+  // Keep only the numbers the user can inspect. No edit or project lookup.
+  const pending=new Map<string,TimingReview>();
+  app.post(endpoint+'/review',route(async (req,res)=>{
+    const {id,version,engineDigest,input}=req.body ?? {};
+    if (typeof id!=='string' || typeof version!=='string' || typeof engineDigest!=='string' ||
+        Object.keys(req.body).some(k=>!['id','version','engineDigest','input'].includes(k))) {
+      throw new SkillImportError('Choose an installed timing analyzer and a range of shots.');
+    }
+    let sample:TimingInput;
+    try { sample=timingInput(input); }
+    catch { throw new SkillImportError('Review only the frame rate and chosen shot lengths.'); }
+    const review={id,version,engineDigest,reviewed:generation,expires:Date.now()+5*60_000,input:sample};
+    await timingEngine(review);
+    if (res.destroyed) return;
+    for (const [key,prior] of pending) if (prior.expires<=Date.now() || pending.size>=16) pending.delete(key);
+    const token=randomUUID();
+    pending.set(token,review);
+    return {token,input:sample};
+  }));
+  app.post(endpoint+'/run',route(async (req,res)=>{
+    const {token,approve}=req.body ?? {};
+    if (approve!==true || typeof token!=='string' || Object.keys(req.body).some(k=>k!=='approve' && k!=='token')) {
+      throw new SkillImportError('Approve only the reviewed shot lengths.');
+    }
+    const review=pending.get(token);
+    if (!review) throw new SkillConflict('Review the shot lengths again.');
+    pending.delete(token);
+    const engine=await timingEngine(review);
+    if (res.destroyed) return;
+    const controller=new AbortController();
+    activeTiming.set(controller,review.id);
+    res.once('close',()=>controller.abort());
+    try {
+      const notes=await analyzeTiming(engine,review.input,controller.signal);
+      await timingEngine(review);
+      return notes;
+    } catch (error) {
+      if (controller.signal.aborted) throw new SkillConflict('The check stopped. Review the analyzer again.');
+      if (error instanceof SceneError) throw new SkillImportError('This analyzer couldn’t check the selected shots. Your edit hasn’t changed.');
+      throw error;
+    } finally { activeTiming.delete(controller); }
+  }));
+}
+
 export function registerSkillLibrary(app: Express) {
   const reviews = new Map<string, Review>();
   const endpoint = '/api/desktop/skills';
+  registerTimingChecks(app,endpoint+'/timing');
   app.get(endpoint, route(installedSkills));
   async function preview(res: Response, read: (signal: AbortSignal) => Promise<SkillBundle>) {
     const controller = new AbortController();
