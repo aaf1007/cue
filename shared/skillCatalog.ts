@@ -36,6 +36,18 @@ export const starters = [
       ['Share','Check that the final number and wording match the walkthrough.'],
     ],
   },
+  {
+    id:'pacing-check', name:'Pacing check', analyzer:'cut-pacing',
+    description:'Spot quick flashes, long holds and repeated shot lengths in a rough cut.',
+    asks:'Pick a range of shots. The local analyzer receives only the frame rate and shot lengths.',
+    editable:'Your cut stays intact. Jump to a flagged shot to adjust the timing yourself.',
+    brief:'Can you follow the steps in this five-shot recipe?',
+    steps:[
+      ['Flash','Shot 2 lasts 0.2 seconds. Is that long enough to read the amount of salt?'],
+      ['Hold','Shot 4 lasts 4.5 seconds. Keep the pause if it shows the sauce thickening.'],
+      ['Rhythm','Three equal lengths in a row get a flag, too. A steady rhythm can be just right for chopping.'],
+    ],
+  },
 ] as const;
 
 export type Starter = typeof starters[number];
@@ -71,5 +83,10 @@ export const releases:Record<StarterId,readonly CatalogRelease[]> = {
     version:'1.0.0',notes:'Chapter guide with optional Chapter Stamp 1.0.0.',
     pin:'a2c8ade17c86b51ecea4b1e6854f29189f3393ec8ff4d7a1f6456aca9aad59ef',
     guidesOnly:'c8e2e09784140ec6d4c9c79bdc97f2d8943647309c3609a2433c608917fc87b4',
+  }],
+  'pacing-check': [{
+    version:'1.0.0',notes:'Pacing guide with an optional read-only timing analyzer.',
+    pin:'7fbaed61ce7c35231b730d2ed6bb59cb2471ccbf7528d3300cd6187a08acfacf',
+    guidesOnly:'4819832ecbcc99c38593ddf9d2428141de99c3c42e431e3bbac2fe9ffd78b27a',
   }],
 };

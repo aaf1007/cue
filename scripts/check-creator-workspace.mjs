@@ -185,6 +185,27 @@ async function check() {
     await click('Remove…');
     await click('Remove skill');
     await wait('is removed');
+    await click('Browse starter skills');
+    await page.press('[aria-label="Search starter skills"]');
+    await page.type('timing analyzer');
+    await page.press('[data-focus="starter/pacing-check"]');
+    await click('Hold');
+    await wait('sauce thickening');
+    await click('Review installation');
+    await wait('Include analyzer');
+    await click('Run on sample');
+    await wait('Quick flash');
+    await wait('Long hold');
+    assert.equal(await page.evaluate(sample+'.querySelectorAll(".cue-timing-notes li").length'),2);
+    assert.equal(await page.evaluate('document.querySelector("dialog footer input[type=checkbox]").checked'),false);
+    await page.press('dialog footer input[type=checkbox]');
+    await click('Include analyzer');
+    await wait('is installed and on');
+    await page.press('[data-focus="pacing-check"]');
+    await wait('Skills → Check pacing');
+    await click('Remove…');
+    await click('Remove skill');
+    await wait('is removed');
     await page.key('Escape');
     await click('Forget report…');
     await click('Forget report');
@@ -221,7 +242,7 @@ if (process.argv[2] === '--worker') {
         PATH:path.join(app,'tools') + ':/usr/bin:/bin'},
     });
     assert.equal(await readFile(path.join(root,'verified'),'utf8'),'ok');
-    console.log('Reports, clipboard fixture, engine trial and cancellation, recovery, exported skills, sample art and removal passed.');
+    console.log('Reports, clipboard fixture, engine trial and cancellation, recovery, exported skills, sample art, pacing and removal passed.');
   } finally {
     await rm(root,{recursive:true,force:true,maxRetries:5});
   }

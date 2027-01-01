@@ -102,9 +102,13 @@ Open **What Cue sees** next to Send to change what goes with your message or see
 
 #### Add an editing skill
 
-A skill can guide the edit, draw editable shots with a local engine, or do both. Either editing mode works without a skill.
+A skill can guide an edit, draw editable shots or check timing. Either editing mode works without a skill.
 
-**Skills → Browse starter skills** opens three free examples bundled with Cue. Search for **Day in the life** or **One-take tutorial** to walk through an example edit. For **Chapter labels**, select a chapter and choose **Run local sample** to try its engine on Cue’s artwork. Type a new label to change the result. The exercise uses no project files or AI account. Closing it discards your changes.
+**Skills → Browse starter skills** opens four free examples bundled with Cue. Search for **Day in the life** or **One-take tutorial** to walk through an example edit. For **Chapter labels**, select a chapter and choose **Run local sample** to try its engine on Cue’s artwork. Type a new label to change the result. The exercise uses no project files or AI account. Closing it discards your changes.
+
+For **Pacing check**, choose **Review installation → Run on sample**. Look for a quick flash on shot 2 and a long hold on shot 4. Choose **Include analyzer** to run it on your own cut. In the editor, finish reviewing any pending changes, then open **Skills → Check pacing** above the chat box. Pick a range, inspect the frame counts and choose **Run check**. Select a result to jump to the shot. Nothing is edited or sent to a model. Selecting the written guide in chat only uses its instructions.
+
+Pacing check flags shots shorter than a third of a second, holds of at least four seconds and the third shot in a run of equal lengths. It checks lengths alone. Play the shot before deciding whether to change it.
 
 Each starter includes its release history. **Report a problem** shows the public skill details you can copy into a blank GitHub issue. Nothing is sent automatically. Keep project details, footage and account information out of public reports.
 
@@ -112,12 +116,12 @@ The catalog ships with Cue. Maintainers can mark a release as withdrawn with a r
 
 Choose **Review installation** to see the exact version, instructions and access. You can install Chapter labels as **Guides only** or **Include engine**. The optional engine makes separate text, number and shape layers on a transparent canvas. Enter one short label per shot in the approved copy, for example `Capture | Arrange | Share`. Keep each label to 22 characters or fewer. Use **Check bundled version** to review changes after an app update. Installing an update keeps a disabled skill off.
 
-For any compatible engine, open **Exact sample inputs** in the installation review. Choose **Run on sample** to try the reviewed version in the local graphics worker. Play the two-second shot or drag through individual frames. The sample uses Cue’s own data and needs no project or AI account. To stop a run, choose **Stop sample** or leave the review. Reopen the review to run again. Installation is a separate choice.
+For any compatible graphics engine, open **Exact sample inputs** in the installation review. Choose **Run on sample** to try the reviewed version in the local graphics worker. Play the two-second shot or drag through individual frames. The sample uses Cue’s own data and needs no project or AI account. To stop a run, choose **Stop sample** or leave the review. Reopen the review to run again. Installation is a separate choice.
 
-For the optional local graphics engine API, see [Editable graphics engines](#editable-graphics-engines).
+See [Timing analyzers](#timing-analyzers) and [Editable graphics engines](#editable-graphics-engines) for the local APIs.
 
 1. Open **Skills**. Paste a public GitHub repository link if it contains one skill folder. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder outside global agent skill directories. Cue looks for `SKILL.md`, `cue-engine.json` or both.
-2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. For a package with both options, choose **Guides only** or **Include engine**. Inspection and installation run no package scripts. A local render requires a separate review.
+2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. Where available, choose **Guides only**, **Include engine** or **Include analyzer**. Inspection and installation run no package scripts. A local render or timing check requires a separate review.
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
 4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.
 
@@ -675,6 +679,29 @@ For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/fini
 
 <details>
 <summary>Desktop service contract for graphics engines</summary>
+
+## Timing analyzers
+
+Put this example in `cue-engine.json` at the root of a skill folder. Add an optional `SKILL.md` to supply written guidance in chat. Only an explicit sample or pacing check runs the analyzer.
+
+```json
+{
+  "api": 1,
+  "id": "short-flashes",
+  "version": "1.0.0",
+  "operation": "analyze-timing",
+  "permissions": ["shot-lengths"],
+  "source": "({fps, frames}) => frames.flatMap((n, i) => n * 3 < fps ? [{shot: i + 1, flag: 'brief'}] : [])"
+}
+```
+
+The isolated worker receives only the frame rate and an ordered list of shot lengths. The sample is `{"fps":30,"frames":[45,6,48,135,42]}`. The example returns `[{"shot":2,"flag":"brief"}]`. A result may include one flag per shot, numbered from 1 within the selection. The allowed flags are `brief`, `long`, `faster`, `slower` and `repeated`. Cue supplies the labels and jump targets. Custom text, edit commands, duplicate flags and out-of-range shots fail validation.
+
+For a saved cut, the editor uses playback lengths after speed changes. It excludes protected ranges and rejects overlapping scenes on graphics-only timelines. The analyzer receives no filenames, media, IDs, absolute positions, messages or credentials.
+
+1. Review a sample or install the exact version through the [Skills review flow](#review-and-run).
+2. For a new check, POST `{id,version,engineDigest,input:{fps,frames}}` to `/api/desktop/skills/timing/review`. Use an integer rate of 1–120 fps and 1–256 positive integer lengths of at most one day each.
+3. Confirm the returned input still matches the displayed cut. POST only `{token,approve:true}` to `/api/desktop/skills/timing/run`. The approval expires in five minutes or on first use. Disconnecting stops a run. Disabling, replacing or removing the analyzer revokes access. A retry needs a fresh review.
 
 ## Editable graphics engines
 

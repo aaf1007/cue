@@ -65,6 +65,8 @@ try {
     text:'---\nname: punchy\ndescription: Fast energetic pacing.\n---\nTrim dead air.'}]});
   await post('',{action:'install',token:brisk.token});
   if (!aerial) {
+    const pacing=await post('/catalog',{id:'pacing-check'});
+    await post('',{action:'install',token:pacing.token,engineDigest:pacing.skill.engine.digest});
     const engine={api:1,id:'timing-test',version:'1.0.0',operation:'analyze-timing',permissions:['shot-lengths'],
       source:'({fps,frames})=>fps===30 && frames.join()==="45,30"?[{shot:2,flag:"faster"}]:[]'};
     const timing=await post('/preview',{folder:'Timing',files:[{path:'cue-engine.json',text:JSON.stringify(engine)}]});
@@ -211,10 +213,18 @@ try {
     const count=(await calls()).length;
     await page.press('.cue-direction-bar button[aria-label^="Skills"]');
     assert.equal(await page.evaluate('!!'+q('[data-lead="timing-test"]')),false);
+    assert.match(await page.evaluate(q('.direction-menu:popover-open [data-lead="pacing-check"]')+'.innerText'),/Written guide only in chat/);
     await click('.direction-menu:popover-open','Check pacing…');
     const dialog='.cue-timing-dialog';
     await page.press(dialog+' summary');
     await wait('60, 45, 30');
+    const tool=q(dialog+' select');
+    assert.equal(await page.evaluate(tool+'.value'),'pacing-check');
+    await click(dialog,'Run check');
+    await wait('No pacing flags for these shots.');
+    await page.evaluate(tool+'.focus()');
+    await page.key('t');
+    await page.waitFor(tool+'.value==="timing-test" && !'+q(dialog+' .cue-timing-notes'));
     await page.evaluate(q(dialog+' input')+'.focus()');
     await page.key('ArrowUp');
     await page.waitFor(q(dialog+' code')+'.innerText==="45, 30"');
@@ -227,6 +237,7 @@ try {
     assert.equal(await page.evaluate('__studio.undoDepth'),1);
     assert.equal((await calls()).length,count);
     await post('',{action:'remove',id:'timing-test'});
+    await post('',{action:'remove',id:'pacing-check'});
     console.log('ok    Checked shots 2–3 in isolation, jumped to frame 105 with no edit, undo or provider request');
   }
   const tracks = '.cue-video-bar [aria-label="Show tracks"]';

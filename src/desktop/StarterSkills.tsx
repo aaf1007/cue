@@ -8,12 +8,22 @@ import {IconChevron, IconCopy, IconExternal, IconSearch} from '../components/ico
 import {PixelGarden, PixelIcon} from './PixelArt.tsx';
 import './starterSkills.css';
 
+const icons = {
+  'day-in-the-life':'video', 'one-take-tutorial':'captions', 'chapter-labels':'text', 'pacing-check':'insights',
+} as const;
+
+function starterType(item:Starter):string {
+  if ('engine' in item) return 'Guide + optional local engine';
+  if ('analyzer' in item) return 'Guide + optional timing analyzer';
+  return 'Written guide';
+}
+
 export function StarterList({skills, search, onSearch, onChoose}: {
   skills:InstalledSkill[]; search:string; onSearch:(value:string)=>void; onChoose:(starter:Starter)=>void;
 }): React.ReactElement {
   const words = search.toLowerCase().trim().split(/\s+/);
   const matches = starters.filter(item => {
-    const terms = [item.name,item.description,item.asks,item.editable,'engine' in item ? 'engine' : 'guides'].join(' ').toLowerCase();
+    const terms = [item.name,item.description,item.asks,item.editable,starterType(item),'guides'].join(' ').toLowerCase();
     return words.every(word => terms.includes(word));
   });
   return <>
@@ -25,11 +35,11 @@ export function StarterList({skills, search, onSearch, onChoose}: {
     {matches.length ? <div className="starter-list">{matches.map(item => {
       const current = skills.find(skill => skill.source === catalogSource(item.id));
       return <button key={item.id} data-focus={'starter/' + item.id} onClick={() => onChoose(item)}>
-        <PixelIcon name={item.id === 'day-in-the-life' ? 'video' : item.id === 'one-take-tutorial' ? 'captions' : 'text'} size={28}/>
+        <PixelIcon name={icons[item.id]} size={28}/>
         <span>
           <strong>{item.name}</strong>
           <span>{item.description}</span>
-          <small>{'engine' in item ? 'Guide + optional local engine' : 'Written guide'}
+          <small>{starterType(item)}
             {releases[item.id][0].withdrawn ? ' · Withdrawn' : current?.blocked ? ' · Review replacement'
               : current && (current.enabled ? ' · Installed' : ' · Installed, off')}</small>
         </span>
@@ -119,6 +129,9 @@ export function StarterReport({starter,pin}: {starter:Starter;pin:string}):React
 export function StarterDetail({starter}: {starter:Starter}): React.ReactElement {
   const [index, setIndex] = useState(0);
   const engine = 'engine' in starter;
+  const analyzer = 'analyzer' in starter;
+  const included = engine ? 'Written guide and optional Chapter Stamp 1.0.0 engine for Cue API 1'
+    : analyzer ? 'Written guide and optional timing analyzer 1.0.0 for Cue API 1' : 'Written guide for Cue Desktop';
   const history = releases[starter.id];
   const latest = history[0];
   return <article className="starter-detail">
@@ -127,16 +140,17 @@ export function StarterDetail({starter}: {starter:Starter}): React.ReactElement 
     <dl>
       <div><dt>What you bring</dt><dd>{starter.asks}</dd></div>
       <div><dt>What you can edit</dt><dd>{starter.editable}</dd></div>
-      <div><dt>Included</dt><dd>{engine ? 'Written guide and optional Chapter Stamp 1.0.0 engine for Cue API 1' : 'Written guide for Cue Desktop'}. No extra tools.</dd></div>
+      <div><dt>Included</dt><dd>{included}. No extra tools.</dd></div>
     </dl>
     <div className="starter-exercise">
-      <small>{engine ? 'Local engine demo' : 'Manually planned storyboard'} · Example by Cue</small>
+      <small>{engine ? 'Local engine demo' : analyzer ? 'Manually timed' : 'Manually planned storyboard'} · Example by Cue</small>
       <h3>{starter.brief}</h3>
       <div className="starter-steps" role="group" aria-label="Example shots">
         {starter.steps.map(([name],i) => <button key={name} aria-pressed={i === index}
           onClick={() => setIndex(i)}>{name}</button>)}
       </div>
       <p aria-live="polite">{starter.steps[index][1]}</p>
+      {analyzer && !latest.withdrawn && <p>Choose <strong>Review installation</strong>, then <strong>Run on sample</strong> to check these five shots before installing.</p>}
       {engine && !latest.withdrawn && <ChapterSample key={index} {...{starter,index}}/>}
     </div>
     <small>Cue Desktop · Bundled · Free · No separate license declared</small>

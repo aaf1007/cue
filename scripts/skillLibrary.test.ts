@@ -11,7 +11,7 @@ import express from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
 import {releases} from '../shared/skillCatalog.ts';
 import type {EngineInput} from '../shared/engineReview.ts';
-import {timingSample} from '../shared/timingAnalysis.ts';
+import {timingSample, type TimingInput, type TimingNote} from '../shared/timingAnalysis.ts';
 import {canDraw,motionEngine,rankSkills} from '../shared/skillRouting.ts';
 import {validateScene, type MotionScene} from '../shared/scene.ts';
 import {defaultMotion} from '../shared/motionBrief.ts';
@@ -46,7 +46,7 @@ async function call<T = InstalledSkill[]>(body?: unknown, status = 200, route = 
   return result;
 }
 
-type Review = {token: string; skill: SkillPackage; sample?:EngineInput};
+type Review = {token: string; skill: SkillPackage; sample?:EngineInput|TimingInput};
 const text = (name: string, instruction: string) => '---\nname: ' + name + '\ndescription: Edit for pacing\n---\n' + instruction;
 function preview(name: string, instruction = 'Hold a beat.'): Promise<Review> {
   return call({folder: name, files: [{path: 'SKILL.md', text: text(name, instruction)}]}, 200, '/preview');
@@ -201,7 +201,7 @@ const reviewEngine = (hybrid = false, engine:unknown = plugin) => call<Review>({
 ]},200,'/preview');
 
 const sampleApproval = ({token,skill}:Review)=>({token,engineDigest:skill.engine?.digest,approve:true});
-const trial = (body:unknown,status=200)=>call<MotionScene>(body,status,'/sample');
+const trial = (body:unknown,status=200)=>call<MotionScene|TimingNote[]>(body,status,'/sample');
 
 const analyzer={id:'pulse',api:1,operation:'analyze-timing',version:'1.0.0',permissions:['shot-lengths'],
   source:'({frames,fps})=>frames.flatMap((n,i)=>n<fps/3?[{shot:i+1,flag:"brief"}]:[])'};
@@ -308,7 +308,7 @@ test('stopping a package trial kills the worker without installing or blocking a
   assert.deepEqual(await call(),[]);
   const other=await reviewEngine(false,{...plugin,permissions:['pictures'],
     source:'({pictures})=>({layers:[{type:"image",id:"one",src:pictures[1],width:40,height:40}]})'});
-  const scene=await trial(sampleApproval(other));
+  const scene=validateScene(await trial(sampleApproval(other)));
   assert.deepEqual(scene.layers[0],{type:'image',id:'one',src:'pictures/camera-00000002.png',width:40,height:40});
 });
 
@@ -672,7 +672,31 @@ async function installAnalysis(source=analyzer.source) {
   return {id:skill.id,version:skill.version,engineDigest,input:{fps:25,frames:[5,9,45]}};
 }
 const analyzePreview=(body:unknown,status=200)=>call<TimingReview>(body,status,'/timing/review');
-const analyze=(token:string,status=200)=>call({token,approve:true},status,'/timing/run');
+const analyze=(token:string,status=200)=>call<TimingNote[]>({token,approve:true},status,'/timing/run');
+
+test('Pacing check previews two flags and can add or remove local analysis independently of the guide',async()=>{
+  const id='pacing-check';
+  const preview=await catalog(id);
+  assert.deepEqual(preview.sample,timingSample);
+  assert.deepEqual(await trial(sampleApproval(preview)),[{shot:2,flag:'brief'},{shot:4,flag:'long'}]);
+  await call({id,index:0},400,'/catalog/sample');
+  const [guide]=await install(preview);
+  assert.ok(guide.enabled && guide.instructions && !guide.engine && !guide.blocked);
+  const {token,skill}=await catalog(id);
+  const engineDigest=skill.engine!.digest;
+  const [full]=await call({action:'install',token,replace:id,engineDigest});
+  assert.equal(full.engine?.operation,'analyze-timing');
+  assert.equal(await graphicsEngineFor('check pacing',id),undefined);
+  const input={fps:24,frames:[7,8,95,96,24,24,24,24]};
+  const review=await analyzePreview({id,version:skill.version,engineDigest,input});
+  assert.deepEqual(await analyze(review.token),[{shot:1,flag:'brief'},{shot:4,flag:'long'},{shot:7,flag:'repeated'}]);
+  const [restored]=await call({action:'rollback',id,version:skill.version,previous:skill.version,
+    engineDigest,previousEngineDigest:null});
+  assert.equal(restored.engine,undefined);
+  assert.equal(restored.instructions,guide.instructions);
+  assert.ok(restored.enabled && !restored.blocked);
+  assert.deepEqual(await call({action:'remove',id}),[]);
+});
 
 test('one timing approval can inspect only the durations and installed code reviewed',async()=>{
   const pick=await installAnalysis();

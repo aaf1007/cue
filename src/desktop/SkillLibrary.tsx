@@ -385,6 +385,7 @@ function Facts({skill,children}: React.PropsWithChildren<{skill: SkillPackage}>)
       {skill.engine.operation==='analyze-timing' ? <>
         <h3>Timing analyzer · {skill.engine.id} {skill.engine.version}</h3>
         <p>Flags pacing for review on this Mac. You choose the shots each time. It can’t read recordings or change your cut.</p>
+        <p>With the analyzer on, open a cut and choose <strong>Skills → Check pacing</strong> above the chat box.</p>
       </> : <>
         <h3>Local engine · {skill.engine.id} {skill.engine.version}</h3>
         <p>Draws editable layers. You review the inputs before each run. The engine receives no files, footage or chat history.</p>
