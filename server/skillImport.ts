@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {posix} from 'node:path';
 import type {SkillImport, SkillPackage} from '../shared/skillLibrary.ts';
-import {readEngine, type GraphicsEngine} from './graphicsPlugin.ts';
+import {readPlugin, type SkillPlugin} from './graphicsPlugin.ts';
 import {SceneError} from '../shared/scene.ts';
 import {checkPath, licenseFile, packageFile, SkillImportError, skillSource, type Source} from './skillImportSource.ts';
 import {assemble, snapshot, type Publisher} from './skillPackage.ts';
@@ -116,7 +116,7 @@ function needsCode(text: string): boolean {
   return false;
 }
 
-export type SkillBundle = SkillPackage & {runtime?: GraphicsEngine};
+export type SkillBundle = SkillPackage & {runtime?: SkillPlugin};
 
 export function contentPin(contents:Omit<SkillBundle,'version'>):string {
   return createHash('sha256').update(JSON.stringify(contents)).digest('hex');
@@ -140,21 +140,22 @@ export async function reviewPackage(input: Source, author?:Publisher) {
 async function parseGuidance({files, source, commit}: Source, packaged:boolean): Promise<SkillBundle> {
   const read = files.get('SKILL.md');
   const renderer = files.get('cue-engine.json');
-  let runtime: GraphicsEngine | undefined;
+  let runtime: SkillPlugin | undefined;
   let engineUnavailable: string | undefined;
   if (renderer) {
     const text = await renderer();
     try {
-      runtime = readEngine(JSON.parse(text));
+      runtime = readPlugin(JSON.parse(text));
     } catch (error) {
       if (!(error instanceof SyntaxError || error instanceof SceneError)) throw error;
-      engineUnavailable = 'Incompatible cue-engine.json. Use a version 1 render-shot engine.';
+      engineUnavailable = 'Incompatible cue-engine.json. Use version 1 with render-shot or analyze-timing.';
     }
   }
   if (files.has('SKILL.md') && !read) throw new SkillImportError('Choose a readable SKILL.md.');
   if (!read && !runtime) throw new SkillImportError(engineUnavailable ?? 'Choose the folder containing SKILL.md.');
   const main = read ? document(await read(),packaged) : {
-    name:runtime!.id, id:runtime!.id, description:'Editable graphics engine', tools:[], access:[], instructions:'', license:undefined,
+    name:runtime!.id, id:runtime!.id, description:runtime!.operation==='analyze-timing' ? 'Shot timing analyzer' : 'Editable graphics engine',
+    tools:[], access:[], instructions:'', license:undefined,
   };
   // A workflow that invokes a renderer is never installed. Its separately
   // linked written guides can stand alone after the same checks and review.

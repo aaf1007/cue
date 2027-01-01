@@ -61,8 +61,17 @@ test('an update names every declaration that changed, and only those', () => {
   assert.equal(shortSource('https://github.com/o/r/tree/main/pacing'), 'GitHub · o/r @ main/pacing');
 });
 
-const hybrid:SkillPackage={...skill,engine:{id:'pace',version:'1.0.0',api:1,operation:'render-shot',
-  permissions:['brand','pictures'],digest:'f'.repeat(64)}};
+const hybrid={...skill,engine:{id:'pace',version:'1.0.0',api:1,operation:'render-shot',
+  permissions:['brand','pictures'],digest:'f'.repeat(64)}} satisfies SkillPackage;
+
+test('switching from artwork to analysis discloses the changed operation and exact inputs',()=>{
+  const timing={...skill,engine:{...hybrid.engine,operation:'analyze-timing',permissions:['shot-lengths'],
+    digest:'c'.repeat(64)}} satisfies SkillPackage;
+  const changes=packageChanges(hybrid,timing);
+  assert.deepEqual(changes.map(c=>c.label),['Graphics engine','Timing analyzer','Engine inputs']);
+  assert.deepEqual(changes[2].added,['Frame rate and frame counts for the shots you choose']);
+  assert.ok(changes[2].removed.includes('Picture aliases'));
+});
 
 test('publisher claims and same-version package changes remain visible on update or rollback',()=>{
   const release={publisher:'Old',version:'1.2.3',digest:'a'.repeat(64)};

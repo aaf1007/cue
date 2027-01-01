@@ -88,7 +88,7 @@ export async function sampleChapter(body: unknown, signal: AbortSignal) {
     throw new SkillImportError('Choose a sample chapter.');
   }
   const {runtime} = await catalogSkill({id:starter.id});
-  if (!runtime) throw new SkillImportError('This engine is unavailable.');
+  if (runtime?.operation!=='render-shot') throw new SkillImportError('This engine is unavailable.');
   const brief = {...defaultMotion(starter.brief), copy:starter.steps.map(([title]) => title).join('|'), accent:'#ff8746'};
   const shot = {index, id:'sample', start:0, from:0, frames:1, width:640, height:360};
   const scene = await renderEngineShot({engine:runtime, film:{edit:emptyEdit(), brief}, shot,

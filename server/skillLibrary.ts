@@ -6,7 +6,9 @@ import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
 import {rankSkills} from '../shared/skillRouting.ts';
 import {STATE} from './paths.ts';
 import {SceneError} from '../shared/scene.ts';
-import {describeEngine, engineInput, readEngine, renderEngineShot, sampleShot, UnsupportedShot} from './graphicsPlugin.ts';
+import {describeEngine, engineInput, readEngine, readPlugin, renderEngineShot, sampleShot, UnsupportedShot} from './graphicsPlugin.ts';
+import {timingSample} from '../shared/timingAnalysis.ts';
+import {analyzeTiming} from './timingAnalysis.ts';
 import {importSkill, type SkillBundle} from './skillImport.ts';
 import {SkillImportError} from './skillImportSource.ts';
 import {catalogProblem, catalogSkill, sampleChapter} from './skillCatalog.ts';
@@ -43,7 +45,7 @@ function revision(skill: SkillBundle): string {
 }
 
 function validSkill(skill: SkillBundle): boolean {
-  if (skill?.runtime !== undefined && !incompatible(skill)) readEngine(skill.runtime);
+  if (skill?.runtime !== undefined && !incompatible(skill)) readPlugin(skill.runtime);
   return !!skill && [skill.id, skill.version, skill.name, skill.source, skill.description]
     .every(value => typeof value === 'string' && value.length > 0)
     && typeof skill.instructions === 'string' && (!!skill.instructions || !!skill.runtime)
@@ -253,7 +255,9 @@ export function registerSkillLibrary(app: Express) {
     }
     const token = randomUUID();
     reviews.set(token, {skill, base: versions.get(skill.id), reviewed, expires: now + 5 * 60_000});
-    return {token, skill:publicSkill(skill), sample:skill.runtime && engineInput(sampleShot(skill.runtime))};
+    const {runtime}=skill;
+    const sample=runtime && (runtime.operation==='analyze-timing' ? timingSample : engineInput(sampleShot(runtime)));
+    return {token, skill:publicSkill(skill), sample};
   }
   app.post(endpoint + '/preview', route((req,res) => preview(res,signal => importSkill(req.body,signal))));
   app.post(endpoint + '/catalog', route((req,res) => preview(res,() => catalogSkill(req.body))));
@@ -275,12 +279,15 @@ export function registerSkillLibrary(app: Express) {
     const controller = new AbortController();
     res.once('close',()=>controller.abort());
     try {
-      const scene = await renderEngineShot({...sampleShot(engine),signal:controller.signal});
+      const result = engine.operation==='analyze-timing' ? await analyzeTiming(engine,timingSample,controller.signal)
+        : await renderEngineShot({...sampleShot(engine),signal:controller.signal});
       if (!current()) throw new SkillConflict('The review changed. Try the sample again.');
-      return scene;
+      return result;
     } catch (error) {
       if (error instanceof UnsupportedShot) throw new SkillImportError('This engine declined the sample shot.');
-      if (error instanceof SceneError) throw new SkillImportError('The engine couldn’t draw a valid sample. Nothing was installed.');
+      if (error instanceof SceneError) throw new SkillImportError(engine.operation==='analyze-timing'
+        ? 'The analyzer couldn’t check this sample. Nothing was installed.'
+        : 'The engine couldn’t draw a valid sample. Nothing was installed.');
       throw error;
     }
   }));

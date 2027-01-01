@@ -79,7 +79,8 @@ async function main() {
   console.log('Local review of '+skill.id+' '+version+' by '+publisher+' (identity unverified)');
   console.log('Licence declared as '+skill.license);
   if (skill.instructions) console.log('Using this guidance in chat shares the instructions with the chosen model. Account costs may apply.');
-  if (skill.runtime) console.log('Local graphics worker, API 1. Additional inputs — '+(skill.runtime.permissions.join(', ') || 'none'));
+  if (skill.runtime?.operation==='analyze-timing') console.log('Local timing analyzer, API 1. Only FPS and approved shot lengths.');
+  else if (skill.runtime) console.log('Local graphics worker, API 1. Additional inputs — '+(skill.runtime.permissions.join(', ') || 'none'));
   if (changes) console.log(changes);
   console.log('Complete export in UTF-8 with LF line endings');
   for (const file of files) {

@@ -1,5 +1,5 @@
 import {demoForBrand, isLaunch} from './launchRequest.ts';
-import type {InstalledSkill} from './skillLibrary.ts';
+import type {EngineManifest, InstalledSkill} from './skillLibrary.ts';
 
 // An absent lead allows automatic selection. A null lead explicitly keeps Cue in charge.
 export type SkillChoice = {lead?: string | null; include?: string[]; exclude?: string[]};
@@ -26,7 +26,8 @@ export function rankSkills(library: readonly InstalledSkill[], message: string, 
   const mentions = Array.from(message.matchAll(/(?:^|\s)\$([\p{L}\p{N}_-]+)/gu), m => handle(m[1]));
   const contenders = library.flatMap(skill => {
     if (!skill.enabled || choice.exclude?.includes(skill.id)) return [];
-    if (renderer==='engine' && !skill.engine || renderer==='guidance' && skill.engine && !skill.instructions) return [];
+    if (renderer==='engine' && !canDraw(skill)) return [];
+    if (skill.engine && !skill.instructions && (renderer==='guidance' || skill.engine.operation==='analyze-timing')) return [];
     const mentioned = mentions.indexOf(handle(skill.name));
     const title = terms(skill.name).filter(word => requested.has(word) || demo && word==='launch');
     const description = terms(skill.description).filter(word => requested.has(word));
@@ -46,10 +47,10 @@ export function rankSkills(library: readonly InstalledSkill[], message: string, 
   }));
 }
 
-export type DrawingSkill = InstalledSkill & {engine:NonNullable<InstalledSkill['engine']>};
+export type DrawingSkill = InstalledSkill & {engine:EngineManifest & {digest:string}};
 
 export function canDraw(skill:InstalledSkill):skill is DrawingSkill {
-  return skill.enabled && !!skill.engine;
+  return skill.enabled && skill.engine?.operation==='render-shot';
 }
 
 // Choose from all leads first. A second-place renderer cannot take over a guide's plan.

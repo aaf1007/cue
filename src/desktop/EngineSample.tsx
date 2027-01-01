@@ -1,6 +1,8 @@
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {cueMark} from '../../shared/cueMark.ts';
 import {sampleArtwork, type EngineInput} from '../../shared/engineReview.ts';
+import type {TimingInput,TimingNote} from '../../shared/timingAnalysis.ts';
+import {TimingNotes} from './TimingNotes.tsx';
 import {cameraPaths} from '../../shared/pixelCamera.ts';
 import {validateScene, type MotionScene} from '../../shared/scene.ts';
 import {SceneFrame} from '../../remotion/Scene.tsx';
@@ -60,9 +62,9 @@ function Player({scene,fps}: {scene:MotionScene;fps:number}): React.ReactElement
   </>;
 }
 
-type Props = {token:string; engineDigest:string; input:EngineInput; saving:boolean; running:boolean; onBusy:(busy:boolean)=>void};
+type Props = {token:string; engineDigest:string; input:EngineInput|TimingInput; saving:boolean; running:boolean; onBusy:(busy:boolean)=>void};
 export function EngineSample({token,engineDigest,input,saving,running,onBusy}: Props): React.ReactElement {
-  const [scene,setScene] = useState<MotionScene>();
+  const [result,setResult] = useState<{scene:MotionScene}|{notes:TimingNote[];input:TimingInput}>();
   const [problem,setProblem] = useState('');
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => {
@@ -77,10 +79,12 @@ export function EngineSample({token,engineDigest,input,saving,running,onBusy}: P
     const controller = request.current = new AbortController();
     onBusy(true);
     try {
-      const result = await req<MotionScene>('POST','/api/desktop/skills/sample',
+      const response = await req<MotionScene|TimingNote[]>('POST','/api/desktop/skills/sample',
         {token,engineDigest,approve:true},{},{signal:controller.signal});
       controller.signal.throwIfAborted();
-      setScene(validateScene(result));
+      if ('width' in input) setResult({scene:validateScene(response)});
+      else if (Array.isArray(response)) setResult({notes:response,input});
+      else throw new Error('Invalid timing response');
     } catch (error) {
       setProblem(controller.signal.aborted ? 'Sample stopped.' :
         error instanceof HttpError ? error.message : 'Cue couldn’t show this sample.');
@@ -93,9 +97,10 @@ export function EngineSample({token,engineDigest,input,saving,running,onBusy}: P
   }
 
   return <div className="starter-exercise cue-engine-sample">
-    <p>Try a two-second shot on this Mac. It uses only sample data and leaves your library unchanged.</p>
+    <p>{'width' in input ? 'Try a two-second shot' : 'Check five sample shots'} on this Mac. It uses only sample data and leaves your library unchanged.</p>
     <details><summary>Exact sample inputs</summary><pre tabIndex={0}>{JSON.stringify(input,null,2)}</pre></details>
-    {scene ? <Player scene={scene} fps={input.fps}/> : problem ? <p role="alert">{problem} Reopen the review to try again.</p>
+    {result ? ('scene' in result ? <Player scene={result.scene} fps={input.fps}/> : <TimingNotes {...result}/>) :
+      problem ? <p role="alert">{problem} Reopen the review to try again.</p>
       : <button type="button" className="cue-pill" disabled={saving}
         onClick={() => running ? request.current?.abort() : void run()}>
         {running ? <><IconStop/> Stop sample</> : <><IconPlay/> Run on sample</>}

@@ -44,7 +44,7 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const {library,loading,manage} = useEditing();
-  const available = library.filter(skill=>skill.enabled);
+  const available = library.filter(skill=>skill.enabled && (skill.engine?.operation!=='analyze-timing' || skill.instructions));
   const roles = rankSkills(library,message,choice,{renderer:'motion'});
   const lead = roles.find(role=>role.role==='lead');
   const advisers=available.filter(skill=>skill.id!==lead?.id && !!skill.instructions);
@@ -84,7 +84,8 @@ export function SkillPicker({message,choice,onChange,pinned,onPin,onPreview,shot
         return <button type="button" key={skill.id} data-lead={skill.id} aria-pressed={choice.lead===skill.id}
           title={skill.description} onClick={()=>choose(skill.id)}>
           <span><b>{skill.name}</b><small>{role ? role.reason : skill.description} · {skill.version.slice(0,7)}
-            {skill.engine ? skill.instructions ? ' · Guides + engine' : ' · Engine' : skill.engineUnavailable && ' · Guides only'}</small></span>
+            {skill.engine?.operation==='analyze-timing' ? ' · Written guide only in chat'
+              : skill.engine ? skill.instructions ? ' · Guides + engine' : ' · Engine' : skill.engineUnavailable && ' · Guides only'}</small></span>
           {choice.lead===skill.id && <IconCheck/>}
         </button>;
       })}

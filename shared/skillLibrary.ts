@@ -1,3 +1,5 @@
+import type {TimingManifest} from './timingAnalysis.ts';
+
 export type SkillImport =
   | {github: string}
   | {folder: string; files: {path: string; text?: string}[]};
@@ -12,7 +14,7 @@ export type EngineManifest = {
 
 export type SkillPackage = {
   release?: {publisher: string; version: string; digest: string};
-  engine?: EngineManifest & {digest: string};
+  engine?: (EngineManifest | TimingManifest) & {digest: string};
   engineUnavailable?: string;
   id: string;
   name: string;

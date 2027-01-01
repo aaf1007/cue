@@ -1,6 +1,7 @@
 import React, {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {InstalledSkill, SkillPackage} from '../../shared/skillLibrary.ts';
 import type {EngineInput} from '../../shared/engineReview.ts';
+import type {TimingInput} from '../../shared/timingAnalysis.ts';
 import {EngineSample} from './EngineSample.tsx';
 import {catalogSource, findStarter, releases, type Starter} from '../../shared/skillCatalog.ts';
 import {StarterDetail, StarterList, StarterReport} from './StarterSkills.tsx';
@@ -12,9 +13,9 @@ import './skillLibrary.css';
 
 type Props = {skills: InstalledSkill[]; onChange: (skills: InstalledSkill[]) => void; onClose: () => void};
 type Origin = {github?: string; starter?:Starter; updating?: InstalledSkill; rollback?:boolean};
-type Preview = {token: string; skill: SkillPackage; sample?: EngineInput; cancelled?: never} | {cancelled: true};
+type Preview = {token: string; skill: SkillPackage; sample?: EngineInput|TimingInput; cancelled?: never} | {cancelled: true};
 // A token can be spent once, even by a failed install. Without one the review can only be repeated.
-type Review = {name: 'review'; origin: Origin; skill: SkillPackage; base?: InstalledSkill; token?: string; sample?: EngineInput};
+type Review = {name: 'review'; origin: Origin; skill: SkillPackage; base?: InstalledSkill; token?: string; sample?: EngineInput|TimingInput};
 type View = {name: 'list'} | {name: 'skill'; id: string; confirm?: 'remove' | 'rollback' | 'guides-only'; previous?:SkillPackage} | Review
   | {name:'catalog'; starter?:Starter}
   | {name: 'restored'; before: InstalledSkill; after: InstalledSkill};
@@ -182,7 +183,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     if (action === 'rollback' && after) return show({name: 'restored', before: skill, after});
     if (action === 'guides-only') {
       show({name: 'list'}, skill.id);
-      return setNotice('Removed the engine from “' + skill.name + '”. The guides are ' + (after?.enabled ? 'on.' : 'still off.'));
+      const tool=skill.engine?.operation==='analyze-timing' ? 'analyzer' : 'engine';
+      return setNotice('Removed the '+tool+' from “' + skill.name + '”. The guides are ' + (after?.enabled ? 'on.' : 'still off.'));
     }
     if (action === 'remove') show({name: 'list'});
     setNotice('“' + skill.name + '” is ' + (action === 'remove' ? 'removed.' : action === 'enable' ? 'on.' : 'off. It stays installed.'));
@@ -213,8 +215,12 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     </>;
   } else if (view.name === 'review') {
     const {skill, base, origin, token} = view;
+    const timing=skill.engine?.operation==='analyze-timing';
     const current = !base?.blocked && sameInstallation(base,skill);
     const offerGuides=!!skill.instructions && !!skill.engine && (!!base?.blocked || base?.version!==skill.version);
+    const pluginName=timing ? 'analyzer' : 'engine';
+    const confirm=skill.engine ? (offerGuides ? 'Include ' : base?.engine ? 'Update ' : 'Install ')+pluginName
+      : base ? 'Update skill' : 'Install skill';
     title = (current ? 'Already installed: ' : base ? 'Update ' : 'Review ') + skill.name;
     content = <ReviewSkill key={token ?? 'spent'} review={view} current={current}>
       {token && skill.engine && view.sample && <EngineSample token={token} engineDigest={skill.engine.digest}
@@ -225,8 +231,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
       {!current && token && offerGuides && <button className="cue-pill" type="submit" value="guides" disabled={saving || sampling}>
         {base?.engine ? 'Replace with guides only' : 'Guides only'}</button>}
       {!current && (token ? <button className="cue-pill cue-primary" value={skill.engine ? 'engine' : 'guides'} disabled={saving || sampling}>
-        {saving ? 'Saving…' : skill.engine ? offerGuides ? 'Include engine' : base?.engine ? 'Update engine' : 'Install engine'
-          : base ? 'Update skill' : 'Install skill'}</button>
+        {saving ? 'Saving…' : confirm}</button>
         : <button type="button" className="cue-pill cue-primary" onClick={() => void review(origin)}>Review again</button>)}
     </>;
     if (token && !current) actions = <form key={token} onSubmit={event => {
@@ -236,7 +241,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
       void install(view,button.value==='engine' ? skill.engine?.digest : undefined);
     }}>
       <label><input type="checkbox" required disabled={saving || sampling}/>
-        <span>{skill.engine ? 'I reviewed the engine and its access.' : 'I reviewed it. Use it as written guidance only.'}</span></label>
+        <span>{skill.engine ? 'I reviewed the '+pluginName+' and its access.' : 'I reviewed it. Use it as written guidance only.'}</span></label>
       <div>{actions}</div>
     </form>;
   } else if (view.name === 'restored') {
@@ -253,7 +258,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     title = open.name;
     if (view.confirm === 'guides-only') {
       title = 'Keep only the guides for ' + open.name + '?';
-      content = <p>Cue removes the current engine. You can still play and export existing shots.
+      content = open.engine?.operation==='analyze-timing' ? <p>Cue removes the timing analyzer. The written guide stays available in chat.</p>
+        : <p>Cue removes the current engine. You can still play and export existing shots.
         To draw them again with this engine, review and install it again.</p>;
       actions = <>
         <button type="button" className="cue-pill" disabled={saving} onClick={back}>Cancel</button>
@@ -294,7 +300,7 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
     }
   } else {
     content = <>
-      <p>Skills can guide edits or draw shots. Turning one off keeps it installed. Your existing edits stay playable.</p>
+      <p>Skills can guide edits, check pacing or draw shots. Turning one off keeps it installed. Your existing edits stay playable.</p>
       <div className="cue-browse-starters">
         <strong>{skills.length ? 'Installed skills' : 'No skills installed yet.'}</strong>
         <button className="cue-pill" data-focus="catalog" disabled={saving}
@@ -305,7 +311,8 @@ export function SkillLibrary({skills, onChange, onClose}: Props): React.ReactEle
           <button type="button" data-focus={skill.id} onClick={() => show({name: 'skill', id: skill.id})}>
             <span><strong>{skill.name}</strong><span>{skill.description}</span>
               <small>{shortSource(skill.source)} · {shortVersion(skill.version)}
-                {skill.blocked ? ' · Unavailable' : skill.engine ? ' · Engine '+skill.engine.version : skill.engineUnavailable ? ' · Guides only' : ''}</small></span>
+                {skill.blocked ? ' · Unavailable' : skill.engine?.operation==='analyze-timing' ? ' · Timing analyzer '+skill.engine.version
+                  : skill.engine ? ' · Engine '+skill.engine.version : skill.engineUnavailable ? ' · Guides only' : ''}</small></span>
             <IconChevron size={14}/>
           </button>
           <input type="checkbox" role="switch" className="switch" aria-label={'Use ' + skill.name} checked={skill.enabled} disabled={!!skill.blocked}
@@ -375,8 +382,13 @@ function ReviewSkill({review: {skill, base, origin, token}, current, children}: 
 function Facts({skill,children}: React.PropsWithChildren<{skill: SkillPackage}>): React.ReactElement {
   return <>
     {skill.engine && <>
-      <h3>Local engine · {skill.engine.id} {skill.engine.version}</h3>
-      <p>Draws editable layers. You review the inputs before each run. The engine receives no files, footage or chat history.</p>
+      {skill.engine.operation==='analyze-timing' ? <>
+        <h3>Timing analyzer · {skill.engine.id} {skill.engine.version}</h3>
+        <p>Flags pacing for review on this Mac. You choose the shots each time. It can’t read recordings or change your cut.</p>
+      </> : <>
+        <h3>Local engine · {skill.engine.id} {skill.engine.version}</h3>
+        <p>Draws editable layers. You review the inputs before each run. The engine receives no files, footage or chat history.</p>
+      </>}
       <dl>
         <div><dt>Engine inputs</dt><dd><Values items={engineAccess(skill.engine)}/></dd></div>
         <div><dt>Engine digest</dt><dd><code>{skill.engine.digest}</code></dd></div>

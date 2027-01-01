@@ -1,7 +1,6 @@
 import type {MotionRequest} from './motionBrief.ts';
 import type {EnginePin, ShotRendering} from './scene.ts';
-import type {SkillPackage} from './skillLibrary.ts';
-import type {SkillRef} from './skillRouting.ts';
+import type {DrawingSkill,SkillRef} from './skillRouting.ts';
 
 export type EngineInput = {
   width:number; height:number; frames:number; fps:number; shot:number; count:number; seed:number;
@@ -14,7 +13,7 @@ export type RenderChoice = {mode?:ShotRendering['mode']; override?:true; guided?
 export type EngineRequest = MotionRequest & RenderChoice & {skill:string; seed:number; conversation:string};
 export type EngineReview = RenderChoice & {
   token:string;
-  engine:NonNullable<SkillPackage['engine']>;
+  engine:DrawingSkill['engine'];
   skill:SkillRef;
   inputs:EngineInput[];
   cue:{shot:number;reason:string}[];

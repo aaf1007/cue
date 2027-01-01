@@ -15,6 +15,7 @@ export function sameInstallation(current:SkillPackage|undefined, candidate:Skill
 }
 
 export function engineAccess(engine:NonNullable<SkillPackage['engine']>):string[] {
+  if (engine.operation==='analyze-timing') return ['Frame rate and frame counts for the shots you choose'];
   return ['Canvas size, timing, shot number, count and seed',
     ...(engine.permissions.includes('brand') ? ['Brand, copy and accent color'] : []),
     ...(engine.permissions.includes('pictures') ? ['Picture aliases'] : [])];
@@ -29,7 +30,8 @@ const fields: [label: string, read: (skill: SkillPackage) => string | string[]][
   ['Licence', skill => skill.license ?? NO_LICENCE],
   ['Declared tools', skill => skill.tools],
   ['Proposed access', skill => skill.access],
-  ['Graphics engine', ({engine}) => engine ? [engine.id+' '+engine.version+' · '+engine.digest] : []],
+  ['Graphics engine', ({engine}) => engine?.operation==='render-shot' ? [engine.id+' '+engine.version+' · '+engine.digest] : []],
+  ['Timing analyzer', ({engine}) => engine?.operation==='analyze-timing' ? [engine.id+' '+engine.version+' · '+engine.digest] : []],
   ['Engine inputs', ({engine}) => engine ? engineAccess(engine) : []],
   ['Included files', skill => skill.files],
   ['Left-out files', skill => skill.omitted],

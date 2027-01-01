@@ -11,6 +11,8 @@ import express from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
 import {releases} from '../shared/skillCatalog.ts';
 import type {EngineInput} from '../shared/engineReview.ts';
+import {timingSample} from '../shared/timingAnalysis.ts';
+import {canDraw,motionEngine,rankSkills} from '../shared/skillRouting.ts';
 import {validateScene, type MotionScene} from '../shared/scene.ts';
 import {defaultMotion} from '../shared/motionBrief.ts';
 import {emptyEdit} from '../shared/types.ts';
@@ -200,6 +202,38 @@ const reviewEngine = (hybrid = false, engine:unknown = plugin) => call<Review>({
 
 const sampleApproval = ({token,skill}:Review)=>({token,engineDigest:skill.engine?.digest,approve:true});
 const trial = (body:unknown,status=200)=>call<MotionScene>(body,status,'/sample');
+
+const analyzer={id:'pulse',api:1,operation:'analyze-timing',version:'1.0.0',permissions:['shot-lengths'],
+  source:'({frames,fps})=>frames.flatMap((n,i)=>n<fps/3?[{shot:i+1,flag:"brief"}]:[])'};
+
+test('review timing privately on disposable shots, install once and never route it as a graphics engine',async()=>{
+  const review=await reviewEngine(false,analyzer);
+  assert.deepEqual(review.sample,timingSample);
+  assert.doesNotMatch(JSON.stringify(review),/flatMap/);
+  await trial({...sampleApproval(review),frames:[15]},400);
+  assert.deepEqual(await trial(sampleApproval(review)),[{shot:2,flag:'brief'}]);
+  await trial(sampleApproval(review),409);
+  assert.deepEqual(await installedSkills(),[]);
+  const list=await call({action:'install',token:review.token,engineDigest:review.skill.engine!.digest});
+  assert.equal(list[0].engine?.operation,'analyze-timing');
+  assert.equal(canDraw(list[0]),false);
+  assert.deepEqual(rankSkills(list,'pulse',{lead:'pulse'},{renderer:'motion'}),[]);
+  assert.deepEqual(rankSkills(list,'pulse'),[]);
+  assert.equal(await graphicsEngineFor('pulse','pulse'),undefined);
+});
+
+test('a timing plugin with a guide offers only its writing to chat and supports removing its analysis permission',async()=>{
+  const review=await reviewEngine(true,analyzer);
+  const engineDigest=review.skill.engine!.digest;
+  const list=await call({action:'install',token:review.token,engineDigest});
+  const [{id,version}]=list;
+  assert.equal(rankSkills(list,'poster')[0].role,'lead');
+  assert.equal(motionEngine(list,'poster',{lead:id}),undefined);
+  assert.equal(await graphicsEngineFor('poster',id),undefined);
+  const [only]=await call({action:'guides-only',id,version,engineDigest});
+  assert.equal(only.engine,undefined);
+  assert.equal(only.instructions,'Use bold type.');
+});
 
 test('a package trial runs only the displayed sample and cannot install the engine',async()=>{
   for (const permissions of [[],['brand'],['pictures'],['brand','pictures']]) {
