@@ -152,3 +152,34 @@ test('blind direction results separate preference, brand, reference and original
   assert.equal(rows.find(r=>r.arm==='guided')!.blind?.firstChoiceShare,.5/3);
   assert.equal(rows.find(r=>r.arm==='quick')!.blind?.firstChoiceShare,0);
 });
+
+test('identical prompts route reviewers to the right approved material without exposing private labels',async t=>{
+  const {dir,study,brief}=fixture(t);
+  Object.assign(brief,practiceStudy().briefs[0],{id:'hidden-first',reference:'private-first.mp4'});
+  study.briefs.push({...brief,id:'hidden-second',reference:'private-second.mp4',heldOut:true});
+  makeClip(path.join(dir,'private-first.mp4'),{});
+  makeClip(path.join(dir,'private-second.mp4'),{moveMark:true});
+  writeJson(path.join(dir,'direction.json'),study);
+  const {trials}=await planDirection(dir);
+  for (const [i,trial] of trials.entries()) {
+    const folder=path.join(dir,'sessions',String(i+1));
+    const complete=trial.run===1 && trial.arm==='quick';
+    if (complete) {
+      for (const file of ['initial.mp4','revision.mp4']) copyFileSync(path.join(dir,'private-first.mp4'),path.join(folder,file));
+    }
+    writeFileSync(path.join(folder,'record.json'),JSON.stringify(complete ? record : {...record,failure:'Stopped'}));
+  }
+  const comparison=await collectDirection(dir);
+  const pages=makeReview(comparison);
+  const {materialSets}=readJson<{materialSets:Record<string,number>}>(path.join(comparison,'review/panel.json'));
+  assert.deepEqual(Object.values(materialSets).sort(),[1,2]);
+  const results=reportFor(comparison).runs.filter(r=>r.status==='complete');
+  assert.equal(results.length,2);
+  for (const file of pages) {
+    const html=readFileSync(file,'utf8');
+    assert.doesNotMatch(html,/private-first|hidden-first|private-second|hidden-second|heldOut/);
+    for (const {brief:key,id} of results) {
+      assert.ok(html.includes(JSON.stringify({id,prompt:brief.prompt,revision:brief.revision,materialSet:materialSets[key]})));
+    }
+  }
+});

@@ -26,7 +26,7 @@ const directionRubric = [
 export type Rating = Record<typeof rubric[number][0], number> & {brand?:number; preference?:number};
 export type Sheet = {ticket:string; ratings: Record<string,Rating>};
 type Panel = {tickets:string[]; ids:string[]; direction?:boolean};
-type Pair = {id:string; prompt:string; revision:string};
+type Pair = {id:string; prompt:string; revision:string; materialSet?:number};
 
 function reviewPage(ticket: string, pairs: Pair[], mode: Manifest['mode']): string {
   const demo=mode==='demo';
@@ -54,7 +54,7 @@ button:disabled{opacity:.4;cursor:default}nav{margin-top:16px;flex-wrap:wrap}
 <figure><video id="before" controls playsinline preload="metadata"></video><figcaption>First export</figcaption></figure>
 <figure><video id="after" controls playsinline preload="metadata"></video><figcaption>After the requested change</figcaption></figure>
 </main>
-<p>Watch both with sound. Score this pair from 1 (poor) to 5 (excellent). Use any approved reference supplied separately.</p>
+<p>Watch both with sound. Score this pair from 1 (poor) to 5 (excellent). <span id="materials"></span></p>
 <form id="ratings"></form>
 <nav><button id="back">Previous</button><button id="next">Next</button><button id="save">Download ratings</button></nav>
 <p id="status" role="status"></p>
@@ -75,6 +75,8 @@ function show(){
   const pair=pairs[index];
   el('prompt').textContent=pair.prompt;
   el('revision').textContent='Revision request · '+pair.revision;
+  el('materials').textContent=pair.materialSet ? 'Use material set '+pair.materialSet+' supplied separately.'
+    : 'Use any approved reference supplied separately.';
   el('before').src='media/'+pair.id+'-initial.mp4';
   el('after').src='media/'+pair.id+'-revision.mp4';
   el('ratings').replaceChildren();
@@ -166,13 +168,19 @@ export function makeReview(dir: string): string[] {
   try {
     const media = path.join(staging,'media');
     mkdirSync(media);
+    // Two brands can have the same prompt. Share a number across all
+    // reviewers, without revealing brief IDs, paths or held-out status.
+    const briefs = [...new Set(ready.map(a=>a.brief))];
+    const materialSets = manifest.mode==='direction' && briefs.length>1
+      ? Object.fromEntries(shuffled(briefs,manifest.study.seed,'materials').map((brief,i)=>[brief,i+1]))
+      : undefined;
     const pairs: Pair[] = ready.map(a => {
       const {prompt,revision} = manifest.study.briefs.find(b => b.id === a.brief)!;
       for (const phase of ['initial','revision']) {
         const file = path.join(dir,'runs',a.id,phase + '.mp4');
         writeReviewMovie(file,path.join(media,a.id + '-' + phase + '.mp4'));
       }
-      return {id:a.id,prompt,revision};
+      return {id:a.id,prompt,revision,materialSet:materialSets?.[a.brief]};
     });
     const tickets = Array.from({length:manifest.study.reviewers},() => randomUUID());
     tickets.forEach((ticket,i) => {
@@ -180,7 +188,7 @@ export function makeReview(dir: string): string[] {
       writeFileSync(path.join(staging,'reviewer-' + (i+1) + '.html'),page);
     });
     mkdirSync(path.join(dir,'scores'),{recursive:true});
-    writeJson(path.join(staging,'panel.json'),{tickets,ids:pairs.map(p => p.id),direction:manifest.mode==='direction'});
+    writeJson(path.join(staging,'panel.json'),{tickets,ids:pairs.map(p => p.id),direction:manifest.mode==='direction',materialSets});
     renameSync(staging,target);
     return tickets.map((_,i) => path.join(target,'reviewer-' + (i+1) + '.html'));
   } finally {

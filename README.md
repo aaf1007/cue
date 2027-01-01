@@ -505,7 +505,9 @@ Put the H.264 exports `initial.mp4` and `revision.mp4` beside each card and fill
 
 Run `node scripts/eval.ts direction-collect DIR` to verify the schedule and input hashes, copy the completed pairs and measure them. Use `DIR/comparison` with the existing `review`, `score` and `report` commands. The private summary includes failures, mean participation measures and total cost only where every cost is known. Keep the original session folders private.
 
-Reviewers see the common prompt, requested revision and anonymized export pairs. Give them the approved reference separately. The scorecards separate reference matching from originality, brand specificity and preference. Brand and preference are reported outside the weighted quality score. For each reviewer and repeat where all four conditions finished, the highest preference gets a vote. Tied edits split the vote. Scores remain hidden until all reviewers finish.
+Reviewers see the common prompt, requested revision and anonymized export pairs. Give them approved reference and brand material separately. When more than one brief has results, use the private `materialSets` key in `comparison/review/panel.json` to label each set with the number shown on the scorecards. Keep that key, the brief IDs and held-out labels private.
+
+The scorecards separate reference matching from originality, brand specificity and preference. Brand and preference are reported outside the weighted quality score. For each reviewer and repeat where all four conditions finished, the highest preference gets a vote. Tied edits split the vote. Scores remain hidden until all reviewers finish.
 
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
