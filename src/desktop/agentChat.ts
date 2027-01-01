@@ -32,6 +32,7 @@ export type Turn = Scope & Pick<DesktopRequest, 'message' | 'model'> & {
   // These are visible notes in the conversation, never provider history
   // receipts. Images, editable scenes and request IDs stay out of storage.
   motion?: 'local' | 'agent' | 'kept' | 'discarded';
+  hook?: NonNullable<DesktopReply['hook']> & {origin:'local'|'provider'};
   policy?: DesktopRequest['policy']; // Older conversations predate saved approval settings.
   example?:NonNullable<RequestPreview['playback']> & {id:string};
   direction?: DesktopRequest['direction'];
@@ -60,6 +61,17 @@ const key = (video: string): string => 'cue.chats.' + encodeURIComponent(video);
 const validTarget = (target?: AgentTarget | null): boolean => !target ||
   typeof target.id === 'string' && ['clip', 'sound', 'text'].includes(target.kind);
 
+function validHook({hook,range,policy,plan,target}:Turn):boolean {
+  return !!hook && (hook.origin==='local' || hook.origin==='provider') && policy==='Ask' && !plan && !target &&
+    range?.from===0 && Number.isSafeInteger(range.to) && Number.isSafeInteger(hook.frame) && hook.frame>=0 && hook.frame<range.to &&
+    typeof hook.alternative==='string' && !!hook.alternative.trim() && hook.alternative.length<=600 &&
+    (hook.tokens===undefined || Number.isSafeInteger(hook.tokens) && hook.tokens>=0);
+}
+
+export function canShareTurn(item:Turn):boolean {
+  return !item.motion && !item.hook;
+}
+
 function validChats(video: string, chats: Chat[]): boolean {
   return Array.isArray(chats) && chats.length > 0 && new Set(chats.map(chat => chat?.id)).size === chats.length &&
     chats.every(chat => typeof chat?.id === 'string' && typeof chat.draft === 'string' && (chat.pinClip === undefined || typeof chat.pinClip === 'string') &&
@@ -67,6 +79,7 @@ function validChats(video: string, chats: Chat[]): boolean {
         turn?.project === video && turn.conversation === chat.id && typeof turn.turn === 'string' &&
         typeof turn.base === 'string' && Number.isFinite(turn.date) && Number.isFinite(new Date(turn.date).getTime()) &&
         (turn.motion === undefined || ['local','agent','kept','discarded'].includes(turn.motion)) &&
+        (turn.hook === undefined || validHook(turn)) &&
         MODELS.some(model => model.id === turn.model) &&
         (turn.policy === undefined || ['Edit', 'Hybrid', 'Ask', 'Review'].includes(turn.policy)) &&
         (turn.notes===undefined || Array.isArray(turn.notes?.assumptions) && turn.notes.assumptions.every(a=>typeof a==='string')) &&
@@ -166,6 +179,20 @@ export class ChatBook {
       ...(chat.draft === acceptedDraft && {draft:'', pinClip:undefined})});
   }
 
+  recordHook(request:DesktopRequest,reply:DesktopReply,origin:'local'|'provider'):void {
+    const {project,conversation,model,base,message,turn,range,policy}=request;
+    const chat=this.videos.get(project)?.chats.find(item=>item.id===conversation);
+    if (!chat || chat.turns.some(item=>item.turn===turn)) return;
+    const finding=reply.hook;
+    if (!request.reviewOpening || !finding || reply.suggestion || reply.target || reply.regenerate ||
+      typeof reply.text!=='string' || !reply.text.trim() || reply.text.length>600) throw new ChatError('Invalid opening review.');
+    const {frame,alternative,tokens}=finding;
+    const note:Turn={project,conversation,model,base,message,turn,range,policy,selection:null,answer:reply.text,
+      date:Date.now(),hook:{origin,frame,alternative,tokens}};
+    if (!validHook(note)) throw new ChatError('The reviewer pointed outside the opening.');
+    this.change(project,conversation,{turns:[...chat.turns,note]});
+  }
+
   receive(request: DesktopRequest, reply: DesktopReply, {playback, nextDraft, preview}: {
     playback?: RequestPreview['playback']; nextDraft?: string;
     preview?: Pick<RequestPreview,'skills'|'coverage'>;
@@ -228,7 +255,7 @@ export function recentTurns({chat, model, range}: Pick<ChatInput, 'chat' | 'mode
   const last = chat.turns.at(-1);
   const count = last?.recentTurns;
   if (range || !count || !Number.isInteger(count) || count < 1 || count > Math.min(chat.turns.length, recentTurnLimit)) return 0;
-  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate && !item.motion) ? count : 0;
+  return chat.turns.slice(-count).every(item => item.model === model && !item.regenerate && canShareTurn(item)) ? count : 0;
 }
 
 export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
@@ -236,7 +263,7 @@ export function allowedSharing(input: ChatInput, choices: Sharing): Sharing {
   const transcript = input.allowTranscript && choices.transcript;
   const notes = !input.range && choices.details && transcript && choices.notes;
   const recent = plainExchange({...input, sharing:choices}) && recentTurns(input) > 0;
-  const history = choices.history && (recent || (notes && frames && input.chat.turns.some(turn => !turn.motion)));
+  const history = choices.history && (recent || (notes && frames && input.chat.turns.some(canShareTurn)));
   return {details:choices.details, frames, transcript, notes, history};
 }
 
@@ -258,7 +285,7 @@ export function chatRequest(input: ChatInput): DesktopRequest {
   const sharing = allowedSharing(input, input.sharing);
   const reference = sharing.details ? input.reference : undefined;
   const count = plainExchange({...input, sharing}) ? recentTurns(input) : 50;
-  const history: DesktopRequest['history'] = sharing.history ? chat.turns.filter(item => !item.motion).slice(-count).flatMap(item => [
+  const history: DesktopRequest['history'] = sharing.history ? chat.turns.filter(canShareTurn).slice(-count).flatMap(item => [
     {role:'user' as const, text:item.message}, {role:'assistant' as const, text:item.answer},
   ]) : [];
   return {project:video.id, conversation:chat.id, turn:crypto.randomUUID(), message:chat.draft,
