@@ -1,0 +1,17 @@
+.team-compose { position: relative; padding-block: 8px 14px; }
+.team-compose .team-access { margin: 0 0 8px; overflow: auto; max-height: 23vh; }
+.team-input { position: relative; border: 1px solid var(--line-strong); border-radius: 20px; padding: 13px; background: var(--raised); box-shadow: 0 2px 8px #00000006; }
+.team-input:focus-within { border-color: var(--accent-line); }
+.team-input textarea { display: block; resize: none; width: 100%; background: transparent; border: none; padding: 1px 4px; outline: none; font: 1.05em/1.5 var(--ui-font); color: var(--text); }
+.team-send { display: flex; gap: 8px; margin-top: 9px; align-items: center; }
+.team-send select { max-width: 52%; height: 32px; border-radius: 12px; }
+.team-send .cue-primary, .team-mentions small { margin-left: auto; }
+.team-compose > small { display: block; color: var(--muted); text-align: center; margin-top: 7px; }
+.team-compose [role="alert"] { color: var(--danger); }
+.team-mentions {
+  position: absolute; bottom: calc(100% + 8px); left: 0; min-width: min(278px,100%); max-width: 100%; max-height: 39vh;
+  padding: 6px; overflow: auto; border-radius: 14px; border: 1px solid var(--line); background: var(--raised); box-shadow: var(--shadow-pop);
+}
+.team-mentions button { display: flex; gap: 8px; align-items: center; width: 100%; border: none; background: none; border-radius: 9px; padding: 9px; color: var(--text); font: inherit; }
+.team-mentions button:is(:hover,[aria-selected=true]) { background: var(--cue-selection); }
+.team-mentions .team-avatar { width: 22px; }

@@ -17,6 +17,14 @@ const fixture=`
   import './src/desktop/desktop.css';
   import {TeamForm,ScheduleForm} from './src/desktop/TeamControls.tsx';
   import {TeamStore} from './src/desktop/teamStore.ts';
+  import {TeamComposer} from './src/desktop/TeamComposer.tsx';
+  import {useState,useRef} from 'react';
+  function Chat() {
+    const [value,onChange]=useState({brief:'',output:'chat'});
+    const settings={bots:['Writer','Editor'].map(name=>({name,model:'gpt-6-luna',instructions:'Help.'})),notes:''};
+    return <TeamComposer settings={settings} value={value} onChange={onChange} input={useRef(null)}
+      onSend={()=>window.last=value} disabled={false}/>;
+  }
   window.book=new TeamStore();
   window.fetch=async url=>{
     if (url==='/api/agents') return Response.json({Codex:'ready',Claude:'missing'});
@@ -24,6 +32,7 @@ const fixture=`
   };
   const root=createRoot(document.body.appendChild(document.createElement('div')));
   const props={book,model:'gpt-6-luna',onClose:()=>root.render(null)};
+  window.openChat=()=>root.render(<div className="cue-desktop"><main className="cue-page cue-panel"><Chat/></main></div>);
   window.openTeam=()=>root.render(<div className="cue-desktop"><TeamForm {...props} onSelect={id=>window.team=id}/></div>);
   window.openPlan=()=>root.render(<div className="cue-desktop"><ScheduleForm {...props} room={book.room(team)}/></div>);
 `;
@@ -83,4 +92,21 @@ test('dismissing a new bot setup leaves no team or effort behind', {skip}, async
   await page.waitFor('!document.querySelector("dialog")');
   assert.equal(await page.evaluate('JSON.stringify(book.snapshot())'),before);
   assert.equal(await page.evaluate('localStorage.getItem("studio.effort.gpt-6-luna")'),null);
+});
+
+test('a keyboard mention limits the call list and a typo blocks sending',{skip},async()=>{
+  await page.evaluate('openChat()');
+  const field='textarea[aria-label="Message team"]';
+  await page.press(field);
+  await page.type('@Ed');
+  await page.waitFor('!!document.querySelector("[role=option]")');
+  await page.key('Enter');
+  await page.type('Tighten this');
+  await wait('1 call');
+  await page.key('Enter');
+  assert.deepEqual(await page.evaluate('window.last'),{brief:'@Editor Tighten this',output:'chat'});
+  await page.type(' @missing');
+  await wait('Choose a teammate');
+  assert.equal(await page.evaluate('document.querySelector(".team-compose .cue-primary").disabled'),true);
+  assert.deepEqual(page.errors,[]);
 });
