@@ -21,7 +21,7 @@ const ready = '!!window.__studio?.edit && !__studio.dirty && !__studio.saving';
 const preview = '.draft-stage';
 let page;
 const start = async ()=>{
-  page = await startCue({root,staged});
+  page = await startCue({root,staged,headless:process.argv.includes('--headless')});
   await page.viewport(1360,825);
 };
 const capture = async name=>writeFile(path.join(shots,name+'.png'),await page.screenshot());

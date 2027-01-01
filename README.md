@@ -283,6 +283,10 @@ node scripts/check-desktop-creation.mjs
 node scripts/check-desktop-agent.mjs --packaged --export-cuts
 # Use the packaged app, an isolated library and simulated providers.
 npm run verify:direction
+# Repeat the Skills, directing, reference and motion checks without opening windows.
+# Uses the staged UI and server, scripted replies and the bundled headless browser.
+# Native menus, window behavior and Electron's protocol still need the desktop run.
+node scripts/verify-background.mjs --direction
 # Optional checks on Macs with the Golden Gate aerial and Big Sur Road and Coastline thumbnails.
 node scripts/check-directing.mjs --packaged --aerial
 node scripts/check-directing.mjs --packaged --aerial --share-labels

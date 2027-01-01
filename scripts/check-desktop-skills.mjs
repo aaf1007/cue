@@ -21,7 +21,7 @@ const state = ()=>cueRequest(page,path);
 const wait = text=>page.waitFor(q(dialog)+'?.innerText.includes('+JSON.stringify(text)+')',{what:text,timeout:30000});
 
 async function launch() {
-  page = await startCue({root,staged});
+  page = await startCue({root,staged,headless:process.argv.includes('--headless')});
   // Each relaunch gets a new page. Small runner displays otherwise collapse
   // the sidebar into the drawer while the test is exercising its buttons.
   await page.viewport(1240,760);

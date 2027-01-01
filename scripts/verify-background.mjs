@@ -25,16 +25,24 @@ function run(...args) {
     cwd: root, stdio: ['ignore', 'inherit', 'inherit'],
     env: {
       PATH: process.env.PATH, LANG: 'en_US.UTF-8', HOME: home, TMPDIR: home,
-      STUDIO_CHROME: chrome, CUE_MOTION_BROWSER: '1', CUE_TEST_OFFLINE: '1',
+      STUDIO_CHROME: chrome, CUE_MOTION_BROWSER: '1', CUE_TEST_OFFLINE: '1', CUE_HEADLESS_ONLY: '1',
     },
   });
 }
 
 try {
-  run('--test', '--test-concurrency=3', ...suites.map(name => 'scripts/' + name + '.test.ts'));
-  run('scripts/check-creator-workspace.mjs', '--staged');
-  run('scripts/verify-editor.mjs', '--workspaces', '--uncached-history');
-  run('scripts/check-offline-render.mjs', '--staged');
+  if (process.argv.includes('--direction')) {
+    run('scripts/check-desktop-skills.mjs', '--headless');
+    run('scripts/check-directing.mjs', '--headless', '--export');
+    run('scripts/check-reference-chat.mjs', '--headless');
+    run('scripts/check-desktop-motion.mjs', '--headless', '--direct', '--agent', '--unseen', '--export');
+    run('scripts/check-desktop-motion.mjs', '--headless', '--conversation');
+  } else {
+    run('--test', '--test-concurrency=3', ...suites.map(name => 'scripts/' + name + '.test.ts'));
+    run('scripts/check-creator-workspace.mjs', '--staged');
+    run('scripts/verify-editor.mjs', '--workspaces', '--uncached-history');
+    run('scripts/check-offline-render.mjs', '--staged');
+  }
 } finally {
   rmSync(home, {recursive: true, force: true, maxRetries: 5});
 }
