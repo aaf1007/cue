@@ -1,15 +1,30 @@
 // Exercise the shipped CSS and JS chunks, local store, desktop proxy and engine without a visible Mac window.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {editorURL, proxyRequest} from '../desktop/proxy.ts';
 import {launch} from './cdp.mjs';
 import {desktopControls, makeCueRoot, pressText, stageCue} from './desktop-test.mjs';
 import {startFixtureBackend} from './desktopServerFixture.mjs';
 
+async function exportExample(root) {
+  const draft = path.join(root,'draft');
+  await mkdir(draft);
+  await writeFile(path.join(draft,'LICENSE'),'Local fixture for testing');
+  await writeFile(path.join(draft,'cue-engine.json'),JSON.stringify({
+    id:'picture-pair',api:1,operation:'render-shot',version:'1.0.0',permissions:['pictures'],
+    source:'({pictures})=>({background:"#edf1ff",layers:pictures.map((src,i)=>({id:"pic"+i,type:"image",src,x:175+i*280,y:"150+t*60",width:180,height:160}))})',
+  }));
+  const args = [path.join(import.meta.dirname,'review-skill.ts'),draft,'--publisher','Test Studio','--version','1.0.0'];
+  const report = execFileSync(process.execPath,args,{encoding:'utf8'});
+  const review = report.match(/^Review ID ([a-f0-9]{64})$/m)?.[1];
+  assert.ok(review);
+  execFileSync(process.execPath,[...args,'--confirm-rights',review,'--export',path.join(root,'release')]);
+}
+
 async function check() {
-  const backend = await startFixtureBackend();
+  const backend = await startFixtureBackend({skillDirectory:path.resolve('release')});
   const page = desktopControls(await launch({width:1190, height:760}));
   const origin = 'https://editor.invalid/';
   const errors = [];
@@ -128,6 +143,25 @@ async function check() {
     await click('Guides only');
     await wait('still off');
     assert.equal(await page.evaluate('document.querySelector(".cue-skills [role=switch]").checked'),false);
+    await click('Choose folder…');
+    await wait('Identity unverified');
+    assert.ok(await page.evaluate('document.querySelector(".cue-skills").innerText.includes("Test Studio")'));
+    await click('Run on sample');
+    await page.waitFor(sample+'?.querySelectorAll("img").length === 2');
+    await page.waitFor('Array.from('+sample+'.querySelectorAll("img")).every(img=>img.naturalWidth>0 && img.src.startsWith("data:image/svg+xml,"))');
+    const layer = sample+'.querySelector("[data-motion-layer=pic0]")';
+    const first = await page.evaluate(layer+'.getAttribute("transform")');
+    await page.evaluate(range+'.focus()');
+    await page.key('End');
+    await page.waitFor(range+'.value === "59" && '+layer+'.getAttribute("transform") !== '+JSON.stringify(first));
+    await page.press('dialog footer input[type=checkbox]');
+    await click('Install engine');
+    await wait('is installed and on');
+    await page.press('[data-focus="picture-pair"]');
+    await wait('Test Studio');
+    await click('Remove…');
+    await click('Remove skill');
+    await wait('is removed');
     await page.key('Escape');
     await click('Forget report…');
     await click('Forget report');
@@ -154,6 +188,7 @@ if (process.argv[2] === '--worker') {
 } else {
   const root = await makeCueRoot();
   try {
+    await exportExample(root);
     const app = process.argv.includes('--staged') ? await stageCue(root)
       : path.resolve('dist/Cue-darwin-arm64/Cue.app/Contents/Resources/app');
     execFileSync(process.execPath,[import.meta.filename,'--worker'],{
@@ -163,7 +198,7 @@ if (process.argv[2] === '--worker') {
         PATH:path.join(app,'tools') + ':/usr/bin:/bin'},
     });
     assert.equal(await readFile(path.join(root,'verified'),'utf8'),'ok');
-    console.log('Creator reports, reload, local demo, reviewed install, renderer removal and deletion passed.');
+    console.log('Reports, clipboard fixture, engine trial and cancellation, recovery, exported skills, sample art and removal passed.');
   } finally {
     await rm(root,{recursive:true,force:true,maxRetries:5});
   }
