@@ -23,6 +23,7 @@ export type DesktopRequest = {
   effort?: Effort;
   skills?: SkillSelection;
   policy: EditPolicy;
+  reviewOpening?: true;
   history: {role: 'user' | 'assistant'; text: string}[];
   sharing: {frames: boolean; transcript: boolean; details: boolean; notes: boolean; history: boolean};
   guidance?: string;
@@ -75,5 +76,6 @@ export type RequestPreview = {
 
 export type DirectionNotes = {question?:string; assumptions:string[]; teaserShot?:number};
 
+export type HookFinding = {frame:number; alternative:string; tokens?:number};
 // A stale answer stays in its chat, without a target or actionable suggestion.
-export type DesktopReply = AgentReply & {localCue?:string; directionNotes?: DirectionNotes; regenerate?: string; recentTurns?: number; motion?: MotionProposal};
+export type DesktopReply = AgentReply & {hook?:HookFinding; localCue?:string; directionNotes?: DirectionNotes; regenerate?: string; recentTurns?: number; motion?: MotionProposal};
