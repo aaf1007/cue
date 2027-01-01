@@ -67,18 +67,22 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
   const input=useRef<HTMLTextAreaElement>(null);
   const log=useRef<HTMLDivElement>(null);
   const follow=useRef(true);
+  const bottom=useRef(0);
   const last=rounds.at(-1);
   const [showCount,showMore]=useState(24);
   const busy=activity?.id===id;
   const locked=!!activity || paused;
   useLayoutEffect(()=>{
     const node=log.current!;
-    const toLatest=()=>{if (follow.current) node.scrollTop=node.scrollHeight;};
+    const toLatest=()=>{
+      bottom.current=node.scrollHeight-node.clientHeight;
+      if (follow.current) node.scrollTop=bottom.current;
+    };
     toLatest();
     const observer=new ResizeObserver(toLatest);
     observer.observe(node);
     return ()=>observer.disconnect();
-  },[last]);
+  },[last,busy]);
   function change(next:Assignment) {
     drafts.set(id,next);
     setTask(next);
@@ -107,7 +111,11 @@ function Room({state,room,videos,onOpen,show}:Props & {room:Team; show:(panel:Pa
   return <div className="team-room">
     <div className="team-chat">
       <div className="team-history" role="log" aria-label="Team conversation" ref={log}
-        onScroll={({currentTarget:node})=>{follow.current=node.scrollHeight-node.scrollTop-node.clientHeight<32;}}>
+        onScroll={({currentTarget:node})=>{
+          // A scroll from the last layout can land before the resize callback.
+          // Only treat movement inside the measured layout as user scrolling.
+          if (node.scrollHeight-node.clientHeight===bottom.current) follow.current=bottom.current-node.scrollTop<32;
+        }}>
         {!last && <section className="team-start">
           <div className="team-portraits">{settings.bots.map((bot,i)=><BotIcon key={bot.name} index={i}/>)}</div>
           <h2>What should we make?</h2>

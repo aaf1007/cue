@@ -220,12 +220,18 @@ try {
   await page.viewport(870,700);
   await page.waitFor(atEnd,{timeout:3000,what:'latest scheduled output after resizing'});
   await snap('scheduled');
-  await page.viewport(630,610);
-  await page.waitFor(atEnd,{timeout:3000,what:'latest message in compact layout'});
+  for (const width of [630,1200,760,950,650,1280,630]) {
+    await page.viewport(width,width>900?820:610);
+    await page.waitFor(atEnd,{timeout:3000,what:'latest message at width '+width});
+  }
   assert.ok(await page.evaluate('document.documentElement.scrollWidth<=innerWidth && document.querySelector(".team-send").scrollWidth<=document.querySelector(".team-send").clientWidth'));
   await snap('compact');
-  await page.evaluate('document.querySelector(".team-history").scrollTop=0');
-  await page.waitFor('!'+atEnd);
+  await page.evaluate(`(()=>{
+    const log=document.querySelector('.team-history');
+    log.addEventListener('scroll',()=>{log.dataset.moved='yes';},{once:true});
+    log.scrollTop=0;
+  })()`);
+  await page.waitFor('document.querySelector(".team-history[data-moved]") && !'+atEnd);
   await page.viewport(670,630);
   assert.equal(await page.evaluate(atEnd),false,'Keep the reading position when viewing earlier replies.');
   console.log('One missed round, one chosen model, one new video. No replay of earlier weeks or conversation.');
