@@ -197,6 +197,23 @@ For a color change, try “Keep the motion, change the background to blue” and
 
 The [product requirements](#reference-matching-and-motion-graphics-prd) describe the launch film test and the criteria for evaluating these workflows. The [recreation handoff](#recreate-a-launch-film-with-a-new-brand) explains what it would take to preserve every shot and animation when changing brands.
 
+### Make a video with a team
+
+Open **Teams → Create a team**. Give your director and editor a goal, pick each bot’s model and effort, then choose **Create team**. You can have one to six bots. Try **Review storyboard** with “Make a seven-second Reel about river otters. Show the tracks first and reveal the animal at the end.”
+
+- **Chat only** gets ideas. Use `@Editor` for one reply or `@Director @Editor` for a handoff in that order. With no mention, everyone takes one turn. Select the call count to see who will receive your brief.
+- **Review storyboard** shows two to eight portrait title cards and their timings. Choose **Create project** to save them. **Create video project** gives Cue permission to save a new project directly after the replies.
+- **Open video** takes you to the timeline. Click a shot on the **Motion** track, choose a text layer, change its text, then **Check changes → Apply changes**. The back arrow returns to your team.
+- If a bot suggests another specialist, choose **Review bot** to edit its name, instructions, model and effort. **Approve and add** lets it join future rounds. You can also decline. Adding a member sends nothing.
+
+**What leaves your Mac.** Cue keeps team settings, conversations and schedules in the app profile. Each selected account gets your brief, shared team notes, that bot’s instructions, participant names and earlier replies from the same round. **Quote** includes a previous reply in your next brief. Teams cannot read footage, change existing projects or publish videos.
+
+**Account use.** Each bot can make one request per round. If a round uses both providers, Cue checks both sign-ins before sending. A login check cannot confirm remaining credits. Set a token threshold in **Edit team** to stop before the next call when reported usage reaches the threshold or is unavailable. A single request can exceed it. **Stop** prevents later turns. Requests already sent may still count toward usage.
+
+**Schedules are optional.** Choose **Schedule**, select a local time every day or once a week, and review the brief, recipients and output. **Enable schedule** allows those runs without another prompt. Cue runs on this Mac. After sleep or quitting, Cue runs at most one missed round per team when available again. An interrupted round stays visible and won’t retry automatically.
+
+**Pause all** stops the current conversation and skips missed rounds when you resume. Use **Edit schedule → Turn off** to cancel one schedule. Editing the team or adding a member turns its schedule off. **Edit team → Clear chat** removes the conversation and turns off its schedule. Save any storyboards you want first. Videos already in the Library stay there.
+
 ### Compare published videos
 
 In the desktop app, open **Insights → Explore sample** to try a report without an account. Choose **Import report** for your own videos. Review the titles, available measurements and skipped rows before saving.
@@ -255,13 +272,15 @@ npm ci
 npm run dev
 ```
 
-**To work without opening windows**, run `npm run verify:background` after `npm ci`. It type-checks and builds Cue, exercises the editor in a muted, temporary browser profile, then restarts the staged server and checks an offline image and video export. It uses generated footage, simulated chat and a temporary home folder. It stops if the bundled headless browser is unavailable. To repeat the checks on the same build, run `node scripts/verify-background.mjs`.
+**To work without opening windows**, run `npm run verify:background` after `npm ci`. It type-checks and builds Cue, tests opening reviews and Teams with scripted replies, exercises the editor in a muted, temporary browser profile, then checks offline image and video exports. It uses generated footage, simulated chat and a temporary home folder. It stops if the bundled headless browser is unavailable. To repeat the checks on the same build, run `node scripts/verify-background.mjs`.
 
 The creator workspace check imports a CSV, reloads Insights, tries a starter Skill, installs its reviewed engine and switches to guidance alone. It uses the built UI and utility process with a temporary library. Run `node scripts/check-creator-workspace.mjs` against the packaged app or add `--staged` after a desktop build.
 
 The headless shell reloads pages on Back. Mac CI also runs `npm run verify:editor -- --workspaces` in full Chrome to cover cached pages. Native windows, menus and permission prompts still need the desktop checks.
 
 Run `node scripts/check-hook-review.mjs` after building to exercise local feedback, previewed sharing, cancellation and the editor comparison with numbered footage and a test CLI. Add `--packaged` to check the app bundle and `--export` to verify the picture and original sound on every exported frame. The creator workspace check covers the coach with a small CSV and the built-in sample.
+
+Run `node scripts/check-teams.mjs --packaged --export` after packaging to verify bot invitations, model choices, schedule catch-up, group privacy and a seven-second export in a temporary profile. It uses scripted replies. Omit `--packaged` to test the staged build.
 
 **For everyday Mac development**, `npm run dev` rebuilds and launches Cue. Import a practice clip, edit, export, then quit with ⌘Q. Run it again after code changes. Use `npm run dev:open` to reopen the last build in seconds. Both commands keep projects and preferences in this checkout’s ignored `.cue-dev/` folder across launches. They skip updates and don’t use your normal agent sign-ins. Keep originals elsewhere. Removing the checkout also removes its practice library.
 
