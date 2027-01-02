@@ -3,6 +3,7 @@ import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {prepare} from './eval/live.ts';
 import {demo} from './eval/demo.ts';
+import {collectDirection,directionTemplate,planDirection} from './eval/direction.ts';
 import {importScores,makeReview} from './eval/review.ts';
 import {report,remeasure} from './eval/report.ts';
 import {StudyError, type Study} from './eval/protocol.ts';
@@ -11,6 +12,9 @@ import {readJson,studyDirectory,template,writeJson} from './eval/study.ts';
 
 const help = `Cue motion evaluation
   node scripts/eval.ts init DIR
+  node scripts/eval.ts direction-init DIR
+  node scripts/eval.ts direction-plan DIR
+  node scripts/eval.ts direction-collect DIR
   node scripts/eval.ts prepare DIR [LOCAL_CLONES]
   node scripts/eval.ts run DIR --live [--arm cue|launch|remotion] [--brief ID] [--run N]
   node scripts/eval.ts review DIR
@@ -24,6 +28,10 @@ lists approved local files, relative to DIR or absolute. Up to six stills are
 optional. Use scope "launch" for 3 arms or "general" for Cue and Remotion.
 Supply optional usdPerMillion input, cached and output rates for cost estimates.
 Frame indices start at zero. Ranges end before the last index.
+
+Direction studies use a separate folder. Fill in direction.json with the
+recorded answers, storyboard choices and reactions. Direction-plan writes
+one private card per session. These commands make no model requests.
 
 On macOS, run npm run build:desktop to stage the pinned, isolated renderer.
 Prepare fetches pinned skills and dependencies. LOCAL_CLONES uses local
@@ -52,10 +60,21 @@ async function main(): Promise<void> {
   if (command === 'report') return report(dir);
   if (command === 'measure') return remeasure(dir);
   if (command === 'review' || command === 'demo') {
-    const pages = command === 'demo' ? await demo(dir) : makeReview(dir);
+    const pages = command === 'demo' ? await demo(dir) : await makeReview(dir);
     console.log('Give each reviewer only their HTML file and the media/ folder.',...pages);
     return;
   }
+  if (command === 'direction-init') {
+    mkdirSync(dir,{mode:0o700});
+    const config=path.join(dir,'direction.json');
+    writeJson(config,directionTemplate());
+    return console.log('Edit',config);
+  }
+  if (command === 'direction-plan') {
+    const plan=await planDirection(dir);
+    return console.log(plan.trials.length,'private session cards in',path.join(dir,'sessions'));
+  }
+  if (command === 'direction-collect') return console.log('Private comparison ready in',await collectDirection(dir));
   if (command === 'init') {
     mkdirSync(dir,{mode:0o700});
     writeJson(file,template());

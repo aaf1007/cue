@@ -1,7 +1,7 @@
 import type {DesktopReply, DesktopRequest, RequestPreview} from '../../shared/desktopAgent.ts';
 import type {DesktopVideo} from '../../shared/desktopLibrary.ts';
 import type {EditDoc} from '../../shared/types.ts';
-import {checkDirection, delegation, DirectionConflict, validDirection, type Direction, type DirectionMode} from '../../shared/direction.ts';
+import {checkDirection, delegateMessage, delegation, DirectionConflict, validDirection, type Direction, type DirectionMode} from '../../shared/direction.ts';
 import type {SkillChoice} from '../../shared/skillRouting.ts';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
@@ -39,18 +39,39 @@ export function awaiting({decisions}:VideoDirection):Decision | undefined {
   return decisions.findLast(d => d.answer === undefined);
 }
 
-export const answerPrompt = (question:string):string => 'My answer to '+JSON.stringify(question)+' — ';
+const answerHeading = 'My answer to ';
+export const answerPrompt = (question:string):string => answerHeading+JSON.stringify(question)+' — ';
 
-function answerFor(current:Decision, request:DesktopRequest, preview?:Pick<RequestPreview,'omitted'>):string | undefined {
+type DecisionReply = {target:Decision; answer:string};
+function answerFor(saved:VideoDirection, request:DesktopRequest, preview?:Pick<RequestPreview,'omitted'>):DecisionReply | undefined {
   if (request.direction?.mode!=='direct' || request.direction.only) return;
-  const prompt = answerPrompt(current.question);
-  if (request.message.includes(prompt)) return request.message.replace(prompt,'').trim() || undefined;
+  const {message} = request;
+  const action = delegation(message);
+  // Another choice may have opened while the draft was waiting. A quoted
+  // reply must never fall through to the latest pending question.
+  if (action && message.startsWith(delegateMessage(action)+'.\n\n')) {
+    const target = saved.decisions.findLast(d=>d.answer===undefined && delegateMessage(action,d.question)===message);
+    if (target) return {target,answer:delegateMessage(action)};
+    return;
+  }
+  const prompt = [...message.matchAll(/^My answer to "(?:[^"\\\n]|\\.)*" —(?: |$)/gm)].at(-1);
+  if (prompt) {
+    const quoted = message.slice(prompt.index);
+    const target = saved.decisions.findLast(d=>d.answer===undefined && quoted.startsWith(answerPrompt(d.question)));
+    if (!target) return;
+    const answer = quoted.slice(answerPrompt(target.question).length).trim();
+    return answer ? {target,answer} : undefined;
+  }
+  if (/^My answer to "/m.test(message)) return;
+  const target = awaiting(saved);
+  if (!target) return;
+  if (action) return {target,answer:message.split('\n')[0].replace(/\.$/,'')};
   // An unrelated message after an intervening turn, or one sent without
   // the question in verified history, cannot resolve a pending decision.
   const previous = request.history.at(-1);
   if (!request.sharing.history || preview?.omitted?.some(item=>item.kind==='History') ||
-      previous?.role!=='assistant' || !previous.text.endsWith(current.question)) return;
-  return request.message;
+      previous?.role!=='assistant' || !previous.text.endsWith(target.question)) return;
+  return {target,answer:message};
 }
 
 // The mode, answers and locks belong to a video, independently of which chat
@@ -159,14 +180,16 @@ export class DirectionBook {
     if (!request.direction || reply.regenerate || !reply.directionNotes) return;
     const {project:id,message,turn} = request;
     const saved = this.read(id);
-    const current = awaiting(saved);
     const delegated = request.direction.only ? undefined : delegation(message);
-    const answer = delegated ? message.split('\n')[0].replace(/\.$/,'') : current && answerFor(current,request,preview);
-    const decisions = saved.decisions.map(d => answer && d === current ?
-      {...d,answer:answer.slice(0,1000),
+    const response = answerFor(saved,request,preview);
+    let decisions = saved.decisions.map(d => response && d === response.target ?
+      {...d,answer:response.answer.slice(0,1000),
         delegated:!!delegated,explanation:delegated ? reply.text.slice(0,1000) : undefined} : d);
     const {question,assumptions} = reply.directionNotes;
-    if (question && !delegated && (answer || current?.question!==question)) decisions.push({turn,question});
+    if (question && !delegated) {
+      decisions = decisions.filter(d=>d.answer!==undefined || d.question!==question);
+      decisions.push({turn,question});
+    }
     this.update(id,{decisions:decisions.slice(-100),assumptions:assumptions.length ? assumptions : saved.assumptions,
       mode:delegated === 'rest' ? 'quick' : saved.mode});
   }

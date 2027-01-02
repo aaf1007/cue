@@ -1,7 +1,7 @@
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {app, BrowserWindow, dialog, protocol, session, shell, utilityProcess, type UtilityProcess} from 'electron';
-import {allowPermission, desktopStorage, serverEnvironment, setupGuide} from './host.ts';
+import {allowPermission, desktopStorage, serverEnvironment, approvedLink} from './host.ts';
 import {chooseBrowserProject, isChooserRequest, saveCopyOptions} from './import.ts';
 import {editorURL, isExportURL, proxyRequest, type Backend} from './proxy.ts';
 import {installMacUpdates} from './updates.ts';
@@ -77,9 +77,9 @@ function openWindow(url: string): BrowserWindow {
   contents.on('will-redirect', event => event.preventDefault());
   contents.on('will-attach-webview', event => event.preventDefault());
   contents.setWindowOpenHandler(({url}) => {
-    const guide = editing && setupGuide(url);
-    if (guide) void shell.openExternal(guide).catch(() => {
-      if (!window.isDestroyed()) dialog.showErrorBox('Couldn’t open the guide', 'Open this address in a browser.\n' + guide);
+    const link = editing && approvedLink(url);
+    if (link) void shell.openExternal(link).catch(() => {
+      if (!window.isDestroyed()) dialog.showErrorBox('Couldn’t open the link', 'Open this address in a browser.\n' + link);
     });
     // Export links get a sandboxed player with no opener or page-supplied options.
     if (editing && isExportURL(url)) openWindow(editorURL + 'play?src=' + encodeURIComponent(url));

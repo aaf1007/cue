@@ -1,13 +1,17 @@
 import fs, {constants} from 'node:fs/promises';
 import path from 'node:path';
 import {readGuidance, type SkillBundle} from './skillImport.ts';
-import {manifest, SkillImportError, textLimit} from './skillImportSource.ts';
+import {manifest, packageFile, SkillImportError, textLimit, type Source} from './skillImportSource.ts';
 
 const links = 'Choose a regular skill folder without links or shared files.';
 
 // The directory comes only from the main process. Discover names here, then
 // read just the files the same guidance parser would request from GitHub.
 export async function readSkillFolder(directory: string, signal?: AbortSignal): Promise<SkillBundle> {
+  return readGuidance(await folderSource(directory,{signal}));
+}
+
+export async function folderSource(directory:string, {signal,packaged}: {signal?:AbortSignal;packaged?:boolean}):Promise<Source> {
   signal?.throwIfAborted();
   if (!(await fs.lstat(directory)).isDirectory()) throw new SkillImportError(links);
   const root = await fs.realpath(directory);
@@ -15,6 +19,7 @@ export async function readSkillFolder(directory: string, signal?: AbortSignal): 
     throw new SkillImportError('Choose a standalone copy outside your global skills folder.');
   }
   const source = manifest('Local folder · ' + path.basename(root));
+  let extraFolder = false;
   let count = 0;
   async function visit(folder: string): Promise<void> {
     if (await fs.realpath(folder) !== folder) throw new SkillImportError(links);
@@ -25,6 +30,10 @@ export async function readSkillFolder(directory: string, signal?: AbortSignal): 
       const file = path.join(folder, entry.name);
       const info = await fs.lstat(file, {bigint:true});
       if (info.isDirectory()) {
+        if (folder !== root || entry.name !== 'references') {
+          if (packaged) throw new SkillImportError('Keep only the references folder in a package.');
+          extraFolder = true;
+        }
         if (!entry.name.startsWith('.') && entry.name !== 'node_modules') await visit(file);
         continue;
       }
@@ -50,5 +59,6 @@ export async function readSkillFolder(directory: string, signal?: AbortSignal): 
     }
   }
   await visit(root);
-  return readGuidance(source);
+  if (extraFolder && source.files.has(packageFile)) throw new SkillImportError('Unexpected folder in this package.');
+  return source;
 }

@@ -27,7 +27,7 @@ const checkout=process.env.CUE_LAUNCH_REPO;
 test('the reviewed package exposes six guides and four editable stock builders',{skip:!checkout},async()=>{
   const files=[...await launchFiles(checkout!)].map(([path,text])=>({path,text}));
   const {id,version,runtime:engine,instructions}=await importSkill({folder:'launch',files});
-  assert.ok(engine);
+  assert.ok(engine?.operation==='render-shot');
   assert.ok(engine.source.includes(launchPin));
   assert.ok(engine.source.includes('MIT License'));
   assert.equal(instructions.match(/^## references\//gm)?.length,6);

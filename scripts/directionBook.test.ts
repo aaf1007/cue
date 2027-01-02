@@ -130,6 +130,27 @@ test('only a verified follow-up or a quoted answer resolves the question',()=>{
   assert.equal(book.read(video.id).decisions[0].answer,'Yes, let it fade.');
 });
 
+test('a multiline answer can mention an earlier concern without starting another prompt',()=>{
+  const book = new DirectionBook(store());
+  const question = 'Hold the "last" note?';
+  book.record(request,{...reply,directionNotes:{question,assumptions:[]}});
+  const answer = 'Yes.\nMy answer to your earlier concern is no.\nMy answer to "why" is simple.';
+  book.record({...request,turn:'two',message:answerPrompt(question)+answer},{...reply,directionNotes:{assumptions:[]}});
+  assert.equal(book.read(video.id).decisions[0].answer,answer);
+});
+
+test('a repeated open question becomes active under the latest turn',()=>{
+  const book = new DirectionBook(store());
+  for (const [turn,question] of [['one','Opening?'],['two','Music?'],['three','Opening?']]) {
+    book.record({...request,turn},{...reply,directionNotes:{question,assumptions:[]}});
+  }
+  assert.deepEqual(book.read(video.id).decisions,[{turn:'two',question:'Music?'},{turn:'three',question:'Opening?'}]);
+  book.record({...request,turn:'four',message:'Use the train.',sharing:{...request.sharing,history:true},
+    history:[{role:'assistant',text:'Opening?'}]},{...reply,directionNotes:{assumptions:[]}});
+  assert.equal(book.read(video.id).decisions[1].answer,'Use the train.');
+  assert.equal(awaiting(book.read(video.id))?.turn,'two');
+});
+
 test('discarding a proposal retires just its open question, including after relaunch',()=>{
   const storage = store();
   const book = new DirectionBook(storage);
@@ -157,4 +178,48 @@ test('delegation includes only the displayed question and keeps the explanation 
   book.record({...request,turn:'next',message:delegateMessage('choice',question)},pitch);
   assert.equal(book.read(video.id).decisions[0].explanation,pitch.text);
   assert.equal(awaiting(book.read(video.id)),undefined);
+});
+
+test('Answer stores only the reply after the quoted question, not an earlier draft instruction', () => {
+  const storage = store();
+  const book = new DirectionBook(storage);
+  book.start(video,{mode:'direct'});
+  const question = 'Hold the "last" shot?';
+  book.record(request,{...reply,directionNotes:{question,assumptions:[]}});
+  const prefix = 'Replace the working title.\n' + answerPrompt(question);
+  const response = {...reply,directionNotes:{assumptions:[]}};
+  book.record({...request,turn:'next',message:prefix},response);
+  assert.equal(awaiting(book.read(video.id))?.turn,'one');
+  book.record({...request,turn:'answer',message:prefix+'Yes.\nFor two seconds.'},response);
+  assert.equal(new DirectionBook(storage).read(video.id).decisions[0].answer,'Yes.\nFor two seconds.');
+});
+
+for (const action of ['answer','choice','rest'] as const) {
+  test('a delayed '+action+' resolves only the quoted question, even after another decision opens', () => {
+    const storage = store();
+    const book = new DirectionBook(storage);
+    book.start(video,{mode:'direct'});
+    const question = 'Use "night"\nor daylight?';
+    book.record(request,{...reply,directionNotes:{question,assumptions:[]}});
+    const message = action==='answer' ? answerPrompt(question)+'Daylight.' : delegateMessage(action,question);
+    book.record({...request,turn:'second'},{...reply,directionNotes:{question:'Keep the music?',assumptions:[]}});
+    const delayed = {...request,turn:'later',message,sharing:{...request.sharing,history:true},
+      history:[{role:'assistant' as const,text:'Keep the music?'}]};
+    book.record(delayed,{...reply,directionNotes:{assumptions:[]}});
+    const saved = new DirectionBook(storage).read(video.id);
+    assert.equal(awaiting(saved)?.turn,'second');
+    assert.equal(saved.decisions[0].answer,action==='answer'?'Daylight.':action==='choice'?'You decide':'Handle the rest');
+    assert.equal(saved.decisions[1].answer,undefined);
+    assert.equal(saved.mode,action==='rest'?'quick':'direct');
+    book.record({...delayed,turn:'again'},{...reply,directionNotes:{assumptions:[]}});
+    assert.equal(awaiting(book.read(video.id))?.turn,'second');
+  });
+}
+
+test('Quick draft cannot accidentally delegate a hidden question from Direct with me', () => {
+  const book = new DirectionBook(store());
+  book.record(request,{...reply,directionNotes:{question:'Hold this shot?',assumptions:[]}});
+  book.record({...request,turn:'quick',message:'You decide',direction:{mode:'quick',locks:[]}},
+    {...reply,directionNotes:{assumptions:[]}});
+  assert.equal(awaiting(book.read(video.id))?.turn,'one');
 });

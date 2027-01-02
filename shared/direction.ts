@@ -1,9 +1,10 @@
+import {boxOn, firstFrame} from './blur.ts';
 import {canon} from './comparison.ts';
 import {sceneSpans} from './motionTimeline.ts';
 import {soundSpan} from './sounds.ts';
 import {heldPairs, textWindow} from './texts.ts';
-import {spanMap, type Span} from './timing.ts';
-import type {EditDoc} from './types.ts';
+import {spanMap, type ClipSpan, type Span} from './timing.ts';
+import {clipSpeed, type EditDoc} from './types.ts';
 
 export type DirectionMode = 'quick' | 'direct';
 export type Direction = {
@@ -27,6 +28,29 @@ function overlaps(a: Span | null, b: Span): boolean {
   return !!a && a.from < b.from + b.len && b.from < a.from + a.len;
 }
 
+// Vlog holds the outgoing picture silently under the next transition. A
+// caption behind a person is inside that freeze, ordinary overlays are not.
+function heldPicture(edit:EditDoc, spans:Map<string,ClipSpan>, next:number) {
+  if (!next || !edit.clips[next]?.transition) return;
+  const {clip,len,from} = spans.get(edit.clips[next-1].id)!;
+  const last = len-1;
+  const {effects} = clip;
+  const animated = effects?.move || effects?.over?.some(({type})=>!['vignette','bars','round'].includes(type));
+  const frame = {from:from+last,len:1};
+  return {
+    src:clip.src, position:firstFrame(clip,edit.fps)+last*clipSpeed(clip),
+    fit:clip.fit, zoom:clip.zoom, backdrop:clip.backdrop,
+    effects, animation:animated ? {seed:clip.id,len} : undefined,
+    masks:(clip.blur ?? []).filter(box=>boxOn(clip,edit.fps,box,last)),
+    visuals:(clip.visuals ?? []).filter(item=>last>=item.from && last<item.from+item.frames)
+      .map(({from,...item})=>({item,offset:last-from})),
+    behind:edit.texts.flatMap(text=>{
+      const span = text.behind && textWindow(edit,text,spans);
+      return span && overlaps(span,frame) ? [{text,offset:frame.from-span.from,len:span.len}] : [];
+    }),
+  };
+}
+
 // A lock protects what plays during these frames. A new floating caption, a sound
 // starting on an earlier shot or a transition from another clip can all change it.
 function lockedFrames(edit: EditDoc, locks: string[]): string {
@@ -36,7 +60,7 @@ function lockedFrames(edit: EditDoc, locks: string[]): string {
   const affects = (span: Span | null) => regions.some(region => overlaps(span, region));
   return canon({
     shots: regions.map(({clip,from,len,index}) => ({clip,from,len,
-      previous:clip.transition ? edit.clips[index-1] : undefined})),
+      previous:heldPicture(edit,spans,index)})),
     canvas:[edit.fps, edit.width, edit.height, edit.style ?? 'clean', edit.preset, edit.soundtrack],
     texts:edit.texts.flatMap(text => {
       const span = textWindow(edit,text,spans);
@@ -53,13 +77,16 @@ function lockedFrames(edit: EditDoc, locks: string[]): string {
 function outsideShot(edit: EditDoc, only: string): string {
   const spans = spanMap(edit);
   const shot = spans.get(only)!;
+  const {held,kept} = heldPairs(edit,spans);
   const outside = (clip: string | undefined, span: Span | null) =>
     clip !== only || !span || span.from < shot.from || span.from+span.len > shot.from+shot.len;
   // A trim can ripple later cuts, but it may not rewrite their contents.
   return canon({
     ...edit, comments:undefined, notes:undefined,
     clips:edit.clips.map(clip => clip.id === only ? only : clip),
-    texts:edit.texts.filter(t => outside(t.clip,textWindow(edit,t,spans))),
+    outgoing:heldPicture(edit,spans,shot.index+1),
+    texts:edit.texts.filter(t => outside(t.clip,textWindow(edit,t,spans)))
+      .map(text=>({text,held:held.has(text.id),kept:kept.has(text.id)})),
     sounds:(edit.sounds ?? []).filter(s => outside(s.clip,soundSpan(edit,s,spans))),
     scenes:(edit.scenes ?? []).filter(scene => scene.clip !== only || scene.from+scene.frames > shot.len),
   });

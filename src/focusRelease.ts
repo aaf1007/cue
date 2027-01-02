@@ -6,7 +6,6 @@
 // reached with Tab keeps the keyboard (a slider still steps with the arrow keys). App installs it.
 const CONTROL = 'button, a[href], summary, input[type=checkbox], input[type=radio], input[type=range], input[type=color], select';
 
-let pressed: Element | null = null;
 let picker: HTMLElement | null = null; // a select or colour well the mouse opened
 
 export const mousePicker = () => picker;
@@ -19,6 +18,7 @@ const release = (c: Element | null) => {
 };
 
 export function releaseFocusAfterMouse(): () => void {
+  let pressed: Element | null = null;
   const down = (e: PointerEvent) => {
     const t = e.target instanceof Element ? e.target : null;
     const words = t && !t.closest('input, textarea, select, button, [contenteditable]') ? (t.closest('label')?.control ?? null) : null;
@@ -28,7 +28,11 @@ export function releaseFocusAfterMouse(): () => void {
   };
   const up = () => {
     const c = pressed;
-    if (c && c !== picker) setTimeout(() => release(c)); // after its click and change
+    // A click can open a dialog that restores focus to its trigger before
+    // this timer runs. That focus belongs to the return from the dialog.
+    if (c && c !== picker) setTimeout(() => {
+      if (pressed === c) release(c);
+    });
   };
   const changed = (e: Event) => {
     const c = picker;
@@ -41,6 +45,7 @@ export function releaseFocusAfterMouse(): () => void {
   };
   // Not on focusout: a picker in its own window (the colour panel) takes the focus from the page and gives it back.
   const moved = (e: FocusEvent) => {
+    if (e.target !== pressed) pressed = null;
     if (e.target !== picker) picker = null;
   };
   const keyed = (e: KeyboardEvent) => {
@@ -53,6 +58,7 @@ export function releaseFocusAfterMouse(): () => void {
   window.addEventListener('focusin', moved, true);
   window.addEventListener('keydown', keyed, true);
   return () => {
+    pressed = null;
     window.removeEventListener('pointerdown', down, true);
     window.removeEventListener('pointerup', up, true);
     window.removeEventListener('change', changed, true);

@@ -35,6 +35,7 @@ import {ChatDialog, ComparisonDialog, messageOf, providerName, revoke, type Comp
 import {desktopApi} from './api.ts';
 import {ModePicker, SkillPicker} from './DirectionControls.tsx';
 import {Decisions} from './Decisions.tsx';
+import {TimingCheck} from './TimingCheck.tsx';
 import {HookReview} from './HookReview.tsx';
 import {openingInsert,openingPreview} from './openingPreview.ts';
 import type {EditorSnapshot} from './VideoWorkspace.tsx';
@@ -74,11 +75,11 @@ type Props = {
 type Dispatch = {id?: string; coverage?:string; committing?:boolean; dispatched?: boolean; nextDraft?: string; request: DesktopRequest; controller: AbortController};
 type Problem = {message: string; repair?: boolean};
 const messageLimit = 16000;
-// An explicit skill preview in Quick draft gets the same player and revision
-// controls as Direct with me. The mode for the next request stays unchanged.
-function playableTurn(item:Turn):boolean {
+// Previewing changes to an existing cut uses the same player with or
+// without a specialist. Keep the separate first-cut and reference reviews.
+function playableTurn(item:Turn, before:EditDoc):boolean {
   return !!item.revise || item.direction?.mode==='direct' ||
-    !!item.roles?.length && requestPolicy(item.message,'Edit')==='Review';
+    (!!item.roles?.length || !item.referenced && hasContent(before)) && requestPolicy(item.message,'Edit')==='Review';
 }
 const time = (frames: number, fps: number): string => {
   const seconds = frames / fps;
@@ -199,7 +200,9 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const [agents, setAgents] = useState<ProviderAvailability>();
   const [check, checkAgain] = useReducer(count => count + 1, 0);
   const [decisions,setDecisions] = useState(false);
+  const [timing,setTiming] = useState<EditorSnapshot>();
   const [opening,setOpening] = useState<EditorSnapshot & {base:string}>();
+  const analyzers = library.filter(skill=>skill.enabled && skill.engine?.operation==='analyze-timing');
   const question = direction.mode==='direct' ? awaiting(direction) : undefined;
   const replyPrompt = question && answerPrompt(question.question);
   const [history, setHistory] = useState(false);
@@ -220,7 +223,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   const [comparison, setComparison] = useState<Comparison & {protections: string; previous?:EditDoc}>();
   const [shot,setShot] = useState<string>();
   const draft = props.stage && comparison && !comparison.item.range && !comparison.item.referenced &&
-    playableTurn(comparison.item) && hasContent(comparison.after) ? comparison : undefined;
+    playableTurn(comparison.item,comparison.before) && hasContent(comparison.after) ? comparison : undefined;
   const selectDraft = (id?:string) => {resetContext();setShot(id);};
   const [working, setWorking] = useState('');
   const [problems, setProblems] = useState<Record<string, Problem>>({});
@@ -286,6 +289,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     resetContext();
     setHistory(false);
     setDecisions(false);
+    setTiming(undefined);
     setOpening(undefined);
     return () => lifetime.abort();
   }, [context, protectionsChanged, permissionChanged]);
@@ -298,14 +302,15 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
   // The example may live outside the selected recordings, so a new mask on
   // that file need not change the current editor's own rules.
   useEffect(() => {
-    if (!comparison?.example && !comparison?.openingChanges && !opening) return;
+    if (!comparison?.example && !comparison?.openingChanges && !timing && !opening) return;
     return onEvent(event => {
       if (event.type === 'resync' || (event.type === 'protection' && event.project === video.projectId)) {
         setComparison(undefined);
+        setTiming(undefined);
         setOpening(undefined);
       }
     });
-  },[comparison,opening,video.projectId]);
+  },[comparison,timing,opening,video.projectId]);
 
   const cancel = (job: Dispatch): void => {
     job.controller.abort();
@@ -515,7 +520,7 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
         director.record(request,reply,preview);
       }
       if (!lifetime.aborted && mayApply(request, reply)) await review(item, 'apply', {automatic:job});
-      else if (!lifetime.aborted && props.stage && item.plan && !range && playableTurn(item)) await review(item,'compare',{automatic:job});
+      else if (!lifetime.aborted && props.stage && item.plan && !range && playableTurn(item,edit)) await review(item,'compare',{automatic:job});
     } catch (error) {
       if (job.controller.signal.aborted) {
         if (job.id && !job.dispatched) revoke(job.id);
@@ -872,6 +877,10 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
       }}/>
       <SkillPicker compact message={chat.draft} choice={choice} pinned={pinned} disabled={busy}
         onOpening={reviewOpening}
+        onTiming={analyzers.length && !draft && current && hasContent(current.edit) && editor?.snapshot ? ()=>{
+          editor.assistant?.pause();
+          setTiming(editor.snapshot?.());
+        } : undefined}
         onPin={lead=>director.pin(video.projectId,lead)} onChange={choice=>{
           resetContext();
           director.choose(video.id,{choice});
@@ -955,6 +964,8 @@ export const AgentChat = forwardRef<AgentChatHandle, Props>((props, ref) => {
     {opening && <HookReview snapshot={opening} conversation={chat.id} model={selected} ready={ready} getEditor={getEditor}
       allowFrames={allowFrames} allowTranscript={allowTranscript} onEnableSharing={props.onEnableSharing} onClose={()=>setOpening(undefined)}
       onNote={(request,reply,origin)=>{book.recordHook(request,reply,origin);setOpening(undefined);}}/>}
+    {timing && analyzers.length>0 && <TimingCheck snapshot={timing} tools={analyzers} getEditor={getEditor}
+      onClose={()=>setTiming(undefined)}/>}
     {decisions && <Decisions video={video.id} edit={current?.edit} busy={busy} onClose={()=>{
       setDecisions(false);
       resetContext();

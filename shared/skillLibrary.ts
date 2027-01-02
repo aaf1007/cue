@@ -1,3 +1,5 @@
+import type {TimingManifest} from './timingAnalysis.ts';
+
 export type SkillImport =
   | {github: string}
   | {folder: string; files: {path: string; text?: string}[]};
@@ -11,7 +13,8 @@ export type EngineManifest = {
 };
 
 export type SkillPackage = {
-  engine?: EngineManifest & {digest: string};
+  release?: {publisher: string; version: string; digest: string};
+  engine?: (EngineManifest | TimingManifest) & {digest: string};
   engineUnavailable?: string;
   id: string;
   name: string;
@@ -26,4 +29,4 @@ export type SkillPackage = {
   instructions: string;
 };
 
-export type InstalledSkill = SkillPackage & {enabled: boolean; canRollback: boolean};
+export type InstalledSkill = SkillPackage & {enabled: boolean; canRollback: boolean; blocked?:string};

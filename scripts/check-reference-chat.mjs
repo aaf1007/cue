@@ -23,7 +23,7 @@ try {
     question:'Is the last punch too fast?',operations:[
       {op:'addClip',id:'main',src:'source1',in:0,out:17},{op:'matchReference'},
     ]}}));
-  page = await startCue({root,staged:!process.argv.includes('--packaged')});
+  page = await startCue({root,staged:!process.argv.includes('--packaged'),headless:process.argv.includes('--headless')});
   await page.viewport(1270,800);
   await page.choose('.nv-add',recording);
   await page.press('[aria-label="Describe your video"]');

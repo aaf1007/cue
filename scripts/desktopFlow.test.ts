@@ -213,6 +213,52 @@ for (const cause of ['damaged sibling', 'new mask']) test('a ' + cause + ' inter
   assert.equal((await fs.stat(path.join(out, 'Story.mp4'))).size, bytes);
 });
 
+for (const extension of ['jpg','mp4']) test('desktop shutdown stops an import preview and removes the partial '+extension, {timeout:15000}, async t=>{
+  const {root,start}=await library(t,'cue-quit-import-');
+  const file=path.join(root,'clip.mp4');
+  execFileSync('ffmpeg',['-nostdin','-v','error','-f','lavfi','-i','color=c=red:s=160x90:r=30:d=0.5','-c:v','libx264',file]);
+  const marker=path.join(root,'started');
+  // Hold a real child open just after it opens the temporary poster or proxy.
+  await fs.writeFile(path.join(root,'ffmpeg'),`#!/usr/bin/env node
+    const fs=require('node:fs'), path=require('node:path');
+    const out=process.argv.at(-1);
+    if (!out.endsWith('.part.${extension}')) {
+      fs.writeFileSync(out,'completed preview');
+      process.exit(0);
+    }
+    fs.writeFileSync(out,'part');
+    fs.appendFileSync(path.join(process.env.STUDIO_REPO,'started'),JSON.stringify({out,pid:process.pid})+'\\n');
+    // Bound cleanup if shutdown regresses, but never count a natural exit as a kill.
+    setTimeout(()=>{
+      fs.writeFileSync(path.join(process.env.STUDIO_REPO,'encoder-expired'),'expired');
+      process.exit(1);
+    },5000);
+  `,{mode:0o700});
+  const original=process.env.PATH;
+  process.env.PATH=root+path.delimiter+original;
+  const {json,stop}=await start().finally(()=>{process.env.PATH=original;});
+  const {id}=await json<DesktopProject>('api/desktop/projects','POST',{title:'Test'});
+  const upload='api/project/'+id+'/import?scope=project&name=';
+  const bytes=await fs.readFile(file);
+  await json(upload+'A.mp4','POST',bytes);
+  for(let i=0;i<250 && !await fs.stat(marker,{throwIfNoEntry:false});i++) await delay(20);
+  const started=await fs.readFile(marker,'utf8');
+  const {out:partial,pid}=JSON.parse(started);
+  assert.ok(partial.endsWith('.part.'+extension));
+  await fs.access(partial);
+  await json(upload+'B.mp4','POST',bytes);
+  await stop();
+  assert.equal(await fs.stat(path.join(root,'encoder-expired'),{throwIfNoEntry:false}),undefined,
+    'shutdown waited for the preview encoder to exit on its own');
+  assert.equal(await fs.readFile(marker,'utf8'),started,'a queued job started while quitting');
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'},'the preview encoder outlived its server');
+  assert.equal(await fs.stat(partial,{throwIfNoEntry:false}),undefined,'a half-written preview survived shutdown');
+  if (extension==='mp4') {
+    const poster=path.join(root,'videos',id,'thumbs','A.jpg');
+    assert.equal(await fs.readFile(poster,'utf8'),'completed preview');
+  }
+});
+
 test('an imported project keeps Library browsing separate from its original video', {timeout: 30000}, async t => {
   const {root, start} = await library(t, 'cue-import-selection-');
   await fs.mkdir(path.join(root, 'videos/demo'), {recursive: true});

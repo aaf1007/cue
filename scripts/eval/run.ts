@@ -7,10 +7,11 @@ import {AdapterFailure, installTools, invoke, liveVersions} from './live.ts';
 import {compareEdits, measureExport, referenceTone, type Measurement} from './metrics.ts';
 import {StudyError, type Arm, type Brief, type EvalRequest, type EvalTelemetry, type Study} from './protocol.ts';
 import {inputFile, pathsFor, readJson, repo, schedule, validateStudy, writeJson, type Assignment} from './study.ts';
+import type {Condition,Participation} from './direction.ts';
 
-type Trial = Assignment & {id: string};
+type Trial = Omit<Assignment,'arm'> & {id:string; arm:Arm|Condition};
 type Phase = EvalRequest['phase'];
-type Observation = EvalTelemetry & {elapsedMs:number; metrics?:Measurement['metrics']};
+type Observation = EvalTelemetry & {elapsedMs?:number; metrics?:Measurement['metrics']; sha256?:string};
 export type Attempt = Trial & {
   pid: number;
   status:'running' | 'failed' | 'complete';
@@ -18,10 +19,11 @@ export type Attempt = Trial & {
   revision?: Observation;
   changes?: ReturnType<typeof compareEdits>;
   failure?: string;
+  direction?: Participation;
 };
 export type Manifest = {
   study: Study;
-  mode:'live'|'demo';
+  mode:'live'|'demo'|'direction';
   versions: Record<string,unknown>;
   trials: Trial[];
   inputs: Record<string,string>;
@@ -47,6 +49,9 @@ export function attemptFor(dir: string, trial: Trial): Attempt | undefined {
   const file = path.join(dir,'runs',trial.id,'result.json');
   if (!existsSync(file)) return;
   const saved = readJson<Attempt>(file);
+  if (saved.id!==trial.id || saved.brief!==trial.brief || saved.arm!==trial.arm || saved.run!==trial.run) {
+    throw new StudyError('A saved result no longer matches its assignment.');
+  }
   if (saved.status !== 'running') return saved;
   // An unclean process exit must still count as an attempt. Never bill for a retry.
   try { process.kill(saved.pid,0); }
@@ -123,6 +128,7 @@ function cost(stats: EvalTelemetry, rates: Study['usdPerMillion']): number | und
 }
 
 async function runAttempt(dir: string, manifest: Manifest, trial: Trial, options: Options): Promise<Attempt | undefined> {
+  if (trial.arm!=='cue' && trial.arm!=='launch' && trial.arm!=='remotion') throw new StudyError('Manual direction sessions cannot run as a live adapter.');
   const root = path.join(dir,'runs',trial.id);
   if (!options.fixture && trial.arm === 'cue' && !existsSync(root)) pinCueRevision(dir);
   try { mkdirSync(root); }

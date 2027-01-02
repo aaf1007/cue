@@ -2064,6 +2064,35 @@ test('removing the active lead during generation disqualifies the proposed edit 
   await assertStale(req,reply);
 });
 
+test('turning a specialist back on requires a new review, even with identical instructions', async () => {
+  const {body} = await footage();
+  const library = await addSkill('Rhythm','Cut to the beat.');
+  const req = {...body,skills:selectSkills(library,body.message,{lead:null,include:['rhythm']})};
+  await install();
+  const reviewed = await preview(req);
+  assert.equal(reviewed.skills?.[0].role,'specialist');
+  await api('skills',{action:'disable',id:'rhythm'});
+  await api('skills',{action:'enable',id:'rhythm'});
+  assert.equal((await post(dispatch(reviewed.id))).status,409);
+  assert.deepEqual(await calls(),[]);
+  const fresh = await preview(req);
+  await addSkill('Unrelated','End on black.');
+  await api(dispatch(fresh.id));
+  assert.deepEqual((await calls()).map(call=>call.input),['',fresh.prompt]);
+});
+
+test('reinstalling a removed lead cannot revive a proposal already in flight', async () => {
+  const {body} = await footage();
+  const add = () => addSkill('Portrait','Start on a face.');
+  const library = await add();
+  const req = {...body,skills:selectSkills(library,body.message,{lead:'portrait'})};
+  const reply = await whileWaiting(req, async () => {
+    await api('skills',{action:'remove',id:'portrait'});
+    await add();
+  });
+  await assertStale(req,reply);
+});
+
 for (const [provider,model] of [['codex','gpt-6.3-astra'],['claude','claude-opus-5-6']] as const)
 test('desktop effort is bound to the '+provider+' request and cannot override provider flags', async () => {
   const body = await draft((await video((await project()).id)).id);
@@ -2188,6 +2217,26 @@ async function engineExample(id:string, source='({seed,brand}) => ({name:brand,l
 
 const reviewEngine = (body:unknown) => api<EngineReview>('motion/engine-review',body);
 const runEngine = (token:string) => api<MotionProposal>('motion/engine-run',{token,approve:true});
+
+test('an engine-only lead cannot silently turn into a different planner for a limited footage edit',async()=>{
+  await engineExample('mosaic');
+  const library=await addSkill('Beatmap','Time the last beat.');
+  const {body}=await footage();
+  const message='Preview a mosaic over this shot.';
+  const request={...body,message,direction:{mode:'quick' as const,locks:[],only:'ClipSecret'},
+    selection:{kind:'clip' as const,id:'ClipSecret'},sharing:{...none,details:true}};
+  for (const lead of ['mosaic',undefined]) {
+    const skills=selectSkills(library,message,{lead,include:['beatmap']});
+    const result=await post('requests',{...request,skills});
+    assert.equal(result.status,409);
+    assert.match(await result.text(),/motion.*Cue/i);
+  }
+  assert.deepEqual(await calls(),[]);
+  const local=await preview({...request,skills:selectSkills(library,message,{lead:null,include:['beatmap']})});
+  assert.equal(local.skills?.[0].id,'beatmap');
+  assert.match(local.prompt,/Time the last beat/);
+  assert.doesNotMatch(local.prompt,/cue-engine|ClipSecret/);
+});
 
 test('automatic and manual engines use the reviewed inputs, work in chat and leave the saved edit untouched',async()=>{
   const {seed,...body}=await engineExample('confetti');

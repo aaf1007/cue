@@ -55,7 +55,7 @@ function fixture() {
 }
 
 async function launch() {
-  page = await startCue({root,staged:!process.argv.includes('--packaged')});
+  page = await startCue({root,staged:!process.argv.includes('--packaged'),headless:process.argv.includes('--headless')});
   await page.viewport(1440,855);
   console.log('Desktop',await page.evaluate('navigator.userAgent'));
 }

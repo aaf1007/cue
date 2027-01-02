@@ -3,9 +3,11 @@ import {userInfo} from 'node:os';
 import path from 'node:path';
 import {editorURL} from './proxy.ts';
 import {SETUP_GUIDES} from '../shared/providers.ts';
+import {feedbackURL} from '../shared/skillCatalog.ts';
 
 // Pass a constant to the OS, never an arbitrary URL supplied by a renderer.
-export function setupGuide(url: string): string | undefined {
+export function approvedLink(url: string): string | undefined {
+  if (url === feedbackURL) return feedbackURL;
   return Object.values(SETUP_GUIDES).find(guide => guide === url);
 }
 
