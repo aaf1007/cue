@@ -50,7 +50,8 @@ const editor = id => '/api/project/' + id;
 const media = id => '/api/desktop/projects/' + id + '/media';
 const prefs = 'cue.desktop.preferences.v1';
 async function run(root, build, exercise) {
-  const page = await startCue({root,app:build,welcome:true});
+  // Skip onboarding only when creating the old profile. An upgrade must remember that choice.
+  const page = await startCue({root,app:build,welcome:build===app});
   const api = (url,options) => cueRequest(page,url,options);
   const post = (url,body,base) => api(url,{method:'POST',body,base});
   const save = (id,edit,base) => api(editor(id)+'/edit',{method:'PUT',body:edit,base});

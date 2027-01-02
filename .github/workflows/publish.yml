@@ -99,7 +99,7 @@ jobs:
           artifact-ids: ${{ needs.sign.outputs.artifact }}
           merge-multiple: true
           path: dist/release/assets
-      - name: Check signed upgrade from 0.3.0 and restore the original backup
+      - name: Check signed upgrade from 0.3.1 and restore the original backup
         shell: bash
         env:
           MANIFEST_SHA256: ${{ needs.sign.outputs.manifest }}
@@ -110,8 +110,8 @@ jobs:
           printf '%s  SHA256SUMS.txt\n' "$MANIFEST_SHA256" | shasum -a 256 --check
           shasum -a 256 --check SHA256SUMS.txt
           curl --fail --silent --show-error --location --proto '=https' --retry 3 \
-            -o baseline.zip https://github.com/aaf1007/cue/releases/download/v0.3.0/Cue-0.3.0-arm64.zip
-          printf '%s  baseline.zip\n' d66c9c4c692602fc8a0796609e4d038acdb91a0060404c5dc6e15958ae525f8b | shasum -a 256 --check
+            -o baseline.zip https://github.com/aaf1007/cue/releases/download/v0.3.1/Cue-0.3.1-arm64.zip
+          printf '%s  baseline.zip\n' c46d7d940d34ff95066728c32e2f143c6a3606a216f189ce6aa1b110987bc618 | shasum -a 256 --check
           ditto -x -k baseline.zip ../baseline
           ditto -x -k "Cue-$VERSION-arm64.zip" ../update
           cd "$GITHUB_WORKSPACE"
