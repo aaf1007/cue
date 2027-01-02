@@ -23,11 +23,17 @@ test('analyze-timing only grants shot lengths, never graphics permissions or a r
 
 test('reject extra data and bound the work before starting a timing plugin',()=>{
   for (const input of [null,[],{}, {...timingSample,clips:[]}, {...timingSample,transcript:'private'},
-    ...[0,-1,2.5,121,'30'].map(fps=>({...timingSample,fps})),
+    ...[0,-1,0.9,121,NaN,Infinity,'30'].map(fps=>({...timingSample,fps})),
     ...[[],[0],[1.2],[-1],['12'],[null],[Number.MAX_SAFE_INTEGER],Array(timingLimit+1).fill(1)].map(frames=>({fps:30,frames}))]) {
     assert.throws(()=>timingInput(input),SceneError);
   }
   assert.deepEqual(timingInput(timingSample),timingSample);
+});
+
+test('the pacing worker receives the exact fractional rate of the cut',async()=>{
+  const input = {fps:29.97,frames:[30]};
+  const plugin = {...engine,source:'({fps})=>fps===29.97 ? [] : null'};
+  assert.deepEqual(await analyzeTiming(plugin,input,new AbortController().signal),[]);
 });
 
 test('the isolated worker only sees frame counts and fps, and returns sorted relative shot flags',async()=>{

@@ -54,6 +54,16 @@ test('author reviews every byte before a new local export and cannot overwrite i
   await assert.rejects(readSkillFolder(path.join(dir,'release')),/match/);
 });
 
+test('one leading byte order mark round trips and a second is rejected before export',async t=>{
+  const {dir,run,beat} = await fixture(t);
+  await fs.writeFile(beat,'\uFEFF\uFEFFLeave one beat.\n');
+  await assert.rejects(run(),/hidden control/);
+  await fs.writeFile(beat,'\uFEFFLeave one beat.\n');
+  const args = reviewed(await run());
+  await run(...args);
+  assert.equal((await readSkillFolder(path.join(dir,'release'))).release?.digest,args[1]);
+});
+
 test('comparison checks identity and versions, showing the engine, removed guide and changed copy',async t=>{
   const {draft,run,beat} = await fixture(t);
   await run(...reviewed(await run()));

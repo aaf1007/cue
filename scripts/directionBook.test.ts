@@ -130,6 +130,27 @@ test('only a verified follow-up or a quoted answer resolves the question',()=>{
   assert.equal(book.read(video.id).decisions[0].answer,'Yes, let it fade.');
 });
 
+test('a multiline answer can mention an earlier concern without starting another prompt',()=>{
+  const book = new DirectionBook(store());
+  const question = 'Hold the "last" note?';
+  book.record(request,{...reply,directionNotes:{question,assumptions:[]}});
+  const answer = 'Yes.\nMy answer to your earlier concern is no.\nMy answer to "why" is simple.';
+  book.record({...request,turn:'two',message:answerPrompt(question)+answer},{...reply,directionNotes:{assumptions:[]}});
+  assert.equal(book.read(video.id).decisions[0].answer,answer);
+});
+
+test('a repeated open question becomes active under the latest turn',()=>{
+  const book = new DirectionBook(store());
+  for (const [turn,question] of [['one','Opening?'],['two','Music?'],['three','Opening?']]) {
+    book.record({...request,turn},{...reply,directionNotes:{question,assumptions:[]}});
+  }
+  assert.deepEqual(book.read(video.id).decisions,[{turn:'two',question:'Music?'},{turn:'three',question:'Opening?'}]);
+  book.record({...request,turn:'four',message:'Use the train.',sharing:{...request.sharing,history:true},
+    history:[{role:'assistant',text:'Opening?'}]},{...reply,directionNotes:{assumptions:[]}});
+  assert.equal(book.read(video.id).decisions[1].answer,'Use the train.');
+  assert.equal(awaiting(book.read(video.id))?.turn,'two');
+});
+
 test('discarding a proposal retires just its open question, including after relaunch',()=>{
   const storage = store();
   const book = new DirectionBook(storage);

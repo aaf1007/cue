@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {updateClip} from '../shared/captionTiming.ts';
 import type {EditDoc} from '../shared/types.ts';
 import {checkDirection, delegation, DirectionConflict, validDirection} from '../shared/direction.ts';
 
@@ -65,6 +66,24 @@ test('a transition holds the last picture, never earlier inserts or camera audio
   const after = {...dissolve,clips:[coffee,quiet,fade]};
   checkDirection(dissolve,after,{...onlyTrain,locks:[roof.id]});
   checkDirection(dissolve,{...dissolve,clips:[coffee,{...train,in:1},fade]},onlyTrain);
+});
+
+test('a start trim preserves static effects under a dissolve but cannot retime animated ones',()=>{
+  const trim = (edit:EditDoc)=>checkDirection(edit,updateClip(edit,train.id,c=>({...c,in:1})),onlyTrain);
+  trim({...dissolve,clips:[coffee,{...train,effects:{look:{type:'warm'},over:[{type:'vignette'}]}},fade]});
+  assert.throws(()=>trim({...dissolve,clips:[coffee,{...train,effects:{over:[{type:'grain'}]}},fade]}),DirectionConflict);
+  assert.throws(()=>trim({...dissolve,clips:[coffee,{...train,effects:{move:{type:'shake'}}},fade]}),DirectionConflict);
+});
+
+test('a start trim can move an insert while keeping its last frame under a dissolve',()=>{
+  for (const item of [{kind:'punch' as const},{kind:'broll' as const,src:'raw/view.mov',in:1}]) {
+    const visual = {...item,from:60,frames:30};
+    const edit = {...dissolve,clips:[coffee,{...train,visuals:[visual]},fade]};
+    const trimmed = updateClip(edit,train.id,c=>({...c,in:1}));
+    checkDirection(edit,trimmed,onlyTrain);
+    const shifted = updateClip(trimmed,train.id,c=>({...c,visuals:[{...visual,from:31}]}));
+    assert.throws(()=>checkDirection(edit,shifted,onlyTrain),DirectionConflict);
+  }
 });
 
 test('changing a shot cannot restart a continuous caption on another shot', () => {

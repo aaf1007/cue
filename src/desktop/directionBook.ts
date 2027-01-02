@@ -54,13 +54,15 @@ function answerFor(saved:VideoDirection, request:DesktopRequest, preview?:Pick<R
     if (target) return {target,answer:delegateMessage(action)};
     return;
   }
-  const quoted = message.slice(message.lastIndexOf('\n'+answerHeading)+1);
-  if (quoted.startsWith(answerHeading+'"')) {
+  const prompt = [...message.matchAll(/^My answer to "(?:[^"\\\n]|\\.)*" —(?: |$)/gm)].at(-1);
+  if (prompt) {
+    const quoted = message.slice(prompt.index);
     const target = saved.decisions.findLast(d=>d.answer===undefined && quoted.startsWith(answerPrompt(d.question)));
     if (!target) return;
     const answer = quoted.slice(answerPrompt(target.question).length).trim();
     return answer ? {target,answer} : undefined;
   }
+  if (/^My answer to "/m.test(message)) return;
   const target = awaiting(saved);
   if (!target) return;
   if (action) return {target,answer:message.split('\n')[0].replace(/\.$/,'')};
@@ -180,11 +182,14 @@ export class DirectionBook {
     const saved = this.read(id);
     const delegated = request.direction.only ? undefined : delegation(message);
     const response = answerFor(saved,request,preview);
-    const decisions = saved.decisions.map(d => response && d === response.target ?
+    let decisions = saved.decisions.map(d => response && d === response.target ?
       {...d,answer:response.answer.slice(0,1000),
         delegated:!!delegated,explanation:delegated ? reply.text.slice(0,1000) : undefined} : d);
     const {question,assumptions} = reply.directionNotes;
-    if (question && !delegated && !decisions.some(d=>d.answer===undefined && d.question===question)) decisions.push({turn,question});
+    if (question && !delegated) {
+      decisions = decisions.filter(d=>d.answer!==undefined || d.question!==question);
+      decisions.push({turn,question});
+    }
     this.update(id,{decisions:decisions.slice(-100),assumptions:assumptions.length ? assumptions : saved.assumptions,
       mode:delegated === 'rest' ? 'quick' : saved.mode});
   }

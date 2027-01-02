@@ -6,7 +6,7 @@ import {runGraphicsWorker} from './sceneCompiler.ts';
 export function timingInput(value:unknown):TimingInput {
   const input=value as TimingInput;
   if (!input || typeof input!=='object' || Object.keys(input).some(k=>k!=='fps' && k!=='frames') ||
-    !Number.isInteger(input.fps) || input.fps<1 || input.fps>120 ||
+    !Number.isFinite(input.fps) || input.fps<1 || input.fps>120 ||
     !Array.isArray(input.frames) || !input.frames.length || input.frames.length>timingLimit ||
     !input.frames.every(n=>Number.isSafeInteger(n) && n>=1 && n<=input.fps*86400)) {
     throw new SceneError('Review a range of up to '+timingLimit+' shots with valid frame counts.');

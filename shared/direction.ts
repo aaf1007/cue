@@ -34,14 +34,16 @@ function heldPicture(edit:EditDoc, spans:Map<string,ClipSpan>, next:number) {
   if (!next || !edit.clips[next]?.transition) return;
   const {clip,len,from} = spans.get(edit.clips[next-1].id)!;
   const last = len-1;
+  const {effects} = clip;
+  const animated = effects?.move || effects?.over?.some(({type})=>!['vignette','bars','round'].includes(type));
   const frame = {from:from+last,len:1};
   return {
     src:clip.src, position:firstFrame(clip,edit.fps)+last*clipSpeed(clip),
     fit:clip.fit, zoom:clip.zoom, backdrop:clip.backdrop,
-    effects:clip.effects && {effects:clip.effects,seed:clip.id,len},
+    effects, animation:animated ? {seed:clip.id,len} : undefined,
     masks:(clip.blur ?? []).filter(box=>boxOn(clip,edit.fps,box,last)),
     visuals:(clip.visuals ?? []).filter(item=>last>=item.from && last<item.from+item.frames)
-      .map(item=>({item,offset:last-item.from})),
+      .map(({from,...item})=>({item,offset:last-from})),
     behind:edit.texts.flatMap(text=>{
       const span = text.behind && textWindow(edit,text,spans);
       return span && overlaps(span,frame) ? [{text,offset:frame.from-span.from,len:span.len}] : [];

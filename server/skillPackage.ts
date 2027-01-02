@@ -40,7 +40,7 @@ export async function snapshot(input:Source, author?:Publisher) {
       throw new SkillImportError('Keep only SKILL.md, referenced guides in references/, a licence and an optional cue-engine.json in the package.');
     }
     const text = await read();
-    if (!text.trim() || /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(text)) {
+    if (!text.trim() || text.startsWith('\uFEFF') || /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(text)) {
       throw new SkillImportError('Remove empty files or hidden control characters before sharing.');
     }
     files.push({path,text});

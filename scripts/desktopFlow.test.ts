@@ -228,7 +228,11 @@ for (const extension of ['jpg','mp4']) test('desktop shutdown stops an import pr
     }
     fs.writeFileSync(out,'part');
     fs.appendFileSync(path.join(process.env.STUDIO_REPO,'started'),JSON.stringify({out,pid:process.pid})+'\\n');
-    setTimeout(()=>process.exit(1),5000);
+    // Bound cleanup if shutdown regresses, but never count a natural exit as a kill.
+    setTimeout(()=>{
+      fs.writeFileSync(path.join(process.env.STUDIO_REPO,'encoder-expired'),'expired');
+      process.exit(1);
+    },5000);
   `,{mode:0o700});
   const original=process.env.PATH;
   process.env.PATH=root+path.delimiter+original;
@@ -244,6 +248,8 @@ for (const extension of ['jpg','mp4']) test('desktop shutdown stops an import pr
   await fs.access(partial);
   await json(upload+'B.mp4','POST',bytes);
   await stop();
+  assert.equal(await fs.stat(path.join(root,'encoder-expired'),{throwIfNoEntry:false}),undefined,
+    'shutdown waited for the preview encoder to exit on its own');
   assert.equal(await fs.readFile(marker,'utf8'),started,'a queued job started while quitting');
   assert.throws(()=>process.kill(pid,0),{code:'ESRCH'},'the preview encoder outlived its server');
   assert.equal(await fs.stat(partial,{throwIfNoEntry:false}),undefined,'a half-written preview survived shutdown');

@@ -733,7 +733,7 @@ The isolated worker receives only the frame rate and an ordered list of shot len
 For a saved cut, the editor uses playback lengths after speed changes. It excludes protected ranges and rejects overlapping scenes on graphics-only timelines. The analyzer receives no filenames, media, IDs, absolute positions, messages or credentials.
 
 1. Review a sample or install the exact version through the [Skills review flow](#review-and-run).
-2. For a new check, POST `{id,version,engineDigest,input:{fps,frames}}` to `/api/desktop/skills/timing/review`. Use an integer rate of 1–120 fps and 1–256 positive integer lengths of at most one day each.
+2. For a new check, POST `{id,version,engineDigest,input:{fps,frames}}` to `/api/desktop/skills/timing/review`. Use a frame rate from 1 to 120 fps, including fractional rates such as 29.97, and 1–256 positive integer frame counts of at most one day each.
 3. Confirm the returned input still matches the displayed cut. POST only `{token,approve:true}` to `/api/desktop/skills/timing/run`. The approval expires in five minutes or on first use. Disconnecting stops a run. Disabling, replacing or removing the analyzer revokes access. A retry needs a fresh review.
 
 ## Editable graphics engines
