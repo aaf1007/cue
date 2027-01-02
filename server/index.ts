@@ -25,7 +25,7 @@ import {timelineFrames, emptyEdit} from '../shared/types.ts';
 import type {ProjectSummary, RenderStatus} from '../shared/types.ts';
 import {CHAT_STUB, editHash as hash, runChat, turnFile} from './chat.ts';
 import {currentCover, readCut} from './covers.ts';
-import {VIDEO_EXT, frameTimes, importMedia, isSetAside, makeProxies} from './media.ts';
+import {VIDEO_EXT, frameTimes, importMedia, isSetAside, makeProxies, stopMediaPreviews} from './media.ts';
 import {makeMatte} from './mattes.ts';
 import {makePicture} from './pictureMaker.ts';
 import {searchPictures, takePicture} from './pictureSearch.ts';
@@ -663,9 +663,10 @@ server.listen(PORT, HOST, () => {
       // A cancelled request can finish after close() sweeps idle sockets.
       server.keepAliveTimeout = 1;
       shutdownProviders();
+      const previews = stopMediaPreviews();
       stopShare();
       for (const client of clients) client.end();
-      server.close(() => process.exit(0));
+      server.close(() => void previews.then(() => process.exit(0)));
     });
     return desktopReady(server);
   }

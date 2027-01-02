@@ -112,16 +112,26 @@ The **Editor** can preview a closer start or a silent glimpse of shot two on eli
 
 #### Add an editing skill
 
-A skill can guide the edit, draw editable shots with a local engine, or do both. Either editing mode works without a skill.
+A skill can guide an edit, draw editable shots or check timing. Either editing mode works without a skill.
 
-**Skills → Browse starter skills** opens three free examples bundled with Cue. Search for **Day in the life** or **One-take tutorial** to walk through an example edit. For **Chapter labels**, select a chapter and choose **Run local sample** to try its engine on Cue’s artwork. Type a new label to change the result. The exercise uses no project files or AI account. Closing it discards your changes.
+**Skills → Browse starter skills** opens four free examples bundled with Cue. Search for **Day in the life** or **One-take tutorial** to walk through an example edit. For **Chapter labels**, select a chapter and choose **Run local sample** to try its engine on Cue’s artwork. Type a new label to change the result. The exercise uses no project files or AI account. Closing it discards your changes.
+
+For **Pacing check**, choose **Review installation → Run on sample**. Look for a quick flash on shot 2 and a long hold on shot 4. Choose **Include analyzer** to run it on your own cut. In the editor, finish reviewing any pending changes, then open **Skills → Check pacing** above the chat box. Pick a range, inspect the frame counts and choose **Run check**. Select a result to jump to the shot. Nothing is edited or sent to a model. Selecting the written guide in chat only uses its instructions.
+
+Pacing check flags shots shorter than a third of a second, holds of at least four seconds and the third shot in a run of equal lengths. It checks lengths alone. Play the shot before deciding whether to change it.
+
+Each starter includes its release history. **Report a problem** shows the public skill details you can copy into a blank GitHub issue. Nothing is sent automatically. Keep project details, footage and account information out of public reports.
+
+The catalog ships with Cue. Maintainers can mark a release as withdrawn with a reason in `shared/skillCatalog.ts`. Changes take effect when you install that Cue update. Unlisted, withdrawn or altered copies stay off. Check the bundled version, restore an available earlier version or remove the skill. A replacement stays off until you enable it. Existing edits still play and export.
 
 Choose **Review installation** to see the exact version, instructions and access. You can install Chapter labels as **Guides only** or **Include engine**. The optional engine makes separate text, number and shape layers on a transparent canvas. Enter one short label per shot in the approved copy, for example `Capture | Arrange | Share`. Keep each label to 22 characters or fewer. Use **Check bundled version** to review changes after an app update. Installing an update keeps a disabled skill off.
 
-For the optional local graphics engine API, see [Editable graphics engines](#editable-graphics-engines).
+For any compatible graphics engine, open **Exact sample inputs** in the installation review. Choose **Run on sample** to try the reviewed version in the local graphics worker. Play the two-second shot or drag through individual frames. The sample uses Cue’s own data and needs no project or AI account. To stop a run, choose **Stop sample** or leave the review. Reopen the review to run again. Installation is a separate choice.
+
+See [Timing analyzers](#timing-analyzers) and [Editable graphics engines](#editable-graphics-engines) for the local APIs.
 
 1. Open **Skills**. Paste a public GitHub repository link if it contains one skill folder. If there are several skills, paste the folder link `https://github.com/owner/repo/tree/ref/path`. Use a commit ID for a specific revision. You can also choose a standalone local folder outside global agent skill directories. Cue looks for `SKILL.md`, `cue-engine.json` or both.
-2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. For a package with both options, choose **Guides only** or **Include engine**. Inspection and installation run no package scripts. A local render requires a separate review.
+2. Review the source, version, licence, files, requested tools, data access and actual instructions. A package that needs external code can sometimes supply separate written guides. Cue lists what it skipped. Where available, choose **Guides only**, **Include engine** or **Include analyzer**. Inspection and installation run no package scripts. A local render or timing check requires a separate review.
 3. **Skills · Auto** matches enabled names and descriptions to your message. Choose the creative lead yourself, mention a skill as `$quiet-story`, add a specialist for one request or pin a project lead. Inspect the selected roles, versions and outgoing guidance in **What Cue sees** before sending.
 4. A new lead guides future requests. **Preview on shot** and **Preview unlocked shots** show what that lead would do to an existing edit. In **Skills**, disable or remove a skill, review an update or compare the previous version before rolling back. Kept edits remain editable and exportable without the skill.
 
@@ -137,6 +147,20 @@ description: Quiet cinematic travel stories with a natural pace.
 Find a moment that establishes the place. Keep narration in order.
 Let gestures finish before cutting. Check that the last shot feels settled.
 ```
+
+#### Prepare a skill for sharing
+
+Use a clean folder with `SKILL.md`, a compatible `cue-engine.json` or both. Include a licence file or set `license` alongside `name` and `description` in the guide. Put linked text guides directly in `references/` with short names like `beats.md` or `opening-shot.txt`. Leave out project files, personal settings, media, hidden folders, extra tools and scripts. Review each line for sensitive material, including anything inside the engine source.
+
+From a Cue checkout, run the first command to inspect the complete local package. For an update, add `--against ./previous-export` to both commands to check the same publisher and skill, require a newer version and see the changes. Supply the printed review ID only if you have the rights to distribute every file.
+
+```sh
+node scripts/review-skill.ts ./draft --publisher "Your studio" --version 1.0.0
+node scripts/review-skill.ts ./draft --publisher "Your studio" --version 1.0.0 \
+  --confirm-rights REVIEW_ID --export ./new-export
+```
+
+The second command creates a new folder. It never submits, publishes or installs a skill. Changing the reviewed text, publisher or version requires a new review ID. Cue checks the exported `cue-package.json` against the exact file list, normalized UTF-8 text and engine requirements when importing. Compare the digest with one you trust. The publisher name is self-declared and the package carries no identity verification.
 
 ### Borrow from a reference
 
@@ -316,6 +340,10 @@ node scripts/check-desktop-creation.mjs
 node scripts/check-desktop-agent.mjs --packaged --export-cuts
 # Use the packaged app, an isolated library and simulated providers.
 npm run verify:direction
+# Repeat the Skills, directing, reference and motion checks without opening windows.
+# Uses the staged UI and server, scripted replies and the bundled headless browser.
+# Native menus, window behavior and Electron's protocol still need the desktop run.
+node scripts/verify-background.mjs --direction
 # Optional checks on Macs with the Golden Gate aerial and Big Sur Road and Coastline thumbnails.
 node scripts/check-directing.mjs --packaged --aerial
 node scripts/check-directing.mjs --packaged --aerial --share-labels
@@ -506,6 +534,18 @@ Set `CUE_DUSK` to the path of a local Dusk demo to try the launch example. The o
 
 Run `node scripts/eval.ts` for the comparison workflow. Use `node scripts/eval.ts demo DIR` with a new directory outside the checkout to practice scoring offline. A full study requires approved inputs, pinned skills, a built desktop app and a signed-in account. Only `run DIR --live` calls the model. Review the sharing and usage implications first. Prepare the randomized scorecards with `review DIR`, import completed forms with `score DIR` and read the results with `report DIR`. Keep the study directory and recordings private.
 
+To compare **how much direction helps within Cue**, start a separate folder outside the checkout with `node scripts/eval.ts direction-init DIR`. Edit `direction.json` with approved assets, a reference, a shared call budget and a script for each brief. Include a second, unseen reference and brand with `heldOut` set. Record the interview answers, storyboard corrections and later reactions before seeing any results. Run `node scripts/eval.ts direction-plan DIR` to shuffle the sessions and record the checkout revision and input hashes.
+
+Work through `sessions/1`, `sessions/2` and so on in order. Start a fresh project and conversation for each card. Quick draft gets the original prompt. Guided adds the recorded answers, Storyboard adds the planned review, and Ongoing continues in Direct with me during playback. Give each run only the listed decisions at the corresponding step. Save the first result and the result of the same final revision. Planning makes no network requests. Actual model use in the editor requires the usual approval and can incur charges.
+
+Put the H.264 exports `initial.mp4` and `revision.mp4` beside each card and fill out `record.json`. Count calls across both phases, active creator seconds, interruptions and corrections. Rate perceived control from 1 to 5. Leave unknown cost as `null`. Set `matchedSetup` to true only after checking the build, model, reasoning effort, assets, time budget and assigned decisions. These are operator reports. Cue cannot infer the settings from exported video. For a failed run, record the reason in `failure` and keep the observed counts. Don’t replace it with a better attempt.
+
+Run `node scripts/eval.ts direction-collect DIR` to verify the schedule and input hashes, copy the completed pairs and measure them. Use `DIR/comparison` with the existing `review`, `score` and `report` commands. Cue checks the collected movies against their saved hashes before creating scorecards or repeating measurements. If a file changed, restore the original from the private session folder. The private summary includes failures, mean participation measures and total cost only where every cost is known.
+
+Reviewers see the common prompt, requested revision and anonymized export pairs. Give them approved reference and brand material separately. When more than one brief has results, use the private `materialSets` key in `comparison/review/panel.json` to label each set with the number shown on the scorecards. Keep that key, the brief IDs and held-out labels private.
+
+The scorecards separate reference matching from originality, brand specificity and preference. Brand and preference are reported outside the weighted quality score. For each reviewer and repeat where all four conditions finished, the highest preference gets a vote. Tied edits split the vote. Scores remain hidden until all reviewers finish.
+
 `npm run check:texts -- --synthetic` needs no recordings, library or sign-in and works from a fresh checkout. It runs the text migration checks in memory and on a generated sample project and history in a temporary folder, then deletes that folder. It rejects `--videos` and `--history`, which name a real library.
 
 `npm run verify:editor` starts a temporary server with its own library, generated video and simulated chat. It exercises the Home page, first import, direct edits, previews, undo, audio controls, transitions, text animations, sound effects, effects, backgrounds, overlays, pictures, comments, sharing and layouts in Chrome, then checks MP4 and MOV exports and measures sound. On macOS 26 it also tests captions, voiceovers and dictation with a made-up voice. It needs no recordings or model sign-in. Add `-- --keep` to keep the test library and screenshots. A failed run keeps them for diagnosis.
@@ -673,6 +713,29 @@ For a local baseline, run `CUE_DUSK="/path/to/dusk.mp4" node --test scripts/fini
 <details>
 <summary>Desktop service contract for graphics engines</summary>
 
+## Timing analyzers
+
+Put this example in `cue-engine.json` at the root of a skill folder. Add an optional `SKILL.md` to supply written guidance in chat. Only an explicit sample or pacing check runs the analyzer.
+
+```json
+{
+  "api": 1,
+  "id": "short-flashes",
+  "version": "1.0.0",
+  "operation": "analyze-timing",
+  "permissions": ["shot-lengths"],
+  "source": "({fps, frames}) => frames.flatMap((n, i) => n * 3 < fps ? [{shot: i + 1, flag: 'brief'}] : [])"
+}
+```
+
+The isolated worker receives only the frame rate and an ordered list of shot lengths. The sample is `{"fps":30,"frames":[45,6,48,135,42]}`. The example returns `[{"shot":2,"flag":"brief"}]`. A result may include one flag per shot, numbered from 1 within the selection. The allowed flags are `brief`, `long`, `faster`, `slower` and `repeated`. Cue supplies the labels and jump targets. Custom text, edit commands, duplicate flags and out-of-range shots fail validation.
+
+For a saved cut, the editor uses playback lengths after speed changes. It excludes protected ranges and rejects overlapping scenes on graphics-only timelines. The analyzer receives no filenames, media, IDs, absolute positions, messages or credentials.
+
+1. Review a sample or install the exact version through the [Skills review flow](#review-and-run).
+2. For a new check, POST `{id,version,engineDigest,input:{fps,frames}}` to `/api/desktop/skills/timing/review`. Use an integer rate of 1–120 fps and 1–256 positive integer lengths of at most one day each.
+3. Confirm the returned input still matches the displayed cut. POST only `{token,approve:true}` to `/api/desktop/skills/timing/run`. The approval expires in five minutes or on first use. Disconnecting stops a run. Disabling, replacing or removing the analyzer revokes access. A retry needs a fresh review.
+
 ## Editable graphics engines
 
 The [shot controls in chat](#choose-who-draws-each-shot) and the Skills library use this desktop service contract.
@@ -699,6 +762,7 @@ The source is a synchronous expression returning a function. The manifest must f
 All routes below are desktop POSTs under `/api/desktop/`.
 
 1. Send the standard folder or GitHub input to `skills/preview`. Inspect `skill.engine` for the operation, API, permissions, version and digest. If `engineUnavailable` is set, offer only the usable guides. An engine-only package with no compatible operation fails import.
+   If the response includes `sample`, show those exact inputs before offering a trial. Send only `{token,engineDigest,approve:true}` to `skills/sample` to get a validated scene. The engine gets one trial per review, even if it fails. A library change or the five-minute expiry invalidates the review.
 2. Send `{action:"install",token}` to `skills` for written guides alone. Installing a reviewed engine also requires `engineDigest` from that preview. Updates require `replace` and another review. Chat sends only selected written guidance to the planner.
 3. Send a motion request with `project`, `base`, `conversation`, `brief` and a 32-bit unsigned `seed` to `motion/engine-review`. Include `reference` or `motionPreview` when applicable. Omit `skill` for an automatic match or pass the installed skill ID. A missing choice fails without switching to another renderer.
 4. Show the returned skill pin, engine version, permissions, complete per-shot `inputs` and output kind. Send only `{token,approve:true}` or `{token,approve:false}` to `motion/engine-run`. Each review lasts five minutes and can be spent once. Another library write revokes it. A changed project or input needs a new review. Disconnecting cancels a run.

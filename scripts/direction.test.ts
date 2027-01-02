@@ -44,6 +44,47 @@ test('a scoped edit allows a local trim or title, preserves siblings, and respec
   }
 });
 
+const fade = {...roof,transition:{type:'dissolve' as const}};
+const dissolve = {...before,clips:[coffee,train,fade]};
+const onlyTrain = {only:train.id,locks:[]};
+
+test('a scoped change cannot alter the last picture held under the next transition', () => {
+  for (const change of [
+    {src:'raw/new.mov'}, {out:2}, {zoom:{x:.5,y:.5,scale:2}},
+    {visuals:[{kind:'punch' as const,from:89,frames:1}]},
+    {blur:[{x:0,y:0,w:1,h:1,from:2.9}]},
+  ]) {
+    const clips = [coffee,{...train,...change},fade];
+    assert.throws(()=>checkDirection(dissolve,{...dissolve,clips},onlyTrain),DirectionConflict);
+    checkDirection(before,{...before,clips:[coffee,clips[1],roof]},onlyTrain);
+  }
+});
+
+test('a transition holds the last picture, never earlier inserts or camera audio', () => {
+  const quiet = {...train,muted:true,visuals:[{kind:'punch' as const,from:0,frames:89}]};
+  const after = {...dissolve,clips:[coffee,quiet,fade]};
+  checkDirection(dissolve,after,{...onlyTrain,locks:[roof.id]});
+  checkDirection(dissolve,{...dissolve,clips:[coffee,{...train,in:1},fade]},onlyTrain);
+});
+
+test('changing a shot cannot restart a continuous caption on another shot', () => {
+  const caption = {kind:'caption' as const,text:'We made it',clip:train.id,id:'c1'};
+  const next = {...caption,clip:roof.id,id:'c2'};
+  const continuous = {...before,texts:[caption,next]};
+  const separate = {...before,texts:[{...caption,text:'Almost there'},next]};
+  assert.throws(()=>checkDirection(continuous,separate,onlyTrain),DirectionConflict);
+  assert.throws(()=>checkDirection(separate,continuous,onlyTrain),DirectionConflict);
+  checkDirection(separate,{...separate,texts:[{...caption,text:'Arriving'},next]},onlyTrain);
+});
+
+test('text behind a subject on the final frame also travels through the dissolve', () => {
+  const title = {...overlay,clip:train.id,start:2,dur:1,behind:true};
+  const changed = {...dissolve,texts:[title]};
+  assert.throws(()=>checkDirection(dissolve,changed,onlyTrain),DirectionConflict);
+  assert.throws(()=>checkDirection(dissolve,changed,{locks:[roof.id]}),DirectionConflict);
+  checkDirection(dissolve,{...dissolve,texts:[{...title,behind:false}]},onlyTrain);
+});
+
 test('direction carries IDs only and delegation distinguishes one choice from the rest', () => {
   const valid = {...lock,mode:'direct'};
   assert.ok(validDirection(valid));

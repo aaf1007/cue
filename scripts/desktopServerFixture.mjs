@@ -10,24 +10,26 @@ async function requireTestRoot(root) {
   assert.equal(await readFile(path.join(root, '.cue-test-root'), 'utf8'), 'isolated\n');
 }
 
-export async function startFixtureBackend({directory} = {}) {
+export async function startFixtureBackend({directory,skillDirectory} = {}) {
   const root = process.cwd();
   assert.equal(root, process.env.CUE_TEST_ROOT);
   assert.equal(root, process.env.STUDIO_REPO);
   assert.equal(root, process.env.HOME);
   await requireTestRoot(root);
-  if (directory) {
-    assert.equal(directory, await realpath(directory));
-    await requireTestRoot(path.dirname(directory));
+  for (const folder of [directory,skillDirectory]) {
+    if (!folder) continue;
+    assert.equal(folder, await realpath(folder));
+    await requireTestRoot(path.dirname(folder));
   }
   const app = process.env.CUE_DESKTOP_ROOT;
   process.parentPort = new EventEmitter();
   const ready = new Promise(resolve => {
     process.parentPort.postMessage = message => {
       if (message.port && message.token) resolve(message);
-      if (message.type !== 'choose-browser-project') return;
-      assert.ok(directory, 'Unexpected folder chooser');
-      process.parentPort.emit('message', {data: {type:'browser-project', id:message.id, directory}});
+      if (message.type !== 'choose-browser-project' && message.type !== 'choose-skill-folder') return;
+      const selected = message.type === 'choose-skill-folder' ? skillDirectory : directory;
+      assert.ok(selected, 'Unexpected folder chooser');
+      process.parentPort.emit('message', {data: {type:'browser-project', id:message.id, directory:selected}});
     };
   });
   await import(path.join(app, 'server/index.mjs'));

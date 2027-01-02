@@ -2,7 +2,7 @@ import {createHash, randomUUID} from 'node:crypto';
 import {createWriteStream, type Stats} from 'node:fs';
 import type {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {execFile, spawn} from 'node:child_process';
+import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -316,9 +316,25 @@ export async function listMedia(project: string, onUnreadable?: (src: string) =>
   return out;
 }
 
+// Only the disposable poster and proxy encoders belong to this queue.
+// Exports have their own shutdown confirmation and lifecycle.
+const queues = new Map<string, Promise<void>>();
+const encoders = new Set<ChildProcess>();
+let closing = false;
+
+export async function stopMediaPreviews(): Promise<void> {
+  closing = true;
+  for (const child of encoders) child.kill('SIGKILL');
+  // The queue settles after the encoder closes and its partial file is removed.
+  await Promise.allSettled(queues.values());
+}
+
 function ffmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (closing) return reject(new Error('Cue is closing.'));
     const p = spawn('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-protocol_whitelist', 'file,pipe', ...args], {stdio: ['ignore', 'ignore', 'pipe']});
+    encoders.add(p);
+    p.once('close', () => encoders.delete(p));
     let err = '';
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
@@ -352,7 +368,6 @@ async function takeBack(project: string, src: string, abs: string): Promise<void
   if (setAside.length < row.setAside.length) await writeProbes(project, {...probes, [src]: {...row, setAside}});
 }
 
-const queues = new Map<string, Promise<void>>();
 type Report = (msg: string, done: number, total: number) => void;
 
 // Stream into a private temporary file and probe it before publishing in raw/.
@@ -393,9 +408,10 @@ export async function importMedia(project: string, filename: string, stream: Rea
 }
 
 export async function makeProxies(project: string, onProgress: Report, only?: string): Promise<void> {
+  if (closing) return;
   const owner = mediaOwner(project);
   const previous = queues.get(owner) ?? Promise.resolve();
-  const next = previous.catch(() => {}).then(() => prepare(project, onProgress, only));
+  const next = previous.catch(() => {}).then(() => closing ? undefined : prepare(project, onProgress, only));
   queues.set(owner, next);
   try {await next;} finally {if (queues.get(owner) === next) queues.delete(owner);}
 }

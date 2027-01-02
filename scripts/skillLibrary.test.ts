@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import type {ChildProcess} from 'node:child_process';
+import {channel} from 'node:diagnostics_channel';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
 import type {AddressInfo} from 'node:net';
@@ -7,6 +9,10 @@ import path from 'node:path';
 import {after, beforeEach, test} from 'node:test';
 import express from 'express';
 import type {InstalledSkill, SkillPackage} from '../shared/skillLibrary.ts';
+import {releases} from '../shared/skillCatalog.ts';
+import type {EngineInput} from '../shared/engineReview.ts';
+import {timingSample, type TimingInput, type TimingNote} from '../shared/timingAnalysis.ts';
+import {canDraw,motionEngine,rankSkills} from '../shared/skillRouting.ts';
 import {validateScene, type MotionScene} from '../shared/scene.ts';
 import {defaultMotion} from '../shared/motionBrief.ts';
 import {emptyEdit} from '../shared/types.ts';
@@ -40,7 +46,7 @@ async function call<T = InstalledSkill[]>(body?: unknown, status = 200, route = 
   return result;
 }
 
-type Review = {token: string; skill: SkillPackage};
+type Review = {token: string; skill: SkillPackage; sample?:EngineInput|TimingInput};
 const text = (name: string, instruction: string) => '---\nname: ' + name + '\ndescription: Edit for pacing\n---\n' + instruction;
 function preview(name: string, instruction = 'Hold a beat.'): Promise<Review> {
   return call({folder: name, files: [{path: 'SKILL.md', text: text(name, instruction)}]}, 200, '/preview');
@@ -104,6 +110,15 @@ test('reject stale confirmations, unreviewed instructions, wrong targets, replay
   t.mock.method(Date, 'now', () => now + 6 * 60_000);
   await install(expired, first.id, 409);
   assert.deepEqual(await installedSkills(), [second]);
+});
+
+test('rolling back to an identical pin does not restore a pending review of an update', async () => {
+  const [first] = await install(await preview('Duration'));
+  const pending = await preview('Duration','Hold for ten seconds.');
+  await install(await preview('Duration','Hold for five seconds.'),first.id);
+  await call({action:'rollback',id:first.id});
+  await install(pending,first.id,409);
+  assert.deepEqual(await call(),[first]);
 });
 
 test('concurrent installs preserve both skills and a token can win only once', async () => {
@@ -184,6 +199,131 @@ const reviewEngine = (hybrid = false, engine:unknown = plugin) => call<Review>({
   ...(hybrid ? [{path:'SKILL.md',text:text('poster','Use bold type.')}]:[]),
   {path:'cue-engine.json',text:JSON.stringify(engine)},
 ]},200,'/preview');
+
+const sampleApproval = ({token,skill}:Review)=>({token,engineDigest:skill.engine?.digest,approve:true});
+const trial = (body:unknown,status=200)=>call<MotionScene|TimingNote[]>(body,status,'/sample');
+
+const analyzer={id:'pulse',api:1,operation:'analyze-timing',version:'1.0.0',permissions:['shot-lengths'],
+  source:'({frames,fps})=>frames.flatMap((n,i)=>n<fps/3?[{shot:i+1,flag:"brief"}]:[])'};
+
+test('review timing privately on disposable shots, install once and never route it as a graphics engine',async()=>{
+  const review=await reviewEngine(false,analyzer);
+  assert.deepEqual(review.sample,timingSample);
+  assert.doesNotMatch(JSON.stringify(review),/flatMap/);
+  await trial({...sampleApproval(review),frames:[15]},400);
+  assert.deepEqual(await trial(sampleApproval(review)),[{shot:2,flag:'brief'}]);
+  await trial(sampleApproval(review),409);
+  assert.deepEqual(await installedSkills(),[]);
+  const list=await call({action:'install',token:review.token,engineDigest:review.skill.engine!.digest});
+  assert.equal(list[0].engine?.operation,'analyze-timing');
+  assert.equal(canDraw(list[0]),false);
+  assert.deepEqual(rankSkills(list,'pulse',{lead:'pulse'},{renderer:'motion'}),[]);
+  assert.deepEqual(rankSkills(list,'pulse'),[]);
+  assert.equal(await graphicsEngineFor('pulse','pulse'),undefined);
+});
+
+test('a timing plugin with a guide offers only its writing to chat and supports removing its analysis permission',async()=>{
+  const review=await reviewEngine(true,analyzer);
+  const engineDigest=review.skill.engine!.digest;
+  const list=await call({action:'install',token:review.token,engineDigest});
+  const [{id,version}]=list;
+  assert.equal(rankSkills(list,'poster')[0].role,'lead');
+  assert.equal(motionEngine(list,'poster',{lead:id}),undefined);
+  assert.equal(await graphicsEngineFor('poster',id),undefined);
+  const [only]=await call({action:'guides-only',id,version,engineDigest});
+  assert.equal(only.engine,undefined);
+  assert.equal(only.instructions,'Use bold type.');
+});
+
+test('a package trial runs only the displayed sample and cannot install the engine',async()=>{
+  for (const permissions of [[],['brand'],['pictures'],['brand','pictures']]) {
+    const review=await reviewEngine(true,{...plugin,permissions,
+      source:'input=>({layers:[{type:"text",id:"echo",text:JSON.stringify(input),size:12}]})'});
+    assert.deepEqual(review.sample,{
+      width:640,height:360,frames:60,fps:30,shot:1,count:1,seed:1,
+      ...(permissions.includes('brand') && {brand:'Cue',copy:'First take',accent:'#286df8'}),
+      ...(permissions.includes('pictures') && {pictures:['logo','image1']}),
+    });
+    const approval=sampleApproval(review);
+    const scene=validateScene(await trial(approval));
+    const echo=scene.layers[0];
+    assert.ok(echo.type==='text');
+    assert.deepEqual(JSON.parse(echo.text),review.sample);
+    assert.doesNotMatch(JSON.stringify(scene),/input=>|Use bold type|SKILL\.md|kit\//);
+    assert.deepEqual(await call(),[]);
+    await trial(approval,409);
+    const [installed]=await install(review);
+    assert.equal(installed.engine,undefined);
+    await call({action:'remove',id:installed.id});
+  }
+});
+
+test('a package trial rejects extra data, unapproved code, a spent review and changed access',async()=>{
+  const previewOnly=await preview('No engine');
+  assert.equal(previewOnly.sample,undefined);
+  await trial(sampleApproval(previewOnly),409);
+  const good={...plugin,source:'()=>({layers:[{type:"circle",id:"stamp",r:10}]})'};
+  const review=await reviewEngine(false,good);
+  const approval=sampleApproval(review);
+  for (const patch of [{approve:false},{approve:1},{input:{brand:'Private'}},{project:'my-film'},{source:good.source}]) {
+    await trial({...approval,...patch},400);
+  }
+  await trial({...approval,engineDigest:'changed'},409);
+  const run=()=>request(endpoint+'/sample',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(approval)});
+  const winners=await Promise.all([run(),run()]);
+  assert.deepEqual(winners.map(result=>result.status).sort(),[200,409]);
+  await Promise.all(winners.map(result=>result.json()));
+  const old=sampleApproval(await reviewEngine(false,good));
+  await call({action:'install',token:review.token,engineDigest:approval.engineDigest});
+  await trial(approval,409);
+  await trial(old,409);
+  const update=sampleApproval(await reviewEngine(false,good));
+  await call({action:'disable',id:'mosaic'});
+  await call({action:'enable',id:'mosaic'});
+  await trial(update,409);
+});
+
+test('stopping a package trial kills the worker without installing or blocking a fresh review',{timeout:8000},async()=>{
+  const review=await reviewEngine(false,{...plugin,source:'()=>{while(true){}}'});
+  const controller=new AbortController();
+  const workers=channel('child_process');
+  let stopped:Promise<NodeJS.Signals|null>|undefined;
+  function watch(event:unknown) {
+    const child=(event as {process:ChildProcess}).process;
+    child.once('spawn',()=>{
+      if (!child.spawnargs.some(arg=>arg.endsWith('/engineWorker.ts'))) return;
+      stopped=new Promise(resolve=>child.once('exit',(_,signal)=>resolve(signal)));
+      controller.abort();
+    });
+  }
+  workers.subscribe(watch);
+  try {
+    await assert.rejects(request(endpoint+'/sample',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify(sampleApproval(review)),signal:controller.signal}),{name:'AbortError'});
+    const signal=await stopped;
+    assert.ok(signal==='SIGTERM' || signal==='SIGKILL','The cancelled worker should exit by signal');
+  } finally {
+    workers.unsubscribe(watch);
+  }
+  assert.deepEqual(await call(),[]);
+  const other=await reviewEngine(false,{...plugin,permissions:['pictures'],
+    source:'({pictures})=>({layers:[{type:"image",id:"one",src:pictures[1],width:40,height:40}]})'});
+  const scene=validateScene(await trial(sampleApproval(other)));
+  assert.deepEqual(scene.layers[0],{type:'image',id:'one',src:'pictures/camera-00000002.png',width:40,height:40});
+});
+
+test('an expired, unsupported or invalid package trial leaves the library untouched',async t=>{
+  for (const source of ['()=>({unsupported:true})','()=>({layers:[]})',plugin.source]) {
+    const review=await reviewEngine(false,{...plugin,source});
+    await trial(sampleApproval(review),400);
+    await trial(sampleApproval(review),409);
+  }
+  const expired=await reviewEngine();
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now+6*60_000);
+  await trial(sampleApproval(expired),409);
+  assert.deepEqual(await call(),[]);
+});
 
 test('standalone engines require their own confirmation and never return code to the editor',async()=>{
   for (const engineDigest of [undefined,'bogus']) {
@@ -409,4 +549,246 @@ test('Chapter labels can be selected by name and saved layers survive removal', 
   await call({action:'remove',id:skill.id});
   assert.equal(await graphicsEngineFor('$chapter-labels'),undefined);
   assert.deepEqual(validateScene(JSON.parse(JSON.stringify(scene))).layers,scene.layers);
+});
+
+async function simulateCatalogChange(field:'version'|'source'|'instructions'|'engine') {
+  const file=path.join(state,'skills.json');
+  const entries=JSON.parse(await fs.readFile(file,'utf8'));
+  const bundle=entries[0].current;
+  if (field==='engine') bundle.runtime.source+=' ';
+  else if (field==='source') bundle.source='Cue catalog · no-longer-listed';
+  else bundle[field]=field==='version' ? '9'.repeat(64) : 'A different set of instructions.';
+  const saved=JSON.stringify(entries);
+  await fs.writeFile(file,saved);
+  return {file,saved};
+}
+
+test('withdrawal blocks the starter demo, open trials, pending installs and both installed variants', async t=>{
+  const id='chapter-labels';
+  const first=await catalog(id);
+  await install(first);
+  const {token,skill}=await catalog(id);
+  const engineDigest=skill.engine!.digest;
+  await call({action:'install',token,replace:id,engineDigest});
+  const pending=await catalog(id);
+  const release=releases[id][0];
+  release.withdrawn='Example moderation decision.';
+  t.after(()=>{delete release.withdrawn;});
+  const [current]=await call();
+  assert.match(current.blocked!,/Example moderation decision/);
+  assert.equal(current.enabled,false);
+  assert.equal(current.canRollback,false);
+  await call({id},400,'/catalog');
+  await call({id,index:0},400,'/catalog/sample');
+  await call({token:pending.token,engineDigest,approve:true},409,'/sample');
+  await call({action:'install',token:pending.token,replace:id},409);
+  await call({action:'rollback',id},409);
+  await install(await preview(skill.name),id);
+  assert.equal((await call())[0].blocked,undefined);
+});
+
+test('an unlisted or changed starter cannot run or block recovery', async ()=>{
+  for (const field of ['version','source','engine','instructions'] as const) {
+    const {token,skill}=await catalog('chapter-labels');
+    const {id}=skill;
+    await call({action:'install',token,engineDigest:skill.engine!.digest});
+    const {file,saved}=await simulateCatalogChange(field);
+    const [blocked]=await installedSkills();
+    assert.equal(blocked.enabled,false);
+    assert.match(blocked.blocked!,/catalog|changed|withdrawn/i);
+    assert.equal(await graphicsEngineFor('label chapters',id),undefined);
+    await call({action:'enable',id},409);
+    await call({action:'guides-only',id,version:blocked.version,engineDigest:blocked.engine?.digest},409);
+    assert.equal(await fs.readFile(file,'utf8'),saved);
+    assert.deepEqual(await call({action:'remove',id}),[]);
+  }
+});
+
+test('replacing a withdrawn skill stays off and rollback cannot reactivate it', async ()=>{
+  const starter=await catalog('day-in-the-life');
+  await install(starter);
+  const {id}=starter.skill;
+  await simulateCatalogChange('version');
+  const [safe]=await install(await catalog(id),id);
+  assert.equal(safe.enabled,false);
+  assert.equal(safe.canRollback,false);
+  assert.equal(safe.blocked,undefined);
+  await call({action:'rollback',id},409);
+  await call({id,version:safe.version},409,'/previous');
+  assert.equal((await call({action:'enable',id}))[0].enabled,true);
+});
+
+test('a withdrawn active version can roll back to reviewed local guidance, initially off', async ()=>{
+  const {skill}=await catalog('day-in-the-life');
+  await install(await preview(skill.name));
+  await install(await catalog(skill.id),skill.id);
+  await simulateCatalogChange('version');
+  const [replacement]=await install(await catalog(skill.id),skill.id);
+  assert.equal(replacement.canRollback,true);
+  const [restored]=await call({action:'rollback',id:skill.id});
+  assert.equal(restored.enabled,false);
+  assert.equal(restored.blocked,undefined);
+  assert.ok(restored.source.startsWith('Local folder'));
+});
+
+for (const [feature,change] of Object.entries({
+  api:{api:2},operation:{operation:'measure-color'},permission:{permissions:['brand','swatches']},
+})) test('an unsupported engine '+feature+' on disk disables that skill alone and preserves its last good rollback', async ()=>{
+  const {token,skill}=await catalog('chapter-labels');
+  const {id}=skill;
+  await install({token,skill});
+  const full=await catalog(id);
+  await call({action:'install',token:full.token,replace:id,engineDigest:skill.engine!.digest});
+  await install(await preview('Other'));
+  const file=path.join(state,'skills.json');
+  const entries=JSON.parse(await fs.readFile(file,'utf8'));
+  Object.assign(entries[0].current.runtime,change);
+  const original=JSON.stringify(entries);
+  await fs.writeFile(file,original);
+
+  const [blocked,unrelated]=await call();
+  assert.equal(blocked.enabled,false);
+  assert.equal(blocked.engine,undefined);
+  assert.equal('runtime' in blocked,false);
+  assert.match(blocked.blocked!,/incompatible/i);
+  assert.equal(blocked.canRollback,true);
+  assert.equal(unrelated.enabled,true);
+  assert.equal(await graphicsEngineFor('chapters',id),undefined);
+  await call({action:'enable',id},409);
+  assert.equal(await fs.readFile(file,'utf8'),original);
+  await call({action:'disable',id:unrelated.id});
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8'))[0],entries[0]);
+  const query={id,version:skill.version,engineDigest:null};
+  const safe=await call<SkillPackage>(query,200,'/previous');
+  const [restored]=await call({action:'rollback',...query,previous:safe.version,previousEngineDigest:null});
+  assert.equal(restored.enabled,false);
+  assert.equal(restored.blocked,undefined);
+  assert.equal(restored.instructions,skill.instructions);
+});
+
+type TimingReview={token:string; input:typeof timingSample};
+async function installAnalysis(source=analyzer.source) {
+  const {skill,token}=await reviewEngine(false,{...analyzer,source});
+  const engineDigest=skill.engine!.digest;
+  await call({action:'install',token,engineDigest});
+  return {id:skill.id,version:skill.version,engineDigest,input:{fps:25,frames:[5,9,45]}};
+}
+const analyzePreview=(body:unknown,status=200)=>call<TimingReview>(body,status,'/timing/review');
+const analyze=(token:string,status=200)=>call<TimingNote[]>({token,approve:true},status,'/timing/run');
+
+test('Pacing check previews two flags and can add or remove local analysis independently of the guide',async()=>{
+  const id='pacing-check';
+  const preview=await catalog(id);
+  assert.deepEqual(preview.sample,timingSample);
+  assert.deepEqual(await trial(sampleApproval(preview)),[{shot:2,flag:'brief'},{shot:4,flag:'long'}]);
+  await call({id,index:0},400,'/catalog/sample');
+  const [guide]=await install(preview);
+  assert.ok(guide.enabled && guide.instructions && !guide.engine && !guide.blocked);
+  const {token,skill}=await catalog(id);
+  const engineDigest=skill.engine!.digest;
+  const [full]=await call({action:'install',token,replace:id,engineDigest});
+  assert.equal(full.engine?.operation,'analyze-timing');
+  assert.equal(await graphicsEngineFor('check pacing',id),undefined);
+  const input={fps:24,frames:[7,8,95,96,24,24,24,24]};
+  const review=await analyzePreview({id,version:skill.version,engineDigest,input});
+  assert.deepEqual(await analyze(review.token),[{shot:1,flag:'brief'},{shot:4,flag:'long'},{shot:7,flag:'repeated'}]);
+  const [restored]=await call({action:'rollback',id,version:skill.version,previous:skill.version,
+    engineDigest,previousEngineDigest:null});
+  assert.equal(restored.engine,undefined);
+  assert.equal(restored.instructions,guide.instructions);
+  assert.ok(restored.enabled && !restored.blocked);
+  assert.deepEqual(await call({action:'remove',id}),[]);
+});
+
+test('one timing approval can inspect only the durations and installed code reviewed',async()=>{
+  const pick=await installAnalysis();
+  const unchanged=await call();
+  for (const patch of [{path:'file'},{input:{...pick.input,clips:[]}},{input:{fps:99,frames:[-1]}}]) {
+    await analyzePreview({...pick,...patch},400);
+  }
+  for (const patch of [{id:'another'},{engineDigest:'different'},{version:'another'}]) {
+    await analyzePreview({...pick,...patch},409);
+  }
+  const {token,input}=await analyzePreview(pick);
+  assert.deepEqual(input,pick.input);
+  for (const extra of [{approve:false},{input:timingSample},{source:'()=>[]'},{path:'/'}]) {
+    await call({token,approve:true,...extra},400,'/timing/run');
+  }
+  const send=()=>request(endpoint+'/timing/run',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({token,approve:true})});
+  const responses=await Promise.all([send(),send()]);
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  assert.deepEqual(await responses.find(r=>r.ok)!.json(),[{shot:1,flag:'brief'}]);
+  await analyze(token,409);
+  assert.deepEqual(await call(),unchanged);
+});
+
+test('expired, removed and disabled timing reviews stay revoked after restoration',async t=>{
+  let pick=await installAnalysis();
+  const first=await analyzePreview(pick);
+  await call({id:pick.id,action:'disable'});
+  await analyzePreview(pick,409);
+  await call({id:pick.id,action:'enable'});
+  await analyze(first.token,409);
+  const second=await analyzePreview(pick);
+  await call({id:pick.id,action:'remove'});
+  pick=await installAnalysis();
+  await analyze(second.token,409);
+  const {token}=await analyzePreview(pick);
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now+6*60_000);
+  await analyze(token,409);
+});
+
+test('revoking access during analysis stops the active worker and discards the result',{timeout:8000},async()=>{
+  const pick=await installAnalysis('()=>{while(true){}}');
+  const {token}=await analyzePreview(pick);
+  const workers=channel('child_process');
+  let ready:()=>void;
+  const started=new Promise<void>(resolve=>{ready=resolve;});
+  let stopped:Promise<NodeJS.Signals|null>|undefined;
+  function watch(event:unknown) {
+    const child=(event as {process:ChildProcess}).process;
+    child.once('spawn',()=>{
+      if (!child.spawnargs.some(arg=>arg.endsWith('/engineWorker.ts'))) return;
+      stopped=new Promise(resolve=>child.once('exit',(_,signal)=>resolve(signal)));
+      ready();
+    });
+  }
+  workers.subscribe(watch);
+  try {
+    const running=analyze(token,409);
+    await Promise.race([started,running.then(()=>assert.fail('The analyzer never started'))]);
+    const [skill]=await call({id:pick.id,action:'disable'});
+    assert.equal(skill.enabled,false);
+    await running;
+    const signal=await stopped;
+    assert.ok(signal==='SIGTERM' || signal==='SIGKILL');
+  } finally { workers.unsubscribe(watch); }
+});
+
+test('updates and rollback revoke timing approval without invalidating unrelated reviews',async()=>{
+  const pick=await installAnalysis();
+  const first=await analyzePreview(pick);
+  await install(await preview('Other'));
+  assert.deepEqual(await analyze(first.token),[{shot:1,flag:'brief'}]);
+  const old=await analyzePreview(pick);
+  const update=await reviewEngine(false,{...analyzer,version:'1.1.0',source:'()=>[]'});
+  const engineDigest=update.skill.engine!.digest;
+  await call({action:'install',token:update.token,replace:pick.id,engineDigest});
+  await analyze(old.token,409);
+  await analyzePreview(pick,409);
+  const next=await analyzePreview({...pick,version:update.skill.version,engineDigest});
+  await call({action:'rollback',id:pick.id});
+  await analyze(next.token,409);
+  assert.deepEqual(await analyze((await analyzePreview(pick)).token),[{shot:1,flag:'brief'}]);
+});
+
+test('failed analyzer output spends only the approval and leaves the library untouched',async()=>{
+  const pick=await installAnalysis('()=>[{shot:1,flag:"brief",remove:true}]');
+  const before=await fs.readFile(path.join(state,'skills.json'));
+  const {token}=await analyzePreview(pick);
+  await analyze(token,400);
+  await analyze(token,409);
+  assert.deepEqual(await fs.readFile(path.join(state,'skills.json')),before);
 });

@@ -1,7 +1,7 @@
 import {alternateOpening} from '../shared/opening.ts';
 import {openingEvidence, readFinding, HookError} from './hookReview.ts';
 import {canon} from '../shared/comparison.ts';
-import {skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
+import {checkSkillReview, skillContext, SkillSelectionError, type SkillContext} from './skillContext.ts';
 import {currentSkillGeneration, graphicsEngineFor} from './skillLibrary.ts';
 import {renderEngineFilm, reviewEngineFilm} from './engineFilm.ts';
 import {changeRenderer} from './shotRenderer.ts';
@@ -436,6 +436,7 @@ async function snapshotFor(req:DesktopRequest, {analyze,starts=req.motion?.start
 
 async function revalidate(req: DesktopRequest, snapshot: Snapshot): Promise<void> {
   const current = await snapshotFor(req);
+  checkSkillReview(snapshot.skills,current.skills);
   if (current.files !== snapshot.files || current.protections !== snapshot.protections ||
       current.scope !== snapshot.scope || !previewsCurrent(req.project,current.media,snapshot.sampled) || turnExists(req)) {
     throw new RequestError(409, changed);
@@ -847,6 +848,7 @@ type Pending = Prepared & {
 async function stillCurrent({req, snapshot}: Pending): Promise<boolean> {
   try {
     const current = await snapshotFor(req);
+    checkSkillReview(snapshot.skills,current.skills);
     return current.scope === snapshot.scope && previewsCurrent(req.project,current.media,snapshot.sampled);
   } catch {
     // Missing footage, an unreadable cut or unverifiable protections all

@@ -101,7 +101,7 @@ test('only one worker can claim a run, including when it fails, and changed inpu
   assert.equal(row.resources.tokens.total,19);
   assert.equal(row.resources.costUsd.total,null);
   assert.equal(row.score,null);
-  assert.throws(() => makeReview(dir),/full schedule/);
+  await assert.rejects(makeReview(dir),/full schedule/);
   writeFileSync(file,'changed');
   await assert.rejects(runStudy(dir,study,options),/changed/);
   assert.equal(calls,1);
@@ -164,9 +164,9 @@ test('a short blind study retains failures, freezes the first edit and counts ea
   assert.equal(completed.length,1);
   assert.equal(completed[0].initial?.costUsd,190/1_000_000);
   assert.deepEqual(completed[0].changes,{changed:[19,20,21,22],outside:[],visibleOutside:[],audioUnchanged:true,cutsUnchanged:true});
-  const pages = makeReview(dir);
+  const pages = await makeReview(dir);
   assert.equal(pages.length,3);
-  assert.throws(() => makeReview(dir),/already exist/);
+  await assert.rejects(makeReview(dir),/already exist/);
   const page = readFileSync(pages[0],'utf8');
   assert.doesNotMatch(page,/remotion|launch|cue|Fixture failure|editableFrames|<script>alert/i);
   const file = path.join(dir,'review','media',completed[0].id + '-initial.mp4');

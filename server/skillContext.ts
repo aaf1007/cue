@@ -1,17 +1,33 @@
 import type {DesktopRequest} from '../shared/desktopAgent.ts';
-import {resolveSkills, type SkillUse} from '../shared/skillRouting.ts';
-import {installedSkills} from './skillLibrary.ts';
+import {motionEngine, resolveSkills, type SkillUse} from '../shared/skillRouting.ts';
+import {currentSkillGeneration, installedSkills, skillChangedSince} from './skillLibrary.ts';
 
-export type SkillContext = {roles: SkillUse[]; instructions: string};
+export type SkillContext = {roles: SkillUse[]; instructions: string; reviewed:number};
 export class SkillSelectionError extends Error {}
+
+export function checkSkillReview(previous?:SkillContext, current?:SkillContext):void {
+  if (previous && (previous.instructions!==current?.instructions ||
+      previous.roles.some(({id})=>skillChangedSince(id,previous.reviewed)))) {
+    throw new SkillSelectionError('Your skills changed. Check the selected skills and try again.');
+  }
+}
 
 // Re-resolve against the current library for each snapshot, including the last
 // check after CLI login. No path, tool access, or client-supplied skill text.
-export async function skillContext({skills, message}: DesktopRequest): Promise<SkillContext | undefined> {
+export async function skillContext({skills, message, motion, policy}: DesktopRequest): Promise<SkillContext | undefined> {
   if (!skills) return;
+  const reviewed = currentSkillGeneration();
   const library = await installedSkills();
   const roles = resolveSkills(library, message, skills);
   if (!roles) throw new SkillSelectionError('Your skills changed. Check the selected skills and try again.');
+  // A pinned footage shot or a reference review can keep chat in the edit
+  // planner even though the picker shows a renderer as the creative lead.
+  if (!motion && policy!=='Ask') {
+    const lead = motionEngine(library,message,skills.choice);
+    if (lead && !lead.instructions) {
+      throw new SkillSelectionError(lead.name+' draws motion shots and has no written guide. Choose Cue or a guide in Skills for this edit, or open Motion Studio to review the engine.');
+    }
+  }
   if (!roles.length) return;
   const guidance = roles.map(({name, role, id}) => ({
     role, name, guidance:library.find(skill => skill.id === id)!.instructions,
@@ -23,5 +39,5 @@ export async function skillContext({skills, message}: DesktopRequest): Promise<S
     JSON.stringify(guidance), '',
   ].join('\n');
   if (Buffer.byteLength(instructions) > 64 * 1024) throw new SkillSelectionError('The combined guidance is too long. Remove a specialist and try again.');
-  return {roles, instructions};
+  return {roles, instructions, reviewed};
 }

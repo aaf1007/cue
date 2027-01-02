@@ -53,8 +53,15 @@ export async function checkPackageChoices(api,hybrid) {
     await pressText(page,'.direction-menu:popover-open button','Add a skill…');
     for (const [id,button] of [['sunlight','Install skill'],['mosaic','Install engine'],['launch-video','Include engine']]) {
       await pressText(page,'.cue-skills button','Choose folder…');
+      await page.waitFor(q('.cue-skills input[required]')+'?.offsetWidth>0');
+      assert.equal(await page.evaluate('!!'+q('.cue-engine-sample')),id!=='sunlight');
+      if (id==='mosaic') {
+        assert.doesNotMatch(await page.evaluate(q('.cue-skills')+'.innerText'),/Round tile|Guides only/);
+        await pressText(page,'.cue-skills button','Run on sample');
+        await page.waitFor(q('.cue-engine-sample [data-motion-layer="tile"] circle')+'?.getAttribute("r")==="50"');
+        assert.equal(await page.evaluate(q('.cue-skills input[required]')+'.checked'),false);
+      }
       await page.press('.cue-skills input[required]');
-      if (id==='mosaic') assert.doesNotMatch(await page.evaluate(q('.cue-skills')+'.innerText'),/Round tile|Guides only/);
       await pressText(page,'.cue-skills button',button);
       await page.waitFor(q('.cue-skills [data-focus="'+id+'"]')+'?.offsetWidth>0');
     }

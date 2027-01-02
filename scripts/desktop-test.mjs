@@ -206,8 +206,8 @@ export async function startCue({root, staged = false, offline = false, app = def
 }
 
 // Evaluated in the sandbox. Keep binary responses in the renderer and report only their size.
-async function request(url, {method, body, bytes, base, binary}) {
-  if (!location.href.startsWith('cue://app/') || !/^\/(api|media)\//.test(url)) throw new Error('Unexpected request destination');
+async function request(url, {method, body, bytes, base, binary}, origin='cue://app/') {
+  if (!location.href.startsWith(origin) || !/^\/(api|media)\//.test(url)) throw new Error('Unexpected request destination');
   const headers = {};
   if (base) headers['X-Base-Hash'] = base;
   if (bytes) headers['Content-Type'] = 'application/octet-stream';
@@ -221,7 +221,7 @@ async function request(url, {method, body, bytes, base, binary}) {
 }
 
 export async function cueRequest(page, url, {status = 200, ...options} = {}) {
-  const response = await page.evaluate(`(${request})(${JSON.stringify(url)},${JSON.stringify(options)})`);
+  const response = await page.evaluate(`(${request})(${JSON.stringify(url)},${JSON.stringify(options)},${JSON.stringify(page.fixtureOrigin)})`);
   assert.equal(response.status, status, `${options.method ?? 'GET'} ${url} returned ${response.status} ${JSON.stringify(response.data).slice(0, 300)}`);
   if (status === 200) assert.match(response.cache, /no-store/);
   return response.data;
@@ -252,7 +252,8 @@ export async function inspectRequestImages(page, scope, capture) {
   await page.waitFor(shows(0));
   await page.key('Escape');
   await page.waitFor('!' + large);
-  assert.ok(await page.evaluate('document.activeElement === document.querySelector(' + JSON.stringify(first) + ')'));
+  await page.waitFor('document.activeElement === document.querySelector(' + JSON.stringify(first) + ')',
+    {timeout:2000,what:'focus to return to the original thumbnail after closing image review'});
   const last = await page.evaluate(images + '.length - 1');
   await page.press(scope + ' figure:last-child button');
   await page.waitFor(shows(last));

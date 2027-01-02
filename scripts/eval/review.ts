@@ -5,6 +5,7 @@ import path from 'node:path';
 import {StudyError} from './protocol.ts';
 import {attemptFor, manifestFor, type Attempt, type Manifest} from './run.ts';
 import {readJson, shuffled, writeJson} from './study.ts';
+import {verifyCollectedExports} from './direction.ts';
 
 export const rubric = [
   ['quality',25,'Visual quality','Is the composition clear, legible and free of artifacts?'],
@@ -14,13 +15,23 @@ export const rubric = [
   ['fidelity',10,'Brand or reference fidelity','Did the chosen style and brand details survive?'],
   ['editability',10,'Editability','Did the requested change work without disturbing other elements?'],
 ] as const;
-export type Rating = Record<typeof rubric[number][0], number>;
+// Keep the established six weights. Ask for brand fit and preference
+// independently so neither is counted a second time in the weighted score.
+const directionRubric = [
+  ...rubric.map(row=>row[0]==='fidelity'
+    ? ['fidelity',10,'Reference match','How closely do framing, action and timing follow the approved reference or style?'] as const
+    : row[0]==='originality' ? ['originality',20,'Originality','How fresh are the visual ideas and transitions?'] as const : row),
+  ['brand',0,'Brand specificity','Does this feel made for the named product or creator?'],
+  ['preference',0,'Preference','How strongly would you choose this edit for the brief?'],
+] as const;
+export type Rating = Record<typeof rubric[number][0], number> & {brand?:number; preference?:number};
 export type Sheet = {ticket:string; ratings: Record<string,Rating>};
-type Panel = {tickets:string[]; ids:string[]};
-type Pair = {id:string; prompt:string; revision:string};
+type Panel = {tickets:string[]; ids:string[]; direction?:boolean};
+type Pair = {id:string; prompt:string; revision:string; materialSet?:number};
 
-function reviewPage(ticket: string, pairs: Pair[], demo: boolean): string {
-  const data = JSON.stringify({ticket,pairs,rubric}).replaceAll('<','\\u003c');
+function reviewPage(ticket: string, pairs: Pair[], mode: Manifest['mode']): string {
+  const demo=mode==='demo';
+  const data = JSON.stringify({ticket,pairs,rubric:mode==='direction' ? directionRubric : rubric}).replaceAll('<','\\u003c');
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:">
@@ -44,7 +55,7 @@ button:disabled{opacity:.4;cursor:default}nav{margin-top:16px;flex-wrap:wrap}
 <figure><video id="before" controls playsinline preload="metadata"></video><figcaption>First export</figcaption></figure>
 <figure><video id="after" controls playsinline preload="metadata"></video><figcaption>After the requested change</figcaption></figure>
 </main>
-<p>Watch both with sound. Score this pair from 1 (poor) to 5 (excellent). Use any approved reference supplied separately.</p>
+<p>Watch both with sound. Score this pair from 1 (poor) to 5 (excellent). <span id="materials"></span></p>
 <form id="ratings"></form>
 <nav><button id="back">Previous</button><button id="next">Next</button><button id="save">Download ratings</button></nav>
 <p id="status" role="status"></p>
@@ -65,6 +76,8 @@ function show(){
   const pair=pairs[index];
   el('prompt').textContent=pair.prompt;
   el('revision').textContent='Revision request · '+pair.revision;
+  el('materials').textContent=pair.materialSet ? 'Use material set '+pair.materialSet+' supplied separately.'
+    : 'Use any approved reference supplied separately.';
   el('before').src='media/'+pair.id+'-initial.mp4';
   el('after').src='media/'+pair.id+'-revision.mp4';
   el('ratings').replaceChildren();
@@ -142,7 +155,7 @@ export function writeReviewMovie(file: string, output: string): void {
   }
 }
 
-export function makeReview(dir: string): string[] {
+export async function makeReview(dir: string): Promise<string[]> {
   const manifest = manifestFor(dir);
   const all = attempts(dir,manifest);
   if (all.length !== manifest.trials.length || all.some(a => a.status === 'running')) {
@@ -152,25 +165,32 @@ export function makeReview(dir: string): string[] {
   if (!ready.length) throw new StudyError('No completed pairs. Use report to inspect failures.');
   const target = path.join(dir,'review');
   if (existsSync(target)) throw new StudyError('Review links already exist. Keep the original tickets.');
+  if (manifest.mode==='direction') await verifyCollectedExports(dir,ready);
   const staging = mkdtempSync(path.join(dir,'.review-'));
   try {
     const media = path.join(staging,'media');
     mkdirSync(media);
+    // Two brands can have the same prompt. Share a number across all
+    // reviewers, without revealing brief IDs, paths or held-out status.
+    const briefs = [...new Set(ready.map(a=>a.brief))];
+    const materialSets = manifest.mode==='direction' && briefs.length>1
+      ? Object.fromEntries(shuffled(briefs,manifest.study.seed,'materials').map((brief,i)=>[brief,i+1]))
+      : undefined;
     const pairs: Pair[] = ready.map(a => {
       const {prompt,revision} = manifest.study.briefs.find(b => b.id === a.brief)!;
       for (const phase of ['initial','revision']) {
         const file = path.join(dir,'runs',a.id,phase + '.mp4');
         writeReviewMovie(file,path.join(media,a.id + '-' + phase + '.mp4'));
       }
-      return {id:a.id,prompt,revision};
+      return {id:a.id,prompt,revision,materialSet:materialSets?.[a.brief]};
     });
     const tickets = Array.from({length:manifest.study.reviewers},() => randomUUID());
     tickets.forEach((ticket,i) => {
-      const page = reviewPage(ticket,shuffled(pairs,manifest.study.seed,'review-' + i),manifest.mode === 'demo');
+      const page = reviewPage(ticket,shuffled(pairs,manifest.study.seed,'review-' + i),manifest.mode);
       writeFileSync(path.join(staging,'reviewer-' + (i+1) + '.html'),page);
     });
     mkdirSync(path.join(dir,'scores'),{recursive:true});
-    writeJson(path.join(staging,'panel.json'),{tickets,ids:pairs.map(p => p.id)});
+    writeJson(path.join(staging,'panel.json'),{tickets,ids:pairs.map(p => p.id),direction:manifest.mode==='direction',materialSets});
     renameSync(staging,target);
     return tickets.map((_,i) => path.join(target,'reviewer-' + (i+1) + '.html'));
   } finally {
@@ -179,12 +199,13 @@ export function makeReview(dir: string): string[] {
 }
 
 export function validateSheet(sheet: Sheet, panel: Panel): void {
+  const criteria = panel.direction ? directionRubric : rubric;
   if (!sheet || !panel.tickets.includes(sheet.ticket)) throw new StudyError('Unknown reviewer ticket.');
   if (!sheet.ratings || Object.keys(sheet.ratings).length !== panel.ids.length) throw new StudyError('Rate every completed pair exactly once.');
   for (const id of panel.ids) {
     const rating = sheet.ratings[id];
-    if (!rating || Object.keys(rating).length !== rubric.length ||
-        rubric.some(([key]) => ![1,2,3,4,5].includes(rating[key]))) {
+    if (!rating || Object.keys(rating).length !== criteria.length ||
+        criteria.some(([key]) => ![1,2,3,4,5].includes(rating[key] ?? 0))) {
       throw new StudyError('Every score must be an integer from 1 to 5.');
     }
   }
